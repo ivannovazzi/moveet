@@ -23,8 +23,9 @@ export type MonitorTabId =
   | "analytics"
   | "geofences"
   | "heatzones"
-  | "faults";
-export type SessionTabId = "recordings" | "scenarios" | "maps";
+  | "faults"
+  | "conditions";
+export type SessionTabId = "recordings" | "scenarios" | "maps" | "start-points";
 export type SettingsTabId = "source" | "sinks" | "realism" | "advanced";
 export type InspectTabId = "detail";
 
@@ -67,6 +68,7 @@ export const DOCK_SECTIONS: DockSection[] = [
       { id: "geofences", label: "Geofences" },
       { id: "heatzones", label: "Heat zones" },
       { id: "faults", label: "Faults" },
+      { id: "conditions", label: "Conditions" },
     ],
   },
   {
@@ -77,6 +79,7 @@ export const DOCK_SECTIONS: DockSection[] = [
       { id: "recordings", label: "Recordings" },
       { id: "scenarios", label: "Scenarios" },
       { id: "maps", label: "Maps" },
+      { id: "start-points", label: "Start points" },
     ],
   },
   {

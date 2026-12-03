@@ -4,6 +4,7 @@ import AnalyticsPanel from "@/Controls/AnalyticsPanel";
 import GeofencePanel from "@/Controls/GeofencePanel";
 import HeatzonePanel from "@/Controls/HeatzonePanel";
 import FaultsPanel from "@/Controls/FaultsPanel";
+import ConditionsPanel from "@/Controls/ConditionsPanel";
 import { EventsPanel } from "@/components/SessionEvents";
 import { SuppressPanelHeader } from "@/Controls/PanelPrimitives";
 import { PanelScroll } from "./DockPanelKit";
@@ -15,6 +16,8 @@ export interface MonitorPanelProps {
   analytics: ComponentProps<typeof AnalyticsPanel>;
   geofences: ComponentProps<typeof GeofencePanel>;
   faults: ComponentProps<typeof FaultsPanel>;
+  /** Optional so a caller wiring only the older tabs can leave it out. */
+  conditions?: ComponentProps<typeof ConditionsPanel>;
   /** What happened this session — the log that replaced the timeline strip. */
   events: ComponentProps<typeof EventsPanel>;
 }
@@ -22,7 +25,7 @@ export interface MonitorPanelProps {
 /**
  * Contents of the Monitor panel — everything here is something you *watch*:
  * live incidents, the session's event log, fleet analytics, geofences, heat
- * zones, device faults. Each
+ * zones, device faults, conditions. Each
  * leaf also carries the controls that produce what it watches, because the
  * thing observed and the knob that causes it belong side by side.
  *
@@ -37,6 +40,7 @@ export default function MonitorPanel({
   analytics,
   geofences,
   faults,
+  conditions,
   events,
 }: MonitorPanelProps) {
   return (
@@ -48,6 +52,7 @@ export default function MonitorPanel({
         {tab === "geofences" && <GeofencePanel {...geofences} />}
         {tab === "heatzones" && <HeatzonePanel />}
         {tab === "faults" && <FaultsPanel {...faults} />}
+        {tab === "conditions" && conditions && <ConditionsPanel {...conditions} />}
       </SuppressPanelHeader>
     </PanelScroll>
   );

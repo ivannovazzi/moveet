@@ -9,6 +9,7 @@ import VehicleEventTimeline from "./VehicleEventTimeline";
 import { useVehicleEventCapture } from "./useVehicleEventCapture";
 import { FAULT_KIND_LABEL } from "@/lib/faultPresets";
 import type { DeviceFaultInfo } from "@/types";
+import VehicleConditions, { type VehicleConditionsProps } from "./VehicleConditions";
 
 /**
  * The console's Inspect view: whatever the map currently has selected.
@@ -28,9 +29,9 @@ import type { DeviceFaultInfo } from "@/types";
  * line of copy explaining where selections come from pushed the panel's own
  * layout around for something the operator learns once.
  *
- * Five sections for a vehicle: identity fields, the ETA and what it is made
- * of, live telemetry sparklines, turn-by-turn steps with route progress, and
- * an event timeline.
+ * Six sections for a vehicle: identity fields, its conditions (with park and
+ * relocate), the ETA and what it is made of, live telemetry sparklines,
+ * turn-by-turn steps with route progress, and an event timeline.
  *
  * Performance note: this component is *not* wired to the vehicle hot path. Its
  * `vehicle` prop comes from App's already-throttled (1 Hz) `useVehicles`
@@ -47,6 +48,11 @@ export interface InspectorProps {
   fleet?: Fleet;
   /** The live job this vehicle is carrying, if any (App resolves it from the board). */
   job?: JobDTO;
+  /**
+   * Conditions on the selected vehicle and its park/relocate actions. App
+   * resolves them; absent renders no section (e.g. a POI is selected).
+   */
+  conditions?: VehicleConditionsProps;
 }
 
 /** One key/value detail line: muted uppercase label left, mono-ish value right. */
@@ -124,7 +130,7 @@ export function inspectorTitle(vehicle?: Vehicle, poi?: POI): string {
   return "Inspect";
 }
 
-export default function Inspector({ vehicle, poi, fleet, job }: InspectorProps) {
+export default function Inspector({ vehicle, poi, fleet, job, conditions }: InspectorProps) {
   // Mounted for as long as the console's Inspect view is, so this is the
   // app-lifetime home for per-vehicle event capture — history exists for a
   // vehicle selected long after the events happened.
@@ -136,6 +142,8 @@ export default function Inspector({ vehicle, poi, fleet, job }: InspectorProps) 
   // fire on the press that exits dispatch or cancels a geofence draw.
 
   const moving = vehicle ? vehicle.speed > 0 : false;
+  // A park condition is a reason, not just a speed: say so where "Idle" would.
+  const parked = vehicle !== undefined && conditions?.vehicleId === vehicle.id && conditions.parked;
 
   return (
     <div role="region" aria-label="Inspector" className="flex min-h-0 flex-1 flex-col">
@@ -148,8 +156,8 @@ export default function Inspector({ vehicle, poi, fleet, job }: InspectorProps) 
             </Field>
             <Field label="Status">
               <span className="inline-flex items-center gap-1.5">
-                <StatusDot tone={moving ? "ok" : "idle"} />
-                {moving ? "En route" : "Idle"}
+                <StatusDot tone={parked ? "warn" : moving ? "ok" : "idle"} />
+                {parked ? "Parked" : moving ? "En route" : "Idle"}
               </span>
             </Field>
             {job && (
@@ -175,6 +183,9 @@ export default function Inspector({ vehicle, poi, fleet, job }: InspectorProps) 
             </Field>
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+            {conditions && conditions.vehicleId === vehicle.id && (
+              <VehicleConditions {...conditions} />
+            )}
             <DeviceFaults faults={vehicle.faults} timestamp={vehicle.timestamp} />
             {/* `etaSeconds` rides the vehicle sample, recomputed by the
                 simulator every tick from where the vehicle is on its route. */}
