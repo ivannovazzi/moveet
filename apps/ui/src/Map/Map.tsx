@@ -18,6 +18,8 @@ import type { Filters } from "@/hooks/useVehicles";
 import { DispatchState } from "@/hooks/useDispatchState";
 import type { InteractionModeKind } from "@/hooks/useInteractionMode";
 import type { WaypointRef } from "@/hooks/useDispatchFlow";
+import type { StartPointDraft } from "@/hooks/useStartPoints";
+import type { VehicleMark } from "@/lib/conditions";
 import { cursorForMode } from "./modeCursor";
 import FleetLegend from "./FleetLegend";
 
@@ -65,6 +67,7 @@ const SpeedLimitSigns = lazy(() => import("./SpeedLimitSigns"));
 // isn't in the main deck chunk for the (default) non-density case.
 const VehicleDensityLayer = lazy(() => import("./Vehicle/VehicleDensityLayer"));
 const JobsLayer = lazy(() => import("./Jobs/JobsLayer"));
+const StartPointsLayer = lazy(() => import("./StartPoints/StartPointsLayer"));
 // Optional 3D buildings: lazy and only mounted while toggled on, so the off
 // state downloads, fetches and parses nothing.
 const BuildingsLayer = lazy(() => import("./Buildings/BuildingsLayer"));
@@ -117,6 +120,20 @@ interface MapProps {
   onBboxChange?: (bbox: BoundingBox | null) => void;
   /** Lock map panning (heat-zone tool engaged) so press-drags draw/edit zones. */
   panLocked?: boolean;
+  /**
+   * A one-click point pick is waiting (relocate, start points). Like job
+   * placement, a click landing on a sprite or a POI must reach the pick.
+   */
+  pointPickActive?: boolean;
+  /** vehicleId -> condition mark, drawn as a ring (and a "P" when parked). */
+  conditionMarks?: ReadonlyMap<string, VehicleMark>;
+  /** Start points to draw, or undefined to draw none. */
+  startPoints?: {
+    points: StartPointDraft[];
+    selectedKey: string | null;
+    /** Clicking a point selects it; omitted while another tool has the map. */
+    onSelect?: (key: string) => void;
+  };
 }
 
 export default function Map({
@@ -155,7 +172,12 @@ export default function Map({
   drawUndoId,
   onBboxChange,
   panLocked = false,
+  pointPickActive = false,
+  conditionMarks,
+  startPoints,
 }: MapProps) {
+  // Any one-click placement owns the next click, sprites and POIs included.
+  const placing = jobPlacementActive || pointPickActive;
   // One cursor table, keyed by the interaction mode (see modeCursor.ts).
   const cursor = cursorForMode(modeKind, dispatchState);
 
@@ -229,11 +251,7 @@ export default function Map({
           {/* POIs & speed-limit signs — GPU-rendered via IconLayer */}
           {modifiers.showPOIs && (
             <Suspense fallback={null}>
-              <POIs
-                visible={modifiers.showPOIs}
-                onClick={onPOIClick}
-                selectable={!jobPlacementActive}
-              />
+              <POIs visible={modifiers.showPOIs} onClick={onPOIClick} selectable={!placing} />
             </Suspense>
           )}
           {modifiers.showSpeedLimits && (
@@ -250,7 +268,7 @@ export default function Map({
               fences={fences}
               selectedFenceId={selectedFenceId}
               onSelectFence={onSelectFence}
-              selectable={fencesSelectable && !jobPlacementActive}
+              selectable={fencesSelectable && !placing}
             />
           )}
           {/* The three legend-producing overlays, in the order their legends
@@ -309,7 +327,8 @@ export default function Map({
               densityMode={modifiers.showDensity}
               // A pickup/dropoff click that lands on a sprite must place the point,
               // not select the vehicle and silently swallow the click.
-              selectable={!jobPlacementActive}
+              selectable={!placing}
+              conditionMarks={conditionMarks}
             />
           )}
           {/* Mounted while placing too, so the first click's pickup marker shows
@@ -319,6 +338,15 @@ export default function Map({
               <JobsLayer
                 jobs={modifiers.showJobs ? jobs : []}
                 draftPickup={jobPlacementActive ? jobDraftPickup : null}
+              />
+            </Suspense>
+          )}
+          {startPoints && (
+            <Suspense fallback={null}>
+              <StartPointsLayer
+                points={startPoints.points}
+                selectedKey={startPoints.selectedKey}
+                onSelect={startPoints.onSelect}
               />
             </Suspense>
           )}

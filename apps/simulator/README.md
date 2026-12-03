@@ -389,7 +389,9 @@ resumes it. Any number can be in force at once, and a vehicle under several gets
   keeps a deterministic share of the matched vehicles, hashed from `FAULT_SEED`, the
   condition's `id` (or, without one, its content) and the vehicle id, so re-running a
   scenario picks the same vehicles. The seed is read when the condition starts; changing it
-  later does not move a running condition onto other vehicles.
+  later does not move a running condition onto other vehicles. Once a condition has started,
+  its `vehicleIds` (in `GET /conditions` and on the `conditions` channel) lists the vehicles
+  it holds, re-sent when vehicles come, go or change fleet.
 - **Time.** `delayMs` and `durationMs` count from creation (for `CONDITIONS`, from the first
   simulation tick; until then the condition is listed as `pending`). Without `durationMs` a
   condition lasts until removed. Headless runs use simulated time. Pausing a scenario does

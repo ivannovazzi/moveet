@@ -28,11 +28,68 @@ function ctx(overrides: Partial<ModeContext> = {}): ModeContext {
       intensity: 0.5,
       onIntensityChange: vi.fn(),
     },
+    pick: { purpose: null, busy: false, error: null, onCancel: vi.fn() },
     ...overrides,
   };
 }
 
 const describeKind = (mode: InteractionMode, c: ModeContext = ctx()) => describeMode(mode, c);
+
+describe("describeMode: one-click picks", () => {
+  it("names the vehicle being relocated and cancels on Escape", () => {
+    const onCancel = vi.fn();
+    const d = describeKind(
+      { kind: "pick-point", purpose: "relocate" },
+      ctx({
+        pick: {
+          purpose: { kind: "relocate", vehicleId: "5", vehicleName: "Truck-6" },
+          busy: false,
+          error: null,
+          onCancel,
+        },
+      })
+    );
+    expect(d).toMatchObject({
+      kind: "pick-point",
+      label: "Relocate",
+      status: "Truck-6",
+      tone: "accent",
+    });
+    expect(d?.dirty).toBeNull();
+    d?.exit();
+    expect(onCancel).toHaveBeenCalled();
+  });
+
+  it("turns warn and says why when a click was refused", () => {
+    const d = describeKind(
+      { kind: "pick-point", purpose: "relocate" },
+      ctx({
+        pick: {
+          purpose: { kind: "relocate", vehicleId: "5", vehicleName: "Truck-6" },
+          busy: false,
+          error: "Outside the road network: pick again",
+          onCancel: vi.fn(),
+        },
+      })
+    );
+    expect(d).toMatchObject({ tone: "warn", status: "Outside the road network: pick again" });
+  });
+
+  it("labels each start-point pick", () => {
+    const label = (purpose: NonNullable<ModeContext["pick"]["purpose"]>) =>
+      describeKind(
+        { kind: "pick-point", purpose: purpose.kind },
+        ctx({ pick: { purpose, busy: false, error: null, onCancel: vi.fn() } })
+      )?.label;
+    expect(label({ kind: "start-point" })).toBe("Add start point");
+    expect(label({ kind: "start-point-move", key: "k" })).toBe("Move start point");
+    expect(label({ kind: "start-destination", key: "k" })).toBe("Set destination");
+  });
+
+  it("never offers a pick in the launcher: it starts from what it is for", () => {
+    expect(MODE_LAUNCH_ITEMS.map((i) => i.kind)).not.toContain("pick-point");
+  });
+});
 
 describe("describeMode", () => {
   it("says nothing while browsing", () => {
@@ -46,6 +103,7 @@ describe("describeMode", () => {
       { kind: "place-job" },
       { kind: "draw-heatzone" },
       { kind: "edit-heatzone", id: "hz-1" },
+      { kind: "pick-point", purpose: "relocate" },
     ];
 
     for (const mode of modes) {
@@ -313,6 +371,7 @@ describe("the keys a mode puts on the dock", () => {
       { kind: "place-job" },
       { kind: "draw-heatzone" },
       { kind: "edit-heatzone", id: "hz-1" },
+      { kind: "pick-point", purpose: "relocate" },
     ];
     for (const mode of modes) {
       expect(describeKind(mode)?.actions?.length ?? 0, mode.kind).toBeLessThanOrEqual(2);

@@ -249,6 +249,14 @@ export interface ConditionDTO extends ConditionSpec {
   /** Epoch ms the condition ends. Absent = until removed. */
   endsAt?: number;
   state: ConditionState;
+  /**
+   * The vehicles the condition holds, resolved by the simulator (selectors,
+   * then `fraction`). Set once the clock is anchored (`scheduled` or
+   * `active`); absent while `pending`. Re-sent on the `conditions` channel
+   * when vehicles come, go or change fleet, never per tick. Not the
+   * `target.vehicleIds` selector.
+   */
+  vehicleIds?: string[];
 }
 
 /**

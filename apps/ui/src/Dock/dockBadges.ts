@@ -18,6 +18,8 @@ export interface DockBadgeInput {
   breachedJobs: number;
   openIncidents: number;
   faults: UseFaults;
+  /** Conditions in force right now. Optional: absent reads as none. */
+  activeConditions?: number;
   isRecording: boolean;
 }
 
@@ -26,6 +28,7 @@ export function buildDockBadges({
   breachedJobs,
   openIncidents,
   faults,
+  activeConditions = 0,
   isRecording,
 }: DockBadgeInput): DockBadges {
   const dispatchCount =
@@ -52,6 +55,14 @@ export function buildDockBadges({
     faults:
       faultyDevices > 0
         ? { count: faultyDevices, tone: "error", label: `${faultyDevices} misbehaving devices` }
+        : undefined,
+    conditions:
+      activeConditions > 0
+        ? {
+            count: activeConditions,
+            tone: "accent",
+            label: `${activeConditions} conditions in force`,
+          }
         : undefined,
     recordings: isRecording
       ? { count: 1, tone: "error", label: "Recording in progress" }

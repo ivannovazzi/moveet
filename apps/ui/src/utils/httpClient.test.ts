@@ -36,6 +36,29 @@ describe("HttpClient", () => {
 
       expect(result.data).toBeUndefined();
       expect(result.error).toBe("GET /missing failed with status 404");
+      expect(result.status).toBe(404);
+    });
+
+    it("carries the status of a refusal so a caller can tell 400 from 409", async () => {
+      mockFetch.mockResolvedValue({
+        ok: false,
+        status: 409,
+        json: () => Promise.resolve({ error: 'Vehicle "5" is on a job; cancel it first' }),
+      });
+
+      const result = await client.post("/vehicles/5/relocate", { position: [0, 0] });
+
+      expect(result).toEqual({
+        data: undefined,
+        error: 'Vehicle "5" is on a job; cancel it first',
+        status: 409,
+      });
+    });
+
+    it("has no status when there was no response at all", async () => {
+      mockFetch.mockRejectedValue(new Error("Network error"));
+      const result = await client.get("/vehicles");
+      expect(result.status).toBeUndefined();
     });
 
     it("returns error on network failure", async () => {

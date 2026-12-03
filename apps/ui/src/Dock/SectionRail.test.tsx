@@ -145,12 +145,13 @@ describe("dock section row", () => {
       "Geofences",
       "Heat zones",
       "Faults",
+      "Conditions",
     ]);
 
     // …and the views live in the panel, not in the bar: the wing is always the
     // four keys, whatever is open.
     const panel = screen.getByRole("region", { name: "Monitor" });
-    expect(within(panel).getAllByRole("tab")).toHaveLength(6);
+    expect(within(panel).getAllByRole("tab")).toHaveLength(7);
     const wing = document.querySelector('[data-dock="sections"]') as HTMLElement;
     expect(within(wing).getAllByRole("button")).toHaveLength(4);
     expect(within(wing).queryAllByRole("tab")).toHaveLength(0);
@@ -234,7 +235,7 @@ describe("dock section row", () => {
 
     expect(expanded("Session")).toBe(true);
     expect(expanded("Monitor")).toBe(false);
-    expect(tabNames()).toEqual(["Recordings", "Scenarios", "Maps"]);
+    expect(tabNames()).toEqual(["Recordings", "Scenarios", "Maps", "Start points"]);
   });
 
   it("never hides the main dock's controls behind an expanded section", async () => {
@@ -263,13 +264,13 @@ describe("dock section row", () => {
       within(panel)
         .getAllByRole("tab")
         .map((t) => t.textContent)
-    ).toEqual(["Recordings", "Scenarios", "Maps"]);
+    ).toEqual(["Recordings", "Scenarios", "Maps", "Start points"]);
 
     await user.click(within(panel).getByRole("button", { name: "Close Session" }));
     expect(expanded("Session")).toBe(false);
   });
 
-  it("gives Monitor's six views room to spell themselves out", async () => {
+  it("gives Monitor's seven views room to spell themselves out", async () => {
     const user = userEvent.setup();
     renderDock();
 
@@ -288,7 +289,15 @@ describe("dock section row", () => {
       within(panel)
         .getAllByRole("tab")
         .map((t) => t.textContent)
-    ).toEqual(["Incidents", "Events", "Analytics", "Geofences", "Heat zones", "Faults"]);
+    ).toEqual([
+      "Incidents",
+      "Events",
+      "Analytics",
+      "Geofences",
+      "Heat zones",
+      "Faults",
+      "Conditions",
+    ]);
     // Tabs never shrink or wrap — a clipped tab is worse than a tight strip.
     for (const tab of within(panel).getAllByRole("tab")) {
       expect(tab.className).toContain("shrink-0");

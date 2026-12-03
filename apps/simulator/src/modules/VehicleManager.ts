@@ -123,8 +123,13 @@ export class VehicleManager extends EventEmitter {
         if (!vehicle) return undefined;
         return { type: vehicle.type, fleetId: this.fleetManager.getVehicleFleetId(vehicleId) };
       },
+      vehicleIds: () => this.registry.getAll().keys(),
       conditions: parseConditionsEnv(config.conditions),
     });
+    // Published condition members follow the roster and fleet membership.
+    const rosterChanged = () => this.conditions.vehiclesChanged();
+    this.fleetManager.on("fleet:assigned", rosterChanged);
+    this.fleetManager.on("fleet:deleted", rosterChanged);
     this.faults.setLayerSource(this.conditions);
     const startPoints = parseStartPointsEnv(config.startPoints);
     startPoints.forEach((point, i) => {
@@ -219,6 +224,7 @@ export class VehicleManager extends EventEmitter {
         return placement;
       }
     );
+    this.conditions.vehiclesChanged();
   }
 
   /**
@@ -255,6 +261,7 @@ export class VehicleManager extends EventEmitter {
       metadata,
       placement?.heading
     );
+    this.conditions.vehiclesChanged();
   }
 
   /** Registers a freshly placed vehicle's traffic and sends it on its way. */
@@ -277,6 +284,7 @@ export class VehicleManager extends EventEmitter {
     onPlaced?: (vehicleId: string) => void
   ): void {
     const placement = this.placementFor(id, vehicleType);
+    this.conditions.vehiclesChanged();
     if (!placement) {
       this.registry.addVehicle(id, name, undefined, vehicleType, onPlaced);
       return;
@@ -368,6 +376,8 @@ export class VehicleManager extends EventEmitter {
     this.traffic.clear();
     this.fleets.reset();
     this.analytics.resetStats();
+    // Announced after the new roster is in (the announcement is deferred).
+    this.conditions.vehiclesChanged();
 
     if (adapterVehicles) {
       adapterVehicles.forEach((v) => {

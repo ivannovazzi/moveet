@@ -21,6 +21,7 @@ export function cursorForMode(kind: InteractionModeKind, dispatchState?: Dispatc
     case "draw-geofence":
     case "draw-heatzone":
     case "place-job":
+    case "pick-point":
       return "crosshair";
     case "edit-heatzone":
       return "default";

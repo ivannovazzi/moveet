@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
-import { IconLayer, ScatterplotLayer } from "@deck.gl/layers";
+import { IconLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import { SimpleMeshLayer } from "@deck.gl/mesh-layers";
 import type { Fleet, VehicleType } from "@/types";
 import { vehicleStore } from "../../hooks/vehicleStore";
@@ -16,6 +16,8 @@ import {
 import { shouldAggregate } from "./densityView";
 import { nextUse3D } from "./vehicleRenderMode";
 import { resolveMapColor } from "../../lib/mapColor";
+import { MARK_PARKED, type VehicleMark } from "../../lib/conditions";
+import { LABEL_TOKEN, mapLabelProps } from "../../lib/mapLabels";
 
 // Type-specific default colors (used when no fleet color). These reference the
 // shared --color-vehicle-* tokens (tokens.css) and are resolved to concrete
@@ -39,6 +41,16 @@ const SELECTED_HALO_ALPHA = 38;
 const HOVER_TOKEN = "var(--color-overlay-hover)";
 const HOVER_STROKE_ALPHA = 255;
 const HOVER_BG_ALPHA = 40;
+/**
+ * Conditions: an amber ring for "a condition holds this vehicle", the same
+ * amber the fault tags use; a parked vehicle also carries a "P" badge, since
+ * a stopped vehicle otherwise looks like any idle one.
+ */
+const CONDITION_TOKEN = "var(--color-overlay-warning)";
+const CONDITION_RING_ALPHA = 230;
+const PARKED_BADGE_ALPHA = 235;
+/** Stable empty publish for the marked-vehicle layers. */
+const NO_MARKED: VehicleIconDatum[] = [];
 
 interface VehiclesLayerProps {
   scale: number;
@@ -64,6 +76,12 @@ interface VehiclesLayerProps {
    * point landing on a vehicle would silently do nothing.
    */
   selectable?: boolean;
+  /**
+   * vehicleId -> condition mark (1 under a condition, 2 parked), from App's
+   * condition membership. Read through a ref: a new map is one dirty check in
+   * the loop and a re-publish, never a restart of it.
+   */
+  conditionMarks?: ReadonlyMap<string, VehicleMark>;
 }
 
 /** Interpolated vehicle data for the deck.gl IconLayer / SimpleMeshLayer. */
@@ -99,6 +117,8 @@ interface VehicleIconDatum {
    * accessor pass. `NO_ORIENTATION` while sprites show.
    */
   orientation: [number, number, number];
+  /** Condition mark (0 none, 1 condition, 2 parked). A number: no allocation. */
+  mark: VehicleMark;
 }
 
 type RGBA = [number, number, number, number];
@@ -401,9 +421,12 @@ export default function VehiclesLayer({
   onHover,
   densityMode = false,
   selectable = true,
+  conditionMarks,
 }: VehiclesLayerProps) {
   const { getZoom, getPitch, getBoundingBox } = useMapContext();
   const [vehicleData, setVehicleData] = useState<VehicleIconDatum[]>([]);
+  // The marked subset, collected in the same publish pass (no second scan).
+  const [markedData, setMarkedData] = useState<VehicleIconDatum[]>(NO_MARKED);
   const [iconSize, setIconSize] = useState(BASE_SIZE_PX);
   // Close-in, pitched vehicles render as lit 3D meshes, everything else as
   // sprites (see `vehicleRenderMode.ts`). Both are driven by the same publish,
@@ -463,6 +486,8 @@ export default function VehiclesLayer({
   densityModeRef.current = densityMode;
   const selectableRef = useRef(selectable);
   selectableRef.current = selectable;
+  const marksRef = useRef(conditionMarks);
+  marksRef.current = conditionMarks;
 
   // RAF interpolation loop: reads from vehicleStore, updates React state
   // Throttled to ~60fps to keep motion smooth without unbounded re-renders
@@ -480,6 +505,7 @@ export default function VehiclesLayer({
     let lastFleetMap: Map<string, Fleet> | null = null;
     let lastHiddenFleets: Set<string> | null = null;
     let lastHiddenTypes: Set<VehicleType> | null = null;
+    let lastMarks: ReadonlyMap<string, VehicleMark> | undefined;
     let lastBoundsKey = "";
     // Whether the density (hexagon) view was on screen on the last publish.
     let lastAggregated = false;
@@ -627,7 +653,8 @@ export default function VehiclesLayer({
         currentHoveredId !== lastHovered ||
         fleetMapRef.current !== lastFleetMap ||
         hiddenFleetsRef.current !== lastHiddenFleets ||
-        hiddenTypesRef.current !== lastHiddenTypes;
+        hiddenTypesRef.current !== lastHiddenTypes ||
+        marksRef.current !== lastMarks;
 
       // Density (aggregation) mode. When the user's Density toggle is on AND
       // the view has zoomed past the point where sprites are readable,
@@ -676,6 +703,7 @@ export default function VehiclesLayer({
       lastFleetMap = fleetMapRef.current;
       lastHiddenFleets = hiddenFleetsRef.current;
       lastHiddenTypes = hiddenTypesRef.current;
+      lastMarks = marksRef.current;
       lastBoundsKey = boundsKey;
       lastAggregated = aggregated;
       lastUse3D = use3DNow;
@@ -686,6 +714,7 @@ export default function VehiclesLayer({
       // (zoom in, or toggle off) resumes mid-motion rather than snapping.
       if (aggregated) {
         setVehicleData(EMPTY_VEHICLES);
+        setMarkedData(NO_MARKED);
         return;
       }
 
@@ -704,6 +733,10 @@ export default function VehiclesLayer({
       const marginLat = (north - south) * 0.25;
 
       const vehicles: VehicleIconDatum[] = [];
+      const marks = marksRef.current;
+      // Most runs have no conditions: skip the per-vehicle lookup entirely.
+      const anyMarks = marks !== undefined && marks.size > 0;
+      const marked: VehicleIconDatum[] = anyMarks ? [] : NO_MARKED;
 
       for (const [, v] of store) {
         if (v.position[0] === 0 && v.position[1] === 0) continue;
@@ -748,7 +781,8 @@ export default function VehiclesLayer({
         // drives either representation.
         const angle = (-heading * 180) / Math.PI;
 
-        vehicles.push({
+        const mark: VehicleMark = anyMarks ? (marks.get(v.id) ?? 0) : 0;
+        const datum: VehicleIconDatum = {
           id: v.id,
           position: [lng, lat], // deck.gl expects [lng, lat]
           angle,
@@ -760,7 +794,10 @@ export default function VehiclesLayer({
           meshColor: use3DNow ? meshColorFor(color, idle, paintForId(v.id)) : NO_MESH_COLOR,
           // [pitch, yaw, roll]: vehicles stay level, so only yaw moves.
           orientation: use3DNow ? [0, angle, 0] : NO_ORIENTATION,
-        });
+          mark,
+        };
+        vehicles.push(datum);
+        if (mark !== 0) marked.push(datum);
       }
 
       // Rebuild the sprite atlas only when a new (type, color) combo appeared
@@ -777,6 +814,7 @@ export default function VehiclesLayer({
       setMeshSizeScale(meshSizeScaleForZoom(metersPerPixel));
       setRingSize(use3DNow ? Math.max(meshPxForZoom(metersPerPixel), MIN_SIZE_PX) : iconPx);
       setVehicleData(vehicles);
+      setMarkedData(marked);
     };
 
     rafId = requestAnimationFrame(render);
@@ -834,9 +872,59 @@ export default function VehiclesLayer({
       selectedHalo: resolveMapColor(SELECTED_TOKEN, SELECTED_HALO_ALPHA),
       hoverStroke: resolveMapColor(HOVER_TOKEN, HOVER_STROKE_ALPHA),
       hoverBg: resolveMapColor(HOVER_TOKEN, HOVER_BG_ALPHA),
+      condition: resolveMapColor(CONDITION_TOKEN, CONDITION_RING_ALPHA),
+      parkedBadge: resolveMapColor(CONDITION_TOKEN, PARKED_BADGE_ALPHA),
+      badgeInk: resolveMapColor("var(--color-map-casing)"),
+      label: resolveMapColor(LABEL_TOKEN),
     }),
     []
   );
+
+  // Condition ring and parked badge. Built from the marked subset only, so a
+  // run without conditions adds two empty layers and no per-vehicle work.
+  const markLayers = useMemo(() => {
+    if (markedData.length === 0) return [];
+    const { condition, parkedBadge, badgeInk } = ringColors;
+    const parked = markedData.filter((d) => d.mark === MARK_PARKED);
+    const layers: (ScatterplotLayer<VehicleIconDatum> | TextLayer<VehicleIconDatum>)[] = [
+      new ScatterplotLayer<VehicleIconDatum>({
+        id: "vehicle-condition-ring",
+        data: markedData,
+        getPosition: (d) => d.position,
+        // Outside the selection ring (0.95), so both read at once.
+        getRadius: ringSize * 1.2,
+        radiusUnits: "pixels",
+        getLineColor: condition,
+        getLineWidth: (d) => (d.mark === MARK_PARKED ? 2.5 : 1.5),
+        lineWidthUnits: "pixels",
+        stroked: true,
+        filled: false,
+        pickable: false,
+      }),
+    ];
+    if (parked.length > 0) {
+      layers.push(
+        new TextLayer<VehicleIconDatum>({
+          ...mapLabelProps(10),
+          id: "vehicle-parked-badge",
+          data: parked,
+          getPosition: (d) => d.position,
+          getText: () => "P",
+          // Ink in the casing colour, so the shared halo melts into the glyph.
+          getColor: badgeInk,
+          background: true,
+          getBackgroundColor: parkedBadge,
+          backgroundPadding: [3, 1, 3, 1],
+          getPixelOffset: [ringSize * 0.95, -ringSize * 0.95],
+          getTextAnchor: "middle",
+          getAlignmentBaseline: "center",
+          pickable: false,
+          updateTriggers: { getPixelOffset: ringSize },
+        })
+      );
+    }
+    return layers;
+  }, [markedData, ringSize, ringColors]);
 
   const layers = useMemo(() => {
     const { selectedStroke, selectedFill, selectedHalo, hoverStroke, hoverBg } = ringColors;
@@ -921,7 +1009,7 @@ export default function VehiclesLayer({
           })
       );
 
-      return [haloLayer, ringLayer, ...meshLayers];
+      return [haloLayer, ringLayer, ...markLayers, ...meshLayers];
     }
 
     const vehiclesLayer = new IconLayer<VehicleIconDatum>({
@@ -951,7 +1039,7 @@ export default function VehiclesLayer({
       },
     });
 
-    return [haloLayer, ringLayer, vehiclesLayer];
+    return [haloLayer, ringLayer, ...markLayers, vehiclesLayer];
   }, [
     vehicleData,
     ringData,
@@ -965,6 +1053,7 @@ export default function VehiclesLayer({
     hoveredId,
     use3D,
     meshSizeScale,
+    markLayers,
   ]);
 
   // Register layers with the DeckGLMap parent

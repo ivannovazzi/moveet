@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { controlsRef } from "@/components/Map/providers/controls";
 import { toast } from "@/lib/toast";
 import { fitNetwork } from "@/Zoom/fitNetwork";
+import type { MapPickKind } from "./useMapPick";
 
 /**
  * The map's interaction mode — exactly one is active at a time. This is the
@@ -10,9 +11,10 @@ import { fitNetwork } from "@/Zoom/fitNetwork";
  *
  *  - `dispatch` and `draw-geofence` are *owned* here (their hooks derive an
  *    `active` flag from this union and clean up when it drops);
- *  - `place-job`, `draw-heatzone` and `edit-heatzone` are *derived* — those
- *    tools own richer state of their own (a two-click draft, a selected zone
- *    id), so this hook reads their state instead of duplicating it.
+ *  - `place-job`, `draw-heatzone`, `edit-heatzone` and `pick-point` are
+ *    *derived* — those tools own richer state of their own (a two-click draft,
+ *    a selected zone id, what a one-click pick is for), so this hook reads
+ *    their state instead of duplicating it.
  *
  * Either way the union is authoritative for the dock, the mode rail and the
  * keyboard: entering an owned mode cancels a derived one and vice versa, so two
@@ -28,7 +30,8 @@ export type InteractionMode =
   | { kind: "draw-geofence" }
   | { kind: "place-job" }
   | { kind: "draw-heatzone" }
-  | { kind: "edit-heatzone"; id: string };
+  | { kind: "edit-heatzone"; id: string }
+  | { kind: "pick-point"; purpose: MapPickKind };
 
 export type InteractionModeKind = InteractionMode["kind"];
 

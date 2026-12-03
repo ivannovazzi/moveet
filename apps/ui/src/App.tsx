@@ -17,7 +17,7 @@ import CreateZoneDialog from "./Map/Geofence/CreateZoneDialog";
 import { useHeatzoneEditorContext } from "./data/HeatzoneEditorContext";
 import { useHeatzones } from "./hooks/useHeatzones";
 import { useHeatzoneAutoReveal } from "./hooks/useHeatzoneAutoReveal";
-import type { Fleet, Modifiers } from "./types";
+import type { Fleet, Modifiers, Position } from "./types";
 import type { BoundingBox } from "@moveet/shared-types";
 import type { POI, Road } from "./types";
 import { isRoad } from "./utils/typeGuards";
@@ -30,6 +30,11 @@ import { useJobs } from "./hooks/useJobs";
 import { useJobDraft } from "./hooks/useJobDraft";
 import { useJobsAutoReveal } from "./hooks/useJobsAutoReveal";
 import { useFaults } from "./hooks/useFaults";
+import { useConditions } from "./hooks/useConditions";
+import { useConditionMarks } from "./hooks/useConditionMarks";
+import { useStartPoints } from "./hooks/useStartPoints";
+import { useMapPick, type MapPickPurpose } from "./hooks/useMapPick";
+import { conditionPhase, conditionsForVehicle, isSoleVehicleCondition } from "./lib/conditions";
 import { useRecording } from "./hooks/useRecording";
 import { useReplay } from "./hooks/useReplay";
 import { useDispatchFlow } from "./hooks/useDispatchFlow";
@@ -93,6 +98,38 @@ export default function App() {
   const jobs = useJobs();
   const jobDraft = useJobDraft(jobs.createJob);
 
+  // ─── Start points + one-click map picks ─────────────────────────
+  // The start-point list is a draft edited on the map and saved whole. The
+  // pick is the one-click "where?" shared by start points and the vehicle
+  // card's Relocate; like the job draft it is a derived mode.
+  const startPoints = useStartPoints();
+  const { add: addStartPoint, update: updateStartPoint, select: selectStartPoint } = startPoints;
+  const moveStartPoint = useCallback(
+    (key: string, position: Position) => {
+      updateStartPoint(key, { position });
+      selectStartPoint(key);
+    },
+    [updateStartPoint, selectStartPoint]
+  );
+  const setStartDestination = useCallback(
+    (key: string, destination: Position) => {
+      updateStartPoint(key, { destination });
+      selectStartPoint(key);
+    },
+    [updateStartPoint, selectStartPoint]
+  );
+  const mapPick = useMapPick({
+    onAddStartPoint: addStartPoint,
+    onMoveStartPoint: moveStartPoint,
+    onSetStartDestination: setStartDestination,
+  });
+  const { cancel: cancelPick, handleMapClick: handlePickClick } = mapPick;
+  // One placement handler for the map: a pending pick first, then the job draft.
+  const handlePlacementClick = useCallback(
+    (position: Position) => handlePickClick(position) || jobDraft.handleMapClick(position),
+    [handlePickClick, jobDraft.handleMapClick]
+  );
+
   // ─── Manual heat zones ──────────────────────────────────────────
   const heatzoneEditor = useHeatzoneEditorContext();
   const heatzones = useHeatzones();
@@ -114,14 +151,16 @@ export default function App() {
     [heatzoneEditor]
   );
 
+  const pickKind = mapPick.purpose?.kind;
   const derivedMode = useMemo<InteractionMode | null>(() => {
+    if (pickKind) return { kind: "pick-point", purpose: pickKind };
     if (jobDraft.active) return { kind: "place-job" };
     if (heatzoneEditor.mode === "draw") return { kind: "draw-heatzone" };
     if (heatzoneEditor.mode === "selected" && heatzoneEditor.selectedId) {
       return { kind: "edit-heatzone", id: heatzoneEditor.selectedId };
     }
     return null;
-  }, [jobDraft.active, heatzoneEditor.mode, heatzoneEditor.selectedId]);
+  }, [pickKind, jobDraft.active, heatzoneEditor.mode, heatzoneEditor.selectedId]);
 
   const { cancel: cancelJobDraft, start: startJobDraft } = jobDraft;
   const {
@@ -130,10 +169,11 @@ export default function App() {
     startDraw: startZoneDraw,
   } = heatzoneEditor;
   const exitDerivedMode = useCallback(() => {
+    cancelPick();
     cancelJobDraft();
     stopZoneDraw();
     deselectZone();
-  }, [cancelJobDraft, stopZoneDraw, deselectZone]);
+  }, [cancelPick, cancelJobDraft, stopZoneDraw, deselectZone]);
 
   const interaction = useInteractionMode({
     replayActive,
@@ -225,6 +265,12 @@ export default function App() {
   );
   const clearFaultState = useCallback(() => void faults.reset(), [faults]);
 
+  // ─── Conditions ─────────────────────────────────────────────────
+  // The list arrives whole on the `conditions` channel, each condition with
+  // the vehicles the simulator says it holds. The map's rings, the vehicle
+  // card and the tab badge read that membership; none of it is recomputed here.
+  const conditions = useConditions();
+
   // ─── Geofencing ─────────────────────────────────────────────────
   const geofences = useGeofenceManager({
     drawingActive: interaction.mode.kind === "draw-geofence",
@@ -258,7 +304,7 @@ export default function App() {
     selectedVehicleId: filters.selected,
     onUnselectVehicle,
     createIncidentAtPosition: incidents.createAtPosition,
-    onJobPlacementClick: jobDraft.handleMapClick,
+    onJobPlacementClick: handlePlacementClick,
   });
 
   // ─── Revealing what was selected ────────────────────────────────
@@ -344,6 +390,12 @@ export default function App() {
     [setModifiers]
   );
 
+  const conditionMarks = useConditionMarks(conditions.conditions, conditions.clock);
+  const activeConditionCount = useMemo(() => {
+    const now = Math.max(conditions.clock, Date.now());
+    return conditions.conditions.filter((c) => conditionPhase(c, now) === "active").length;
+  }, [conditions.conditions, conditions.clock]);
+
   // ─── Inspector selection ────────────────────────────────────────
   // Resolve the selected vehicle / POI objects from the existing selection
   // state (no new selection source) to feed the on-demand Inspector panel.
@@ -352,15 +404,6 @@ export default function App() {
     [filters.selected, vehicles]
   );
   const selectedPoi = selectedItem && !isRoad(selectedItem) ? selectedItem : undefined;
-  const inspectorTarget = useMemo(
-    () => ({
-      vehicle: selectedVehicle,
-      poi: selectedPoi ?? undefined,
-      fleet: selectedVehicle ? vehicleFleetMap.get(selectedVehicle.id) : undefined,
-      job: selectedVehicle ? jobs.jobByVehicleId.get(selectedVehicle.id) : undefined,
-    }),
-    [selectedVehicle, selectedPoi, vehicleFleetMap, jobs.jobByVehicleId]
-  );
 
   // ─── First-run start affordance ─────────────────────────────────
   // The sim boots paused; StartHint owns its own (one-shot) visibility, this
@@ -442,6 +485,15 @@ export default function App() {
         onUndo: onUndoVertex,
       },
       job: { stage: jobDraft.stage, onCancel: cancelJobDraft, onBack: jobDraft.back },
+      pick: {
+        purpose: mapPick.purpose,
+        busy: mapPick.busy,
+        // Only a refusal the operator can answer with another click (400)
+        // belongs on the rail; a 409 has already closed the pick.
+        error:
+          mapPick.relocateError?.status === 400 ? "Outside the road network: pick again" : null,
+        onCancel: cancelPick,
+      },
       heatzone: {
         onStopDraw: stopZoneDraw,
         onDeselect: deselectZone,
@@ -479,6 +531,10 @@ export default function App() {
       heatzoneEditor,
       selectedZoneIntensity,
       setSelectedZoneIntensity,
+      mapPick.purpose,
+      mapPick.busy,
+      mapPick.relocateError,
+      cancelPick,
     ]
   );
   const modeDescriptor = useMemo(
@@ -500,6 +556,8 @@ export default function App() {
           toast.info("Map tools are unavailable during replay");
           return;
         }
+        // A pending pick never survives another tool starting.
+        cancelPick();
         switch (kind) {
           case "dispatch":
             enterDispatch();
@@ -518,7 +576,125 @@ export default function App() {
         }
       });
     },
-    [guardRequest, replayActive, enterDispatch, enterDrawGeofence, startJobDraft, startZoneDraw]
+    [
+      guardRequest,
+      replayActive,
+      enterDispatch,
+      enterDrawGeofence,
+      startJobDraft,
+      startZoneDraw,
+      cancelPick,
+    ]
+  );
+  // A one-click pick goes through the same guard, and leaves whatever tool
+  // had the map: `exitToBrowse` cancels every derived mode (the old pick
+  // included), then the new pick starts.
+  const { exitToBrowse } = interaction;
+  const { start: beginPick } = mapPick;
+  const startPick = useCallback(
+    (purpose: MapPickPurpose) => {
+      guardRequest(() => {
+        if (replayActive) {
+          toast.info("Map tools are unavailable during replay");
+          return;
+        }
+        exitToBrowse();
+        beginPick(purpose);
+      });
+    },
+    [guardRequest, replayActive, exitToBrowse, beginPick]
+  );
+
+  // ─── Vehicle card: conditions, park, relocate ───────────────────
+  const { create: createCondition, remove: removeCondition } = conditions;
+  const selectedVehicleConditions = useMemo(() => {
+    if (!selectedVehicle) return [];
+    return conditionsForVehicle(
+      conditions.conditions,
+      selectedVehicle.id,
+      Math.max(conditions.clock, Date.now())
+    );
+  }, [selectedVehicle, conditions.conditions, conditions.clock]);
+
+  const selectedId = selectedVehicle?.id;
+  const selectedName = selectedVehicle?.name;
+  const parkSelected = useCallback(
+    async (durationMs?: number) => {
+      if (!selectedId) return;
+      const name = selectedName ?? selectedId;
+      const created = await createCondition({
+        label: `Parked: ${name}`,
+        target: { vehicleIds: [selectedId] },
+        park: {},
+        ...(durationMs ? { durationMs } : {}),
+      });
+      if (created) toast.success(`${name} parked`);
+    },
+    [selectedId, selectedName, createCondition]
+  );
+  const resumeSelected = useCallback(async () => {
+    if (!selectedId) return;
+    const own = selectedVehicleConditions.filter(
+      (c) => c.park && isSoleVehicleCondition(c, selectedId)
+    );
+    const results = await Promise.all(own.map((c) => removeCondition(c.id)));
+    if (results.length > 0 && results.every(Boolean)) {
+      toast.success(`${selectedName ?? selectedId} resumed`);
+    }
+  }, [selectedId, selectedName, selectedVehicleConditions, removeCondition]);
+
+  const inspectorTarget = useMemo(
+    () => ({
+      vehicle: selectedVehicle,
+      poi: selectedPoi ?? undefined,
+      fleet: selectedVehicle ? vehicleFleetMap.get(selectedVehicle.id) : undefined,
+      job: selectedVehicle ? jobs.jobByVehicleId.get(selectedVehicle.id) : undefined,
+      conditions: selectedVehicle
+        ? {
+            vehicleId: selectedVehicle.id,
+            conditions: selectedVehicleConditions,
+            parked: selectedVehicleConditions.some(
+              (c) =>
+                c.park && conditionPhase(c, Math.max(conditions.clock, Date.now())) === "active"
+            ),
+            onJob: jobs.jobByVehicleId.has(selectedVehicle.id),
+            relocating:
+              mapPick.purpose?.kind === "relocate" &&
+              mapPick.purpose.vehicleId === selectedVehicle.id,
+            relocateError:
+              mapPick.relocateError?.vehicleId === selectedVehicle.id
+                ? mapPick.relocateError.message
+                : null,
+            onPark: (durationMs?: number) => void parkSelected(durationMs),
+            onResume: () => void resumeSelected(),
+            onRemove: (id: string) => void removeCondition(id),
+            onRelocate: () =>
+              startPick({
+                kind: "relocate",
+                vehicleId: selectedVehicle.id,
+                vehicleName: selectedVehicle.name,
+              }),
+            onCancelRelocate: cancelPick,
+            onDismissError: mapPick.dismissError,
+          }
+        : undefined,
+    }),
+    [
+      selectedVehicle,
+      selectedPoi,
+      vehicleFleetMap,
+      jobs.jobByVehicleId,
+      selectedVehicleConditions,
+      conditions.clock,
+      mapPick.purpose,
+      mapPick.relocateError,
+      mapPick.dismissError,
+      parkSelected,
+      resumeSelected,
+      removeCondition,
+      startPick,
+      cancelPick,
+    ]
   );
   const modeEntry = useMemo(() => ({ start: startMode }), [startMode]);
   const enterDispatchGuarded = useCallback(() => startMode("dispatch"), [startMode]);
@@ -629,9 +805,51 @@ export default function App() {
         breachedJobs: jobs.counts.breached,
         openIncidents: incidents.incidents.length,
         faults,
+        activeConditions: activeConditionCount,
         isRecording: recording.isRecording,
       }),
-    [dispatch, jobs.counts.breached, incidents.incidents.length, faults, recording.isRecording]
+    [
+      dispatch,
+      jobs.counts.breached,
+      incidents.incidents.length,
+      faults,
+      activeConditionCount,
+      recording.isRecording,
+    ]
+  );
+
+  // Start points show while their tab is open, while one is being placed, or
+  // when the rail's Start Points key is on. Clicking one on the map selects it
+  // for editing, but only in browse (a click in any other mode is the mode's).
+  const startPointsTabOpen =
+    dockNavigation.expanded === "session" && dockNavigation.tab === "start-points";
+  const placingStartPoint = pickKind !== undefined && pickKind !== "relocate";
+  const { open: openSection } = dockNavigation;
+  const selectStartPointFromMap = useCallback(
+    (key: string) => {
+      selectStartPoint(key);
+      openSection("session", "start-points");
+    },
+    [selectStartPoint, openSection]
+  );
+  const mapStartPoints = useMemo(
+    () =>
+      modifiers.showStartPoints || startPointsTabOpen || placingStartPoint
+        ? {
+            points: startPoints.draft,
+            selectedKey: startPoints.selectedKey,
+            onSelect: interaction.mode.kind === "browse" ? selectStartPointFromMap : undefined,
+          }
+        : undefined,
+    [
+      modifiers.showStartPoints,
+      startPointsTabOpen,
+      placingStartPoint,
+      startPoints.draft,
+      startPoints.selectedKey,
+      interaction.mode.kind,
+      selectStartPointFromMap,
+    ]
   );
 
   // Selecting a Fleet tab is also a mode decision: Dispatch enters dispatch
@@ -725,6 +943,9 @@ export default function App() {
                 drawUndoId={geofences.drawUndoId}
                 onBboxChange={onBboxChange}
                 panLocked={heatzoneEditor.mode !== "idle"}
+                pointPickActive={mapPick.active}
+                conditionMarks={conditionMarks}
+                startPoints={mapStartPoints}
               />
               <ShellGrid
                 /* The search bar and the mode banner share the top-centre
@@ -931,6 +1152,17 @@ export default function App() {
                 faults,
                 vehicles,
                 selectedVehicleId: filters.selected,
+              }}
+              conditions={{
+                conditions,
+                vehicles,
+                fleets,
+                selectedVehicleId: filters.selected,
+              }}
+              startPoints={{
+                startPoints,
+                pick: { purpose: mapPick.purpose, start: startPick, cancel: cancelPick },
+                vehicles,
               }}
               geofences={{
                 fences: geofences.fences,

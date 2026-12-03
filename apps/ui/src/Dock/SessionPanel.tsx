@@ -3,12 +3,15 @@ import RecordReplay from "@/Controls/RecordReplay";
 import ScenariosPanel from "@/Controls/ScenariosPanel";
 import { SuppressPanelHeader } from "@/Controls/PanelPrimitives";
 import MapsPanel from "@/Maps/MapsPanel";
+import StartPointsPanel from "@/Controls/StartPointsPanel";
 import { PanelScroll } from "./DockPanelKit";
 import type { SessionTabId } from "./dockSections";
 
 export interface SessionPanelProps {
   tab: SessionTabId;
   recordings: ComponentProps<typeof RecordReplay>;
+  /** Optional so a caller wiring only the older tabs can leave it out. */
+  startPoints?: ComponentProps<typeof StartPointsPanel>;
 }
 
 /**
@@ -16,15 +19,17 @@ export interface SessionPanelProps {
  * both *change what the simulation is doing*, so filing them under Settings
  * (next to layer visibility and physics sliders) mislabelled them as
  * preferences. The Session dock's buttons switch between them. Maps belong
- * here for the same reason: switching the road network restarts the run.
+ * here for the same reason: switching the road network restarts the run, and
+ * so do start points: they decide where the next run's vehicles enter.
  */
-export default function SessionPanel({ tab, recordings }: SessionPanelProps) {
+export default function SessionPanel({ tab, recordings, startPoints }: SessionPanelProps) {
   return (
     <PanelScroll>
       <SuppressPanelHeader>
         {tab === "recordings" && <RecordReplay {...recordings} />}
         {tab === "scenarios" && <ScenariosPanel />}
         {tab === "maps" && <MapsPanel />}
+        {tab === "start-points" && startPoints && <StartPointsPanel {...startPoints} />}
       </SuppressPanelHeader>
     </PanelScroll>
   );

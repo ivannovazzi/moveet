@@ -68,12 +68,14 @@ export interface ConsoleSectionsProps {
   // Monitor
   incidents: ComponentProps<typeof Incidents>;
   faults: ComponentProps<typeof MonitorPanel>["faults"];
+  conditions?: ComponentProps<typeof MonitorPanel>["conditions"];
   geofences: ComponentProps<typeof GeofencePanel>;
   analytics: ComponentProps<typeof AnalyticsPanel>;
   events: ComponentProps<typeof MonitorPanel>["events"];
 
   // Session / Settings
   recordings: ComponentProps<typeof RecordReplay>;
+  startPoints?: ComponentProps<typeof SessionPanel>["startPoints"];
   advanced: ComponentProps<typeof AdvancedTuningTab>;
   adapter: ReturnType<typeof useAdapterConfig>;
   replayStatus: ReplayStatus;
@@ -88,6 +90,7 @@ export interface ConsoleSectionsProps {
     poi?: POI;
     fleet?: FleetType;
     job?: JobDTO;
+    conditions?: ComponentProps<typeof Inspector>["conditions"];
   };
 }
 
@@ -114,10 +117,12 @@ export default function ConsoleSections({
   jobs,
   incidents,
   faults,
+  conditions,
   geofences,
   analytics,
   events,
   recordings,
+  startPoints,
   advanced,
   adapter,
   inspector,
@@ -159,11 +164,18 @@ export default function ConsoleSections({
             analytics={analytics}
             geofences={geofences}
             faults={faults}
+            conditions={conditions}
             events={events}
           />
         );
       case "session":
-        return <SessionPanel tab={tab as SessionTabId} recordings={recordings} />;
+        return (
+          <SessionPanel
+            tab={tab as SessionTabId}
+            recordings={recordings}
+            startPoints={startPoints}
+          />
+        );
       case "settings":
         return <SettingsPanel tab={tab as SettingsTabId} advanced={advanced} feeds={{ adapter }} />;
       case "inspect":
@@ -191,10 +203,12 @@ export default function ConsoleSections({
     jobs,
     incidents,
     faults,
+    conditions,
     geofences,
     analytics,
     events,
     recordings,
+    startPoints,
     advanced,
     adapter,
     inspector,

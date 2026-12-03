@@ -17,6 +17,7 @@ import { TelemetrySegment } from "./client/telemetry";
 import { GeofenceSegment } from "./client/geofences";
 import { ScenarioSegment } from "./client/scenarios";
 import { FaultSegment } from "./client/faults";
+import { ConditionSegment } from "./client/conditions";
 
 class SimulationService {
   // ─── Connection / core real-time channels ──────────────────────
@@ -113,6 +114,17 @@ class SimulationService {
   onFaultsConfig: FaultSegment["onFaultsConfig"];
   offFaultsConfig: FaultSegment["offFaultsConfig"];
 
+  // ─── Conditions, start points, relocation ──────────────────────
+  getConditions: ConditionSegment["getConditions"];
+  createCondition: ConditionSegment["createCondition"];
+  removeCondition: ConditionSegment["removeCondition"];
+  clearConditions: ConditionSegment["clearConditions"];
+  getStartPoints: ConditionSegment["getStartPoints"];
+  setStartPoints: ConditionSegment["setStartPoints"];
+  relocateVehicle: ConditionSegment["relocateVehicle"];
+  onConditions: ConditionSegment["onConditions"];
+  offConditions: ConditionSegment["offConditions"];
+
   // ─── Incidents ──────────────────────────────────────────────────
   getIncidents: IncidentSegment["getIncidents"];
   createRandomIncident: IncidentSegment["createRandomIncident"];
@@ -197,6 +209,7 @@ class SimulationService {
     const geofences = new GeofenceSegment(deps);
     const scenarios = new ScenarioSegment(deps);
     const faults = new FaultSegment(deps);
+    const conditions = new ConditionSegment(deps);
 
     // Re-expose each segment's bound methods. They are already bound in their
     // segment constructors, so assigning the references keeps them safe to
@@ -289,6 +302,16 @@ class SimulationService {
     this.clearVehicleFaultProfile = faults.clearVehicleFaultProfile;
     this.onFaultsConfig = faults.onFaultsConfig;
     this.offFaultsConfig = faults.offFaultsConfig;
+
+    this.getConditions = conditions.getConditions;
+    this.createCondition = conditions.createCondition;
+    this.removeCondition = conditions.removeCondition;
+    this.clearConditions = conditions.clearConditions;
+    this.getStartPoints = conditions.getStartPoints;
+    this.setStartPoints = conditions.setStartPoints;
+    this.relocateVehicle = conditions.relocateVehicle;
+    this.onConditions = conditions.onConditions;
+    this.offConditions = conditions.offConditions;
 
     this.getIncidents = incidents.getIncidents;
     this.createRandomIncident = incidents.createRandomIncident;

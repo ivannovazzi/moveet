@@ -91,6 +91,30 @@ export const FAULT_PRESETS: FaultPreset[] = [
     },
   },
   {
+    id: "frozen-gps",
+    label: "Frozen GPS",
+    hint: "The fix stops moving entirely, ten minutes at a time",
+    profile: {
+      frozenGps: { probability: 1, minDurationMs: 600_000, maxDurationMs: 600_000 },
+    },
+  },
+  {
+    id: "low-battery",
+    label: "Low battery",
+    hint: "Starts at 15% and drains slowly; goes silent at 3%",
+    profile: {
+      battery: { initialPercent: 15, drainPercentPerHour: 20, dieAtPercent: 3 },
+    },
+  },
+  {
+    id: "offline",
+    label: "Offline",
+    hint: "No uplink at all; the backlog arrives back-dated once it ends",
+    profile: {
+      signal: { lossProbability: 1, storeAndForward: true },
+    },
+  },
+  {
     id: "worst-case",
     label: "Worst case",
     hint: "Everything at once — the integration test nobody wants to fail",

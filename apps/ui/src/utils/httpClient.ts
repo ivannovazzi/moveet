@@ -34,7 +34,12 @@ export class HttpClient {
   async get<T>(path: string): Promise<ApiResponse<T>> {
     try {
       const res = await fetch(`${this.baseUrl}${path}`);
-      if (!res.ok) return { data: undefined, error: await readErrorMessage(res, `GET ${path}`) };
+      if (!res.ok)
+        return {
+          data: undefined,
+          error: await readErrorMessage(res, `GET ${path}`),
+          status: res.status,
+        };
       const data = await res.json();
       return { data };
     } catch (error: unknown) {
@@ -47,7 +52,11 @@ export class HttpClient {
     try {
       const res = await fetch(`${this.baseUrl}${path}`, { method: "DELETE" });
       if (!res.ok) {
-        return { data: undefined, error: await readErrorMessage(res, `DELETE ${path}`) };
+        return {
+          data: undefined,
+          error: await readErrorMessage(res, `DELETE ${path}`),
+          status: res.status,
+        };
       }
       // DELETE endpoints commonly reply 204 with no body; only parse JSON when
       // there is actually a body, so an empty response resolves cleanly instead
@@ -68,7 +77,12 @@ export class HttpClient {
         headers: { "Content-Type": "application/json" },
         body: body ? JSON.stringify(body) : undefined,
       });
-      if (!res.ok) return { data: undefined, error: await readErrorMessage(res, `POST ${path}`) };
+      if (!res.ok)
+        return {
+          data: undefined,
+          error: await readErrorMessage(res, `POST ${path}`),
+          status: res.status,
+        };
       const data = await res.json();
       return { data };
     } catch (error: unknown) {
@@ -84,7 +98,12 @@ export class HttpClient {
         headers: { "Content-Type": "application/json" },
         body: body ? JSON.stringify(body) : undefined,
       });
-      if (!res.ok) return { data: undefined, error: await readErrorMessage(res, `PUT ${path}`) };
+      if (!res.ok)
+        return {
+          data: undefined,
+          error: await readErrorMessage(res, `PUT ${path}`),
+          status: res.status,
+        };
       const data = await res.json();
       return { data };
     } catch (error: unknown) {
@@ -101,7 +120,11 @@ export class HttpClient {
         body: body ? JSON.stringify(body) : undefined,
       });
       if (!res.ok) {
-        return { data: undefined, error: await readErrorMessage(res, `PATCH ${path}`) };
+        return {
+          data: undefined,
+          error: await readErrorMessage(res, `PATCH ${path}`),
+          status: res.status,
+        };
       }
       const data = await res.json();
       return { data };

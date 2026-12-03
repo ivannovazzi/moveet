@@ -71,6 +71,30 @@ describe("MonitorPanel", () => {
     expect(screen.getByRole("switch", { name: /enable device fault injection/i })).toBeVisible();
   });
 
+  it("renders the conditions leaf for the Conditions view", () => {
+    render(
+      <MonitorPanel
+        {...props(faultsApi())}
+        tab="conditions"
+        conditions={{
+          conditions: {
+            conditions: [],
+            loading: false,
+            error: null,
+            clock: 0,
+            create: vi.fn(),
+            remove: vi.fn(),
+            clear: vi.fn(),
+          },
+          vehicles: [],
+          fleets: [],
+        }}
+      />
+    );
+
+    expect(screen.getByRole("form", { name: "New condition" })).toBeVisible();
+  });
+
   it("renders incidents for the Incidents view", () => {
     render(<MonitorPanel {...props(faultsApi())} tab="incidents" />);
 

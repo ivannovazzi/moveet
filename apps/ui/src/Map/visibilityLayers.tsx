@@ -3,6 +3,7 @@ import type { Modifiers } from "@/types";
 import {
   BuildingIcon,
   CarIcon,
+  FlagIcon,
   Flame,
   GaugeIcon,
   GeofenceIcon,
@@ -40,6 +41,7 @@ export const VISIBILITY_LAYERS: VisibilityLayer[] = [
   { key: "showVehicles", label: "Vehicles", icon: <CarIcon /> },
   { key: "showDensity", label: "Density", icon: <LayersIcon /> },
   { key: "showJobs", label: "Jobs", icon: <JobIcon /> },
+  { key: "showStartPoints", label: "Start Points", icon: <FlagIcon /> },
   { key: "showBreadcrumbs", label: "Trails", icon: <TrailIcon /> },
   { key: "showHeatmap", label: "Heatmap", icon: <Flame /> },
   { key: "showHeatzones", label: "Zones", icon: <GeofenceIcon /> },

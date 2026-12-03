@@ -75,6 +75,30 @@ describe("ConditionManager", () => {
       expect(pick(8)).not.toEqual(first);
     });
 
+    it("spreads a fraction evenly over sequential vehicle ids", () => {
+      // FNV alone clusters keys that differ only in their last characters, so
+      // a 50% share of ids 0..10 could pick none of them.
+      const ids = Array.from({ length: 1000 }, (_, i) => String(i));
+      for (const seed of [0, 7, 42]) {
+        for (const fraction of [0.1, 0.5, 0.9]) {
+          for (const id of ["share", undefined]) {
+            const pick = () => {
+              const { conditions, at } = manager(seed);
+              conditions.add({
+                ...(id ? { id } : {}),
+                target: { all: true, fraction },
+                faults: DRIFT,
+              });
+              return ids.filter((v) => conditions.faultLayers(v, at()).length > 0);
+            };
+            const picked = pick();
+            expect(Math.abs(picked.length / ids.length - fraction)).toBeLessThan(0.04);
+            expect(pick()).toEqual(picked);
+          }
+        }
+      }
+    });
+
     it("targets the same share for an unnamed condition however many came before it", () => {
       const ids = Array.from({ length: 200 }, (_, i) => `v${i}`);
       const spec = { target: { all: true, fraction: 0.5 }, faults: DRIFT };
@@ -206,6 +230,82 @@ describe("ConditionManager", () => {
       now = T0 + 60_000;
       conditions.faultLayers("a", now);
       expect(conditions.get("boot")).toMatchObject({ state: "scheduled", startsAt: T0 + 61_000 });
+    });
+  });
+
+  describe("membership", () => {
+    /** A manager over a mutable roster, for the published `vehicleIds`. */
+    function rostered(roster: string[], facts = FACTS) {
+      const now = T0;
+      const conditions = new ConditionManager({
+        now: () => now,
+        seed: () => 7,
+        vehicleFacts: (id) => facts[id],
+        vehicleIds: () => roster,
+        conditions: [{ id: "boot", target: { vehicleTypes: ["truck"] }, faults: DRIFT }],
+      });
+      const seen: ConditionDTO[][] = [];
+      conditions.on("conditions", (list: ConditionDTO[]) => seen.push(list));
+      return { conditions, seen, at: () => now };
+    }
+    const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+
+    it("publishes the vehicles a condition holds, the same set the faults go to", () => {
+      const ids = Array.from({ length: 300 }, (_, i) => String(i));
+      const facts = Object.fromEntries(ids.map((id) => [id, { type: "car" as VehicleType }]));
+      const { conditions, at } = rostered(ids, facts);
+      const half = conditions.add({
+        id: "half",
+        target: { all: true, fraction: 0.5 },
+        faults: WEAK,
+      });
+
+      const faulted = ids.filter((id) => conditions.faultLayers(id, at()).includes(WEAK));
+      expect(half.vehicleIds).toEqual(faulted);
+      expect(conditions.get("half")?.vehicleIds).toEqual(faulted);
+      expect(conditions.list().find((c) => c.id === "half")?.vehicleIds).toEqual(faulted);
+    });
+
+    it("leaves a pending condition without members and announces them once it starts", async () => {
+      const { conditions, seen, at } = rostered(["a", "b", "c", "d"]);
+      expect(conditions.get("boot")?.vehicleIds).toBeUndefined();
+
+      conditions.faultLayers("a", at());
+      conditions.faultLayers("b", at());
+      await flush();
+      expect(seen).toHaveLength(1);
+      expect(seen[0][0]).toMatchObject({ id: "boot", state: "active", vehicleIds: ["b", "c"] });
+    });
+
+    it("re-announces when the roster changes who a condition holds, and only then", async () => {
+      const roster = ["a", "b"];
+      const facts: Record<string, { type: VehicleType; fleetId?: string }> = { ...FACTS };
+      const { conditions, seen, at } = rostered(roster, facts);
+      conditions.faultLayers("a", at());
+      await flush();
+      expect(seen.at(-1)?.[0].vehicleIds).toEqual(["b"]);
+
+      // A car joins: nobody new is held, so nothing is sent.
+      roster.push("x");
+      facts.x = { type: "car" };
+      conditions.vehiclesChanged();
+      await flush();
+      expect(seen).toHaveLength(1);
+
+      // Two trucks join in one burst: one announcement.
+      roster.push("c", "y");
+      facts.y = { type: "truck" };
+      conditions.vehiclesChanged();
+      conditions.vehiclesChanged();
+      await flush();
+      expect(seen).toHaveLength(2);
+      expect(seen[1][0].vehicleIds).toEqual(["b", "c", "y"]);
+
+      // The roster empties (a reset): the members go with it.
+      roster.length = 0;
+      conditions.vehiclesChanged();
+      await flush();
+      expect(seen[2][0].vehicleIds).toEqual([]);
     });
   });
 

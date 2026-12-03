@@ -44,6 +44,8 @@ import {
   Maximize as MaximizeBase,
   Rotate3d as Rotate3dBase,
   Building2 as Building2Base,
+  Flag as FlagBase,
+  Timer as TimerBase,
   type LucideIcon,
   type LucideProps,
 } from "lucide-react";
@@ -108,3 +110,5 @@ export const FitIcon = aliasIcon(MaximizeBase);
 export const TiltIcon = aliasIcon(Rotate3dBase);
 export const BuildingIcon = aliasIcon(Building2Base);
 export const InspectIcon = aliasIcon(CrosshairBase);
+export const FlagIcon = aliasIcon(FlagBase);
+export const TimerIcon = aliasIcon(TimerBase);
