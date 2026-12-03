@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.2](https://github.com/ivannovazzi/moveet/compare/v0.2.1...v0.2.2) (2026-12-03)
+
+
+### Features
+
+* **adapter:** filter roster items on the rest source ([#344](https://github.com/ivannovazzi/moveet/issues/344)) ([9d4bc74](https://github.com/ivannovazzi/moveet/commit/9d4bc7456d0087d9b8ba24c7a71ef7b15eeddef4))
+* **simulator:** composable conditions, start points and parking ([#360](https://github.com/ivannovazzi/moveet/issues/360)) ([841fbe5](https://github.com/ivannovazzi/moveet/commit/841fbe53164b2231af2fab94bc892fe33628eeeb))
+* **ui:** conditions, start points and relocation controls ([#361](https://github.com/ivannovazzi/moveet/issues/361)) ([fb3f553](https://github.com/ivannovazzi/moveet/commit/fb3f553de097e9176e96ccd2ad5f580a9d3e6d3a))
+
 ## [0.2.1](https://github.com/ivannovazzi/moveet/compare/v0.2.0...v0.2.1) (2026-10-12)
 
 
