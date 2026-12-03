@@ -1895,7 +1895,8 @@ paths:
         cadence, any fault profile group) and/or parking. Any number can be
         active at once; a vehicle under several gets all of them, layered over
         its base fault profile group by group in creation order. Expired
-        conditions are dropped from the list.
+        conditions are dropped from the list. Reading the list does not start
+        a boot condition's clock: it stays `pending` until first evaluated.
       tags: [Conditions]
       responses:
         "200":
@@ -1912,7 +1913,8 @@ paths:
       description: >
         Conditions arm the fault layer on their own (FAULTS_ENABLED is not
         needed) and share the fault seed, so a seeded run is reproducible.
-        `delayMs` and `durationMs` count from this request.
+        `delayMs` and `durationMs` count from this request. At most 1000
+        conditions are held at once, from any source.
       tags: [Conditions]
       requestBody:
         required: true
@@ -1934,7 +1936,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: A condition with this id already exists
+          description: A condition with this id already exists, or 1000 conditions are already held
           content:
             application/json:
               schema:
@@ -2047,7 +2049,12 @@ paths:
       description: >
         Snaps the position to the nearest road node, takes the road leaving it
         closest to `heading` (when given), drops the vehicle's current route and
-        sends it to `destination` or a random one.
+        sends it to `destination` or a random one. With both `heading` and
+        `destination`, the route to the destination replaces the heading's
+        road, so the destination wins. Latched position faults (a frozen fix, a
+        teleport offset, a withheld sample) are dropped; battery, clock and
+        uplink state carry on. A route search still running for the old
+        position is discarded when it lands.
       tags: [Conditions]
       parameters:
         - name: id
@@ -5280,7 +5287,10 @@ components:
         Which vehicles a condition applies to. The selectors are a union; at
         least one of all, vehicleIds, fleetIds, vehicleTypes is required.
         `fraction` then keeps a deterministic share of the matched set, hashed
-        from the fault seed, the condition id and the vehicle id.
+        from the fault seed, the condition's key and the vehicle id. The key is
+        the caller's `id` when given, else the spec's content, so a re-run
+        targets the same vehicles. The seed is read when the condition's clock
+        starts; a later seed change does not move a running condition.
       properties:
         all:
           type: boolean
@@ -5353,13 +5363,17 @@ components:
           properties:
             startsAt:
               type: integer
-              description: Epoch ms; absent until the condition's clock is anchored
+              description: Epoch ms; absent while `pending`
             endsAt:
               type: integer
               description: Epoch ms; absent = until removed
             state:
               type: string
-              enum: [scheduled, active]
+              enum: [pending, scheduled, active]
+              description: >
+                `pending`: a boot condition whose clock has not started (it starts
+                at its first evaluation, normally the first simulation tick).
+                `scheduled`: waiting out `delayMs`. `active`: in force.
 
     StartPoint:
       type: object
@@ -5390,7 +5404,10 @@ components:
           type: number
           minimum: 0
           maximum: 360
-          description: Take the road leaving the snapped node closest to this bearing
+          description: >
+            Take the road leaving the snapped node closest to this bearing.
+            With a `destination` as well, the route to it picks the first road,
+            so the destination wins.
         destination:
           $ref: "#/components/schemas/LatLngPair"
 

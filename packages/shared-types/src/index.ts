@@ -201,7 +201,8 @@ export interface DeviceFaultState extends DeviceFaultConfig {
 /**
  * Which vehicles a condition applies to. The selectors are a union: a vehicle
  * matching any of them is in. `fraction` then keeps a deterministic share of
- * that set (hashed from the fault seed, the condition id and the vehicle id).
+ * that set (hashed from the fault seed, the condition's id or, without one, its
+ * content, and the vehicle id).
  */
 export interface ConditionTarget {
   all?: boolean;
@@ -233,12 +234,17 @@ export interface ConditionSpec {
   durationMs?: number;
 }
 
-export type ConditionState = "scheduled" | "active";
+/**
+ * `pending`: a boot condition whose clock has not started yet (it starts at
+ * its first evaluation, normally the first simulation tick). `scheduled`:
+ * anchored, waiting out its `delayMs`. `active`: in force.
+ */
+export type ConditionState = "pending" | "scheduled" | "active";
 
 /** A condition as the simulator holds it. */
 export interface ConditionDTO extends ConditionSpec {
   id: string;
-  /** Epoch ms the condition starts. Absent until its clock is anchored. */
+  /** Epoch ms the condition starts. Absent while `pending` (clock not anchored yet). */
   startsAt?: number;
   /** Epoch ms the condition ends. Absent = until removed. */
   endsAt?: number;

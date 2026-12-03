@@ -85,8 +85,8 @@ export const createJobActionSchema = z.object({
 /**
  * Puts a condition in force (fault layers and/or parking) through the real
  * `ConditionManager`. Its `delayMs`/`durationMs` count from this event.
- * Conditions a scenario added are removed when the scenario is stopped or
- * reset, like its weather override.
+ * Conditions a scenario added are removed when the scenario is stopped, reset
+ * or completes.
  */
 export const addConditionActionSchema = z.object({
   type: z.literal("add_condition"),

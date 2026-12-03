@@ -303,6 +303,15 @@ Each fault is reproducible under a fixed `FAULT_SEED`: every device draws from i
 `mulberry32` stream seeded from `(seed, vehicleId)`, so a fault sequence does not depend on
 how many other vehicles exist or in what order they tick.
 
+Two behaviours changed when conditions were added:
+
+- Fault timing (frozen windows, battery drain, clock drift, held samples) follows the run's
+  clock. A headless run with `FAULT_PROFILES` now ages its devices in simulated time, not
+  wall time.
+- While the fault layer is armed, the adapter push carries one snapshot sample for every
+  vehicle that has no profile. A per-vehicle override alone no longer drops the rest of the
+  fleet from the push.
+
 **Where the faults show up**
 
 - `update` WebSocket frames and recordings carry the device's sample, not the truth. One
@@ -377,11 +386,17 @@ resumes it. Any number can be in force at once, and a vehicle under several gets
   later condition that sets `signal` replaces an earlier `signal` but leaves `battery` alone.
   Park's stationary wander sits below any explicit `gpsDrift`.
 - **Targets.** `all`, `vehicleIds`, `fleetIds` and `vehicleTypes` are a union. `fraction`
-  keeps a deterministic share of the matched vehicles, hashed from `FAULT_SEED`, the condition
-  id and the vehicle id.
+  keeps a deterministic share of the matched vehicles, hashed from `FAULT_SEED`, the
+  condition's `id` (or, without one, its content) and the vehicle id, so re-running a
+  scenario picks the same vehicles. The seed is read when the condition starts; changing it
+  later does not move a running condition onto other vehicles.
 - **Time.** `delayMs` and `durationMs` count from creation (for `CONDITIONS`, from the first
-  simulation tick). Without `durationMs` a condition lasts until removed. Headless runs use
-  simulated time.
+  simulation tick; until then the condition is listed as `pending`). Without `durationMs` a
+  condition lasts until removed. Headless runs use simulated time. Pausing a scenario does
+  not pause condition timers.
+- **Uplink recovery.** When the condition that took a device's uplink down ends, the
+  samples it buffered go out on its next report, ahead of the fresh one, and reach the
+  adapter push exactly once.
 - **Arming.** Conditions arm the fault layer on their own; `FAULTS_ENABLED` is not needed. They
   share `FAULT_SEED`, so a seeded run is reproducible. They survive a simulation reset.
 
@@ -411,8 +426,8 @@ curl -XDELETE localhost:5010/conditions/v7-parked
 
 #### `GET /conditions` · `POST /conditions` · `DELETE /conditions`
 
-List, create (201, or 409 on a duplicate `id`) and clear conditions. Ids are generated
-(`c1`, `c2`, ...) when omitted.
+List, create (201, or 409 on a duplicate `id` or once 1000 conditions are held) and clear
+conditions. Ids are generated (`c1`, `c2`, ...) when omitted, and restart after a clear.
 
 #### `GET /conditions/:id` · `DELETE /conditions/:id`
 
@@ -421,7 +436,7 @@ Read one condition, or end it now (for a park condition: resume).
 Every change, including an expiry, is broadcast on the `conditions` WebSocket channel with the
 whole list. Scenarios can drive conditions too, with the `add_condition`,
 `remove_condition` and `relocate_vehicle` actions; conditions a scenario added are removed
-when it is stopped or reset.
+when it is stopped, reset or completes.
 
 ### Start Points and Relocation
 
@@ -439,13 +454,16 @@ nearest road node:
   an `all` entry. A match also wins over a position supplied by the adapter's roster.
 - `spreadMeters` scatters the matched vehicles around the point, deterministically per vehicle
   under `FAULT_SEED`. `heading` takes the road leaving the node closest to that bearing.
-  `destination` is the first trip; after it the vehicle wanders as usual.
+  `destination` is the first trip; after it the vehicle wanders as usual. With both, the
+  route to the destination picks the first road, so the destination wins.
 - Set them at boot with `START_POINTS`, or at runtime with `PUT /start-points`
   (`{ "startPoints": [...] }`), which applies to vehicles placed from then on (the next
-  reset, a scenario spawn).
+  reset, a scenario spawn). A position outside the road network is refused: `START_POINTS`
+  aborts startup, the REST calls answer 400, a `relocate_vehicle` action fails.
 - `POST /vehicles/:id/relocate` (`{ position, heading?, destination? }`) moves a vehicle that
-  is already on the map. It drops the vehicle's route, and answers 409 while the vehicle is on
-  a job.
+  is already on the map. It drops the vehicle's route and any position fault the device had
+  latched (a frozen fix, a teleport), and answers 409 while the vehicle is on a job; the
+  `relocate_vehicle` scenario action refuses the same way.
 
 Combine a start point with a park condition to keep vehicles at a depot until released.
 

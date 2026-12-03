@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { faultProfileSchema } from "../faults/schema";
 import type { ConditionSpec, StartPoint } from "../../types";
+import { MAX_CONDITIONS } from "./ConditionManager";
 
 /**
  * Zod schemas for conditions and start points.
@@ -71,7 +72,7 @@ export const conditionSpecSchema = z
     message: "a condition needs at least one fault group or park",
   });
 
-export const conditionListSchema = z.array(conditionSpecSchema).max(1000);
+export const conditionListSchema = z.array(conditionSpecSchema).max(MAX_CONDITIONS);
 
 export const startPointSchema = z
   .object({

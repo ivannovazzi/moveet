@@ -105,6 +105,40 @@ describe("DeviceFaultManager with condition layers", () => {
     });
   });
 
+  describe("battery origin", () => {
+    const BASE = { initialPercent: 100, drainPercentPerHour: 10, dieAtPercent: 5 };
+
+    it("keeps draining the base battery from first sight across a config edit", () => {
+      const manager = new DeviceFaultManager({
+        enabled: true,
+        seed: 1,
+        default: { battery: BASE },
+      });
+      manager.report(dto(), T0);
+      manager.configure({ default: { battery: { ...BASE } } });
+      manager.configure({ vehicles: { other: { clockSkew: { offsetMs: 1 } } } });
+      const [sample] = manager.report(dto(), T0 + 3_600_000);
+      expect(sample.faults?.battery).toBe(90);
+    });
+
+    it("resumes the base drain when a low-battery layer ends", () => {
+      const map: Record<string, DeviceFaultProfile[]> = {};
+      const manager = new DeviceFaultManager({
+        enabled: true,
+        seed: 1,
+        default: { battery: BASE },
+        layers: layers(map),
+      });
+      manager.report(dto(), T0);
+
+      map.v1 = [{ battery: { initialPercent: 20, drainPercentPerHour: 0, dieAtPercent: 5 } }];
+      expect(manager.report(dto(), T0 + 3_600_000)[0].faults?.battery).toBe(20);
+
+      delete map.v1;
+      expect(manager.report(dto(), T0 + 2 * 3_600_000)[0].faults?.battery).toBe(80);
+    });
+  });
+
   describe("gps_drift", () => {
     it("wanders around the truth within a few sigma, correlated over time", () => {
       const manager = new DeviceFaultManager({
@@ -208,6 +242,19 @@ describe("DeviceFaultManager with condition layers", () => {
       const manager = new DeviceFaultManager({ seed: 1, layers: layers(map) });
       manager.report(dto({ position: [-1.3, 36.85] }), T0);
       map.v1 = [{ signal: { lossProbability: 1, storeAndForward: false } }];
+      manager.report(dto({ position: [-1.31, 36.86] }), T0 + 1000);
+
+      const seen = manager.view(dto({ position: [-1.32, 36.87] }), T0 + 1500);
+      expect(seen.position).toEqual([-1.3, 36.85]);
+      expect(seen.faults?.active).toContain("signal_loss");
+    });
+
+    it("does not leak the true position to pollers before any sample got through", () => {
+      const manager = new DeviceFaultManager({
+        seed: 1,
+        layers: layers({ v1: [{ signal: { lossProbability: 1, storeAndForward: false } }] }),
+      });
+      manager.report(dto({ position: [-1.3, 36.85] }), T0);
       manager.report(dto({ position: [-1.31, 36.86] }), T0 + 1000);
 
       const seen = manager.view(dto({ position: [-1.32, 36.87] }), T0 + 1500);

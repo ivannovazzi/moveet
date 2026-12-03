@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { ConditionManager, ConditionConflictError } from "../../modules/conditions";
+import {
+  ConditionManager,
+  ConditionConflictError,
+  ConditionLimitError,
+} from "../../modules/conditions";
 import {
   conditionSpecSchema,
   parseConditionsEnv,
@@ -69,6 +73,32 @@ describe("ConditionManager", () => {
       expect(first.length).toBeLessThan(240);
       // A different seed selects a different subset.
       expect(pick(8)).not.toEqual(first);
+    });
+
+    it("targets the same share for an unnamed condition however many came before it", () => {
+      const ids = Array.from({ length: 200 }, (_, i) => `v${i}`);
+      const spec = { target: { all: true, fraction: 0.5 }, faults: DRIFT };
+      const first = manager(7);
+      first.conditions.add(spec);
+      const second = manager(7);
+      second.conditions.add({ target: { vehicleIds: ["x"] }, faults: WEAK });
+      second.conditions.add(spec);
+
+      const pick = (m: ReturnType<typeof manager>) =>
+        ids.filter((id) => m.conditions.faultLayers(id, m.at()).includes(DRIFT));
+      expect(pick(second)).toEqual(pick(first));
+    });
+
+    it("keeps a running condition's share when the seed changes", () => {
+      const ids = Array.from({ length: 200 }, (_, i) => `v${i}`);
+      let seed = 7;
+      const conditions = new ConditionManager({ now: () => T0, seed: () => seed });
+      conditions.add({ id: "half", target: { all: true, fraction: 0.5 }, faults: DRIFT });
+      const pick = () => ids.filter((id) => conditions.faultLayers(id, T0).length > 0);
+
+      const before = pick();
+      seed = 8;
+      expect(pick()).toEqual(before);
     });
   });
 
@@ -161,9 +191,41 @@ describe("ConditionManager", () => {
       expect(conditions.faultLayers("a", now)).toEqual([DRIFT]);
       expect(conditions.get("boot")?.startsAt).toBe(T0 + 3_600_000 + 1000);
     });
+
+    it("lists a boot condition as pending, without anchoring it", () => {
+      let now = T0;
+      const conditions = new ConditionManager({
+        now: () => now,
+        conditions: [{ id: "boot", target: { all: true }, faults: DRIFT, delayMs: 1000 }],
+      });
+      const [listed] = conditions.list();
+      expect(listed.state).toBe("pending");
+      expect(listed.startsAt).toBeUndefined();
+      expect(conditions.get("boot")?.state).toBe("pending");
+
+      now = T0 + 60_000;
+      conditions.faultLayers("a", now);
+      expect(conditions.get("boot")).toMatchObject({ state: "scheduled", startsAt: T0 + 61_000 });
+    });
   });
 
   describe("lifecycle", () => {
+    it("restarts generated ids after clear()", () => {
+      const { conditions } = manager();
+      conditions.add({ target: { all: true }, faults: DRIFT });
+      conditions.add({ target: { all: true }, faults: DRIFT });
+      conditions.clear();
+      expect(conditions.add({ target: { all: true }, faults: DRIFT }).id).toBe("c1");
+    });
+
+    it("refuses more than 1000 live conditions", () => {
+      const { conditions } = manager();
+      for (let i = 0; i < 1000; i++) conditions.add({ target: { all: true }, faults: DRIFT });
+      expect(() => conditions.add({ target: { all: true }, faults: DRIFT })).toThrow(
+        ConditionLimitError
+      );
+    });
+
     it("generates sequential ids and rejects a duplicate one", () => {
       const { conditions } = manager();
       expect(conditions.add({ target: { all: true }, faults: DRIFT }).id).toBe("c1");

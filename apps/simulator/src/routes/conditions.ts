@@ -4,12 +4,14 @@ import type { RouteContext } from "./types";
 import { validateBody } from "../middleware/validate";
 import {
   ConditionConflictError,
+  ConditionLimitError,
+  OutsideNetworkError,
   conditionSpecSchema,
   latLonSchema,
+  outsideNetwork,
   startPointsBodySchema,
 } from "../modules/conditions";
-import type { RoadNetwork } from "../modules/RoadNetwork";
-import type { ConditionSpec, Position, StartPoint } from "../types";
+import type { ConditionSpec, StartPoint } from "../types";
 
 /** Body of `POST /vehicles/:id/relocate`. */
 const relocateSchema = z
@@ -19,23 +21,6 @@ const relocateSchema = z
     destination: latLonSchema.optional(),
   })
   .strict();
-
-/**
- * True when `position` lies outside the road network's bounding box plus a
- * ~10 km margin, the same tolerance `POST /direction` applies.
- */
-function outsideNetwork(network: RoadNetwork, [lat, lon]: Position): boolean {
-  const bbox = network.getBoundingBox();
-  const margin = 0.1;
-  const midLatRad = (((bbox.minLat + bbox.maxLat) / 2) * Math.PI) / 180;
-  const lonMargin = margin / Math.max(Math.cos(midLatRad), 0.01);
-  return (
-    lat < bbox.minLat - margin ||
-    lat > bbox.maxLat + margin ||
-    lon < bbox.minLon - lonMargin ||
-    lon > bbox.maxLon + lonMargin
-  );
-}
 
 /**
  * Routes for conditions (composable, time-bounded fault layers and parking),
@@ -57,7 +42,7 @@ export function createConditionRoutes(ctx: RouteContext): Router {
     try {
       res.status(201).json(conditions.add(req.body as ConditionSpec));
     } catch (error) {
-      if (error instanceof ConditionConflictError) {
+      if (error instanceof ConditionConflictError || error instanceof ConditionLimitError) {
         res.status(409).json({ error: error.message });
         return;
       }
@@ -131,7 +116,15 @@ export function createConditionRoutes(ctx: RouteContext): Router {
       });
       return;
     }
-    res.json(vehicleManager.relocate(vehicleId, body));
+    try {
+      res.json(vehicleManager.relocate(vehicleId, body));
+    } catch (error) {
+      if (error instanceof OutsideNetworkError) {
+        res.status(400).json({ error: "Validation failed", details: [error.message] });
+        return;
+      }
+      throw error;
+    }
   });
 
   return router;

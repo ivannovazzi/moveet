@@ -5,6 +5,7 @@ import { ConditionManager, StartPointManager } from "../modules/conditions";
 import type { VehicleManager } from "../modules/VehicleManager";
 import type { IncidentManager } from "../modules/IncidentManager";
 import type { SimulationController } from "../modules/SimulationController";
+import type { JobManager } from "../modules/JobManager";
 
 function scenario(events: Scenario["events"]): Scenario {
   return { name: "conditions", duration: 60, version: 1, events };
@@ -14,7 +15,8 @@ describe("scenario condition actions", () => {
   let conditions: ConditionManager;
   let startPoints: StartPointManager;
   let relocate: ReturnType<typeof vi.fn>;
-  let addVehicle: ReturnType<typeof vi.fn>;
+  let spawnVehicle: ReturnType<typeof vi.fn>;
+  let busy: Set<string>;
   let manager: ScenarioManager;
   let errors: unknown[];
 
@@ -23,23 +25,25 @@ describe("scenario condition actions", () => {
     conditions = new ConditionManager();
     startPoints = new StartPointManager();
     relocate = vi.fn((id: string) => (id === "7" ? { id } : undefined));
-    addVehicle = vi.fn();
+    spawnVehicle = vi.fn();
+    busy = new Set();
     const vehicleManager = {
       conditions,
       startPoints,
       relocate,
+      spawnVehicle,
       getVehicles: () => [],
       isRunning: () => false,
       getOptions: () => ({ updateInterval: 100 }),
-      registry: { addVehicle },
     } as unknown as VehicleManager;
     manager = new ScenarioManager(
       vehicleManager,
       {} as IncidentManager,
-      {} as SimulationController
+      {} as SimulationController,
+      { isVehicleBusy: (id: string) => busy.has(id) } as unknown as JobManager
     );
     errors = [];
-    manager.on("scenario:error", (e) => errors.push(e));
+    manager.on("scenario:event-error", (e) => errors.push(e));
   });
 
   afterEach(() => {
@@ -151,15 +155,69 @@ describe("scenario condition actions", () => {
     });
   });
 
-  it("spawns scenario vehicles at a matching start point", () => {
-    startPoints.set([{ vehicleTypes: ["bus"], position: [-1.29, 36.82], heading: 180 }]);
+  it("refuses to relocate a vehicle that is on a job", () => {
+    busy.add("7");
+    manager.loadScenario(
+      scenario([
+        { at: 0, action: { type: "relocate_vehicle", vehicleId: "7", position: [-1.3, 36.8] } },
+      ])
+    );
+    manager.start();
+    vi.advanceTimersByTime(0);
+    expect(relocate).not.toHaveBeenCalled();
+    expect(errors).toEqual([expect.objectContaining({ action: "relocate_vehicle" })]);
+  });
+
+  it("spawns scenario vehicles through the vehicle manager, so start points apply", () => {
     manager.loadScenario(
       scenario([{ at: 0, action: { type: "spawn_vehicles", count: 1, vehicleTypes: { bus: 1 } } }])
     );
     manager.start();
     vi.advanceTimersByTime(0);
 
-    const [id, , position, type, , , heading] = addVehicle.mock.calls[0];
-    expect([id, position, type, heading]).toEqual(["scenario-0", [-1.29, 36.82], "bus", 180]);
+    const [id, name, type] = spawnVehicle.mock.calls[0];
+    expect([id, name, type]).toEqual(["scenario-0", "SV0", "bus"]);
+  });
+
+  it("removes the conditions it added when the scenario completes", () => {
+    conditions.add({ id: "operator", target: { all: true }, park: {} });
+    manager.loadScenario(
+      scenario([
+        {
+          at: 0,
+          action: {
+            type: "add_condition",
+            condition: { id: "scripted", target: { all: true }, park: {} },
+          },
+        },
+      ])
+    );
+    manager.start();
+    vi.advanceTimersByTime(60_000);
+
+    expect(manager.getStatus().state).toBe("idle");
+    expect(conditions.list().map((c) => c.id)).toEqual(["operator"]);
+  });
+
+  it("forgets a condition that expired, so a later one reusing its id survives a stop", () => {
+    manager.loadScenario(
+      scenario([
+        {
+          at: 0,
+          action: {
+            type: "add_condition",
+            condition: { id: "x", target: { all: true }, park: {}, durationMs: 1000 },
+          },
+        },
+      ])
+    );
+    manager.start();
+    vi.advanceTimersByTime(0);
+    vi.advanceTimersByTime(1000);
+    expect(conditions.list()).toEqual([]);
+
+    conditions.add({ id: "x", target: { all: true }, park: {} });
+    manager.stop();
+    expect(conditions.list().map((c) => c.id)).toEqual(["x"]);
   });
 });

@@ -94,6 +94,15 @@ describe("condition routes", () => {
       expect(invalid.body.error).toBe("Validation failed");
     });
 
+    it("answers 409 once 1000 conditions are live", async () => {
+      for (let i = 0; i < 1000; i++) conditions.add({ target: { all: true }, park: {} });
+      const res = await request(app)
+        .post("/conditions")
+        .send({ target: { all: true }, park: {} });
+      expect(res.status).toBe(409);
+      expect(res.body.error).toMatch(/1000/);
+    });
+
     it("clears every condition", async () => {
       await request(app)
         .post("/conditions")

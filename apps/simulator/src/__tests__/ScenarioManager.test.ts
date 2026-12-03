@@ -35,12 +35,7 @@ function createMocks() {
         connections: [{ id: "edge-1" }, { id: "edge-2" }],
       }),
     }),
-    registry: {
-      addVehicle: vi.fn(),
-    },
-    startPoints: {
-      resolve: vi.fn().mockReturnValue(undefined),
-    },
+    spawnVehicle: vi.fn(),
   } as unknown as VehicleManager;
 
   const incidentManager = {
@@ -436,7 +431,7 @@ describe("ScenarioManager", () => {
   // ─── Action handlers ──────────────────────────────────────────────
 
   describe("action handlers", () => {
-    it("should call vehicleManager.registry.addVehicle for spawn_vehicles", () => {
+    it("should call vehicleManager.spawnVehicle for spawn_vehicles", () => {
       manager.loadScenario(
         makeScenario({
           duration: 10,
@@ -446,7 +441,7 @@ describe("ScenarioManager", () => {
       manager.start();
       vi.advanceTimersByTime(0);
 
-      expect(mocks.vehicleManager.registry.addVehicle).toHaveBeenCalledTimes(3);
+      expect(mocks.vehicleManager.spawnVehicle).toHaveBeenCalledTimes(3);
     });
 
     it("should spawn vehicles with specific types", () => {
@@ -466,13 +461,12 @@ describe("ScenarioManager", () => {
       vi.advanceTimersByTime(0);
 
       // 2 trucks + 1 bus = 3 calls
-      expect(mocks.vehicleManager.registry.addVehicle).toHaveBeenCalledTimes(3);
+      expect(mocks.vehicleManager.spawnVehicle).toHaveBeenCalledTimes(3);
       // Check type arguments
-      const calls = (mocks.vehicleManager.registry.addVehicle as ReturnType<typeof vi.fn>).mock
-        .calls;
-      expect(calls[0][3]).toBe("truck"); // first call: type = truck
-      expect(calls[1][3]).toBe("truck"); // second call: type = truck
-      expect(calls[2][3]).toBe("bus"); // third call: type = bus
+      const calls = (mocks.vehicleManager.spawnVehicle as ReturnType<typeof vi.fn>).mock.calls;
+      expect(calls[0][2]).toBe("truck"); // first call: type = truck
+      expect(calls[1][2]).toBe("truck"); // second call: type = truck
+      expect(calls[2][2]).toBe("bus"); // third call: type = bus
     });
 
     it("should call incidentManager.createIncident for create_incident with edgeIds", () => {

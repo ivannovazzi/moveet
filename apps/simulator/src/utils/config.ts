@@ -264,7 +264,8 @@ const envObjectSchema = z.object({
   /**
    * Start points as a JSON array: where vehicles enter the map, per vehicle id,
    * per vehicle type or for all. Same schema as `PUT /start-points`. Empty =
-   * the usual random spawn. Malformed values abort startup.
+   * the usual random spawn. Malformed values, and positions outside the road
+   * network, abort startup.
    */
   START_POINTS: z.string().default(""),
 

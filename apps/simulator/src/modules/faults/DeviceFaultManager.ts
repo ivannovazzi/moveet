@@ -94,9 +94,10 @@ interface DeviceState {
   batteryPercent: number;
   dead: boolean;
   /**
-   * The battery group the drain is measured against, and when it started. A
-   * battery armed later (a low-battery condition) drains from its own start,
-   * not from when the device was first seen.
+   * A condition's battery group the drain is measured against, and when it
+   * started. A battery armed by a condition drains from its own start; the
+   * base profile's battery always drains from `bornAt`. Null while the base
+   * battery (or none) governs.
    */
   batteryRef: DeviceFaultProfile["battery"] | null;
   batteryOrigin: number;
@@ -110,6 +111,12 @@ interface DeviceState {
   lost: boolean;
   /** Last sample that actually got through, for polling readers while lost. */
   lastDelivered: VehicleDTO | null;
+  /**
+   * The fix the device held when its current outage began. Polling readers
+   * see it while nothing has got through yet, so a device that has never
+   * delivered a sample does not leak its true position.
+   */
+  outageFix: VehicleDTO | null;
   /** Earliest time the device reports again under a `reporting` cadence. */
   nextReportAt: number;
 }
@@ -193,6 +200,13 @@ export class DeviceFaultManager extends EventEmitter {
   /** Samples dropped from the egress queue on overflow, for status reporting. */
   private droppedFromQueue = 0;
   private layers: FaultLayerSource | undefined;
+  /**
+   * Devices whose uplink is down: the last report was lost, or samples are
+   * buffered for store-and-forward. While any exist the layer stays armed, so
+   * the next report of each delivers what it owes even after the condition
+   * that took the uplink down has ended.
+   */
+  private uplinkDown = new Set<string>();
 
   constructor(options: DeviceFaultManagerOptions = {}) {
     super();
@@ -213,15 +227,27 @@ export class DeviceFaultManager extends EventEmitter {
   // ─── Queries ──────────────────────────────────────────────────────
 
   /**
-   * True when fault injection is enabled AND at least one profile exists.
+   * True when fault injection is enabled AND at least one profile exists, or a
+   * condition layer exists, or a device still owes samples from an outage.
    * Callers use this to skip the fault path entirely, keeping the unfaulted
    * hot path exactly what it was before this module existed.
    */
   isActive(): boolean {
     return (
       (this.enabled && (this.defaultProfile !== undefined || this.profiles.size > 0)) ||
-      (this.layers?.hasAny() ?? false)
+      (this.layers?.hasAny() ?? false) ||
+      this.uplinkDown.size > 0
     );
+  }
+
+  /** True while faulted samples wait for the next adapter push. */
+  hasQueued(): boolean {
+    return this.queue.length > 0;
+  }
+
+  /** Whether a device has reported at least once (has live fault state). */
+  hasDevice(vehicleId: string): boolean {
+    return this.devices.has(vehicleId);
   }
 
   /** Whether a vehicle has any effective profile (base or condition layer) at `now`. */
@@ -272,9 +298,13 @@ export class DeviceFaultManager extends EventEmitter {
    * (while enabled), with the active condition layers on top.
    */
   private profileFor(vehicleId: string, now: number): DeviceFaultProfile | undefined {
-    const base = this.enabled ? (this.profiles.get(vehicleId) ?? this.defaultProfile) : undefined;
     const layers = this.layers?.hasAny() ? this.layers.faultLayers(vehicleId, now) : NO_LAYERS;
-    return layerProfiles(base, layers);
+    return layerProfiles(this.baseProfileFor(vehicleId), layers);
+  }
+
+  /** The vehicle's own override, else the fleet-wide default; none while disabled. */
+  private baseProfileFor(vehicleId: string): DeviceFaultProfile | undefined {
+    return this.enabled ? (this.profiles.get(vehicleId) ?? this.defaultProfile) : undefined;
   }
 
   // ─── Configuration ────────────────────────────────────────────────
@@ -315,14 +345,14 @@ export class DeviceFaultManager extends EventEmitter {
     this.profiles.set(vehicleId, profile);
     // Drop this device's latched state so the new profile starts from a clean
     // device rather than inheriting a frozen window from the old one.
-    this.devices.delete(vehicleId);
+    this.forgetDevice(vehicleId);
     return this.publishConfig();
   }
 
   /** Removes a per-vehicle override. Returns false when there was none. */
   clearVehicleProfile(vehicleId: string): boolean {
     if (!this.profiles.delete(vehicleId)) return false;
-    this.devices.delete(vehicleId);
+    this.forgetDevice(vehicleId);
     this.publishConfig();
     return true;
   }
@@ -344,7 +374,29 @@ export class DeviceFaultManager extends EventEmitter {
 
   private resetDevices(): void {
     this.devices.clear();
+    this.uplinkDown.clear();
     this.queue = [];
+  }
+
+  private forgetDevice(vehicleId: string): void {
+    this.devices.delete(vehicleId);
+    this.uplinkDown.delete(vehicleId);
+  }
+
+  /**
+   * Drops the position-shaped state a device latched (a frozen fix, a teleport
+   * offset, a withheld sample), e.g. because the vehicle was relocated and
+   * that state describes where it used to be. Battery, clock and uplink state
+   * carry on: moving the vehicle does not recharge or reconnect the device.
+   */
+  forgetPosition(vehicleId: string): void {
+    const device = this.devices.get(vehicleId);
+    if (!device) return;
+    device.frozenUntil = 0;
+    device.frozenFix = null;
+    device.teleportUntil = 0;
+    device.teleportOffset = null;
+    device.held = null;
   }
 
   // ─── Telemetry ────────────────────────────────────────────────────
@@ -368,6 +420,8 @@ export class DeviceFaultManager extends EventEmitter {
       const stale = this.devices.get(dto.id);
       if (stale) {
         stale.lost = false;
+        stale.outageFix = null;
+        this.uplinkDown.delete(dto.id);
         if (stale.backlog.length > 0) {
           const out = [...stale.backlog, dto];
           stale.backlog = [];
@@ -388,14 +442,17 @@ export class DeviceFaultManager extends EventEmitter {
       device.nextReportAt = now + Math.max(1, profile.reporting.periodMs + jitter);
     }
 
-    const sample = this.shape(dto, device, profile, now, true);
+    const base = this.baseProfileFor(dto.id);
+    const sample = this.shape(dto, device, profile, now, true, base?.battery);
     if (sample === null) return [];
     device.lastSample = sample;
 
     // ── Signal: the sample may not get through the uplink ──
     if (profile.signal && device.rng.next() < profile.signal.lossProbability) {
       this.counts.signal_loss++;
+      if (!device.lost) device.outageFix = sample;
       device.lost = true;
+      this.uplinkDown.add(dto.id);
       if (profile.signal.storeAndForward) {
         device.backlog.push(withFault(sample, "signal_loss"));
         const overflow =
@@ -405,6 +462,8 @@ export class DeviceFaultManager extends EventEmitter {
       return [];
     }
     device.lost = false;
+    device.outageFix = null;
+    this.uplinkDown.delete(dto.id);
     // Back-dated samples from the outage go out first, oldest first.
     const out: VehicleDTO[] = device.backlog;
     device.backlog = [];
@@ -463,12 +522,19 @@ export class DeviceFaultManager extends EventEmitter {
     // Nothing reported yet: there is no device state to project.
     if (!device) return dto;
 
-    // Uplink down: a reader only knows the last fix that got through.
-    if (device.lost && device.lastDelivered) {
-      return withFault(device.lastDelivered, "signal_loss");
-    }
+    // Uplink down: a reader only knows the last fix that got through, or, when
+    // none ever did, the fix the device held as the outage began.
+    const known = device.lastDelivered ?? device.outageFix;
+    if (device.lost && known) return withFault(known, "signal_loss");
 
-    const sample = this.shape(dto, device, profile, now, false);
+    const sample = this.shape(
+      dto,
+      device,
+      profile,
+      now,
+      false,
+      this.baseProfileFor(dto.id)?.battery
+    );
     if (sample !== null) return sample;
     // Dead device: show the last fix it managed to send, flagged as dead, so a
     // reader sees a stale position rather than a live one.
@@ -523,6 +589,7 @@ export class DeviceFaultManager extends EventEmitter {
       backlog: [],
       lost: false,
       lastDelivered: null,
+      outageFix: null,
       nextReportAt: 0,
     };
     this.devices.set(vehicleId, device);
@@ -535,28 +602,39 @@ export class DeviceFaultManager extends EventEmitter {
    * With `advance` true this is the device reporting: fault windows may open
    * and RNG is drawn. With `advance` false it only projects state that is
    * already latched, which is what {@link view} needs. Returns `null` when the
-   * device is silent (dead battery).
+   * device is silent (dead battery). `baseBattery` is the base profile's
+   * battery group, which drains from the instant the device was first seen.
    */
   private shape(
     dto: VehicleDTO,
     device: DeviceState,
     profile: DeviceFaultProfile,
     now: number,
-    advance: boolean
+    advance: boolean,
+    baseBattery?: DeviceFaultProfile["battery"]
   ): VehicleDTO | null {
     const active: DeviceFaultKind[] = [];
 
     // ── Battery: a dead device emits nothing at all ──
     let battery: number | undefined;
     if (profile.battery) {
-      if (profile.battery !== device.batteryRef) {
-        // A different battery group (e.g. a low-battery condition that just
-        // started) drains from now. For a device armed from the start that is
-        // the instant it was first seen.
-        device.batteryRef = profile.battery;
-        device.batteryOrigin = now;
+      let origin: number;
+      if (sameBattery(profile.battery, baseBattery)) {
+        // The base battery drains from first sight, whatever conditions came
+        // and went, and however often its config object was replaced.
+        device.batteryRef = null;
+        origin = device.bornAt;
+      } else {
+        // A condition's battery (e.g. a low-battery condition that just
+        // started) drains from when it took over. Compared by value, so an
+        // unrelated config edit does not recharge it.
+        if (!sameBattery(profile.battery, device.batteryRef ?? undefined)) {
+          device.batteryRef = profile.battery;
+          device.batteryOrigin = now;
+        }
+        origin = device.batteryOrigin;
       }
-      const hours = Math.max(0, now - device.batteryOrigin) / 3_600_000;
+      const hours = Math.max(0, now - origin) / 3_600_000;
       battery = Math.max(
         0,
         profile.battery.initialPercent - profile.battery.drainPercentPerHour * hours
@@ -690,6 +768,20 @@ export class DeviceFaultManager extends EventEmitter {
       at: now,
     };
   }
+}
+
+/** Whether two battery groups describe the same battery. */
+function sameBattery(
+  a: DeviceFaultProfile["battery"] | undefined,
+  b: DeviceFaultProfile["battery"] | undefined
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.initialPercent === b.initialPercent &&
+    a.drainPercentPerHour === b.drainPercentPerHour &&
+    a.dieAtPercent === b.dieAtPercent
+  );
 }
 
 /** Converts an east/north metric offset at `latitude` into a lat/lon delta. */

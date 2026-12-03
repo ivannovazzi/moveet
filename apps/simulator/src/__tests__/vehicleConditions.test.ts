@@ -4,7 +4,8 @@ import { VehicleManager } from "../modules/VehicleManager";
 import { FleetManager } from "../modules/FleetManager";
 import { RoadNetwork } from "../modules/RoadNetwork";
 import { config } from "../utils/config";
-import type { VehicleDTO } from "../types";
+import type { Route, VehicleDTO } from "../types";
+import { OutsideNetworkError } from "../modules/conditions";
 
 const FIXTURE_PATH = path.join(__dirname, "fixtures", "test-network.geojson");
 
@@ -43,6 +44,24 @@ describe("vehicle conditions, start points and relocation", () => {
   beforeEach(() => {
     manager = build();
   });
+
+  /** Captures the adapter push callback the way the sync timer would call it. */
+  function adapterPush(m: VehicleManager): () => VehicleDTO[] | null {
+    let push: (() => VehicleDTO[] | null) | undefined;
+    vi.spyOn(m.adapterSync, "startLocationUpdates").mockImplementation((_ms, _vehicles, fn) => {
+      push = fn;
+    });
+    m.startLocationUpdates(1000);
+    return () => push?.() ?? null;
+  }
+
+  /** One game-loop tick: every vehicle reports its true sample. */
+  function tick(m: VehicleManager): void {
+    for (const v of m.getTrueVehicles()) m.gameLoop.emit("update", v);
+  }
+
+  /** Lets pending promise callbacks run. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   afterEach(() => {
     Object.assign(config as any, saved);
@@ -89,6 +108,12 @@ describe("vehicle conditions, start points and relocation", () => {
       });
       expect(spy).toHaveBeenCalledWith("2", FAR_END);
       expect(spy).toHaveBeenCalledWith("0", undefined);
+    });
+
+    it("refuses START_POINTS outside the road network at boot", () => {
+      expect(() => build({ startPoints: [{ all: true, position: [10, 10] }] })).toThrow(
+        /outside the road network/
+      );
     });
 
     it("keeps the random spawn without start points", () => {
@@ -155,6 +180,67 @@ describe("vehicle conditions, start points and relocation", () => {
       const pushed = (manager as any).drainDeviceTelemetry() as VehicleDTO[];
       expect(pushed.map((s) => s.id).sort()).toEqual(["1", "2"]);
     });
+
+    it("delivers a store-and-forward backlog once after the only condition is removed", () => {
+      const push = adapterPush(manager);
+      manager.conditions.add({
+        id: "tunnel",
+        target: { vehicleIds: ["0"] },
+        faults: { signal: { lossProbability: 1, storeAndForward: true } },
+      });
+      tick(manager);
+      tick(manager);
+      expect(push()?.filter((s) => s.id === "0")).toEqual([]);
+
+      manager.conditions.remove("tunnel");
+      tick(manager);
+      const flushed = push() ?? [];
+      const zero = flushed.filter((s) => s.id === "0");
+      expect(zero).toHaveLength(3);
+      expect(zero.slice(0, 2).every((s) => s.faults?.active.includes("signal_loss"))).toBe(true);
+      expect(zero[2].faults).toBeUndefined();
+      expect(flushed.filter((s) => s.id === "1")).toHaveLength(1);
+
+      // Nothing left to deliver: the fault layer disarms and the push is the
+      // plain snapshot again.
+      tick(manager);
+      expect(manager.faults.isActive()).toBe(false);
+      expect(push()).toBeNull();
+    });
+
+    it("delivers the backlog of a device that was not the one to notice the expiry", () => {
+      let now = 1_700_000_000_000;
+      manager.routeManager.setTimeSource(() => now);
+      const push = adapterPush(manager);
+      // Vehicle 2 reports last in a tick, after vehicle 0's report has already
+      // pruned the expired condition.
+      manager.conditions.add({
+        target: { vehicleIds: ["2"] },
+        faults: { signal: { lossProbability: 1, storeAndForward: true } },
+        durationMs: 2000,
+      });
+      tick(manager);
+      now += 1000;
+      tick(manager);
+      push();
+
+      now += 1000;
+      tick(manager);
+      expect(push()?.filter((s) => s.id === "2")).toHaveLength(3);
+    });
+
+    it("pushes a snapshot for a vehicle whose condition began after its last report", () => {
+      const push = adapterPush(manager);
+      manager.conditions.add({
+        target: { vehicleIds: ["0"] },
+        faults: { clockSkew: { offsetMs: 5 } },
+      });
+      expect(
+        push()
+          ?.map((s) => s.id)
+          .sort()
+      ).toEqual(["0", "1", "2"]);
+    });
   });
 
   it("keeps unfaulted vehicles in the push when only one vehicle has a fault profile", () => {
@@ -186,6 +272,115 @@ describe("vehicle conditions, start points and relocation", () => {
 
     it("returns undefined for an unknown vehicle", () => {
       expect(manager.relocate("nope", { position: JUNCTION })).toBeUndefined();
+    });
+
+    it("refuses a position outside the road network", () => {
+      expect(() => manager.relocate("0", { position: [10, 10] })).toThrow(OutsideNetworkError);
+    });
+
+    it("clears latched device faults, so the new position is reported", () => {
+      vi.spyOn(VehicleManager.prototype as any, "sendOff").mockImplementation(() => undefined);
+      manager.conditions.add({
+        target: { vehicleIds: ["0"] },
+        faults: { frozenGps: { probability: 1, minDurationMs: 600_000, maxDurationMs: 600_000 } },
+      });
+      tick(manager);
+      expect(manager.getVehicles().find((v) => v.id === "0")?.faults?.active).toContain(
+        "frozen_gps"
+      );
+
+      const fix = manager.relocate("0", { position: FAR_END });
+      expect(fix?.faults?.active ?? []).not.toContain("frozen_gps");
+      expect(fix?.position).toEqual(manager.registry.get("0")?.position);
+    });
+
+    it("discards a route search that finishes after a newer relocation", async () => {
+      const pending: Array<(route: Route | null) => void> = [];
+      vi.spyOn(network, "findRouteAsync").mockImplementation(
+        () => new Promise<Route | null>((resolve) => pending.push(resolve))
+      );
+      const vehicle = manager.registry.get("0")!;
+      const stale: Route = {
+        edges: [network.findNearestNode(JUNCTION).connections[0]],
+        distance: 1,
+      };
+
+      // A start destination (findAndSetRoutes), then a random one.
+      manager.relocate("0", { position: JUNCTION, destination: FAR_END });
+      manager.relocate("0", { position: FAR_END });
+      const placed = vehicle.currentEdge;
+      pending[0](stale);
+      await settle();
+      expect(vehicle.currentEdge).toBe(placed);
+      expect(manager.routeManager.getRoute("0")).toBeUndefined();
+
+      // A random destination overtaken by another relocation.
+      manager.relocate("0", { position: JUNCTION });
+      const count = pending.length;
+      manager.relocate("0", { position: FAR_END });
+      pending[count - 1](stale);
+      await settle();
+      expect(manager.routeManager.getRoute("0")).toBeUndefined();
+
+      // The newest search still lands.
+      const fresh: Route = { edges: [vehicle.currentEdge], distance: 1 };
+      pending[pending.length - 1](fresh);
+      await settle();
+      expect(manager.routeManager.getRoute("0")).toBe(fresh);
+    });
+
+    it("does not apply a route found for a vehicle that a reset replaced", async () => {
+      const pending: Array<(route: Route | null) => void> = [];
+      const search = vi
+        .spyOn(network, "findRouteAsync")
+        .mockImplementationOnce(() => new Promise<Route | null>((resolve) => pending.push(resolve)))
+        .mockResolvedValue(null);
+      const result = manager.findAndSetRoutes("0", FAR_END);
+      expect(search).toHaveBeenCalledTimes(1);
+
+      await manager.reset();
+      const fresh = manager.registry.get("0")!;
+      const edge = fresh.currentEdge;
+      const elsewhere = network
+        .findNearestNode(FAR_END)
+        .connections.concat(network.findNearestNode(JUNCTION).connections)
+        .find((e) => e.id !== edge.id)!;
+      pending[0]({ edges: [elsewhere], distance: 1 });
+
+      expect((await result).status).toBe("error");
+      expect(fresh.currentEdge).toBe(edge);
+      expect(manager.routeManager.getRoute("0")).toBeUndefined();
+    });
+  });
+
+  describe("scenario spawns", () => {
+    it("send a vehicle to its start point's destination", () => {
+      const send = vi
+        .spyOn(VehicleManager.prototype as any, "sendOff")
+        .mockImplementation(() => undefined);
+      manager.startPoints.set([
+        { vehicleIds: ["scenario-9"], position: JUNCTION, destination: FAR_END },
+      ]);
+      const placed = vi.fn();
+
+      manager.spawnVehicle("scenario-9", "SV9", "car", placed);
+
+      expect(manager.registry.get("scenario-9")?.position).toEqual(JUNCTION);
+      expect(send).toHaveBeenCalledWith("scenario-9", FAR_END);
+      expect(placed).toHaveBeenCalledWith("scenario-9");
+    });
+
+    it("keep the plain random spawn without a start point", () => {
+      const send = vi
+        .spyOn(VehicleManager.prototype as any, "sendOff")
+        .mockImplementation(() => undefined);
+      const placed = vi.fn();
+
+      manager.spawnVehicle("scenario-9", "SV9", "bus", placed);
+
+      expect(manager.registry.get("scenario-9")?.type).toBe("bus");
+      expect(send).not.toHaveBeenCalled();
+      expect(placed).toHaveBeenCalledWith("scenario-9");
     });
   });
 

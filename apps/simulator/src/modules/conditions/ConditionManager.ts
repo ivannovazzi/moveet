@@ -32,12 +32,23 @@ import { hashSeed } from "../../utils/rng";
  * the headless runners have swapped in the simulation clock.
  *
  * Determinism: targeting is a pure function of the selectors, the vehicle's
- * type and fleet, and (for `fraction`) a hash of the seed, the condition id and
- * the vehicle id. Generated ids are a counter, never random.
+ * type and fleet, and (for `fraction`) a hash of the seed, the condition's key
+ * and the vehicle id. The key is the caller's id when one was given, else the
+ * spec's own content, so a re-run of the same scenario targets the same
+ * vehicles however many conditions came before it. The seed is read once, when
+ * the condition's clock is anchored, so a later seed change does not move a
+ * running condition onto other vehicles. Generated ids are a counter, never
+ * random, restarted by {@link clear}.
+ *
+ * Membership is evaluated per vehicle per report, O(live conditions). The
+ * count is capped at {@link MAX_CONDITIONS}; it is not cached per tick.
  *
  * Emits `conditions` (the whole list) whenever the set changes, including
  * when a condition expires.
  */
+
+/** Most conditions held at once, from any source (env, REST, scenarios). */
+export const MAX_CONDITIONS = 1000;
 
 /** Stationary GPS wander correlation time for a parked device. */
 const PARK_DRIFT_TAU_SECONDS = 60;
@@ -63,6 +74,10 @@ interface ConditionRecord {
   id: string;
   startsAt?: number;
   endsAt?: number;
+  /** What `fraction` hashes: the caller's id, else the spec's content. */
+  targetKey: string;
+  /** Seed behind `fraction`, captured when the clock is anchored. */
+  seed?: number;
   /** Park's stationary-drift layer, built once so its identity is stable. */
   parkLayer?: DeviceFaultProfile;
   vehicleIds?: Set<string>;
@@ -98,7 +113,10 @@ export class ConditionManager extends EventEmitter {
     return this.records.length > 0;
   }
 
-  /** Every live condition, expired ones pruned. */
+  /**
+   * Every live condition, expired ones pruned. Reading does not anchor a
+   * boot condition's clock: it stays `pending` until first evaluated.
+   */
   list(): ConditionDTO[] {
     const now = this.now();
     this.prune(now);
@@ -144,8 +162,9 @@ export class ConditionManager extends EventEmitter {
   // ─── Mutations ────────────────────────────────────────────────────
 
   /**
-   * Adds a validated condition, anchored at the current time. Throws when the
-   * id is already taken.
+   * Adds a validated condition, anchored at the current time. Throws
+   * {@link ConditionConflictError} when the id is already taken and
+   * {@link ConditionLimitError} when {@link MAX_CONDITIONS} are already held.
    */
   add(spec: ConditionSpec): ConditionDTO {
     const record = this.insert(spec, true);
@@ -162,10 +181,11 @@ export class ConditionManager extends EventEmitter {
     return true;
   }
 
-  /** Removes every condition. Returns how many there were. */
+  /** Removes every condition and restarts generated ids. Returns how many there were. */
   clear(): number {
     const count = this.records.length;
     this.records = [];
+    this.nextId = 1;
     if (count > 0) this.publish();
     return count;
   }
@@ -173,6 +193,11 @@ export class ConditionManager extends EventEmitter {
   // ─── Internals ────────────────────────────────────────────────────
 
   private insert(spec: ConditionSpec, anchorNow: boolean): ConditionRecord {
+    if (this.records.length >= MAX_CONDITIONS) {
+      throw new ConditionLimitError(
+        `At most ${MAX_CONDITIONS} conditions can be held at once; remove some first`
+      );
+    }
     let id = spec.id;
     if (id !== undefined) {
       if (this.records.some((r) => r.id === id)) {
@@ -186,6 +211,7 @@ export class ConditionManager extends EventEmitter {
     const record: ConditionRecord = {
       spec: { ...spec, id },
       id,
+      targetKey: spec.id ?? canonicalJson(spec),
       ...(jitter > 0
         ? {
             parkLayer: {
@@ -204,6 +230,7 @@ export class ConditionManager extends EventEmitter {
 
   private anchor(record: ConditionRecord, now: number): void {
     if (record.startsAt !== undefined) return;
+    record.seed = this.seed() ?? 0;
     record.startsAt = now + (record.spec.delayMs ?? 0);
     if (record.spec.durationMs !== undefined) {
       record.endsAt = record.startsAt + record.spec.durationMs;
@@ -217,11 +244,13 @@ export class ConditionManager extends EventEmitter {
     );
   }
 
-  /** Drops expired conditions, announcing the new set when any went. */
+  /**
+   * Drops expired conditions, announcing the new set when any went. Does not
+   * anchor: an unanchored condition has no end yet.
+   */
   private prune(now: number): void {
     let expired = false;
     for (const record of this.records) {
-      this.anchor(record, now);
       if (record.endsAt !== undefined && now >= record.endsAt) expired = true;
     }
     if (!expired) return;
@@ -240,18 +269,21 @@ export class ConditionManager extends EventEmitter {
     }
     if (!matched) return false;
     if (target.fraction === undefined || target.fraction >= 1) return true;
-    const h = hashSeed(this.seed() ?? 0, `${record.id}|${vehicleId}`);
+    const seed = record.seed ?? this.seed() ?? 0;
+    const h = hashSeed(seed, `${record.targetKey}|${vehicleId}`);
     return h / 4294967296 < target.fraction;
   }
 
   private toDTO(record: ConditionRecord, now: number): ConditionDTO {
-    this.anchor(record, now);
+    let state: ConditionDTO["state"];
+    if (record.startsAt === undefined) state = "pending";
+    else state = now >= record.startsAt ? "active" : "scheduled";
     return {
       ...record.spec,
       id: record.id,
       ...(record.startsAt !== undefined ? { startsAt: record.startsAt } : {}),
       ...(record.endsAt !== undefined ? { endsAt: record.endsAt } : {}),
-      state: now >= (record.startsAt as number) ? "active" : "scheduled",
+      state,
     };
   }
 
@@ -263,6 +295,25 @@ export class ConditionManager extends EventEmitter {
       this.records.map((r) => this.toDTO(r, now))
     );
   }
+}
+
+/** Thrown by {@link ConditionManager.add} when {@link MAX_CONDITIONS} are already held. */
+export class ConditionLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConditionLimitError";
+  }
+}
+
+/** JSON with object keys sorted, so equal specs give equal strings. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v !== null && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1))
+        )
+      : v
+  );
 }
 
 /** Thrown by {@link ConditionManager.add} when the requested id is taken. */
