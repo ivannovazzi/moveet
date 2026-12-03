@@ -13,6 +13,8 @@ export const FAULT_KIND_LABEL: Record<DeviceFaultKind, string> = {
   out_of_order: "reordered",
   battery_dead: "battery",
   teleport: "spoofed",
+  gps_drift: "drift",
+  signal_loss: "no signal",
 };
 
 export interface FaultPreset {
@@ -73,6 +75,22 @@ export const FAULT_PRESETS: FaultPreset[] = [
     },
   },
   {
+    id: "weak-signal",
+    label: "Weak signal",
+    hint: "Loses a third of its uplink and delivers the backlog late, back-dated",
+    profile: {
+      signal: { lossProbability: 0.35, storeAndForward: true },
+    },
+  },
+  {
+    id: "gps-drift",
+    label: "GPS drift",
+    hint: "The fix wanders about 15m around the true position",
+    profile: {
+      gpsDrift: { sigmaMeters: 15, tauSeconds: 30 },
+    },
+  },
+  {
     id: "worst-case",
     label: "Worst case",
     hint: "Everything at once — the integration test nobody wants to fail",
@@ -96,13 +114,16 @@ export function describeProfile(profile: DeviceFaultProfile): string {
   if (profile.outOfOrder) parts.push(`reorder ${pct(profile.outOfOrder.probability)}`);
   if (profile.battery) parts.push(`battery ${profile.battery.initialPercent}%`);
   if (profile.teleport) parts.push(`spoof ${pct(profile.teleport.probability)}`);
+  if (profile.gpsDrift) parts.push(`drift ${profile.gpsDrift.sigmaMeters}m`);
+  if (profile.signal) parts.push(`signal loss ${pct(profile.signal.lossProbability)}`);
+  if (profile.reporting) parts.push(`every ${profile.reporting.periodMs / 1000}s`);
   return parts.length > 0 ? parts.join(" · ") : "nothing armed";
 }
 
 /**
  * Devices currently misbehaving in a way an operator would want badged: a fix
- * that isn't moving, a device that has gone silent, or a position that isn't
- * real. Withheld/queued samples are in-flight bookkeeping, not a bad device, so
+ * that isn't moving, a device that has gone silent (dead, or its uplink lost),
+ * or a position that isn't real. Withheld/queued samples are in-flight bookkeeping, not a bad device, so
  * they are deliberately excluded. Reads as zero while the layer is disarmed —
  * latched counters from an earlier armed run must not badge a quiet fleet.
  */
@@ -111,7 +132,7 @@ export function countMisbehavingDevices(
   status: DeviceFaultStatus | null
 ): number {
   if (!config?.enabled || !status) return 0;
-  return status.frozen + status.dead + status.teleporting;
+  return status.frozen + status.dead + status.teleporting + (status.signalLost ?? 0);
 }
 
 /** Which preset (if any) a profile is, so the panel can mark it as active. */

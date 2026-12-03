@@ -38,6 +38,7 @@ export class VehicleRegistry {
    *
    * @param onVehicleAdded - callback invoked after vehicle is placed (e.g. to set a route)
    * @param metadata - arbitrary source-provided metadata, stored opaquely on the vehicle
+   * @param heading - with a seed position, prefer the road leaving the node closest to this bearing
    */
   addVehicle(
     id: string,
@@ -45,20 +46,10 @@ export class VehicleRegistry {
     seedPosition?: [number, number],
     vehicleType: VehicleType = "car",
     onVehicleAdded?: (vehicleId: string) => void,
-    metadata?: Record<string, unknown>
+    metadata?: Record<string, unknown>,
+    heading?: number
   ): void {
-    let startEdge: Edge;
-
-    if (seedPosition) {
-      const nearestNode = this.network.findNearestNode(seedPosition);
-      if (nearestNode.connections.length > 0) {
-        startEdge = nearestNode.connections[0];
-      } else {
-        startEdge = this.network.getRandomEdge();
-      }
-    } else {
-      startEdge = this.network.getRandomEdge();
-    }
+    const startEdge = this.pickStartEdge(seedPosition, heading);
 
     const profile = getProfile(vehicleType);
     this.vehicles.set(id, {
@@ -82,11 +73,64 @@ export class VehicleRegistry {
   }
 
   /**
+   * The edge a vehicle starts on. With a position, the vehicle is snapped to
+   * the nearest road node and takes one of the roads leaving it: the one whose
+   * bearing is closest to `heading` when given, else the first. Without a
+   * position (or at an isolated node) it is a random edge.
+   */
+  pickStartEdge(position?: [number, number], heading?: number): Edge {
+    if (!position) return this.network.getRandomEdge();
+    const node = this.network.findNearestNode(position);
+    if (node.connections.length === 0) return this.network.getRandomEdge();
+    if (heading === undefined) return node.connections[0];
+    let best = node.connections[0];
+    let bestDiff = Infinity;
+    for (const edge of node.connections) {
+      const raw = Math.abs((((edge.bearing - heading) % 360) + 360) % 360);
+      const diff = Math.min(raw, 360 - raw);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        best = edge;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Moves an existing vehicle onto the start of `edge`, resetting its progress
+   * and edge history. Returns the edge it left, for the caller's traffic
+   * bookkeeping. Route state is the caller's to clear.
+   */
+  relocate(vehicleId: string, edge: Edge): Edge | undefined {
+    const vehicle = this.vehicles.get(vehicleId);
+    if (!vehicle) return undefined;
+    const previous = vehicle.currentEdge;
+    this.moveInEdgeIndex(vehicleId, previous.id, edge.id);
+    vehicle.currentEdge = edge;
+    vehicle.position = edge.start.coordinates;
+    vehicle.bearing = edge.bearing;
+    vehicle.progress = 0;
+    vehicle.speed = getProfile(vehicle.type).minSpeed;
+    vehicle.dwellUntil = undefined;
+    const buffer = new CircularBuffer<string>(VEHICLE_CONSTANTS.MAX_VISITED_EDGES);
+    buffer.add(edge.id);
+    this.visitedEdges.set(vehicleId, buffer);
+    return previous;
+  }
+
+  /**
    * Loads vehicles from config or type distribution.
+   *
+   * @param placementFor - optional start position (and heading) per vehicle;
+   *   undefined means the usual random spawn
    */
   loadFromData(
     vehicleTypes?: Partial<Record<VehicleType, number>>,
-    onVehicleAdded?: (vehicleId: string) => void
+    onVehicleAdded?: (vehicleId: string) => void,
+    placementFor?: (
+      vehicleId: string,
+      type: VehicleType
+    ) => { position: [number, number]; heading?: number } | undefined
   ): void {
     // When no explicit types provided, use weighted distribution across all types
     const types =
@@ -102,12 +146,16 @@ export class VehicleRegistry {
         const vType = type as VehicleType;
         typeCounters[vType] = (typeCounters[vType] ?? 0) + 1;
         const label = type.charAt(0).toUpperCase() + type.slice(1);
+        const id = idx.toString();
+        const placement = placementFor?.(id, vType);
         this.addVehicle(
-          idx.toString(),
+          id,
           `${label}-${typeCounters[vType]}`,
-          undefined,
+          placement?.position,
           vType,
-          onVehicleAdded
+          onVehicleAdded,
+          undefined,
+          placement?.heading
         );
         idx++;
       }

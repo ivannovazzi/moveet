@@ -83,6 +83,9 @@ export function heatZoneSpeedFactorFor(baseFactor: number, intensity: number | n
   return Math.min(1, baseFactor ** (clamped / HEAT_ZONE_NEUTRAL_INTENSITY));
 }
 
+/** Error of a route search whose vehicle was relocated or replaced before it landed. */
+export const STALE_ROUTE_ERROR = "Vehicle was relocated or replaced while its route was found";
+
 /**
  * Manages route/waypoint tracking, pathfinding, and route-based movement.
  * Emits: 'direction', 'waypoint:reached', 'route:completed', 'vehicle:rerouted'
@@ -94,6 +97,13 @@ export class RouteManager extends EventEmitter {
   private static readonly PATHFIND_COOLDOWN = config.pathfindCooldownMs;
   /** Consecutive pathfind-retry count per vehicle, cleared once a route is set. */
   private unroutedAttempts: Map<string, number> = new Map();
+  /**
+   * Per-vehicle count of routes dropped out from under the vehicle (a
+   * relocation). A route search captures it when it starts and is discarded
+   * if it changed by the time the search lands, so a slow search for the old
+   * position cannot pull the vehicle back there.
+   */
+  private routeGenerations: Map<string, number> = new Map();
 
   /**
    * Per-vehicle cache of the lean, serialized (non-circular) route. Built once
@@ -159,6 +169,45 @@ export class RouteManager extends EventEmitter {
   /** Replaces the dwell clock. See {@link now}. */
   setTimeSource(now: () => number): void {
     this.now = now;
+  }
+
+  /**
+   * The movement clock's current time: wall time live, simulated time in a
+   * headless run. Other per-vehicle timing (device faults, conditions) reads
+   * it so every timer in a run agrees on what "now" is.
+   */
+  currentTime(): number {
+    return this.now();
+  }
+
+  /**
+   * Forgets a vehicle's route and any multi-stop trip, e.g. because it was
+   * relocated and the old route no longer starts where it is.
+   */
+  dropRoute(vehicleId: string): void {
+    const vehicle = this.registry.get(vehicleId);
+    if (vehicle) {
+      this.clearWaypointState(vehicle);
+      vehicle.edgeIndex = undefined;
+    }
+    this.deleteRoute(vehicleId);
+    this.routeGenerations.set(vehicleId, this.routeGeneration(vehicleId) + 1);
+  }
+
+  /** Bumped by {@link dropRoute}; see {@link isStale}. */
+  routeGeneration(vehicleId: string): number {
+    return this.routeGenerations.get(vehicleId) ?? 0;
+  }
+
+  /**
+   * True when a route search started for `vehicle` at `generation` must not be
+   * applied: the vehicle was replaced (a reset re-created the roster under the
+   * same ids) or its route was dropped since (a relocation).
+   */
+  isStale(vehicleId: string, vehicle: Vehicle, generation: number): boolean {
+    return (
+      this.registry.get(vehicleId) !== vehicle || this.routeGeneration(vehicleId) !== generation
+    );
   }
 
   /** Installs (or removes) the traversal recorder that feeds learned speed profiles. */
@@ -358,11 +407,12 @@ export class RouteManager extends EventEmitter {
     if (!vehicle) return;
 
     const destination = this.pickDestination();
+    const generation = this.routeGeneration(vehicleId);
 
     const profile = getProfile(vehicle.type);
     this.routeFromCurrentEdge(vehicle, destination, profile.restrictedHighways)
       .then((route) => {
-        if (!this.registry.has(vehicleId)) return;
+        if (this.isStale(vehicleId, vehicle, generation)) return;
 
         if (route) {
           // Same reasoning as findAndSetRoutes: a wander destination replaces a
@@ -931,7 +981,11 @@ export class RouteManager extends EventEmitter {
     }
 
     const profile = getProfile(vehicle.type);
+    const generation = this.routeGeneration(vehicleId);
     const route = await this.network.findRouteAsync(startNode, endNode, profile.restrictedHighways);
+    if (this.isStale(vehicleId, vehicle, generation)) {
+      return { vehicleId, status: "error", error: STALE_ROUTE_ERROR };
+    }
     if (!route || route.edges.length === 0) {
       return {
         vehicleId,
@@ -1004,6 +1058,7 @@ export class RouteManager extends EventEmitter {
     }[] = [];
 
     const waypointProfile = getProfile(vehicle.type);
+    const generation = this.routeGeneration(vehicleId);
     for (let i = 0; i < positions.length - 1; i++) {
       const startNode = this.network.findNearestNode(positions[i]);
       const endNode = this.network.findNearestNode(positions[i + 1]);
@@ -1041,6 +1096,10 @@ export class RouteManager extends EventEmitter {
         end: endNode.coordinates,
         distance: route.distance,
       });
+    }
+
+    if (this.isStale(vehicleId, vehicle, generation)) {
+      return { vehicleId, status: "error", error: STALE_ROUTE_ERROR };
     }
 
     const totalDistance = legs.reduce((sum, leg) => sum + leg.distance, 0);
@@ -1159,10 +1218,11 @@ export class RouteManager extends EventEmitter {
     const lastEdge = route.edges[route.edges.length - 1];
     const destinationNode = lastEdge.end;
     const rerouteProfile = getProfile(vehicle.type);
+    const generation = this.routeGeneration(vehicleId);
 
     this.routeFromCurrentEdge(vehicle, destinationNode, rerouteProfile.restrictedHighways)
       .then((newRoute) => {
-        if (!this.registry.has(vehicleId)) return;
+        if (this.isStale(vehicleId, vehicle, generation)) return;
         if (!this.routes.has(vehicleId)) return;
 
         if (newRoute && newRoute.edges.length > 0) {
@@ -1208,6 +1268,7 @@ export class RouteManager extends EventEmitter {
       this.rerouteDrainTimer = null;
     }
     this.unroutedAttempts.clear();
+    this.routeGenerations.clear();
     setUnroutedVehicles(0);
   }
 }

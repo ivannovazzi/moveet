@@ -32,6 +32,12 @@ export type {
   DeviceFaultProfile,
   DeviceFaultConfig,
   DeviceFaultStatus,
+  ConditionTarget,
+  ConditionSpec,
+  ConditionDTO,
+  ConditionState,
+  ParkSpec,
+  StartPoint,
   EtaBreakdown,
   VehicleEtaUpdate,
 } from "@moveet/shared-types";

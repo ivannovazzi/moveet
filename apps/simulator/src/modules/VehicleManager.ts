@@ -24,6 +24,15 @@ import { GameLoop, FAILURE_LOG_SAMPLE_RATE } from "./GameLoop";
 import { AdapterSyncManager } from "./AdapterSyncManager";
 import { AnalyticsAccumulator } from "./AnalyticsAccumulator";
 import { DeviceFaultManager, parseFaultProfilesEnv } from "./faults";
+import {
+  ConditionManager,
+  OutsideNetworkError,
+  StartPointManager,
+  outsideNetwork,
+  parseConditionsEnv,
+  parseStartPointsEnv,
+  type Placement,
+} from "./conditions";
 import logger from "../utils/logger";
 
 /**
@@ -33,6 +42,8 @@ import logger from "../utils/logger";
  * - GameLoop: tick/timing logic
  * - AdapterSyncManager: adapter integration
  * - DeviceFaultManager: per-vehicle device fault injection at telemetry egress
+ * - ConditionManager: composable, time-bounded conditions (fault layers, parking)
+ * - StartPointManager: where vehicles enter the map
  *
  * Maintains the same public API as the original monolithic class for backward compatibility.
  */
@@ -44,6 +55,8 @@ export class VehicleManager extends EventEmitter {
   public readonly adapterSync: AdapterSyncManager;
   public readonly analytics: AnalyticsAccumulator;
   public readonly faults: DeviceFaultManager;
+  public readonly conditions: ConditionManager;
+  public readonly startPoints: StartPointManager;
 
   public readonly clock = new SimulationClock({
     startHour: 7,
@@ -77,7 +90,7 @@ export class VehicleManager extends EventEmitter {
 
   constructor(
     private network: RoadNetwork,
-    fleetManager: FleetManager
+    private readonly fleetManager: FleetManager
   ) {
     super();
 
@@ -99,6 +112,29 @@ export class VehicleManager extends EventEmitter {
       seed: config.faultSeed,
       ...parseFaultProfilesEnv(config.faultProfiles),
     });
+    // Same fail-fast rule for CONDITIONS and START_POINTS. Both share the
+    // fault seed, so one seed reproduces a whole run.
+    const seed = () => this.faults.getConfig().seed;
+    this.conditions = new ConditionManager({
+      now: () => this.now(),
+      seed,
+      vehicleFacts: (vehicleId) => {
+        const vehicle = this.registry.get(vehicleId);
+        if (!vehicle) return undefined;
+        return { type: vehicle.type, fleetId: this.fleetManager.getVehicleFleetId(vehicleId) };
+      },
+      conditions: parseConditionsEnv(config.conditions),
+    });
+    this.faults.setLayerSource(this.conditions);
+    const startPoints = parseStartPointsEnv(config.startPoints);
+    startPoints.forEach((point, i) => {
+      if (outsideNetwork(network, point.position)) {
+        throw new Error(
+          `Invalid START_POINTS:\n  - ${i}.position: outside the road network bounds`
+        );
+      }
+    });
+    this.startPoints = new StartPointManager({ startPoints, seed });
 
     // Attach analytics accumulator to game loop so stats update each tick
     this.gameLoop.analyticsAccumulator = this.analytics;
@@ -137,7 +173,7 @@ export class VehicleManager extends EventEmitter {
         this.emit("update", data);
         return;
       }
-      const now = Date.now();
+      const now = this.now();
       for (const sample of this.faults.report(data, now)) {
         this.emit("update", sample);
       }
@@ -173,15 +209,32 @@ export class VehicleManager extends EventEmitter {
   private loadFromData(vehicleTypes?: Partial<Record<VehicleType, number>>): void {
     // Priority: explicit vehicleTypes > env VEHICLE_TYPES > weighted default
     const types = vehicleTypes ?? config.vehicleTypes;
+    const placements = new Map<string, Placement>();
     this.registry.loadFromData(
       types as Partial<Record<VehicleType, number>> | undefined,
-      (vehicleId) => {
-        // After a vehicle is added to the registry, register traffic and set destination
-        const vehicle = this.registry.get(vehicleId)!;
-        this.traffic.enter(vehicle.currentEdge.id);
-        this.setRandomDestination(vehicleId);
+      (vehicleId) => this.onVehiclePlaced(vehicleId, placements.get(vehicleId)),
+      (vehicleId, type) => {
+        const placement = this.placementFor(vehicleId, type);
+        if (placement) placements.set(vehicleId, placement);
+        return placement;
       }
     );
+  }
+
+  /**
+   * The start point placing a vehicle, if any. One that falls outside the
+   * road network (possible only after a map switch, since every way in checks
+   * the bounds) is ignored with a warning rather than snapped to the map edge.
+   */
+  private placementFor(vehicleId: string, type: VehicleType): Placement | undefined {
+    const placement = this.startPoints.resolve(vehicleId, type);
+    if (placement && outsideNetwork(this.network, placement.position)) {
+      logger.warn(
+        `Start point for vehicle ${vehicleId} is outside the road network; spawning at random`
+      );
+      return undefined;
+    }
+    return placement;
   }
 
   private addVehicle(
@@ -191,18 +244,114 @@ export class VehicleManager extends EventEmitter {
     vehicleType: VehicleType = "car",
     metadata?: Record<string, unknown>
   ): void {
+    // A matching start point wins over the source-provided position.
+    const placement = this.placementFor(id, vehicleType);
     this.registry.addVehicle(
       id,
       name,
-      seedPosition,
+      placement?.position ?? seedPosition,
+      vehicleType,
+      (vehicleId) => this.onVehiclePlaced(vehicleId, placement),
+      metadata,
+      placement?.heading
+    );
+  }
+
+  /** Registers a freshly placed vehicle's traffic and sends it on its way. */
+  private onVehiclePlaced(vehicleId: string, placement?: Placement): void {
+    const vehicle = this.registry.get(vehicleId)!;
+    this.traffic.enter(vehicle.currentEdge.id);
+    this.sendOff(vehicleId, placement?.destination);
+  }
+
+  /**
+   * Spawns one vehicle mid-run (a scenario's `spawn_vehicles`). A matching
+   * start point places it and sends it to its destination, exactly as at boot.
+   * Without one it is the plain random spawn: placed on a random edge, routed
+   * by the game loop once it moves, as scenario spawns always were.
+   */
+  public spawnVehicle(
+    id: string,
+    name: string,
+    vehicleType: VehicleType,
+    onPlaced?: (vehicleId: string) => void
+  ): void {
+    const placement = this.placementFor(id, vehicleType);
+    if (!placement) {
+      this.registry.addVehicle(id, name, undefined, vehicleType, onPlaced);
+      return;
+    }
+    this.registry.addVehicle(
+      id,
+      name,
+      placement.position,
       vehicleType,
       (vehicleId) => {
-        const vehicle = this.registry.get(vehicleId)!;
-        this.traffic.enter(vehicle.currentEdge.id);
-        this.setRandomDestination(vehicleId);
+        this.onVehiclePlaced(vehicleId, placement);
+        onPlaced?.(vehicleId);
       },
-      metadata
+      undefined,
+      placement.heading
     );
+  }
+
+  /** Routes a vehicle to `destination`, or to a random one when none is given or it is unroutable. */
+  private sendOff(vehicleId: string, destination?: [number, number]): void {
+    if (!destination) {
+      this.setRandomDestination(vehicleId);
+      return;
+    }
+    // A relocation or reset while the search runs makes its answer stale; the
+    // newer placement routes the vehicle itself, so there is nothing to fall
+    // back to.
+    const vehicle = this.registry.get(vehicleId);
+    if (!vehicle) return;
+    const generation = this.routeManager.routeGeneration(vehicleId);
+    const stale = () => this.routeManager.isStale(vehicleId, vehicle, generation);
+    this.routeManager
+      .findAndSetRoutes(vehicleId, destination)
+      .then((result) => {
+        if (!result.route && !stale()) this.setRandomDestination(vehicleId);
+      })
+      .catch((error) => {
+        logger.warn(`Routing vehicle ${vehicleId} to its start destination failed: ${error}`);
+        if (!stale()) this.setRandomDestination(vehicleId);
+      });
+  }
+
+  // ─── Placement and parking ─────────────────────────────────────────
+
+  /**
+   * Moves a vehicle to `position` (snapped to the nearest road node) at
+   * runtime, dropping its current route, and sends it to `destination` or a
+   * random one. With both `heading` and `destination`, the heading picks the
+   * starting road and the route to the destination then replaces it, so the
+   * destination wins. Returns the vehicle's reported fix, or undefined when
+   * there is no such vehicle. Throws {@link OutsideNetworkError} for a
+   * position outside the road network. Whether the vehicle is on a job is the
+   * caller's check (the REST route and the scenario action both make it).
+   */
+  public relocate(vehicleId: string, placement: Placement): VehicleDTO | undefined {
+    const vehicle = this.registry.get(vehicleId);
+    if (!vehicle) return undefined;
+    if (outsideNetwork(this.network, placement.position)) throw new OutsideNetworkError();
+    const edge = this.registry.pickStartEdge(placement.position, placement.heading);
+    this.routeManager.dropRoute(vehicleId);
+    const previous = this.registry.relocate(vehicleId, edge);
+    if (previous) this.traffic.leave(previous.id);
+    this.traffic.enter(edge.id);
+    // A frozen fix or a teleport offset latched before the move describes the
+    // old position; the device reports from the new one.
+    this.faults.forgetPosition(vehicleId);
+    this.sendOff(vehicleId, placement.destination);
+    const fix = this.reportedFix(vehicle);
+    this.emit("update", fix);
+    return fix;
+  }
+
+  /** True while a park condition holds the vehicle. */
+  public isParked(vehicleId: string): boolean {
+    return this.conditions.parkFor(vehicleId, this.now()) !== undefined;
   }
 
   // ─── Reset ────────────────────────────────────────────────────────
@@ -292,9 +441,36 @@ export class VehicleManager extends EventEmitter {
       () => this.registry.getAll().values(),
       // With faults armed the push carries the DEVICE's samples (in emission
       // order, duplicates and reordering intact) instead of a snapshot of true
-      // positions. Returning null keeps the original snapshot behavior.
-      () => (this.faults.isActive() ? this.faults.drainTelemetry() : null)
+      // positions. Samples still queued when the layer disarms go out on the
+      // next push rather than waiting for the layer to be armed again.
+      // Returning null keeps the original snapshot behavior.
+      () => (this.faults.isActive() || this.faults.hasQueued() ? this.drainDeviceTelemetry() : null)
     );
+  }
+
+  /**
+   * The adapter push while the fault layer is armed: every queued device
+   * sample, plus one snapshot sample for each vehicle the queue says nothing
+   * about. Without the latter, arming a profile (or a condition) for a few
+   * vehicles would silently drop every other vehicle from the push.
+   *
+   * A vehicle with queued samples gets no snapshot: they already carry its
+   * newest report. A faulted device that has reported and queued nothing is
+   * silent this window (lost uplink, dead battery, its own cadence) and gets
+   * no snapshot either. A vehicle whose profile arrived after its last report
+   * has no device yet, so it is snapshotted like an unprofiled one.
+   */
+  private drainDeviceTelemetry(): VehicleDTO[] {
+    const samples = this.faults.drainTelemetry();
+    const covered = new Set(samples.map((s) => s.id));
+    const now = this.now();
+    for (const dto of this.registry.getAllSerialized()) {
+      if (covered.has(dto.id)) continue;
+      if (!this.faults.hasProfile(dto.id, now) || !this.faults.hasDevice(dto.id)) {
+        samples.push(dto);
+      }
+    }
+    return samples;
   }
 
   public stopLocationUpdates(): void {
@@ -352,7 +528,7 @@ export class VehicleManager extends EventEmitter {
     // Project each device's currently-reported fix so a polling reader sees the
     // frozen/teleported/stale position the stream is reporting, not the truth.
     // Callers that need the truth instead want {@link getTrueVehicles}.
-    const now = Date.now();
+    const now = this.now();
     return vehicles.map((vehicle) => this.faults.view(vehicle, now));
   }
 
@@ -494,7 +670,12 @@ export class VehicleManager extends EventEmitter {
     // whole DTO on each frame, so omitting it here would blank the vehicle's
     // ETA until the next tick.
     const dto = serializeVehicle(vehicle, undefined, this.routeManager.etaSecondsFor(vehicle));
-    return this.faults.isActive() ? this.faults.view(dto, Date.now()) : dto;
+    return this.faults.isActive() ? this.faults.view(dto, this.now()) : dto;
+  }
+
+  /** The run's clock: wall time live, simulated time headlessly. See {@link RouteManager.currentTime}. */
+  private now(): number {
+    return this.routeManager.currentTime();
   }
 
   private setRandomDestination(vehicleId: string): void {
@@ -502,6 +683,12 @@ export class VehicleManager extends EventEmitter {
   }
 
   private updateVehicle(vehicle: Vehicle, deltaMs: number): void {
+    // Parked: hold position at speed 0 and leave the route untouched, so the
+    // vehicle carries on from where it stopped once the condition ends.
+    if (this.conditions.hasAny() && this.isParked(vehicle.id)) {
+      vehicle.speed = 0;
+      return;
+    }
     this.routeManager.updateVehicle(vehicle, deltaMs, this.options);
   }
 }

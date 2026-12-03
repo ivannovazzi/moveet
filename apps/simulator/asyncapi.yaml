@@ -103,6 +103,8 @@ channels:
         $ref: "#/components/messages/scenarioStopped"
       faultsConfig:
         $ref: "#/components/messages/faultsConfig"
+      conditions:
+        $ref: "#/components/messages/conditions"
       weather:
         $ref: "#/components/messages/weather"
       eta:
@@ -157,6 +159,7 @@ operations:
       - $ref: "#/components/messages/scenarioCompleted"
       - $ref: "#/components/messages/scenarioStopped"
       - $ref: "#/components/messages/faultsConfig"
+      - $ref: "#/components/messages/conditions"
       - $ref: "#/components/messages/weather"
       - $ref: "#/components/messages/eta"
       - $ref: "#/components/messages/map"
@@ -689,6 +692,23 @@ components:
             const: faults:config
           data:
             $ref: ./openapi.yaml#/components/schemas/DeviceFaultConfig
+    conditions:
+      name: conditions
+      title: Conditions
+      summary: The set of conditions changed (created, removed, or expired). Carries the whole list.
+      payload:
+        type: object
+        required:
+          - type
+          - data
+        properties:
+          type:
+            type: string
+            const: conditions
+          data:
+            type: array
+            items:
+              $ref: ./openapi.yaml#/components/schemas/Condition
     weather:
       name: weather
       title: Weather

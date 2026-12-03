@@ -18,8 +18,11 @@ import {
   type ClearIncidentsAction,
   type SetOptionsAction,
   type SetWeatherAction,
+  type AddConditionAction,
+  type RemoveConditionAction,
+  type RelocateVehicleAction,
 } from "./types";
-import type { VehicleType } from "../../types";
+import type { ConditionDTO, ConditionSpec, VehicleType } from "../../types";
 import { createLogger } from "../../utils/logger";
 
 const log = createLogger("scenario");
@@ -40,6 +43,13 @@ export class ScenarioManager extends EventEmitter {
   private state: ScenarioState = "idle";
   /** Whether a `set_weather` event of the current run set a weather override. */
   private weatherOverridden = false;
+  /**
+   * Ids of conditions the current run added, removed again on stop, reset or
+   * completion. An id leaves the set as soon as its condition is gone (expired,
+   * or removed by anyone), so a later condition reusing the id is not ours.
+   */
+  private scenarioConditions = new Set<string>();
+  private watchingConditions = false;
   private startTime: number = 0; // wall-clock ms when scenario started
   private pausedAt: number = 0; // elapsed ms when paused
   private eventIndex: number = 0; // next event to execute
@@ -242,6 +252,7 @@ export class ScenarioManager extends EventEmitter {
 
     this.clearTimers();
     this.clearScenarioWeather();
+    this.clearScenarioConditions();
     this.state = "idle";
     this.eventIndex = 0;
     this.eventsExecuted = 0;
@@ -296,6 +307,7 @@ export class ScenarioManager extends EventEmitter {
   private resetState(): void {
     this.clearTimers();
     this.clearScenarioWeather();
+    this.clearScenarioConditions();
     this.state = "idle";
     this.eventIndex = 0;
     this.eventsExecuted = 0;
@@ -385,6 +397,9 @@ export class ScenarioManager extends EventEmitter {
     const elapsedMs = this.elapsed();
 
     this.clearTimers();
+    // The run is over, so nothing owns its conditions any more. Its weather
+    // override is deliberately left in place, as before.
+    this.clearScenarioConditions();
     this.state = "idle";
 
     this.emit("scenario:completed", {
@@ -433,6 +448,15 @@ export class ScenarioManager extends EventEmitter {
       case "set_weather":
         this.handleSetWeather(action);
         break;
+      case "add_condition":
+        this.handleAddCondition(action);
+        break;
+      case "remove_condition":
+        this.handleRemoveCondition(action);
+        break;
+      case "relocate_vehicle":
+        this.handleRelocateVehicle(action);
+        break;
     }
   }
 
@@ -447,19 +471,7 @@ export class ScenarioManager extends EventEmitter {
       let idx = existingCount;
       for (const [type, count] of Object.entries(vehicleTypes)) {
         for (let i = 0; i < (count as number); i++) {
-          this.vehicleManager.registry.addVehicle(
-            `scenario-${idx}`,
-            `SV${idx}`,
-            undefined,
-            type as VehicleType,
-            (vehicleId) => {
-              // Start movement for the new vehicle if simulation is running
-              if (this.vehicleManager.isRunning()) {
-                const interval = this.vehicleManager.getOptions().updateInterval;
-                this.vehicleManager.startVehicleMovement(vehicleId, interval);
-              }
-            }
-          );
+          this.spawnOne(idx, type as VehicleType);
           idx++;
         }
       }
@@ -467,19 +479,7 @@ export class ScenarioManager extends EventEmitter {
       // Spawn count vehicles of default type
       const existingCount = this.vehicleManager.getVehicles().length;
       for (let i = 0; i < action.count; i++) {
-        const idx = existingCount + i;
-        this.vehicleManager.registry.addVehicle(
-          `scenario-${idx}`,
-          `SV${idx}`,
-          undefined,
-          "car",
-          (vehicleId) => {
-            if (this.vehicleManager.isRunning()) {
-              const interval = this.vehicleManager.getOptions().updateInterval;
-              this.vehicleManager.startVehicleMovement(vehicleId, interval);
-            }
-          }
-        );
+        this.spawnOne(existingCount + i, "car");
       }
     }
   }
@@ -549,6 +549,66 @@ export class ScenarioManager extends EventEmitter {
     }
     this.weatherManager.setOverride({ condition: action.condition, factor: action.factor });
     this.weatherOverridden = true;
+  }
+
+  /**
+   * Spawns `scenario-<idx>` through the vehicle manager, so a matching start
+   * point (position, heading and destination) applies as it does at boot.
+   */
+  private spawnOne(idx: number, type: VehicleType): void {
+    this.vehicleManager.spawnVehicle(`scenario-${idx}`, `SV${idx}`, type, (vehicleId) => {
+      // Start movement for the new vehicle if simulation is running
+      if (this.vehicleManager.isRunning()) {
+        const interval = this.vehicleManager.getOptions().updateInterval;
+        this.vehicleManager.startVehicleMovement(vehicleId, interval);
+      }
+    });
+  }
+
+  private handleAddCondition(action: AddConditionAction): void {
+    this.watchConditions();
+    const condition = this.vehicleManager.conditions.add(action.condition as ConditionSpec);
+    this.scenarioConditions.add(condition.id);
+  }
+
+  /** Drops ids from {@link scenarioConditions} once their condition is gone. */
+  private watchConditions(): void {
+    if (this.watchingConditions) return;
+    this.watchingConditions = true;
+    this.vehicleManager.conditions.on("conditions", (list: ConditionDTO[]) => {
+      if (this.scenarioConditions.size === 0) return;
+      const live = new Set(list.map((c) => c.id));
+      for (const id of this.scenarioConditions) {
+        if (!live.has(id)) this.scenarioConditions.delete(id);
+      }
+    });
+  }
+
+  private handleRemoveCondition(action: RemoveConditionAction): void {
+    if (!this.vehicleManager.conditions.remove(action.id)) {
+      throw new Error(`remove_condition: no condition "${action.id}"`);
+    }
+    this.scenarioConditions.delete(action.id);
+  }
+
+  private handleRelocateVehicle(action: RelocateVehicleAction): void {
+    // Relocating drops the route, which would strand the job's next stop (the
+    // same rule as `POST /vehicles/:id/relocate`).
+    if (this.jobManager?.isVehicleBusy(action.vehicleId)) {
+      throw new Error(`relocate_vehicle: vehicle "${action.vehicleId}" is on a job`);
+    }
+    const fix = this.vehicleManager.relocate(action.vehicleId, {
+      position: action.position,
+      heading: action.heading,
+      destination: action.destination,
+    });
+    if (!fix) throw new Error(`relocate_vehicle: vehicle "${action.vehicleId}" not found`);
+  }
+
+  /** Removes the conditions THIS scenario added (on stop / reset); others stay. */
+  private clearScenarioConditions(): void {
+    for (const id of this.scenarioConditions) this.vehicleManager.conditions.remove(id);
+    this.scenarioConditions.clear();
   }
 
   /**

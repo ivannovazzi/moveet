@@ -7,6 +7,7 @@ export { createReplayRoutes } from "./replay";
 export { createFleetRoutes } from "./fleets";
 export { createJobRoutes } from "./jobs";
 export { createFaultRoutes } from "./faults";
+export { createConditionRoutes } from "./conditions";
 export { createAnalyticsRoutes } from "./analytics";
 export { createScenarioRoutes } from "./scenarios";
 export { createStateRoutes } from "./state";
