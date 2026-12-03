@@ -60,6 +60,12 @@ import type { Position, VehicleDTO, Waypoint } from "@moveet/shared-types";
 export interface ApiResponse<T> {
   data: T | undefined;
   error?: string;
+  /**
+   * HTTP status of a rejected request. Absent on success and on a network
+   * failure (no response at all). Lets a caller tell "refused, try elsewhere"
+   * (400) from "refused, fix something first" (409) without parsing the text.
+   */
+  status?: number;
 }
 
 export type LatLng = {
@@ -91,6 +97,12 @@ export interface Modifiers {
    * existing default-modifier objects stay valid; absent reads as off.
    */
   showBuildings?: boolean;
+  /**
+   * Configured start points (spread, heading, destination). Optional so
+   * existing default-modifier objects stay valid; absent reads as off. They
+   * also show while Session › Start points is open or one is being placed.
+   */
+  showStartPoints?: boolean;
 }
 
 interface VehicleUIFlags {
