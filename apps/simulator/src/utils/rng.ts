@@ -62,6 +62,22 @@ export function hashSeed(seed: number, key: string): number {
   return h >>> 0;
 }
 
+/**
+ * murmur3's 32-bit finaliser: every input bit moves every output bit. FNV-1a
+ * alone leaves keys that differ only in their last characters (sequential
+ * vehicle ids) close together in the high bits, so a threshold on
+ * `hash / 2^32` would cluster. Run a hash through this before using it as a
+ * uniform draw.
+ */
+export function fmix32(h: number): number {
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
 /** Two independent standard-normal draws (Box-Muller) from a uniform stream. */
 export function gaussianPair(source: Rng): [number, number] {
   let u = 0;

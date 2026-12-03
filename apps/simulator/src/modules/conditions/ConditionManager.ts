@@ -6,7 +6,7 @@ import type {
   ParkSpec,
   VehicleType,
 } from "../../types";
-import { hashSeed } from "../../utils/rng";
+import { fmix32, hashSeed } from "../../utils/rng";
 
 /**
  * Composable, time-bounded conditions.
@@ -33,7 +33,8 @@ import { hashSeed } from "../../utils/rng";
  *
  * Determinism: targeting is a pure function of the selectors, the vehicle's
  * type and fleet, and (for `fraction`) a hash of the seed, the condition's key
- * and the vehicle id. The key is the caller's id when one was given, else the
+ * and the vehicle id (FNV-1a, finalised with murmur3's fmix32 so sequential ids
+ * spread evenly). The key is the caller's id when one was given, else the
  * spec's own content, so a re-run of the same scenario targets the same
  * vehicles however many conditions came before it. The seed is read once, when
  * the condition's clock is anchored, so a later seed change does not move a
@@ -270,7 +271,7 @@ export class ConditionManager extends EventEmitter {
     if (!matched) return false;
     if (target.fraction === undefined || target.fraction >= 1) return true;
     const seed = record.seed ?? this.seed() ?? 0;
-    const h = hashSeed(seed, `${record.targetKey}|${vehicleId}`);
+    const h = fmix32(hashSeed(seed, `${record.targetKey}|${vehicleId}`));
     return h / 4294967296 < target.fraction;
   }
 

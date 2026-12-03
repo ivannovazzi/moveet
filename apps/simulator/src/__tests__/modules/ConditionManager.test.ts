@@ -75,6 +75,30 @@ describe("ConditionManager", () => {
       expect(pick(8)).not.toEqual(first);
     });
 
+    it("spreads a fraction evenly over sequential vehicle ids", () => {
+      // FNV alone clusters keys that differ only in their last characters, so
+      // a 50% share of ids 0..10 could pick none of them.
+      const ids = Array.from({ length: 1000 }, (_, i) => String(i));
+      for (const seed of [0, 7, 42]) {
+        for (const fraction of [0.1, 0.5, 0.9]) {
+          for (const id of ["share", undefined]) {
+            const pick = () => {
+              const { conditions, at } = manager(seed);
+              conditions.add({
+                ...(id ? { id } : {}),
+                target: { all: true, fraction },
+                faults: DRIFT,
+              });
+              return ids.filter((v) => conditions.faultLayers(v, at()).length > 0);
+            };
+            const picked = pick();
+            expect(Math.abs(picked.length / ids.length - fraction)).toBeLessThan(0.04);
+            expect(pick()).toEqual(picked);
+          }
+        }
+      }
+    });
+
     it("targets the same share for an unnamed condition however many came before it", () => {
       const ids = Array.from({ length: 200 }, (_, i) => `v${i}`);
       const spec = { target: { all: true, fraction: 0.5 }, faults: DRIFT };
