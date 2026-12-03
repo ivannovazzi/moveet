@@ -4,16 +4,12 @@ import {
   MARK_CONDITION,
   MARK_PARKED,
   buildConditionSpec,
-  canonicalJson,
   conditionEffects,
   conditionPhase,
-  conditionTargetKey,
-  conditionTargets,
   conditionTiming,
   conditionsForVehicle,
   describeTarget,
   formatSpan,
-  hashSeed,
   isSoleVehicleCondition,
   mergeProfiles,
   nextBoundary,
@@ -111,78 +107,61 @@ describe("describing a condition", () => {
   });
 });
 
-describe("membership (port of the simulator's targeting)", () => {
-  it("hashes exactly like the simulator's hashSeed", () => {
-    // Reference values computed with apps/simulator/src/utils/rng.ts.
-    expect(hashSeed(0, "a|1")).toBe(1481426899);
-    expect(hashSeed(42, "north-weak-signal|7")).toBe(406810205);
-    expect(hashSeed(1337, "")).toBe(2166135036);
-  });
-
-  it("keys a generated-id condition by its spec content, a named one by its id", () => {
-    const generated = condition({ id: "c4", target: { all: true, fraction: 0.5 }, park: {} });
-    expect(conditionTargetKey(generated)).toBe(
-      canonicalJson({ park: {}, target: { all: true, fraction: 0.5 } })
-    );
-    expect(conditionTargetKey(condition({ id: "north" }))).toBe("north");
-  });
-
-  it("picks the same fraction of vehicles as the simulator's ConditionManager", () => {
-    // Reference membership from the simulator's ConditionManager, seed 7.
-    const cars = ["1", "2", "4", "5", "6", "7", "8", "x9", "veh-10", "zz"];
-    const generated = condition({
-      id: "c1",
-      target: { vehicleTypes: ["car"], fraction: 0.5 },
-      faults: { gpsDrift: { sigmaMeters: 5, tauSeconds: 10 } },
-      park: undefined,
-    });
-    const picked = cars.filter((id) => conditionTargets(generated, { id, type: "car" }, 7));
-    expect(picked).toEqual(["x9", "veh-10", "zz"]);
-
-    const named = condition({ id: "half-fleet", target: { all: true, fraction: 0.4 } });
-    const all = [...cars, "3", "veh-11"].sort();
-    const pickedNamed = all.filter((id) => conditionTargets(named, { id }, 7));
-    expect(pickedNamed.sort()).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"].sort());
-  });
-
-  it("matches the selectors as a union", () => {
-    const c = condition({ target: { vehicleIds: ["a"], fleetIds: ["f"], vehicleTypes: ["bus"] } });
-    expect(conditionTargets(c, { id: "a" }, 0)).toBe(true);
-    expect(conditionTargets(c, { id: "b", fleetId: "f" }, 0)).toBe(true);
-    expect(conditionTargets(c, { id: "c", type: "bus" }, 0)).toBe(true);
-    expect(conditionTargets(c, { id: "d", type: "car", fleetId: "g" }, 0)).toBe(false);
-  });
-
+describe("membership (published by the simulator)", () => {
   it("marks only vehicles under an ACTIVE condition, parked outranking the rest", () => {
     const list = [
       condition({
         id: "drift",
-        target: { vehicleIds: ["a", "b"] },
+        target: { all: true },
+        vehicleIds: ["a", "b"],
         park: undefined,
         faults: { gpsDrift: { sigmaMeters: 1, tauSeconds: 1 } },
       }),
-      condition({ id: "park-b", target: { vehicleIds: ["b"] } }),
-      condition({ id: "later", target: { vehicleIds: ["c"] }, startsAt: 100, state: "scheduled" }),
+      condition({ id: "park-b", target: { vehicleIds: ["b"] }, vehicleIds: ["b"] }),
+      condition({
+        id: "later",
+        target: { vehicleIds: ["c"] },
+        vehicleIds: ["c"],
+        startsAt: 100,
+        state: "scheduled",
+      }),
+      condition({ id: "boot", target: { all: true }, state: "pending", startsAt: undefined }),
     ];
-    const marks = resolveVehicleMarks(list, [{ id: "a" }, { id: "b" }, { id: "c" }], 0, 50);
-    expect(marks.get("a")).toBe(MARK_CONDITION);
-    expect(marks.get("b")).toBe(MARK_PARKED);
-    expect(marks.has("c")).toBe(false);
-    expect(resolveVehicleMarks(list, [{ id: "c" }], 0, 100).get("c")).toBe(MARK_PARKED);
+    const marks = resolveVehicleMarks(list, 50);
+    expect([...marks]).toEqual([
+      ["a", MARK_CONDITION],
+      ["b", MARK_PARKED],
+    ]);
+    expect(resolveVehicleMarks(list, 100).get("c")).toBe(MARK_PARKED);
+  });
+
+  it("trusts the published members, not the selectors", () => {
+    // A 50% share: the selector says everyone, the simulator says who.
+    const half = condition({ target: { all: true, fraction: 0.5 }, vehicleIds: ["b"] });
+    expect(resolveVehicleMarks([half], 5).has("a")).toBe(false);
+    expect(conditionsForVehicle([half], "a", 5)).toEqual([]);
+    expect(conditionsForVehicle([half], "b", 5)).toEqual([half]);
   });
 
   it("lists a vehicle's live conditions and tells sole from shared", () => {
-    const sole = condition({ id: "s", target: { vehicleIds: ["a"] } });
+    const sole = condition({ id: "s", target: { vehicleIds: ["a"] }, vehicleIds: ["a"] });
     const shared = condition({
       id: "f",
       target: { all: true },
+      vehicleIds: ["a", "b"],
       park: undefined,
       faults: { battery: { initialPercent: 1, drainPercentPerHour: 1, dieAtPercent: 0 } },
     });
-    const ended = condition({ id: "e", target: { vehicleIds: ["a"] }, endsAt: 1 });
-    expect(conditionsForVehicle([sole, shared, ended], { id: "a" }, 0, 5).map((c) => c.id)).toEqual(
-      ["s", "f"]
-    );
+    const ended = condition({
+      id: "e",
+      target: { vehicleIds: ["a"] },
+      vehicleIds: ["a"],
+      endsAt: 1,
+    });
+    expect(conditionsForVehicle([sole, shared, ended], "a", 5).map((c) => c.id)).toEqual([
+      "s",
+      "f",
+    ]);
     expect(isSoleVehicleCondition(sole, "a")).toBe(true);
     expect(isSoleVehicleCondition(shared, "a")).toBe(false);
   });

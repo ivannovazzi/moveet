@@ -266,11 +266,10 @@ export default function App() {
   const clearFaultState = useCallback(() => void faults.reset(), [faults]);
 
   // ─── Conditions ─────────────────────────────────────────────────
-  // The list arrives whole on the `conditions` channel. Membership (who is
-  // under which condition) is resolved here, once, for the map's rings, the
-  // vehicle card and the tab badge.
+  // The list arrives whole on the `conditions` channel, each condition with
+  // the vehicles the simulator says it holds. The map's rings, the vehicle
+  // card and the tab badge read that membership; none of it is recomputed here.
   const conditions = useConditions();
-  const conditionSeed = faults.config?.seed ?? 0;
 
   // ─── Geofencing ─────────────────────────────────────────────────
   const geofences = useGeofenceManager({
@@ -391,13 +390,7 @@ export default function App() {
     [setModifiers]
   );
 
-  const conditionMarks = useConditionMarks(
-    conditions.conditions,
-    conditions.clock,
-    vehicles,
-    vehicleFleetMap,
-    conditionSeed
-  );
+  const conditionMarks = useConditionMarks(conditions.conditions, conditions.clock);
   const activeConditionCount = useMemo(() => {
     const now = Math.max(conditions.clock, Date.now());
     return conditions.conditions.filter((c) => conditionPhase(c, now) === "active").length;
@@ -618,15 +611,10 @@ export default function App() {
     if (!selectedVehicle) return [];
     return conditionsForVehicle(
       conditions.conditions,
-      {
-        id: selectedVehicle.id,
-        type: selectedVehicle.type,
-        fleetId: vehicleFleetMap.get(selectedVehicle.id)?.id ?? selectedVehicle.fleetId,
-      },
-      conditionSeed,
+      selectedVehicle.id,
       Math.max(conditions.clock, Date.now())
     );
-  }, [selectedVehicle, conditions.conditions, conditions.clock, vehicleFleetMap, conditionSeed]);
+  }, [selectedVehicle, conditions.conditions, conditions.clock]);
 
   const selectedId = selectedVehicle?.id;
   const selectedName = selectedVehicle?.name;

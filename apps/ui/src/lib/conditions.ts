@@ -129,74 +129,9 @@ export function mergeProfiles(profiles: DeviceFaultProfile[]): DeviceFaultProfil
 }
 
 // ─── Membership ─────────────────────────────────────────────────────
-// Which vehicles a condition holds. The simulator does not publish this (a
-// condition carries its selectors, not a member list), so it is resolved here
-// with the simulator's own rules: the selectors are a union, and `fraction`
-// keeps a share hashed from the fault seed, the condition's key and the
-// vehicle id. The hash below is a byte-for-byte port of the simulator's
-// `hashSeed` (FNV-1a mixed with the seed).
-//
-// It is exact for every selector, and for `fraction` as long as the seed has
-// not changed since the condition started (the simulator captures it then;
-// this reads the current one). Good enough for a badge; not a contract.
-
-/** FNV-1a over `key`, mixed with `seed`. Port of the simulator's `hashSeed`. */
-export function hashSeed(seed: number, key: string): number {
-  let h = (2166136261 ^ seed) >>> 0;
-  for (let i = 0; i < key.length; i++) {
-    h ^= key.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
-  }
-  return h >>> 0;
-}
-
-/** JSON with object keys sorted, matching the simulator's `canonicalJson`. */
-export function canonicalJson(value: unknown): string {
-  return JSON.stringify(value, (_key, v: unknown) =>
-    v !== null && typeof v === "object" && !Array.isArray(v)
-      ? Object.fromEntries(
-          Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1))
-        )
-      : v
-  );
-}
-
-/** Ids the simulator generates when a caller gives none. */
-const GENERATED_ID = /^c\d+$/;
-
-/**
- * What `fraction` hashes: the caller's id, or (for a generated id) the spec as
- * it was sent, which is the DTO without the fields the simulator added.
- */
-export function conditionTargetKey(condition: ConditionDTO): string {
-  if (!GENERATED_ID.test(condition.id)) return condition.id;
-  const { id: _id, startsAt: _s, endsAt: _e, state: _st, ...spec } = condition;
-  return canonicalJson(spec);
-}
-
-export interface VehicleFacts {
-  id: string;
-  type?: VehicleType;
-  fleetId?: string;
-}
-
-/** True when `condition` selects the vehicle (ignoring time). */
-export function conditionTargets(
-  condition: ConditionDTO,
-  vehicle: VehicleFacts,
-  seed: number
-): boolean {
-  const target = condition.target;
-  const matched =
-    target.all === true ||
-    (target.vehicleIds?.includes(vehicle.id) ?? false) ||
-    (vehicle.fleetId !== undefined && (target.fleetIds?.includes(vehicle.fleetId) ?? false)) ||
-    (vehicle.type !== undefined && (target.vehicleTypes?.includes(vehicle.type) ?? false));
-  if (!matched) return false;
-  if (target.fraction === undefined || target.fraction >= 1) return true;
-  const h = hashSeed(seed, `${conditionTargetKey(condition)}|${vehicle.id}`);
-  return h / 4294967296 < target.fraction;
-}
+// Which vehicles a condition holds is the simulator's answer, published as
+// `vehicleIds` once the condition's clock has started (absent while
+// `pending`). Nothing here re-derives it from the selectors.
 
 /** How a vehicle is marked on the map: 0 none, 1 under a condition, 2 parked. */
 export type VehicleMark = 0 | 1 | 2;
@@ -205,30 +140,21 @@ export const MARK_PARKED = 2;
 
 /**
  * vehicleId -> mark, for vehicles held by at least one ACTIVE condition.
- * O(vehicles x conditions); App recomputes it on its throttled vehicle
- * snapshot and on condition changes, never per frame.
+ * O(published members); recomputed on condition changes and boundaries,
+ * never per frame.
  */
 export function resolveVehicleMarks(
   conditions: ConditionDTO[],
-  vehicles: VehicleFacts[],
-  seed: number,
   now: number
 ): Map<string, VehicleMark> {
   const marks = new Map<string, VehicleMark>();
-  const active = conditions.filter((c) => conditionPhase(c, now) === "active");
-  if (active.length === 0) return marks;
-  for (const vehicle of vehicles) {
-    let mark: VehicleMark = 0;
-    for (const condition of active) {
-      if (!conditionTargets(condition, vehicle, seed)) continue;
-      // Parked outranks every other mark, so the first park ends the scan.
-      if (condition.park) {
-        mark = MARK_PARKED;
-        break;
-      }
-      mark = MARK_CONDITION;
+  for (const condition of conditions) {
+    if (!condition.vehicleIds || conditionPhase(condition, now) !== "active") continue;
+    // Parked outranks every other mark.
+    const mark = condition.park ? MARK_PARKED : MARK_CONDITION;
+    for (const id of condition.vehicleIds) {
+      if ((marks.get(id) ?? 0) < mark) marks.set(id, mark);
     }
-    if (mark !== 0) marks.set(vehicle.id, mark);
   }
   return marks;
 }
@@ -306,15 +232,14 @@ export function buildConditionSpec(draft: ConditionDraft): ConditionSpec | { err
   return spec;
 }
 
-/** Every live (not expired) condition that selects this vehicle, in list order. */
+/** Every live (not expired) condition holding this vehicle, in list order. */
 export function conditionsForVehicle(
   conditions: ConditionDTO[],
-  vehicle: VehicleFacts,
-  seed: number,
+  vehicleId: string,
   now: number
 ): ConditionDTO[] {
   return conditions.filter(
-    (c) => conditionPhase(c, now) !== "expired" && conditionTargets(c, vehicle, seed)
+    (c) => conditionPhase(c, now) !== "expired" && (c.vehicleIds?.includes(vehicleId) ?? false)
   );
 }
 
