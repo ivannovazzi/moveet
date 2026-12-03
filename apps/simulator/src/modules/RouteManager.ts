@@ -161,6 +161,28 @@ export class RouteManager extends EventEmitter {
     this.now = now;
   }
 
+  /**
+   * The movement clock's current time: wall time live, simulated time in a
+   * headless run. Other per-vehicle timing (device faults, conditions) reads
+   * it so every timer in a run agrees on what "now" is.
+   */
+  currentTime(): number {
+    return this.now();
+  }
+
+  /**
+   * Forgets a vehicle's route and any multi-stop trip, e.g. because it was
+   * relocated and the old route no longer starts where it is.
+   */
+  dropRoute(vehicleId: string): void {
+    const vehicle = this.registry.get(vehicleId);
+    if (vehicle) {
+      this.clearWaypointState(vehicle);
+      vehicle.edgeIndex = undefined;
+    }
+    this.deleteRoute(vehicleId);
+  }
+
   /** Installs (or removes) the traversal recorder that feeds learned speed profiles. */
   setTraversalRecorder(recorder: TraversalRecorder | null): void {
     this.traversals = recorder;

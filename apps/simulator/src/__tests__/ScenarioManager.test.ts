@@ -38,6 +38,9 @@ function createMocks() {
     registry: {
       addVehicle: vi.fn(),
     },
+    startPoints: {
+      resolve: vi.fn().mockReturnValue(undefined),
+    },
   } as unknown as VehicleManager;
 
   const incidentManager = {

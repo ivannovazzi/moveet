@@ -29,6 +29,7 @@ import {
   createFleetRoutes,
   createJobRoutes,
   createFaultRoutes,
+  createConditionRoutes,
   createAnalyticsRoutes,
   createScenarioRoutes,
   createStateRoutes,
@@ -273,6 +274,7 @@ app.use(createReplayRoutes(ctx));
 app.use(createFleetRoutes(ctx));
 app.use(createJobRoutes(ctx));
 app.use(createFaultRoutes(ctx));
+app.use(createConditionRoutes(ctx));
 app.use(createAnalyticsRoutes(ctx));
 app.use(createScenarioRoutes(ctx));
 app.use(createGeofenceRoutes(geoFenceManager));

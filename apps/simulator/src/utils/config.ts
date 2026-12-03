@@ -254,6 +254,21 @@ const envObjectSchema = z.object({
   FAULT_PROFILES: z.string().default(""),
 
   /**
+   * Conditions applied from boot, as a JSON array of condition specs (see
+   * `modules/conditions/schema.ts`, the same schema `POST /conditions` uses).
+   * Each condition's delay and duration count from its first evaluation,
+   * normally the first simulation tick. Malformed values abort startup.
+   */
+  CONDITIONS: z.string().default(""),
+
+  /**
+   * Start points as a JSON array: where vehicles enter the map, per vehicle id,
+   * per vehicle type or for all. Same schema as `PUT /start-points`. Empty =
+   * the usual random spawn. Malformed values abort startup.
+   */
+  START_POINTS: z.string().default(""),
+
+  /**
    * Per-highway-class free-flow factor overrides, `class=factor` comma list
    * (e.g. `residential=0.5,motorway=0.95`), merged over the defaults in
    * `modules/roadnetwork/types`. Each factor must be in (0, 1]: an edge's
@@ -460,6 +475,8 @@ function buildConfig(env: EnvConfig) {
     faultsEnabled: env.FAULTS_ENABLED,
     faultSeed: env.FAULT_SEED,
     faultProfiles: env.FAULT_PROFILES,
+    conditions: env.CONDITIONS,
+    startPoints: env.START_POINTS,
     freeFlowFactors: env.FREE_FLOW_FACTORS,
     driveSide: env.DRIVE_SIDE,
     speedProfilesEnabled: env.SPEED_PROFILES_ENABLED,

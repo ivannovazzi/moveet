@@ -31,6 +31,12 @@ export interface JobVehicleGateway {
    * projects the device-fault layer — see {@link JobManager.pickVehicle}.
    */
   getTrueVehicles(): VehicleDTO[];
+  /**
+   * Whether a condition currently parks the vehicle. Optional so plain test
+   * doubles need not implement it; a parked vehicle is never picked, since it
+   * would hold the job without moving.
+   */
+  isParked?(vehicleId: string): boolean;
   findAndSetWaypointRoutes(vehicleId: string, waypoints: Waypoint[]): Promise<DirectionResult>;
   estimateTo(
     vehicleId: string,
@@ -115,6 +121,11 @@ export class JobManager extends EventEmitter {
 
   getJobs(): JobDTO[] {
     return Array.from(this.jobs.values());
+  }
+
+  /** Whether a vehicle is currently carrying out a job. */
+  isVehicleBusy(vehicleId: string): boolean {
+    return this.busyVehicles.has(vehicleId);
   }
 
   getJob(id: string): JobDTO | undefined {
@@ -386,6 +397,7 @@ export class JobManager extends EventEmitter {
     const available = roster.filter((v) => {
       if (this.busyVehicles.has(v.id)) return false;
       if (state.attempted.has(v.id)) return false;
+      if (this.vehicles.isParked?.(v.id)) return false;
       // [0, 0] is the simulator's "not placed on the network yet" sentinel.
       return v.position[0] !== 0 || v.position[1] !== 0;
     });

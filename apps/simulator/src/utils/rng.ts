@@ -47,6 +47,30 @@ export function mulberry32(seed: number): Rng {
   };
 }
 
+/**
+ * FNV-1a over `key`, mixed with `seed`: a stable 32-bit hash. Used to derive
+ * an independent stream (or a deterministic coin flip) per entity, so a
+ * result does not depend on how many other entities exist or in what order
+ * they are visited.
+ */
+export function hashSeed(seed: number, key: string): number {
+  let h = (2166136261 ^ seed) >>> 0;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+/** Two independent standard-normal draws (Box-Muller) from a uniform stream. */
+export function gaussianPair(source: Rng): [number, number] {
+  let u = 0;
+  while (u === 0) u = source.next(); // avoid log(0)
+  const v = source.next();
+  const mag = Math.sqrt(-2 * Math.log(u));
+  return [mag * Math.cos(2 * Math.PI * v), mag * Math.sin(2 * Math.PI * v)];
+}
+
 /** Coerces a number seed or an `Rng` into an `Rng`. */
 export function toRng(seedOrRng: number | Rng): Rng {
   return typeof seedOrRng === "number" ? mulberry32(seedOrRng) : seedOrRng;

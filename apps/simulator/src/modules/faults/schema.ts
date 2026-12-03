@@ -65,6 +65,32 @@ export const faultProfileSchema = z
       })
       .strict()
       .optional(),
+    gpsDrift: z
+      .object({
+        sigmaMeters: z.number().min(0).max(10_000),
+        tauSeconds: z.number().min(0),
+      })
+      .strict()
+      .optional(),
+    signal: z
+      .object({
+        lossProbability: probability,
+        storeAndForward: z.boolean(),
+        maxBuffered: z.number().int().min(1).max(100_000).optional(),
+      })
+      .strict()
+      .optional(),
+    reporting: z
+      .object({
+        periodMs: z.number().int().min(1),
+        jitterMs: durationMs.optional(),
+      })
+      .strict()
+      .refine((v) => (v.jitterMs ?? 0) <= v.periodMs, {
+        message: "jitterMs must be <= periodMs",
+        path: ["jitterMs"],
+      })
+      .optional(),
   })
   .strict();
 

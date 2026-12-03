@@ -57,6 +57,7 @@ describe("wireEvents", () => {
         getTrafficSnapshot: vi.fn().mockReturnValue({ edges: {} }),
         getEtaUpdates,
         faults: createMockEmitter(),
+        conditions: createMockEmitter(),
       }) as unknown as EventWiringContext["vehicleManager"],
       fleetManager: fleetManager as unknown as EventWiringContext["fleetManager"],
       jobManager: Object.assign(createMockEmitter(), {
@@ -213,6 +214,15 @@ describe("wireEvents", () => {
       const data = { minSpeed: 20 };
       vehicleManager.emit("options", data);
       expect(broadcaster.broadcast).toHaveBeenCalledWith("options", data);
+    });
+
+    it("should broadcast the condition set when it changes", () => {
+      const data = [{ id: "c1", target: { all: true }, park: {}, state: "active" }];
+      (vehicleManager as unknown as { conditions: EventEmitter }).conditions.emit(
+        "conditions",
+        data
+      );
+      expect(broadcaster.broadcast).toHaveBeenCalledWith("conditions", data);
     });
   });
 

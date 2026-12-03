@@ -38,6 +38,8 @@ tags:
     description: Trip/job dispatch lifecycle — create, assign, cancel, and track jobs
   - name: Faults
     description: Device-level fault injection — per-vehicle fault profiles and live device state
+  - name: Conditions
+    description: Composable, time-bounded conditions (fault layers, parking), start points and relocation
   - name: Analytics
     description: Fleet and vehicle performance analytics
   - name: Geofences
@@ -1877,6 +1879,220 @@ paths:
                 $ref: "#/components/schemas/DeviceFaultConfig"
         "404":
           description: The vehicle had no fault profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  # ─── Conditions and placement ──────────────────────────────────────
+  /conditions:
+    get:
+      operationId: listConditions
+      summary: List the conditions in force or scheduled
+      description: >
+        A condition is one situation applied to a set of vehicles for a while:
+        device fault groups (weak signal, GPS drift, low battery, a reporting
+        cadence, any fault profile group) and/or parking. Any number can be
+        active at once; a vehicle under several gets all of them, layered over
+        its base fault profile group by group in creation order. Expired
+        conditions are dropped from the list.
+      tags: [Conditions]
+      responses:
+        "200":
+          description: Every live condition
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Condition"
+    post:
+      operationId: createCondition
+      summary: Put a condition in force
+      description: >
+        Conditions arm the fault layer on their own (FAULTS_ENABLED is not
+        needed) and share the fault seed, so a seeded run is reproducible.
+        `delayMs` and `durationMs` count from this request.
+      tags: [Conditions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConditionSpec"
+      responses:
+        "201":
+          description: The condition as held
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Condition"
+        "400":
+          description: Validation failed (no target selector, no effect, unknown key, value out of range)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: A condition with this id already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: clearConditions
+      summary: Remove every condition
+      tags: [Conditions]
+      responses:
+        "200":
+          description: How many were removed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [removed]
+                properties:
+                  removed:
+                    type: integer
+
+  /conditions/{id}:
+    get:
+      operationId: getCondition
+      summary: Get one condition
+      tags: [Conditions]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The condition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Condition"
+        "404":
+          description: No such condition (never existed, removed, or expired)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: removeCondition
+      summary: End one condition now
+      description: For a park condition this resumes the vehicles it held.
+      tags: [Conditions]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Removed
+        "404":
+          description: No such condition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /start-points:
+    get:
+      operationId: getStartPoints
+      summary: Get the start-point list
+      tags: [Conditions]
+      responses:
+        "200":
+          description: The current list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartPointList"
+    put:
+      operationId: setStartPoints
+      summary: Replace the start-point list
+      description: >
+        Applies to vehicles placed from now on (the next reset, a scenario
+        spawn). To move a vehicle already on the map, use
+        `POST /vehicles/{id}/relocate`. An empty list restores the random spawn.
+      tags: [Conditions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartPointList"
+      responses:
+        "200":
+          description: The list as stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartPointList"
+        "400":
+          description: Validation failed, or a position outside the road network bounds
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /vehicles/{id}/relocate:
+    post:
+      operationId: relocateVehicle
+      summary: Move a vehicle to a position at runtime
+      description: >
+        Snaps the position to the nearest road node, takes the road leaving it
+        closest to `heading` (when given), drops the vehicle's current route and
+        sends it to `destination` or a random one.
+      tags: [Conditions]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [position]
+              properties:
+                position:
+                  $ref: "#/components/schemas/LatLngPair"
+                heading:
+                  type: number
+                  minimum: 0
+                  maximum: 360
+                destination:
+                  $ref: "#/components/schemas/LatLngPair"
+      responses:
+        "200":
+          description: The vehicle's reported fix after the move
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VehicleDTO"
+        "400":
+          description: Validation failed, or a position outside the road network bounds
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: No such vehicle
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The vehicle is on a job; relocating would strand it
           content:
             application/json:
               schema:
@@ -4856,7 +5072,7 @@ components:
                 properties:
                   type:
                     type: string
-                    enum: [spawn_vehicles, create_incident, dispatch, set_traffic_profile, clear_incidents, set_options, create_job, set_weather]
+                    enum: [spawn_vehicles, create_incident, dispatch, set_traffic_profile, clear_incidents, set_options, create_job, set_weather, add_condition, remove_condition, relocate_vehicle]
 
     ScenarioSummary:
       type: object
@@ -4902,7 +5118,7 @@ components:
     # ─── Device Fault Injection ──────────────────────────────────────
     DeviceFaultKind:
       type: string
-      enum: [frozen_gps, clock_skew, duplicate, out_of_order, battery_dead, teleport]
+      enum: [frozen_gps, clock_skew, duplicate, out_of_order, battery_dead, teleport, gps_drift, signal_loss]
 
     DeviceFaultProfile:
       type: object
@@ -5002,6 +5218,191 @@ components:
               type: integer
               minimum: 0
               description: How long the bogus offset persists; 0 = single-sample glitch
+        gpsDrift:
+          type: object
+          description: >
+            Correlated position error (first-order Gauss-Markov per axis), so the
+            fix wanders smoothly around the truth
+          additionalProperties: false
+          required: [sigmaMeters, tauSeconds]
+          properties:
+            sigmaMeters:
+              type: number
+              minimum: 0
+              maximum: 10000
+              description: Steady-state standard deviation per axis
+            tauSeconds:
+              type: number
+              minimum: 0
+              description: Correlation time; small = white noise, large = slow wander
+        signal:
+          type: object
+          description: >
+            The uplink drops samples. With store-and-forward they are buffered
+            and delivered, back-dated and oldest first, ahead of the first
+            sample that gets through again
+          additionalProperties: false
+          required: [lossProbability, storeAndForward]
+          properties:
+            lossProbability:
+              type: number
+              minimum: 0
+              maximum: 1
+              description: Chance per report that the sample is lost; 1 = offline
+            storeAndForward:
+              type: boolean
+            maxBuffered:
+              type: integer
+              minimum: 1
+              maximum: 100000
+              description: Buffer cap per device, oldest dropped first; default 500
+        reporting:
+          type: object
+          description: >
+            The device's own reporting cadence. Without it the device reports on
+            every simulation tick
+          additionalProperties: false
+          required: [periodMs]
+          properties:
+            periodMs:
+              type: integer
+              minimum: 1
+            jitterMs:
+              type: integer
+              minimum: 0
+              description: Uniform jitter per period, +/- this many ms; at most periodMs
+
+    # ─── Conditions and placement ──────────────────────────────────────
+    ConditionTarget:
+      type: object
+      additionalProperties: false
+      description: >
+        Which vehicles a condition applies to. The selectors are a union; at
+        least one of all, vehicleIds, fleetIds, vehicleTypes is required.
+        `fraction` then keeps a deterministic share of the matched set, hashed
+        from the fault seed, the condition id and the vehicle id.
+      properties:
+        all:
+          type: boolean
+        vehicleIds:
+          type: array
+          items:
+            type: string
+        fleetIds:
+          type: array
+          items:
+            type: string
+        vehicleTypes:
+          type: array
+          items:
+            $ref: "#/components/schemas/VehicleType"
+        fraction:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 1
+
+    ParkSpec:
+      type: object
+      additionalProperties: false
+      description: >
+        The vehicle holds its position at speed 0 (its route is kept and
+        resumed afterwards) and reports stationary fixes that wander like a
+        real receiver at rest. A parked vehicle is never picked for a job.
+      properties:
+        jitterMeters:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Standard deviation of the stationary GPS wander; default 3, 0 = none
+
+    ConditionSpec:
+      type: object
+      additionalProperties: false
+      required: [target]
+      description: At least one fault group or park is required.
+      properties:
+        id:
+          type: string
+          pattern: "^[A-Za-z0-9._:-]+$"
+          maxLength: 64
+          description: Generated (c1, c2, ...) when omitted
+        label:
+          type: string
+          maxLength: 200
+        target:
+          $ref: "#/components/schemas/ConditionTarget"
+        faults:
+          $ref: "#/components/schemas/DeviceFaultProfile"
+        park:
+          $ref: "#/components/schemas/ParkSpec"
+        delayMs:
+          type: integer
+          minimum: 0
+          description: Start this long after creation; default 0
+        durationMs:
+          type: integer
+          minimum: 1
+          description: End this long after the start; omitted = until removed
+
+    Condition:
+      allOf:
+        - $ref: "#/components/schemas/ConditionSpec"
+        - type: object
+          required: [id, state]
+          properties:
+            startsAt:
+              type: integer
+              description: Epoch ms; absent until the condition's clock is anchored
+            endsAt:
+              type: integer
+              description: Epoch ms; absent = until removed
+            state:
+              type: string
+              enum: [scheduled, active]
+
+    StartPoint:
+      type: object
+      additionalProperties: false
+      required: [position]
+      description: >
+        Where vehicles enter the map. Needs all, vehicleIds or vehicleTypes.
+        Matched by specificity: vehicleIds beats vehicleTypes beats all.
+      properties:
+        vehicleIds:
+          type: array
+          items:
+            type: string
+        vehicleTypes:
+          type: array
+          items:
+            $ref: "#/components/schemas/VehicleType"
+        all:
+          type: boolean
+        position:
+          $ref: "#/components/schemas/LatLngPair"
+        spreadMeters:
+          type: number
+          minimum: 0
+          maximum: 50000
+          description: Scatter matched vehicles within this radius (deterministic per vehicle) before snapping
+        heading:
+          type: number
+          minimum: 0
+          maximum: 360
+          description: Take the road leaving the snapped node closest to this bearing
+        destination:
+          $ref: "#/components/schemas/LatLngPair"
+
+    StartPointList:
+      type: object
+      additionalProperties: false
+      required: [startPoints]
+      properties:
+        startPoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/StartPoint"
 
     DeviceFaultConfig:
       type: object
@@ -5022,7 +5423,7 @@ components:
 
     DeviceFaultStatus:
       type: object
-      required: [enabled, devices, frozen, teleporting, dead, held, queued, counts]
+      required: [enabled, devices, frozen, teleporting, dead, held, queued, buffered, signalLost, counts]
       properties:
         enabled:
           type: boolean
@@ -5041,6 +5442,12 @@ components:
         queued:
           type: integer
           description: Faulted samples queued for the next adapter push
+        buffered:
+          type: integer
+          description: Samples buffered by store-and-forward while uplinks are down
+        signalLost:
+          type: integer
+          description: Devices whose most recent report was lost on the uplink
         counts:
           type: object
           description: Cumulative per-kind trigger counts since the last reset

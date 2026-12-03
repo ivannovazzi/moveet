@@ -8,6 +8,7 @@ import {
   waypointRequestSchema,
   weatherConditionEnum,
 } from "../../middleware/schemas";
+import { conditionSpecSchema, latLonSchema } from "../conditions/schema";
 
 // ─── Timeline event actions ─────────────────────────────────────────
 
@@ -81,6 +82,32 @@ export const createJobActionSchema = z.object({
   slaSeconds: z.number().int().min(1).max(86_400).optional(),
 });
 
+/**
+ * Puts a condition in force (fault layers and/or parking) through the real
+ * `ConditionManager`. Its `delayMs`/`durationMs` count from this event.
+ * Conditions a scenario added are removed when the scenario is stopped or
+ * reset, like its weather override.
+ */
+export const addConditionActionSchema = z.object({
+  type: z.literal("add_condition"),
+  condition: conditionSpecSchema,
+});
+
+/** Ends a condition early, e.g. resumes a parked vehicle. */
+export const removeConditionActionSchema = z.object({
+  type: z.literal("remove_condition"),
+  id: z.string().min(1, "id must be a non-empty string"),
+});
+
+/** Moves a vehicle to a position (snapped to the nearest road node) mid-run. */
+export const relocateVehicleActionSchema = z.object({
+  type: z.literal("relocate_vehicle"),
+  vehicleId: z.string().min(1, "vehicleId must be a non-empty string"),
+  position: latLonSchema,
+  heading: z.number().min(0).max(360).optional(),
+  destination: latLonSchema.optional(),
+});
+
 // ─── Discriminated union of all actions ─────────────────────────────
 
 export const scenarioActionSchema = z.discriminatedUnion("type", [
@@ -92,6 +119,9 @@ export const scenarioActionSchema = z.discriminatedUnion("type", [
   setOptionsActionSchema,
   createJobActionSchema,
   setWeatherActionSchema,
+  addConditionActionSchema,
+  removeConditionActionSchema,
+  relocateVehicleActionSchema,
 ]);
 
 // ─── Timeline event ─────────────────────────────────────────────────
@@ -223,6 +253,9 @@ export type ClearIncidentsAction = z.infer<typeof clearIncidentsActionSchema>;
 export type SetOptionsAction = z.infer<typeof setOptionsActionSchema>;
 export type CreateJobAction = z.infer<typeof createJobActionSchema>;
 export type SetWeatherAction = z.infer<typeof setWeatherActionSchema>;
+export type AddConditionAction = z.infer<typeof addConditionActionSchema>;
+export type RemoveConditionAction = z.infer<typeof removeConditionActionSchema>;
+export type RelocateVehicleAction = z.infer<typeof relocateVehicleActionSchema>;
 export type ScenarioAction = z.infer<typeof scenarioActionSchema>;
 export type ScenarioEvent = z.infer<typeof scenarioEventSchema>;
 export type ScenarioAssertion = z.infer<typeof scenarioAssertionSchema>;

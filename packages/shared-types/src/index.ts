@@ -62,7 +62,9 @@ export type DeviceFaultKind =
   | "duplicate"
   | "out_of_order"
   | "battery_dead"
-  | "teleport";
+  | "teleport"
+  | "gps_drift"
+  | "signal_loss";
 
 /** Fault annotation carried by a single telemetry sample. */
 export interface DeviceFaultInfo {
@@ -115,6 +117,37 @@ export interface DeviceFaultProfile {
     /** How long the bogus offset persists. 0 = a single-sample glitch. */
     holdMs: number;
   };
+  /**
+   * Correlated position error: a first-order Gauss-Markov process per axis, so
+   * the fix wanders smoothly around the truth instead of jumping every sample.
+   */
+  gpsDrift?: {
+    /** Steady-state standard deviation of the error, per axis. */
+    sigmaMeters: number;
+    /** Correlation time. Small = white noise, large = slow wander. */
+    tauSeconds: number;
+  };
+  /**
+   * The device's uplink drops samples (poor coverage, tunnel, basement). With
+   * store-and-forward the lost samples are buffered and delivered, back-dated,
+   * ahead of the first sample that gets through again.
+   */
+  signal?: {
+    /** Chance per report that the sample does not get through, 0-1. 1 = offline. */
+    lossProbability: number;
+    storeAndForward: boolean;
+    /** Cap on buffered samples per device; the oldest are dropped first. Default 500. */
+    maxBuffered?: number;
+  };
+  /**
+   * The device's own reporting cadence. Without it the device reports on every
+   * simulation tick; with it, only when its period has elapsed.
+   */
+  reporting?: {
+    periodMs: number;
+    /** Uniform jitter applied to each period, +/- this many ms. */
+    jitterMs?: number;
+  };
 }
 
 /** The fault layer's whole configuration, as read and written over REST/WS. */
@@ -143,6 +176,10 @@ export interface DeviceFaultStatus {
   held: number;
   /** Faulted samples queued for the next adapter push. */
   queued: number;
+  /** Samples buffered by store-and-forward while the device's uplink is down. */
+  buffered: number;
+  /** Devices whose most recent report was lost on the uplink. */
+  signalLost: number;
   /** Cumulative per-kind trigger counts since the last fault-layer reset. */
   counts: Record<DeviceFaultKind, number>;
 }
@@ -153,6 +190,78 @@ export interface DeviceFaultStatus {
  */
 export interface DeviceFaultState extends DeviceFaultConfig {
   status: DeviceFaultStatus;
+}
+
+// ─── Conditions ─────────────────────────────────────────────────────
+// A condition is one named, time-bounded situation applied to a set of
+// vehicles: "weak signal in the north fleet for 10 minutes", "vehicle 7 parked
+// until resumed". Conditions stack: a vehicle under several of them gets all
+// of them at once, layered over its base fault profile.
+
+/**
+ * Which vehicles a condition applies to. The selectors are a union: a vehicle
+ * matching any of them is in. `fraction` then keeps a deterministic share of
+ * that set (hashed from the fault seed, the condition id and the vehicle id).
+ */
+export interface ConditionTarget {
+  all?: boolean;
+  vehicleIds?: string[];
+  fleetIds?: string[];
+  vehicleTypes?: VehicleType[];
+  /** Keep only this share (0-1] of the matched vehicles. */
+  fraction?: number;
+}
+
+/** The vehicle holds its position: speed 0, stationary fixes with GPS wander. */
+export interface ParkSpec {
+  /** Standard deviation of the stationary GPS wander, metres. Default 3; 0 = none. */
+  jitterMeters?: number;
+}
+
+/** What a client sends to create a condition. */
+export interface ConditionSpec {
+  /** Caller-chosen id; generated (`c1`, `c2`, ...) when omitted. */
+  id?: string;
+  label?: string;
+  target: ConditionTarget;
+  /** Device fault groups this condition arms. Layered over the base profile. */
+  faults?: DeviceFaultProfile;
+  park?: ParkSpec;
+  /** Start this many ms after the condition is created. Default 0. */
+  delayMs?: number;
+  /** End this many ms after it starts. Omitted = until removed. */
+  durationMs?: number;
+}
+
+export type ConditionState = "scheduled" | "active";
+
+/** A condition as the simulator holds it. */
+export interface ConditionDTO extends ConditionSpec {
+  id: string;
+  /** Epoch ms the condition starts. Absent until its clock is anchored. */
+  startsAt?: number;
+  /** Epoch ms the condition ends. Absent = until removed. */
+  endsAt?: number;
+  state: ConditionState;
+}
+
+/**
+ * Where vehicles enter the map. Matched by specificity: a `vehicleIds` entry
+ * beats a `vehicleTypes` entry, which beats an `all` entry. The position is
+ * snapped to the nearest road node.
+ */
+export interface StartPoint {
+  vehicleIds?: string[];
+  vehicleTypes?: VehicleType[];
+  all?: boolean;
+  /** [latitude, longitude]. */
+  position: Position;
+  /** Scatter matched vehicles up to this far from `position` before snapping. */
+  spreadMeters?: number;
+  /** Initial heading in degrees; picks the road leaving the node closest to it. */
+  heading?: number;
+  /** First destination. Omitted = a random destination, as without a start point. */
+  destination?: Position;
 }
 
 /**

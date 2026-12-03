@@ -1,0 +1,274 @@
+import { EventEmitter } from "events";
+import type {
+  ConditionDTO,
+  ConditionSpec,
+  DeviceFaultProfile,
+  ParkSpec,
+  VehicleType,
+} from "../../types";
+import { hashSeed } from "../../utils/rng";
+
+/**
+ * Composable, time-bounded conditions.
+ *
+ * A condition is one situation applied to a set of vehicles for a while:
+ * weak signal across a fleet, GPS drift on two trucks, a low battery on one
+ * device, a vehicle parked until someone resumes it. Any number of them can be
+ * active at once, and a vehicle under several gets all of them together:
+ *
+ * - Fault groups ({@link DeviceFaultProfile}) are LAYERED over the vehicle's
+ *   base fault profile, group by group, in creation order. A later condition
+ *   that sets `signal` replaces an earlier `signal` for that vehicle but
+ *   leaves its `battery` alone. That is what makes "degraded signal + drift +
+ *   low battery" three independent conditions instead of one hand-merged
+ *   profile.
+ * - `park` holds the vehicle where it is. Its stationary GPS wander is a
+ *   `gpsDrift` layer placed BELOW the explicit fault layers, so an explicit
+ *   drift condition wins over it.
+ *
+ * Time comes from the injected clock, so a headless run schedules conditions in
+ * simulated time like everything else. A condition's clock is anchored lazily:
+ * one created at boot starts counting at its first evaluation, which is after
+ * the headless runners have swapped in the simulation clock.
+ *
+ * Determinism: targeting is a pure function of the selectors, the vehicle's
+ * type and fleet, and (for `fraction`) a hash of the seed, the condition id and
+ * the vehicle id. Generated ids are a counter, never random.
+ *
+ * Emits `conditions` (the whole list) whenever the set changes, including
+ * when a condition expires.
+ */
+
+/** Stationary GPS wander correlation time for a parked device. */
+const PARK_DRIFT_TAU_SECONDS = 60;
+const DEFAULT_PARK_JITTER_METERS = 3;
+
+export interface VehicleFacts {
+  type?: VehicleType;
+  fleetId?: string;
+}
+
+export interface ConditionManagerOptions {
+  /** Clock behind `delayMs`/`durationMs`. Defaults to wall time. */
+  now?: () => number;
+  /** Seed behind `fraction` targeting. Read on every evaluation. */
+  seed?: () => number | undefined;
+  /** Type and fleet of a vehicle, for `vehicleTypes` / `fleetIds` targets. */
+  vehicleFacts?: (vehicleId: string) => VehicleFacts | undefined;
+  conditions?: ConditionSpec[];
+}
+
+interface ConditionRecord {
+  spec: ConditionSpec;
+  id: string;
+  startsAt?: number;
+  endsAt?: number;
+  /** Park's stationary-drift layer, built once so its identity is stable. */
+  parkLayer?: DeviceFaultProfile;
+  vehicleIds?: Set<string>;
+  fleetIds?: Set<string>;
+  vehicleTypes?: Set<VehicleType>;
+}
+
+export class ConditionManager extends EventEmitter {
+  private records: ConditionRecord[] = [];
+  private nextId = 1;
+  private now: () => number;
+  private readonly seed: () => number | undefined;
+  private readonly vehicleFacts: (vehicleId: string) => VehicleFacts | undefined;
+
+  constructor(options: ConditionManagerOptions = {}) {
+    super();
+    this.now = options.now ?? Date.now;
+    this.seed = options.seed ?? (() => undefined);
+    this.vehicleFacts = options.vehicleFacts ?? (() => undefined);
+    // Boot conditions stay unanchored until first evaluated (see class doc).
+    for (const spec of options.conditions ?? []) this.insert(spec, false);
+  }
+
+  /** Replaces the clock. Conditions already anchored keep their times. */
+  setTimeSource(now: () => number): void {
+    this.now = now;
+  }
+
+  // ─── Queries ──────────────────────────────────────────────────────
+
+  /** True while any condition (scheduled or active) exists. Cheap: hot path. */
+  hasAny(): boolean {
+    return this.records.length > 0;
+  }
+
+  /** Every live condition, expired ones pruned. */
+  list(): ConditionDTO[] {
+    const now = this.now();
+    this.prune(now);
+    return this.records.map((r) => this.toDTO(r, now));
+  }
+
+  get(id: string): ConditionDTO | undefined {
+    const now = this.now();
+    this.prune(now);
+    const record = this.records.find((r) => r.id === id);
+    return record ? this.toDTO(record, now) : undefined;
+  }
+
+  /**
+   * Fault layers active for a vehicle at `now`, lowest priority first: park
+   * drift layers, then explicit fault layers in creation order.
+   */
+  faultLayers(vehicleId: string, now: number): DeviceFaultProfile[] {
+    if (this.records.length === 0) return [];
+    this.prune(now);
+    const parkLayers: DeviceFaultProfile[] = [];
+    const faultLayers: DeviceFaultProfile[] = [];
+    for (const record of this.records) {
+      if (!this.isActive(record, now) || !this.targets(record, vehicleId)) continue;
+      if (record.parkLayer) parkLayers.push(record.parkLayer);
+      if (record.spec.faults) faultLayers.push(record.spec.faults);
+    }
+    if (parkLayers.length === 0) return faultLayers;
+    return faultLayers.length === 0 ? parkLayers : [...parkLayers, ...faultLayers];
+  }
+
+  /** The park spec holding a vehicle at `now`, or undefined when it may move. */
+  parkFor(vehicleId: string, now: number): ParkSpec | undefined {
+    if (this.records.length === 0) return undefined;
+    this.prune(now);
+    for (const record of this.records) {
+      if (!record.spec.park) continue;
+      if (this.isActive(record, now) && this.targets(record, vehicleId)) return record.spec.park;
+    }
+    return undefined;
+  }
+
+  // ─── Mutations ────────────────────────────────────────────────────
+
+  /**
+   * Adds a validated condition, anchored at the current time. Throws when the
+   * id is already taken.
+   */
+  add(spec: ConditionSpec): ConditionDTO {
+    const record = this.insert(spec, true);
+    this.publish();
+    return this.toDTO(record, this.now());
+  }
+
+  /** Removes one condition. Returns false when there was none with that id. */
+  remove(id: string): boolean {
+    const index = this.records.findIndex((r) => r.id === id);
+    if (index === -1) return false;
+    this.records.splice(index, 1);
+    this.publish();
+    return true;
+  }
+
+  /** Removes every condition. Returns how many there were. */
+  clear(): number {
+    const count = this.records.length;
+    this.records = [];
+    if (count > 0) this.publish();
+    return count;
+  }
+
+  // ─── Internals ────────────────────────────────────────────────────
+
+  private insert(spec: ConditionSpec, anchorNow: boolean): ConditionRecord {
+    let id = spec.id;
+    if (id !== undefined) {
+      if (this.records.some((r) => r.id === id)) {
+        throw new ConditionConflictError(`Condition "${id}" already exists`);
+      }
+    } else {
+      do id = `c${this.nextId++}`;
+      while (this.records.some((r) => r.id === id));
+    }
+    const jitter = spec.park ? (spec.park.jitterMeters ?? DEFAULT_PARK_JITTER_METERS) : 0;
+    const record: ConditionRecord = {
+      spec: { ...spec, id },
+      id,
+      ...(jitter > 0
+        ? {
+            parkLayer: {
+              gpsDrift: { sigmaMeters: jitter, tauSeconds: PARK_DRIFT_TAU_SECONDS },
+            },
+          }
+        : {}),
+      ...(spec.target.vehicleIds ? { vehicleIds: new Set(spec.target.vehicleIds) } : {}),
+      ...(spec.target.fleetIds ? { fleetIds: new Set(spec.target.fleetIds) } : {}),
+      ...(spec.target.vehicleTypes ? { vehicleTypes: new Set(spec.target.vehicleTypes) } : {}),
+    };
+    if (anchorNow) this.anchor(record, this.now());
+    this.records.push(record);
+    return record;
+  }
+
+  private anchor(record: ConditionRecord, now: number): void {
+    if (record.startsAt !== undefined) return;
+    record.startsAt = now + (record.spec.delayMs ?? 0);
+    if (record.spec.durationMs !== undefined) {
+      record.endsAt = record.startsAt + record.spec.durationMs;
+    }
+  }
+
+  private isActive(record: ConditionRecord, now: number): boolean {
+    this.anchor(record, now);
+    return (
+      now >= (record.startsAt as number) && (record.endsAt === undefined || now < record.endsAt)
+    );
+  }
+
+  /** Drops expired conditions, announcing the new set when any went. */
+  private prune(now: number): void {
+    let expired = false;
+    for (const record of this.records) {
+      this.anchor(record, now);
+      if (record.endsAt !== undefined && now >= record.endsAt) expired = true;
+    }
+    if (!expired) return;
+    this.records = this.records.filter((r) => r.endsAt === undefined || now < r.endsAt);
+    this.publish();
+  }
+
+  private targets(record: ConditionRecord, vehicleId: string): boolean {
+    const target = record.spec.target;
+    let matched = target.all === true || (record.vehicleIds?.has(vehicleId) ?? false);
+    if (!matched && (record.fleetIds || record.vehicleTypes)) {
+      const facts = this.vehicleFacts(vehicleId);
+      matched =
+        (facts?.fleetId !== undefined && (record.fleetIds?.has(facts.fleetId) ?? false)) ||
+        (facts?.type !== undefined && (record.vehicleTypes?.has(facts.type) ?? false));
+    }
+    if (!matched) return false;
+    if (target.fraction === undefined || target.fraction >= 1) return true;
+    const h = hashSeed(this.seed() ?? 0, `${record.id}|${vehicleId}`);
+    return h / 4294967296 < target.fraction;
+  }
+
+  private toDTO(record: ConditionRecord, now: number): ConditionDTO {
+    this.anchor(record, now);
+    return {
+      ...record.spec,
+      id: record.id,
+      ...(record.startsAt !== undefined ? { startsAt: record.startsAt } : {}),
+      ...(record.endsAt !== undefined ? { endsAt: record.endsAt } : {}),
+      state: now >= (record.startsAt as number) ? "active" : "scheduled",
+    };
+  }
+
+  private publish(): void {
+    if (this.listenerCount("conditions") === 0) return;
+    const now = this.now();
+    this.emit(
+      "conditions",
+      this.records.map((r) => this.toDTO(r, now))
+    );
+  }
+}
+
+/** Thrown by {@link ConditionManager.add} when the requested id is taken. */
+export class ConditionConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConditionConflictError";
+  }
+}

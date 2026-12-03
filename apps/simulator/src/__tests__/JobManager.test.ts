@@ -21,6 +21,8 @@ class FakeVehicles extends EventEmitter implements JobVehicleGateway {
    * prove which of the two assignment actually scores.
    */
   reported: VehicleDTO[] | null = null;
+  /** Vehicle ids a park condition currently holds. */
+  parked = new Set<string>();
 
   constructor(private roster: VehicleDTO[]) {
     super();
@@ -28,6 +30,10 @@ class FakeVehicles extends EventEmitter implements JobVehicleGateway {
 
   getTrueVehicles(): VehicleDTO[] {
     return this.roster;
+  }
+
+  isParked(vehicleId: string): boolean {
+    return this.parked.has(vehicleId);
   }
 
   /** The observer's view. Not an assignment input — here as the wrong answer. */
@@ -134,6 +140,16 @@ describe("JobManager", () => {
       expect(job.strategy).toBe("nearest");
       expect(vehicles.routeCalls).toHaveLength(1);
       expect(vehicles.routeCalls[0].vehicleId).toBe("near");
+    });
+
+    it("skips a parked vehicle, which would hold the job without moving", async () => {
+      vehicles.parked.add("near");
+
+      const job = await manager.createJob({ pickup: PICKUP, dropoff: DROPOFF });
+
+      expect(job.vehicleId).toBe("far");
+      expect(manager.isVehicleBusy("far")).toBe(true);
+      expect(manager.isVehicleBusy("near")).toBe(false);
     });
 
     it("routes the vehicle through the pickup then the dropoff", async () => {

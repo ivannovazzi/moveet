@@ -143,6 +143,9 @@ export function wireEvents(ctx: EventWiringContext): {
   // Device fault config changed (a runtime edit through /faults) — push it so an
   // operator UI does not have to poll to learn which faults are armed.
   vehicleManager.faults.on("faults:config", (data) => broadcaster.broadcast("faults:config", data));
+  // Condition set changed (created, removed, or expired), so an operator UI can
+  // show what is in force without polling.
+  vehicleManager.conditions.on("conditions", (data) => broadcaster.broadcast("conditions", data));
   // Weather changed (live poll, or a manual override set/cleared) — see
   // fleetsim-all-1ajn.5. Applying the factor to the network happens in
   // index.ts (same pattern as incidents, whose network-facing wiring also

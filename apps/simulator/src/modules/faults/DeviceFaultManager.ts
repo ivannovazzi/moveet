@@ -8,7 +8,7 @@ import type {
   Position,
   VehicleDTO,
 } from "../../types";
-import { defaultRng, mulberry32, type Rng } from "../../utils/rng";
+import { defaultRng, gaussianPair, hashSeed, mulberry32, type Rng } from "../../utils/rng";
 import type { FaultConfigPatch } from "./schema";
 
 /**
@@ -31,6 +31,12 @@ import type { FaultConfigPatch } from "./schema";
  * `(seed, vehicleId)`. That is what makes a fault reproducible under a fixed
  * seed regardless of how many other vehicles exist or in what order they tick.
  * With no seed the streams are `Math.random` and nothing is reproducible.
+ *
+ * Layering: a vehicle's effective profile is its base profile (its own
+ * override, else the fleet-wide default; only while `enabled`) with the
+ * active condition layers from a {@link FaultLayerSource} applied on top,
+ * group by group. Conditions are an explicit operator action, so they arm the
+ * layer on their own: they do not wait for `enabled`.
  */
 
 /** Metres per degree of latitude (spherical approximation). */
@@ -45,6 +51,21 @@ const METERS_PER_DEG_LAT = 111_320;
  */
 const MAX_TELEMETRY_QUEUE = 10_000;
 
+/** Default cap on samples buffered by store-and-forward, per device. */
+const DEFAULT_MAX_BUFFERED = 500;
+
+const NO_LAYERS: readonly DeviceFaultProfile[] = [];
+
+/**
+ * Extra fault layers per vehicle (the condition layer). Lowest priority first;
+ * each group in a later layer replaces the same group from earlier ones.
+ */
+export interface FaultLayerSource {
+  /** True while the source might return a layer for some vehicle. Hot path: keep it cheap. */
+  hasAny(): boolean;
+  faultLayers(vehicleId: string, now: number): readonly DeviceFaultProfile[];
+}
+
 export const FAULT_KINDS: readonly DeviceFaultKind[] = [
   "frozen_gps",
   "clock_skew",
@@ -52,6 +73,8 @@ export const FAULT_KINDS: readonly DeviceFaultKind[] = [
   "out_of_order",
   "battery_dead",
   "teleport",
+  "gps_drift",
+  "signal_loss",
 ] as const;
 
 /** Live per-device state. Rebuilt from scratch on reset or a seed change. */
@@ -70,8 +93,25 @@ interface DeviceState {
   held: { sample: VehicleDTO; releaseAt: number } | null;
   batteryPercent: number;
   dead: boolean;
+  /**
+   * The battery group the drain is measured against, and when it started. A
+   * battery armed later (a low-battery condition) drains from its own start,
+   * not from when the device was first seen.
+   */
+  batteryRef: DeviceFaultProfile["battery"] | null;
+  batteryOrigin: number;
   /** Last shaped sample — the device's "current" fix for polling readers. */
   lastSample: VehicleDTO | null;
+  /** Correlated GPS error state (metres east/north) and when it was last stepped. */
+  drift: { east: number; north: number; at: number } | null;
+  /** Samples lost on the uplink and kept for store-and-forward, oldest first. */
+  backlog: VehicleDTO[];
+  /** Whether the most recent report was lost on the uplink. */
+  lost: boolean;
+  /** Last sample that actually got through, for polling readers while lost. */
+  lastDelivered: VehicleDTO | null;
+  /** Earliest time the device reports again under a `reporting` cadence. */
+  nextReportAt: number;
 }
 
 export interface DeviceFaultManagerOptions {
@@ -79,16 +119,12 @@ export interface DeviceFaultManagerOptions {
   seed?: number;
   default?: DeviceFaultProfile;
   vehicles?: Record<string, DeviceFaultProfile>;
+  layers?: FaultLayerSource;
 }
 
 /** FNV-1a over the vehicle id, mixed with the configured seed. */
 function deviceSeed(seed: number, vehicleId: string): number {
-  let h = (2166136261 ^ seed) >>> 0;
-  for (let i = 0; i < vehicleId.length; i++) {
-    h ^= vehicleId.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
-  }
-  return h >>> 0;
+  return hashSeed(seed, vehicleId);
 }
 
 /** Converts a metric offset at `latitude` into a lat/lon delta. */
@@ -120,7 +156,24 @@ function zeroCounts(): Record<DeviceFaultKind, number> {
     out_of_order: 0,
     battery_dead: 0,
     teleport: 0,
+    gps_drift: 0,
+    signal_loss: 0,
   };
+}
+
+/** `base` with each group of every layer applied on top, in order. */
+function layerProfiles(
+  base: DeviceFaultProfile | undefined,
+  layers: readonly DeviceFaultProfile[]
+): DeviceFaultProfile | undefined {
+  if (layers.length === 0) return base;
+  const merged: Record<string, unknown> = { ...(base ?? {}) };
+  for (const layer of layers) {
+    for (const [group, value] of Object.entries(layer)) {
+      if (value !== undefined) merged[group] = value;
+    }
+  }
+  return merged as DeviceFaultProfile;
 }
 
 /**
@@ -139,6 +192,7 @@ export class DeviceFaultManager extends EventEmitter {
   private counts = zeroCounts();
   /** Samples dropped from the egress queue on overflow, for status reporting. */
   private droppedFromQueue = 0;
+  private layers: FaultLayerSource | undefined;
 
   constructor(options: DeviceFaultManagerOptions = {}) {
     super();
@@ -148,6 +202,12 @@ export class DeviceFaultManager extends EventEmitter {
     for (const [id, profile] of Object.entries(options.vehicles ?? {})) {
       this.profiles.set(id, profile);
     }
+    this.layers = options.layers;
+  }
+
+  /** Installs (or removes) the condition layer source. */
+  setLayerSource(layers: FaultLayerSource | undefined): void {
+    this.layers = layers;
   }
 
   // ─── Queries ──────────────────────────────────────────────────────
@@ -158,7 +218,15 @@ export class DeviceFaultManager extends EventEmitter {
    * hot path exactly what it was before this module existed.
    */
   isActive(): boolean {
-    return this.enabled && (this.defaultProfile !== undefined || this.profiles.size > 0);
+    return (
+      (this.enabled && (this.defaultProfile !== undefined || this.profiles.size > 0)) ||
+      (this.layers?.hasAny() ?? false)
+    );
+  }
+
+  /** Whether a vehicle has any effective profile (base or condition layer) at `now`. */
+  hasProfile(vehicleId: string, now: number): boolean {
+    return this.profileFor(vehicleId, now) !== undefined;
   }
 
   getConfig(): DeviceFaultConfig {
@@ -175,11 +243,15 @@ export class DeviceFaultManager extends EventEmitter {
     let teleporting = 0;
     let dead = 0;
     let held = 0;
+    let buffered = 0;
+    let signalLost = 0;
     for (const device of this.devices.values()) {
       if (device.dead) dead++;
       if (device.frozenFix) frozen++;
       if (device.teleportOffset) teleporting++;
       if (device.held) held++;
+      buffered += device.backlog.length;
+      if (device.lost) signalLost++;
     }
     return {
       enabled: this.enabled,
@@ -189,13 +261,20 @@ export class DeviceFaultManager extends EventEmitter {
       dead,
       held,
       queued: this.queue.length,
+      buffered,
+      signalLost,
       counts: { ...this.counts },
     };
   }
 
-  /** Profile governing a vehicle: its override, else the fleet-wide default. */
-  private profileFor(vehicleId: string): DeviceFaultProfile | undefined {
-    return this.profiles.get(vehicleId) ?? this.defaultProfile;
+  /**
+   * Profile governing a vehicle: its override, else the fleet-wide default
+   * (while enabled), with the active condition layers on top.
+   */
+  private profileFor(vehicleId: string, now: number): DeviceFaultProfile | undefined {
+    const base = this.enabled ? (this.profiles.get(vehicleId) ?? this.defaultProfile) : undefined;
+    const layers = this.layers?.hasAny() ? this.layers.faultLayers(vehicleId, now) : NO_LAYERS;
+    return layerProfiles(base, layers);
   }
 
   // ─── Configuration ────────────────────────────────────────────────
@@ -272,24 +351,64 @@ export class DeviceFaultManager extends EventEmitter {
 
   /**
    * Shapes one device report. Returns the samples the device actually emits:
-   * usually one, none when the device is silent (dead battery, or a sample
-   * withheld by the out-of-order fault), several when it duplicates or
-   * releases a withheld sample after a newer one.
+   * usually one, none when the device is silent (dead battery, a sample lost
+   * on the uplink or withheld by the out-of-order fault, or a report skipped by
+   * its own reporting cadence), several when it duplicates, releases a withheld
+   * sample after a newer one, or flushes a store-and-forward backlog.
    *
    * The returned samples are also queued for the next adapter push, so the
    * stream-shaped faults survive to the downstream sinks rather than being
    * coalesced into one position per vehicle.
    */
   report(dto: VehicleDTO, now: number): VehicleDTO[] {
-    const profile = this.profileFor(dto.id);
-    if (!this.enabled || !profile) return [dto];
+    const profile = this.profileFor(dto.id, now);
+    if (!profile) {
+      // A condition that buffered samples has ended: the uplink is back, so
+      // deliver the backlog ahead of the fresh sample.
+      const stale = this.devices.get(dto.id);
+      if (stale) {
+        stale.lost = false;
+        if (stale.backlog.length > 0) {
+          const out = [...stale.backlog, dto];
+          stale.backlog = [];
+          this.enqueue(out);
+          return out;
+        }
+      }
+      return [dto];
+    }
 
     const device = this.device(dto.id, now);
+
+    // ── Reporting cadence: the device only reports when its period is up ──
+    if (profile.reporting) {
+      if (now < device.nextReportAt) return [];
+      const jitterMs = profile.reporting.jitterMs ?? 0;
+      const jitter = jitterMs > 0 ? (device.rng.next() * 2 - 1) * jitterMs : 0;
+      device.nextReportAt = now + Math.max(1, profile.reporting.periodMs + jitter);
+    }
+
     const sample = this.shape(dto, device, profile, now, true);
     if (sample === null) return [];
     device.lastSample = sample;
 
-    const out: VehicleDTO[] = [];
+    // ── Signal: the sample may not get through the uplink ──
+    if (profile.signal && device.rng.next() < profile.signal.lossProbability) {
+      this.counts.signal_loss++;
+      device.lost = true;
+      if (profile.signal.storeAndForward) {
+        device.backlog.push(withFault(sample, "signal_loss"));
+        const overflow =
+          device.backlog.length - (profile.signal.maxBuffered ?? DEFAULT_MAX_BUFFERED);
+        if (overflow > 0) device.backlog.splice(0, overflow);
+      }
+      return [];
+    }
+    device.lost = false;
+    // Back-dated samples from the outage go out first, oldest first.
+    const out: VehicleDTO[] = device.backlog;
+    device.backlog = [];
+    const fresh = out.length;
 
     // ── Out-of-order: withhold this sample so a newer one overtakes it ──
     if (profile.outOfOrder) {
@@ -316,7 +435,7 @@ export class DeviceFaultManager extends EventEmitter {
     // retransmit in the tick where it was withheld.
     if (
       profile.duplicate &&
-      out[0] === sample &&
+      out[fresh] === sample &&
       device.rng.next() < profile.duplicate.probability
     ) {
       const copies = 1 + Math.floor(device.rng.next() * profile.duplicate.maxCopies);
@@ -324,6 +443,7 @@ export class DeviceFaultManager extends EventEmitter {
       this.counts.duplicate++;
     }
 
+    if (out[fresh] === sample) device.lastDelivered = sample;
     this.enqueue(out);
     return out;
   }
@@ -337,11 +457,16 @@ export class DeviceFaultManager extends EventEmitter {
    * random numbers, so it cannot perturb reproducibility.
    */
   view(dto: VehicleDTO, now: number): VehicleDTO {
-    const profile = this.profileFor(dto.id);
-    if (!this.enabled || !profile) return dto;
+    const profile = this.profileFor(dto.id, now);
+    if (!profile) return dto;
     const device = this.devices.get(dto.id);
     // Nothing reported yet: there is no device state to project.
     if (!device) return dto;
+
+    // Uplink down: a reader only knows the last fix that got through.
+    if (device.lost && device.lastDelivered) {
+      return withFault(device.lastDelivered, "signal_loss");
+    }
 
     const sample = this.shape(dto, device, profile, now, false);
     if (sample !== null) return sample;
@@ -391,7 +516,14 @@ export class DeviceFaultManager extends EventEmitter {
       held: null,
       batteryPercent: 100,
       dead: false,
+      batteryRef: null,
+      batteryOrigin: now,
       lastSample: null,
+      drift: null,
+      backlog: [],
+      lost: false,
+      lastDelivered: null,
+      nextReportAt: 0,
     };
     this.devices.set(vehicleId, device);
     return device;
@@ -417,7 +549,14 @@ export class DeviceFaultManager extends EventEmitter {
     // ── Battery: a dead device emits nothing at all ──
     let battery: number | undefined;
     if (profile.battery) {
-      const hours = Math.max(0, now - device.bornAt) / 3_600_000;
+      if (profile.battery !== device.batteryRef) {
+        // A different battery group (e.g. a low-battery condition that just
+        // started) drains from now. For a device armed from the start that is
+        // the instant it was first seen.
+        device.batteryRef = profile.battery;
+        device.batteryOrigin = now;
+      }
+      const hours = Math.max(0, now - device.batteryOrigin) / 3_600_000;
       battery = Math.max(
         0,
         profile.battery.initialPercent - profile.battery.drainPercentPerHour * hours
@@ -432,6 +571,7 @@ export class DeviceFaultManager extends EventEmitter {
       }
       device.dead = false;
     } else {
+      device.batteryRef = null;
       device.batteryPercent = 100;
       device.dead = false;
     }
@@ -440,12 +580,29 @@ export class DeviceFaultManager extends EventEmitter {
     let speed = dto.speed;
     let heading = dto.heading;
 
+    // ── GPS drift: correlated error around the truth ──
+    // Applied first, so a frozen window latches the drifted fix the device
+    // actually reported; a replayed frozen fix then overrides it below.
+    if (profile.gpsDrift && profile.gpsDrift.sigmaMeters > 0) {
+      if (advance) this.stepDrift(device, profile.gpsDrift, now);
+      if (device.drift) {
+        const offset = eastNorthToOffset(device.drift.east, device.drift.north, position[0]);
+        position = [position[0] + offset.dLat, position[1] + offset.dLon];
+        active.push("gps_drift");
+      }
+    } else if (advance) {
+      device.drift = null;
+    }
+
     // ── Frozen GPS: the device replays its latched fix ──
     if (profile.frozenGps) {
       if (now < device.frozenUntil && device.frozenFix) {
         position = device.frozenFix.position;
         speed = device.frozenFix.speed;
         heading = device.frozenFix.heading;
+        // The latched fix is replayed exactly: no fresh drift on top of it.
+        const drifted = active.indexOf("gps_drift");
+        if (drifted !== -1) active.splice(drifted, 1);
         active.push("frozen_gps");
       } else if (advance) {
         device.frozenUntil = 0;
@@ -509,4 +666,38 @@ export class DeviceFaultManager extends EventEmitter {
 
     return { ...dto, position, speed, heading, timestamp, faults };
   }
+
+  /**
+   * Advances the first-order Gauss-Markov error by the time since its last
+   * step. The first step draws from the steady state, so a drift that starts
+   * mid-run is already at its full spread rather than growing in from zero.
+   */
+  private stepDrift(
+    device: DeviceState,
+    drift: NonNullable<DeviceFaultProfile["gpsDrift"]>,
+    now: number
+  ): void {
+    const prev = device.drift;
+    const dtS = prev ? Math.max(0, now - prev.at) / 1000 : Number.POSITIVE_INFINITY;
+    const alpha =
+      drift.tauSeconds > 0 && Number.isFinite(dtS) ? Math.exp(-dtS / drift.tauSeconds) : 0;
+    const noise = drift.sigmaMeters * Math.sqrt(Math.max(0, 1 - alpha * alpha));
+    const [gEast, gNorth] = gaussianPair(device.rng);
+    if (!prev) this.counts.gps_drift++;
+    device.drift = {
+      east: alpha * (prev?.east ?? 0) + noise * gEast,
+      north: alpha * (prev?.north ?? 0) + noise * gNorth,
+      at: now,
+    };
+  }
+}
+
+/** Converts an east/north metric offset at `latitude` into a lat/lon delta. */
+function eastNorthToOffset(
+  east: number,
+  north: number,
+  latitude: number
+): { dLat: number; dLon: number } {
+  const cosLat = Math.max(Math.cos((latitude * Math.PI) / 180), 0.01);
+  return { dLat: north / METERS_PER_DEG_LAT, dLon: east / (METERS_PER_DEG_LAT * cosLat) };
 }

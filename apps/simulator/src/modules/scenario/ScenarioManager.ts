@@ -18,8 +18,11 @@ import {
   type ClearIncidentsAction,
   type SetOptionsAction,
   type SetWeatherAction,
+  type AddConditionAction,
+  type RemoveConditionAction,
+  type RelocateVehicleAction,
 } from "./types";
-import type { VehicleType } from "../../types";
+import type { ConditionSpec, VehicleType } from "../../types";
 import { createLogger } from "../../utils/logger";
 
 const log = createLogger("scenario");
@@ -40,6 +43,8 @@ export class ScenarioManager extends EventEmitter {
   private state: ScenarioState = "idle";
   /** Whether a `set_weather` event of the current run set a weather override. */
   private weatherOverridden = false;
+  /** Ids of conditions the current run added, removed again on stop/reset. */
+  private scenarioConditions = new Set<string>();
   private startTime: number = 0; // wall-clock ms when scenario started
   private pausedAt: number = 0; // elapsed ms when paused
   private eventIndex: number = 0; // next event to execute
@@ -242,6 +247,7 @@ export class ScenarioManager extends EventEmitter {
 
     this.clearTimers();
     this.clearScenarioWeather();
+    this.clearScenarioConditions();
     this.state = "idle";
     this.eventIndex = 0;
     this.eventsExecuted = 0;
@@ -296,6 +302,7 @@ export class ScenarioManager extends EventEmitter {
   private resetState(): void {
     this.clearTimers();
     this.clearScenarioWeather();
+    this.clearScenarioConditions();
     this.state = "idle";
     this.eventIndex = 0;
     this.eventsExecuted = 0;
@@ -433,6 +440,15 @@ export class ScenarioManager extends EventEmitter {
       case "set_weather":
         this.handleSetWeather(action);
         break;
+      case "add_condition":
+        this.handleAddCondition(action);
+        break;
+      case "remove_condition":
+        this.handleRemoveCondition(action);
+        break;
+      case "relocate_vehicle":
+        this.handleRelocateVehicle(action);
+        break;
     }
   }
 
@@ -447,10 +463,12 @@ export class ScenarioManager extends EventEmitter {
       let idx = existingCount;
       for (const [type, count] of Object.entries(vehicleTypes)) {
         for (let i = 0; i < (count as number); i++) {
+          const id = `scenario-${idx}`;
+          const placement = this.vehicleManager.startPoints.resolve(id, type as VehicleType);
           this.vehicleManager.registry.addVehicle(
-            `scenario-${idx}`,
+            id,
             `SV${idx}`,
-            undefined,
+            placement?.position,
             type as VehicleType,
             (vehicleId) => {
               // Start movement for the new vehicle if simulation is running
@@ -458,7 +476,9 @@ export class ScenarioManager extends EventEmitter {
                 const interval = this.vehicleManager.getOptions().updateInterval;
                 this.vehicleManager.startVehicleMovement(vehicleId, interval);
               }
-            }
+            },
+            undefined,
+            placement?.heading
           );
           idx++;
         }
@@ -468,17 +488,21 @@ export class ScenarioManager extends EventEmitter {
       const existingCount = this.vehicleManager.getVehicles().length;
       for (let i = 0; i < action.count; i++) {
         const idx = existingCount + i;
+        const id = `scenario-${idx}`;
+        const placement = this.vehicleManager.startPoints.resolve(id, "car");
         this.vehicleManager.registry.addVehicle(
-          `scenario-${idx}`,
+          id,
           `SV${idx}`,
-          undefined,
+          placement?.position,
           "car",
           (vehicleId) => {
             if (this.vehicleManager.isRunning()) {
               const interval = this.vehicleManager.getOptions().updateInterval;
               this.vehicleManager.startVehicleMovement(vehicleId, interval);
             }
-          }
+          },
+          undefined,
+          placement?.heading
         );
       }
     }
@@ -549,6 +573,33 @@ export class ScenarioManager extends EventEmitter {
     }
     this.weatherManager.setOverride({ condition: action.condition, factor: action.factor });
     this.weatherOverridden = true;
+  }
+
+  private handleAddCondition(action: AddConditionAction): void {
+    const condition = this.vehicleManager.conditions.add(action.condition as ConditionSpec);
+    this.scenarioConditions.add(condition.id);
+  }
+
+  private handleRemoveCondition(action: RemoveConditionAction): void {
+    if (!this.vehicleManager.conditions.remove(action.id)) {
+      throw new Error(`remove_condition: no condition "${action.id}"`);
+    }
+    this.scenarioConditions.delete(action.id);
+  }
+
+  private handleRelocateVehicle(action: RelocateVehicleAction): void {
+    const fix = this.vehicleManager.relocate(action.vehicleId, {
+      position: action.position,
+      heading: action.heading,
+      destination: action.destination,
+    });
+    if (!fix) throw new Error(`relocate_vehicle: vehicle "${action.vehicleId}" not found`);
+  }
+
+  /** Removes the conditions THIS scenario added (on stop / reset); others stay. */
+  private clearScenarioConditions(): void {
+    for (const id of this.scenarioConditions) this.vehicleManager.conditions.remove(id);
+    this.scenarioConditions.clear();
   }
 
   /**
