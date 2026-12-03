@@ -12,7 +12,9 @@ Vehicle location simulator for fleet management systems. Simulates multiple vehi
 - **Geofences**: enter/exit detection with events
 - **Fleets**: fleet definitions and vehicle assignment
 - **Jobs**: pickup/dropoff work orders with vehicle assignment (nearest / best-ETA / manual), a full status lifecycle driven by the vehicle's own routing events, per-leg ETAs, and SLA-breach tracking
-- **Device Fault Injection**: per-vehicle device faults — frozen GPS, clock skew/drift, duplicate and out-of-order messages, battery death, teleport/spoofing — reproducible under a fixed seed and configurable at runtime
+- **Device Fault Injection**: per-vehicle device faults — frozen GPS, clock skew/drift, duplicate and out-of-order messages, battery death, teleport/spoofing, correlated GPS drift, uplink loss with store-and-forward, per-device reporting cadence — reproducible under a fixed seed and configurable at runtime
+- **Conditions**: named, time-bounded situations applied to vehicles, fleets, vehicle types or a seeded share of the fleet. Several stack on one vehicle (weak signal, drift, low battery and parked at once), from boot config, REST or a scenario
+- **Start Points and Parking**: spawn vehicles at given coordinates (per vehicle id, per type or for all, with spread, heading and a first destination), relocate them at runtime, and park them with stationary GPS wander
 - **Recording & Replay**: capture a live run to NDJSON and replay it
 - **Headless Generation**: deterministic fast-forward generation of recordings
 - **Analytics**: per-tick fleet/vehicle stats, broadcast and persisted as a time-series
@@ -112,6 +114,8 @@ All config is parsed and validated through a single zod schema in `src/utils/con
 | `FAULTS_ENABLED`              | Enable device-level fault injection                                                      | false                  |
 | `FAULT_SEED`                  | Seed for the per-device fault RNG streams; empty = unseeded (`Math.random`)               | (empty)                |
 | `FAULT_PROFILES`              | Fault profiles as JSON: `{"default":{...},"vehicles":{"<id>":{...}}}`                     | (empty)                |
+| `CONDITIONS`                  | Conditions applied from boot, as a JSON array (same schema as `POST /conditions`)          | (empty)                |
+| `START_POINTS`                | Start points as a JSON array (same schema as `PUT /start-points`); empty = random spawn   | (empty)                |
 
 > Note: there is no `USE_ADAPTER` or `SYNC_ADAPTER` flag. The adapter is enabled simply by setting `ADAPTER_URL`.
 
@@ -289,6 +293,11 @@ byte-for-byte what it was — no `timestamp` or `faults` fields appear on the wi
 | `out_of_order`  | Withholds a sample so a newer one overtakes it on the wire                     |
 | `battery_dead`  | Drains a battery and goes completely silent when it dies                       |
 | `teleport`      | Reports a position it cannot be at, as a glitch or a sustained spoofing window |
+| `gps_drift`     | Fix wanders around the truth (first-order Gauss-Markov per axis, `gpsDrift`)   |
+| `signal_loss`   | Uplink drops samples (`signal`); with store-and-forward they arrive late, back-dated, oldest first |
+
+A profile can also set `reporting: { periodMs, jitterMs }`: the device then reports on its own
+cadence instead of on every simulation tick.
 
 Each fault is reproducible under a fixed `FAULT_SEED`: every device draws from its **own**
 `mulberry32` stream seeded from `(seed, vehicleId)`, so a fault sequence does not depend on
@@ -352,6 +361,93 @@ Profile bodies go through the same zod schemas that validate `FAULT_PROFILES` at
 and unknown keys are **rejected**: a mistyped fault name would otherwise leave an operator
 believing a fault was armed when it was not. A malformed `FAULT_PROFILES` aborts startup for
 the same reason.
+
+### Conditions
+
+A condition is one situation applied to a set of vehicles for a while: weak signal across a
+fleet, GPS drift on the trucks, a low battery on one device, a vehicle parked until someone
+resumes it. Any number can be in force at once, and a vehicle under several gets all of them.
+
+- **Effects.** `faults` takes any fault profile group (`signal`, `gpsDrift`, `battery`,
+  `reporting`, `frozenGps`, ...). `park` holds the vehicle where it is: speed 0, its route kept
+  and resumed afterwards, stationary fixes that wander like a receiver at rest
+  (`jitterMeters`, default 3). A parked vehicle is never picked for a job.
+- **Layering.** A vehicle's effective profile is its base profile (`FAULT_PROFILES` /
+  `POST /faults`) with each active condition laid on top, group by group, in creation order. A
+  later condition that sets `signal` replaces an earlier `signal` but leaves `battery` alone.
+  Park's stationary wander sits below any explicit `gpsDrift`.
+- **Targets.** `all`, `vehicleIds`, `fleetIds` and `vehicleTypes` are a union. `fraction`
+  keeps a deterministic share of the matched vehicles, hashed from `FAULT_SEED`, the condition
+  id and the vehicle id.
+- **Time.** `delayMs` and `durationMs` count from creation (for `CONDITIONS`, from the first
+  simulation tick). Without `durationMs` a condition lasts until removed. Headless runs use
+  simulated time.
+- **Arming.** Conditions arm the fault layer on their own; `FAULTS_ENABLED` is not needed. They
+  share `FAULT_SEED`, so a seeded run is reproducible. They survive a simulation reset.
+
+```bash
+# 30% of the north fleet loses 40% of its uplink for 10 minutes, buffering what it misses
+curl -XPOST localhost:5010/conditions -H 'content-type: application/json' -d '{
+  "id": "north-weak-signal",
+  "target": { "fleetIds": ["north"], "fraction": 0.3 },
+  "faults": { "signal": { "lossProbability": 0.4, "storeAndForward": true } },
+  "durationMs": 600000
+}'
+
+# Vehicle 7 parks, drifts, and runs on a low battery, all at once
+curl -XPOST localhost:5010/conditions -H 'content-type: application/json' \
+  -d '{ "id": "v7-parked", "target": { "vehicleIds": ["7"] }, "park": {} }'
+curl -XPOST localhost:5010/conditions -H 'content-type: application/json' -d '{
+  "target": { "vehicleIds": ["7"] },
+  "faults": {
+    "gpsDrift": { "sigmaMeters": 8, "tauSeconds": 30 },
+    "battery": { "initialPercent": 15, "drainPercentPerHour": 10, "dieAtPercent": 3 }
+  }
+}'
+
+# Resume vehicle 7
+curl -XDELETE localhost:5010/conditions/v7-parked
+```
+
+#### `GET /conditions` · `POST /conditions` · `DELETE /conditions`
+
+List, create (201, or 409 on a duplicate `id`) and clear conditions. Ids are generated
+(`c1`, `c2`, ...) when omitted.
+
+#### `GET /conditions/:id` · `DELETE /conditions/:id`
+
+Read one condition, or end it now (for a park condition: resume).
+
+Every change, including an expiry, is broadcast on the `conditions` WebSocket channel with the
+whole list. Scenarios can drive conditions too, with the `add_condition`,
+`remove_condition` and `relocate_vehicle` actions; conditions a scenario added are removed
+when it is stopped or reset.
+
+### Start Points and Relocation
+
+By default vehicles spawn at random. A start point places them instead, snapped to the
+nearest road node:
+
+```json
+[
+  { "vehicleTypes": ["ambulance"], "position": [-1.2921, 36.8219], "spreadMeters": 300 },
+  { "vehicleIds": ["0"], "position": [-1.30, 36.80], "heading": 90, "destination": [-1.26, 36.85] }
+]
+```
+
+- Matching goes by specificity: a `vehicleIds` entry beats a `vehicleTypes` entry, which beats
+  an `all` entry. A match also wins over a position supplied by the adapter's roster.
+- `spreadMeters` scatters the matched vehicles around the point, deterministically per vehicle
+  under `FAULT_SEED`. `heading` takes the road leaving the node closest to that bearing.
+  `destination` is the first trip; after it the vehicle wanders as usual.
+- Set them at boot with `START_POINTS`, or at runtime with `PUT /start-points`
+  (`{ "startPoints": [...] }`), which applies to vehicles placed from then on (the next
+  reset, a scenario spawn).
+- `POST /vehicles/:id/relocate` (`{ position, heading?, destination? }`) moves a vehicle that
+  is already on the map. It drops the vehicle's route, and answers 409 while the vehicle is on
+  a job.
+
+Combine a start point with a park condition to keep vehicles at a depot until released.
 
 ### Observability
 
