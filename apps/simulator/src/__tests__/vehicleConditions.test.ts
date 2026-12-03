@@ -4,7 +4,7 @@ import { VehicleManager } from "../modules/VehicleManager";
 import { FleetManager } from "../modules/FleetManager";
 import { RoadNetwork } from "../modules/RoadNetwork";
 import { config } from "../utils/config";
-import type { Route, VehicleDTO } from "../types";
+import type { ConditionDTO, Route, VehicleDTO } from "../types";
 import { OutsideNetworkError } from "../modules/conditions";
 
 const FIXTURE_PATH = path.join(__dirname, "fixtures", "test-network.geojson");
@@ -119,6 +119,27 @@ describe("vehicle conditions, start points and relocation", () => {
     it("keeps the random spawn without start points", () => {
       expect(manager.startPoints.get()).toEqual([]);
       expect(manager.startPoints.resolve("0", "car")).toBeUndefined();
+    });
+  });
+
+  describe("published membership", () => {
+    it("lists the vehicles a condition holds and follows spawns and fleet moves", async () => {
+      const seen: ConditionDTO[][] = [];
+      manager.conditions.on("conditions", (list: ConditionDTO[]) => seen.push(list));
+      const fleets = (manager as unknown as { fleetManager: FleetManager }).fleetManager;
+      const north = fleets.createFleet("north");
+
+      const everyone = manager.conditions.add({ id: "all", target: { all: true }, park: {} });
+      expect(everyone.vehicleIds).toEqual(["0", "1", "2"]);
+      manager.conditions.add({ id: "north", target: { fleetIds: [north.id] }, park: {} });
+
+      manager.spawnVehicle("9", "Spawned", "car");
+      await settle();
+      expect(seen.at(-1)?.find((c) => c.id === "all")?.vehicleIds).toEqual(["0", "1", "2", "9"]);
+
+      fleets.assignVehicles(north.id, ["1"]);
+      await settle();
+      expect(seen.at(-1)?.find((c) => c.id === "north")?.vehicleIds).toEqual(["1"]);
     });
   });
 

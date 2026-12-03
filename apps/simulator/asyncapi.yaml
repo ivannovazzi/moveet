@@ -695,7 +695,7 @@ components:
     conditions:
       name: conditions
       title: Conditions
-      summary: The set of conditions changed (created, removed, or expired). Carries the whole list.
+      summary: The set of conditions changed (created, removed, expired, a boot condition started, or the vehicles a condition holds changed). Carries the whole list.
       payload:
         type: object
         required:

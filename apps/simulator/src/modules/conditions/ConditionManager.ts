@@ -44,8 +44,16 @@ import { fmix32, hashSeed } from "../../utils/rng";
  * Membership is evaluated per vehicle per report, O(live conditions). The
  * count is capped at {@link MAX_CONDITIONS}; it is not cached per tick.
  *
- * Emits `conditions` (the whole list) whenever the set changes, including
- * when a condition expires.
+ * Published membership: once a condition's clock is anchored, its DTO carries
+ * `vehicleIds`, the vehicles it holds, resolved with the same rule as the hot
+ * path over the roster from {@link ConditionManagerOptions.vehicleIds}. It is
+ * computed when the list is read or announced, never per tick. The owner of
+ * the roster calls {@link vehiclesChanged} when vehicles come, go or change
+ * fleet; that re-announces only when some condition's members moved.
+ *
+ * Emits `conditions` (the whole list) whenever the set changes: a condition
+ * added, removed or expired, a boot condition's clock anchored, or a
+ * condition's members moved.
  */
 
 /** Most conditions held at once, from any source (env, REST, scenarios). */
@@ -67,6 +75,8 @@ export interface ConditionManagerOptions {
   seed?: () => number | undefined;
   /** Type and fleet of a vehicle, for `vehicleTypes` / `fleetIds` targets. */
   vehicleFacts?: (vehicleId: string) => VehicleFacts | undefined;
+  /** Every vehicle id in the simulation, for the published `vehicleIds`. */
+  vehicleIds?: () => Iterable<string>;
   conditions?: ConditionSpec[];
 }
 
@@ -84,6 +94,8 @@ interface ConditionRecord {
   vehicleIds?: Set<string>;
   fleetIds?: Set<string>;
   vehicleTypes?: Set<VehicleType>;
+  /** Members last announced, to tell whether a roster change moved them. */
+  announcedMembers?: string[];
 }
 
 export class ConditionManager extends EventEmitter {
@@ -92,12 +104,19 @@ export class ConditionManager extends EventEmitter {
   private now: () => number;
   private readonly seed: () => number | undefined;
   private readonly vehicleFacts: (vehicleId: string) => VehicleFacts | undefined;
+  private readonly vehicleIds: () => Iterable<string>;
+  /** A boot condition was anchored since the last announcement. */
+  private anchoredSinceAnnounce = false;
+  /** The roster changed since the last announcement. */
+  private rosterChanged = false;
+  private announceQueued = false;
 
   constructor(options: ConditionManagerOptions = {}) {
     super();
     this.now = options.now ?? Date.now;
     this.seed = options.seed ?? (() => undefined);
     this.vehicleFacts = options.vehicleFacts ?? (() => undefined);
+    this.vehicleIds = options.vehicleIds ?? (() => []);
     // Boot conditions stay unanchored until first evaluated (see class doc).
     for (const spec of options.conditions ?? []) this.insert(spec, false);
   }
@@ -161,6 +180,17 @@ export class ConditionManager extends EventEmitter {
   }
 
   // ─── Mutations ────────────────────────────────────────────────────
+
+  /**
+   * Vehicles came, went or changed fleet. Re-announces the list once, after
+   * the current burst (a boot load adds vehicles one by one), and only when
+   * some anchored condition's members moved.
+   */
+  vehiclesChanged(): void {
+    if (this.records.length === 0) return;
+    this.rosterChanged = true;
+    this.queueAnnounce();
+  }
 
   /**
    * Adds a validated condition, anchored at the current time. Throws
@@ -239,7 +269,12 @@ export class ConditionManager extends EventEmitter {
   }
 
   private isActive(record: ConditionRecord, now: number): boolean {
-    this.anchor(record, now);
+    if (record.startsAt === undefined) {
+      this.anchor(record, now);
+      // A boot condition just started counting: announce its times and members.
+      this.anchoredSinceAnnounce = true;
+      this.queueAnnounce();
+    }
     return (
       now >= (record.startsAt as number) && (record.endsAt === undefined || now < record.endsAt)
     );
@@ -275,7 +310,16 @@ export class ConditionManager extends EventEmitter {
     return h / 4294967296 < target.fraction;
   }
 
-  private toDTO(record: ConditionRecord, now: number): ConditionDTO {
+  /** Vehicles the condition holds now, in roster order. */
+  private membersOf(record: ConditionRecord): string[] {
+    const members: string[] = [];
+    for (const vehicleId of this.vehicleIds()) {
+      if (this.targets(record, vehicleId)) members.push(vehicleId);
+    }
+    return members;
+  }
+
+  private toDTO(record: ConditionRecord, now: number, members?: string[]): ConditionDTO {
     let state: ConditionDTO["state"];
     if (record.startsAt === undefined) state = "pending";
     else state = now >= record.startsAt ? "active" : "scheduled";
@@ -285,16 +329,50 @@ export class ConditionManager extends EventEmitter {
       ...(record.startsAt !== undefined ? { startsAt: record.startsAt } : {}),
       ...(record.endsAt !== undefined ? { endsAt: record.endsAt } : {}),
       state,
+      // Membership needs the seed captured at anchoring, so a pending
+      // condition has none yet.
+      ...(record.startsAt !== undefined ? { vehicleIds: members ?? this.membersOf(record) } : {}),
     };
   }
 
-  private publish(): void {
+  private queueAnnounce(): void {
+    if (this.announceQueued) return;
+    this.announceQueued = true;
+    queueMicrotask(() => {
+      this.announceQueued = false;
+      this.announce();
+    });
+  }
+
+  /** Publishes after an anchoring or a roster change, when it changed anything. */
+  private announce(): void {
+    if (!this.anchoredSinceAnnounce && !this.rosterChanged) return;
+    let changed = this.anchoredSinceAnnounce;
+    this.anchoredSinceAnnounce = false;
+    this.rosterChanged = false;
+    if (this.listenerCount("conditions") === 0) return;
+    const members = new Map<ConditionRecord, string[]>();
+    for (const record of this.records) {
+      if (record.startsAt === undefined) continue;
+      const next = this.membersOf(record);
+      members.set(record, next);
+      if (!changed && !sameIds(record.announcedMembers, next)) changed = true;
+    }
+    if (changed) this.publish(members);
+  }
+
+  private publish(members?: Map<ConditionRecord, string[]>): void {
+    // Whatever was waiting to be announced goes out with this list.
+    this.anchoredSinceAnnounce = false;
+    this.rosterChanged = false;
     if (this.listenerCount("conditions") === 0) return;
     const now = this.now();
-    this.emit(
-      "conditions",
-      this.records.map((r) => this.toDTO(r, now))
-    );
+    const list = this.records.map((r) => {
+      const dto = this.toDTO(r, now, members?.get(r));
+      r.announcedMembers = dto.vehicleIds;
+      return dto;
+    });
+    this.emit("conditions", list);
   }
 }
 
@@ -304,6 +382,12 @@ export class ConditionLimitError extends Error {
     super(message);
     this.name = "ConditionLimitError";
   }
+}
+
+function sameIds(a: string[] | undefined, b: string[]): boolean {
+  if (a === undefined || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 /** JSON with object keys sorted, so equal specs give equal strings. */

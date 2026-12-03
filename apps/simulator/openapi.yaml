@@ -5374,6 +5374,17 @@ components:
                 `pending`: a boot condition whose clock has not started (it starts
                 at its first evaluation, normally the first simulation tick).
                 `scheduled`: waiting out `delayMs`. `active`: in force.
+            vehicleIds:
+              type: array
+              items:
+                type: string
+              description: >
+                The vehicles the condition holds, resolved by the simulator
+                (selectors, then `fraction`), in roster order. Set once the
+                clock has started (`scheduled` or `active`); absent while
+                `pending`. Re-sent on the `conditions` channel when vehicles
+                come, go or change fleet, never per tick. Not the
+                `target.vehicleIds` selector.
 
     StartPoint:
       type: object
