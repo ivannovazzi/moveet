@@ -1,8 +1,17 @@
 import type { ReactNode } from "react";
-import { Directions, GeofenceIcon, JobIcon, DrawIcon, HeatZone } from "@/components/Icons";
+import {
+  Directions,
+  GeofenceIcon,
+  JobIcon,
+  DrawIcon,
+  HeatZone,
+  InspectIcon,
+  FlagIcon,
+} from "@/components/Icons";
 import { DispatchState } from "@/hooks/useDispatchState";
 import type { InteractionMode, InteractionModeKind } from "@/hooks/useInteractionMode";
 import type { JobDraftStage } from "@/hooks/useJobDraft";
+import type { MapPickPurpose } from "@/hooks/useMapPick";
 import { MIN_GEOFENCE_VERTICES } from "@/lib/geofenceHints";
 import type { StatusTone } from "./DockPanelKit";
 import ZoneIntensityControl from "./ZoneIntensityControl";
@@ -106,6 +115,14 @@ export interface ModeContext {
     intensity: number | null;
     /** Debounced by the editor — safe to call on every drag step. */
     onIntensityChange: (intensity: number) => void;
+  };
+  pick: {
+    purpose: MapPickPurpose | null;
+    /** A relocation is in flight. */
+    busy: boolean;
+    /** Why the last click was refused, while the pick is still open. */
+    error: string | null;
+    onCancel: () => void;
   };
 }
 
@@ -278,6 +295,32 @@ function describeHeatzoneEdit(ctx: ModeContext["heatzone"], zoneId: string): Mod
   };
 }
 
+const PICK_LABEL: Record<MapPickPurpose["kind"], string> = {
+  relocate: "Relocate",
+  "start-point": "Add start point",
+  "start-point-move": "Move start point",
+  "start-destination": "Set destination",
+};
+
+function describePick(ctx: ModeContext["pick"]): ModeDescriptor {
+  const purpose = ctx.purpose;
+  const relocating = purpose?.kind === "relocate";
+  return {
+    kind: "pick-point",
+    label: purpose ? PICK_LABEL[purpose.kind] : "Pick a point",
+    icon: relocating ? <InspectIcon /> : <FlagIcon />,
+    // A refused click is worth a different colour: the operator has to
+    // choose again, and the readout says why.
+    tone: ctx.error ? "warn" : "accent",
+    status: ctx.error ?? (relocating ? purpose.vehicleName : "Click the map"),
+    exit: ctx.onCancel,
+    exitLabel: "Cancel",
+    busy: ctx.busy,
+    dirty: null,
+    locksPan: false,
+  };
+}
+
 /** The one place a mode turns into words, tone and actions. */
 export function describeMode(mode: InteractionMode, ctx: ModeContext): ModeDescriptor | null {
   switch (mode.kind) {
@@ -293,13 +336,15 @@ export function describeMode(mode: InteractionMode, ctx: ModeContext): ModeDescr
       return describeHeatzoneDraw(ctx.heatzone);
     case "edit-heatzone":
       return describeHeatzoneEdit(ctx.heatzone, mode.id);
+    case "pick-point":
+      return describePick(ctx.pick);
   }
 }
 
 // ─── Launcher ───────────────────────────────────────────────────────
 
 export interface ModeLaunchItem {
-  kind: Exclude<InteractionModeKind, "browse" | "edit-heatzone">;
+  kind: Exclude<InteractionModeKind, "browse" | "edit-heatzone" | "pick-point">;
   label: string;
   description: string;
   icon: ReactNode;

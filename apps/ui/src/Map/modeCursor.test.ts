@@ -9,6 +9,7 @@ describe("cursorForMode", () => {
     ["draw-geofence", "crosshair"],
     ["draw-heatzone", "crosshair"],
     ["place-job", "crosshair"],
+    ["pick-point", "crosshair"],
     ["edit-heatzone", "default"],
   ];
 
