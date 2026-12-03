@@ -54,6 +54,9 @@ const LAYER_ORDER: Record<string, number> = {
   directions: 50,
   "selected-road": 55,
   "pending-dispatch": 60,
+  // Start points: configuration authored on the map, under live jobs and
+  // vehicles so a unit spawning on one is never hidden by it.
+  "start-points": 62,
   // Job stops sit just under the vehicle sprites: they are static geography the
   // units move against, and must never occlude a unit.
   jobs: 65,
