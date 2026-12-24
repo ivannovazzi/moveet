@@ -102,10 +102,13 @@ function useReportBandInsets(
         bottom: Math.max(0, Math.round(gridRect.bottom - bottomRect.top + SHELL_GAP)),
       };
       setInset("shell-bands", bands);
-      // The same two numbers for CSS: the console's sheet fits between them.
+      // The same two numbers for CSS: the console's sheet fits between them, and
+      // the toasts start below the first, over the middle of the map.
       const root = document.documentElement.style;
       root.setProperty("--shell-top", `${bands.top}px`);
       root.setProperty("--shell-bottom", `${bands.bottom}px`);
+      root.setProperty("--shell-y", `${Math.round(gridRect.top)}px`);
+      root.setProperty("--shell-center", `${Math.round(gridRect.left + gridRect.width / 2)}px`);
     };
 
     measure();

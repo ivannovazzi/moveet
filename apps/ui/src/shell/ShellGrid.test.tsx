@@ -209,6 +209,17 @@ describe("the bands the shell reports to the camera", () => {
     expect(getInsets().top).toBe(108);
   });
 
+  it("says where the open map is, for the toasts that sit over it", () => {
+    stubBands();
+    render(<ShellGrid topCenter={<Region>search</Region>} bottom={<div>dock</div>} />);
+    const root = document.documentElement.style;
+    expect(root.getPropertyValue("--shell-top")).toBe("74px");
+    // The pane's own centre and top, not the window's: the console takes the
+    // right of it and a connection notice the first row.
+    expect(root.getPropertyValue("--shell-center")).toBe("512px");
+    expect(root.getPropertyValue("--shell-y")).toBe("0px");
+  });
+
   it("gives both bands back when the shell unmounts", () => {
     stubBands();
     const { unmount } = render(<ShellGrid bottom={<div>dock</div>} />);

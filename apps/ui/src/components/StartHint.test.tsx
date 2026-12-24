@@ -80,4 +80,14 @@ describe("StartHint", () => {
     // locally and lost on CI.
     await waitFor(() => expect(container).toBeEmptyDOMElement());
   });
+
+  it("asks the toasts to leave it room, and takes that back when it goes", () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(50);
+    const room = () => document.documentElement.style.getPropertyValue("--shell-hint");
+    const { unmount } = render(<StartHint running={false} ready onStart={vi.fn()} />);
+    expect(room()).toBe("62px");
+    unmount();
+    expect(room()).toBe("");
+    vi.restoreAllMocks();
+  });
 });

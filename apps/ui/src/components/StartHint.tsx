@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -58,10 +58,29 @@ export default function StartHint({ running, ready, onStart, className }: StartH
   // the click would be a poor answer to it. Same motion as every other shell
   // surface (see `usePresence`).
   const state = usePresence(visible);
-  if (state === "closed") return null;
+  const shown = state !== "closed";
+
+  // The toasts come in at the same spot. While this is up they start below it.
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const hint = ref.current;
+    if (!shown || !hint) return;
+    const root = document.documentElement.style;
+    const report = () => root.setProperty("--shell-hint", `${hint.offsetHeight + 12}px`);
+    report();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(report);
+    observer?.observe(hint);
+    return () => {
+      observer?.disconnect();
+      root.removeProperty("--shell-hint");
+    };
+  }, [shown]);
+
+  if (!shown) return null;
 
   return (
     <div
+      ref={ref}
       role="status"
       aria-label="Simulation paused"
       data-state={state}
