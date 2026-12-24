@@ -13,8 +13,7 @@ import type { BoundingBox } from "@moveet/shared-types";
 vi.mock("@/utils/client", () => ({
   default: {
     subscribe: vi.fn(),
-    onConnect: vi.fn(),
-    offConnect: vi.fn(),
+    onConnectionStateChange: vi.fn(() => () => {}),
   },
 }));
 
@@ -31,6 +30,15 @@ afterEach(() => {
 const fleets = [{ id: "fleet-a" }, { id: "fleet-b" }, { id: "fleet-c" }];
 const NONE = new Set<string>();
 const NO_TYPES = new Set<VehicleType>();
+
+/** The connection drops and comes back. */
+function reconnect(): void {
+  const listener = vi.mocked(client.onConnectionStateChange).mock.lastCall?.[0];
+  act(() => {
+    listener?.({ state: "reconnecting", attempt: 0, maxAttempts: 10 });
+    listener?.({ state: "connected", attempt: 0, maxAttempts: 10 });
+  });
+}
 
 describe("useSubscribeFilter", () => {
   it("sends null when no filters are active", () => {
@@ -74,8 +82,7 @@ describe("useSubscribeFilter", () => {
     expect(client.subscribe).toHaveBeenLastCalledWith({ bbox: at(0.5), signals: true });
     expect(answered.result.current).toBe(1);
 
-    const onConnect = vi.mocked(client.onConnect).mock.lastCall?.[0];
-    act(() => onConnect?.());
+    reconnect();
     act(() => void vi.advanceTimersByTime(200));
     expect(answered.result.current).toBe(2);
   });
@@ -86,8 +93,7 @@ describe("useSubscribeFilter", () => {
     act(() => void vi.advanceTimersByTime(200));
     vi.mocked(client.subscribe).mockClear();
 
-    const onConnect = vi.mocked(client.onConnect).mock.lastCall?.[0];
-    act(() => onConnect?.());
+    reconnect();
     act(() => void vi.advanceTimersByTime(200));
     expect(client.subscribe).toHaveBeenCalledExactlyOnceWith({ fleetIds: ["fleet-a", "fleet-c"] });
   });

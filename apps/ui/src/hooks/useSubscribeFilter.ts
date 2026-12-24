@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { signalsSubscribed, useSignalsWanted } from "@/Map/Signals/signalsStore";
 import client from "@/utils/client";
+import { useReconnect } from "./useReconnect";
 import type { VehicleType } from "@/types";
 import type { BoundingBox, SubscribeFilter } from "@moveet/shared-types";
 
@@ -22,11 +23,7 @@ export function useSubscribeFilter(
   /** The connection the signal channel was last opened on; null while closed. */
   const signalsOpenOn = useRef<number | null>(null);
 
-  useEffect(() => {
-    const onConnect = () => setConnects((count) => count + 1);
-    client.onConnect(onConnect);
-    return () => client.offConnect(onConnect);
-  }, []);
+  useReconnect(() => setConnects((count) => count + 1));
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
