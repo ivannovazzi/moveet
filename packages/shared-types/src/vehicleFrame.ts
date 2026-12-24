@@ -19,10 +19,14 @@
 // tail of the first frame that mentions the vehicle, and is referred to by
 // handle afterwards. A handle is only meaningful within its epoch.
 //
+// The tail also says how the vehicles got where the columns put them: over what
+// time, around which corners, and which of them were not followed on the way.
+// A client that ignores all of that still has every position.
+//
 // Columns rather than records: every column is naturally aligned, so a client
 // reads the frame through typed-array views without copying or parsing it.
 
-import type { DeviceFaultInfo, VehicleDTO, VehicleType } from "./index";
+import type { DeviceFaultInfo, Position, VehicleDTO, VehicleType } from "./index";
 
 /** WebSocket subprotocol a client offers to receive binary vehicle frames. */
 export const BINARY_VEHICLES_PROTOCOL = "moveet.vehicles.v1";
@@ -34,6 +38,8 @@ export const VEHICLE_FRAME_RECORD_BYTES = 20;
 export const VEHICLE_FRAME_DEGREE_SCALE = 1e7;
 /** Divide the speed and heading columns by this to get km/h and degrees. */
 export const VEHICLE_FRAME_CENTI = 100;
+/** Divide the offsets in `paths` by this to get degrees (about 10 cm). */
+export const VEHICLE_FRAME_PATH_SCALE = 1e6;
 
 const MAGIC = 0x3156564d; // "MVV1"
 
@@ -54,10 +60,47 @@ export interface VehicleFrameSample {
   faults?: DeviceFaultInfo;
 }
 
-export interface VehicleFrameTail {
+/** When the vehicles of a frame were where it puts them. */
+export interface VehicleFrameTimes {
+  /**
+   * Epoch ms on a clock of the simulator that advances evenly from one frame to
+   * the next, whatever the network and the timers do. A vehicle that is not in
+   * the frame has not moved, unless it is `gone`.
+   */
+  at: number;
+  /** When they set off from the positions this client was last sent. */
+  from: number;
+}
+
+export interface VehicleFrameTail extends Partial<VehicleFrameTimes> {
   /** Vehicles this client has not been told about, or that changed since. */
   vehicles?: VehicleDefinition[];
   samples?: VehicleFrameSample[];
+  /**
+   * The corners vehicles went around since `from`, one run of numbers per
+   * vehicle: its index in the columns, the number of corners, then latitude and
+   * longitude of each, as offsets from the vehicle's position in this frame.
+   */
+  paths?: number[];
+  /** Indexes of vehicles that did not drive here from where they were last sent. */
+  jumps?: number[];
+  /** Handles of vehicles this client no longer gets every move of. */
+  gone?: number[];
+  /**
+   * How many vehicles at the end of the columns are outside the subscribed area
+   * (`SubscribeFilter.outside`). They come every few steps, too seldom to draw.
+   */
+  outside?: number;
+}
+
+/** How the vehicles of a frame moved, for {@link encodeVehicleFrame}. */
+export interface VehicleFrameMotion {
+  times?: VehicleFrameTimes;
+  /** Corners passed, by index into the vehicles. */
+  paths?: ReadonlyArray<readonly Position[] | undefined>;
+  jumps?: readonly number[];
+  gone?: readonly number[];
+  outside?: number;
 }
 
 /** A decoded frame. The columns are views into the received buffer. */
@@ -72,6 +115,12 @@ export interface VehicleFrame {
   heading: Uint16Array;
   definitions: VehicleDefinition[];
   samples: VehicleFrameSample[];
+  /** Absent when the server does not say. */
+  times?: VehicleFrameTimes;
+  paths: number[];
+  jumps: number[];
+  gone: number[];
+  outside: number;
 }
 
 function isEncodable(v: VehicleDTO): boolean {
@@ -92,7 +141,8 @@ export function encodeVehicleFrame(
   epoch: number,
   vehicles: readonly VehicleDTO[],
   handles: ArrayLike<number>,
-  definitions: VehicleDefinition[]
+  definitions: VehicleDefinition[],
+  motion: VehicleFrameMotion = {}
 ): Uint8Array<ArrayBuffer> {
   if (!vehicles.every(isEncodable)) {
     const keep = vehicles.flatMap((v, i) => (isEncodable(v) ? [i] : []));
@@ -100,7 +150,13 @@ export function encodeVehicleFrame(
       epoch,
       keep.map((i) => vehicles[i]),
       keep.map((i) => handles[i]),
-      definitions
+      definitions,
+      {
+        ...motion,
+        paths: motion.paths && keep.map((i) => motion.paths?.[i]),
+        jumps: motion.jumps?.map((i) => keep.indexOf(i)).filter((i) => i >= 0),
+        outside: keep.filter((i) => i >= vehicles.length - (motion.outside ?? 0)).length,
+      }
     );
   }
 
@@ -110,11 +166,16 @@ export function encodeVehicleFrame(
     const { timestamp, faults } = vehicles[i];
     if (timestamp !== undefined || faults) samples.push({ index: i, timestamp, faults });
   }
-  const tail: VehicleFrameTail = {};
+  const tail: VehicleFrameTail = { ...motion.times };
+  const paths = encodePaths(vehicles, motion.paths);
+  if (paths.length > 0) tail.paths = paths;
+  if (motion.jumps?.length) tail.jumps = [...motion.jumps];
+  if (motion.gone?.length) tail.gone = [...motion.gone];
+  if (motion.outside) tail.outside = motion.outside;
   if (definitions.length > 0) tail.vehicles = definitions;
   if (samples.length > 0) tail.samples = samples;
   const tailBytes =
-    tail.vehicles || tail.samples
+    Object.keys(tail).length > 0
       ? new TextEncoder().encode(JSON.stringify(tail))
       : new Uint8Array(0);
 
@@ -134,6 +195,22 @@ export function encodeVehicleFrame(
   }
   bytes.set(tailBytes, bytes.length - tailBytes.length);
   return bytes;
+}
+
+function encodePaths(vehicles: readonly VehicleDTO[], paths: VehicleFrameMotion["paths"]) {
+  const out: number[] = [];
+  paths?.forEach((path, i) => {
+    if (!path?.length) return;
+    const [lat, lng] = vehicles[i].position;
+    out.push(i, path.length);
+    for (const corner of path) {
+      out.push(
+        Math.round((corner[0] - lat) * VEHICLE_FRAME_PATH_SCALE),
+        Math.round((corner[1] - lng) * VEHICLE_FRAME_PATH_SCALE)
+      );
+    }
+  });
+  return out;
 }
 
 function columnsOf(buffer: ArrayBuffer, offset: number, n: number) {
@@ -179,6 +256,14 @@ export function decodeVehicleFrame(data: ArrayBuffer | Uint8Array): VehicleFrame
     ...columnsOf(buffer, bytes.byteOffset, count),
     definitions: tail.vehicles ?? [],
     samples: tail.samples ?? [],
+    times:
+      tail.at !== undefined && tail.from !== undefined
+        ? { at: tail.at, from: tail.from }
+        : undefined,
+    paths: tail.paths ?? [],
+    jumps: tail.jumps ?? [],
+    gone: tail.gone ?? [],
+    outside: tail.outside ?? 0,
   };
 }
 

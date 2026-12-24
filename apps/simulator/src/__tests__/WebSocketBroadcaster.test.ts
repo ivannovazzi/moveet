@@ -9,6 +9,7 @@ import {
   DEFAULT_PONG_TIMEOUT_MS,
 } from "../modules/WebSocketBroadcaster";
 import { parseSubscribeFilter } from "@moveet/shared-types";
+import { WS_BROADCASTER } from "../constants";
 import type { VehicleDTO } from "../types";
 
 // Mock logger to suppress output
@@ -631,7 +632,7 @@ describe("WebSocketBroadcaster", () => {
       broadcaster.stop();
     });
 
-    it("should send a vehicle whose position changed below the threshold", () => {
+    it("should not send a vehicle whose position changed below the threshold", () => {
       const client = createMockClient();
       const wss = createMockWSS([client]);
       const broadcaster = new WebSocketBroadcaster(wss as unknown as WebSocketServer, {
@@ -645,7 +646,7 @@ describe("WebSocketBroadcaster", () => {
       expect(client.send).toHaveBeenCalledTimes(1);
 
       // Tiny position change (well below threshold)
-      const tinyDelta = POSITION_DELTA_THRESHOLD / 10;
+      const tinyDelta = WS_BROADCASTER.STANDING_DELTA_THRESHOLD / 10;
       broadcaster.queueVehicleUpdate(
         makeVehicle("v1", {
           position: [-1.286 + tinyDelta, 36.817 + tinyDelta],

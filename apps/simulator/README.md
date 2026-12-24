@@ -974,6 +974,16 @@ How the realistic model works (`src/modules/traffic`):
 ETAs use the model's own expected delays at signals, signs and turns. They do not predict queues.
 Route choice still uses the average delay per signal it always did.
 
+`GET /traffic` returns how traffic runs on the roads (`src/modules/traffic/RoadState.ts`), in stretches of
+some 250 m per direction. The level compares the speed of the vehicles there over the last two minutes
+with free flow: free, slow below 67%, heavy below 50%, jammed below 30%, the limits the Highway Capacity
+Manual sets for urban streets. A level changes only once the speed is 4 points past a limit. Waiting for a
+signal counts only once it takes longer than a whole cycle, and fewer than three vehicles do not decide a
+road on their own: the less there is to see, the more the time of day, heat zones, weather and incidents
+do. Main roads (tertiary and up) are always listed, smaller ones only while they are slow. `traffic`
+messages then carry the roads that changed. Each has a `seq` one higher than the last; when one is
+missing, read `GET /traffic` again.
+
 `GET /traffic/stats` returns stops, time lost at signals and the longest queues since the last reset.
 Scenario reports carry the same figures under `metrics.traffic`. `GET /traffic/signals` returns every
 signal with its plan, colours and queues. To follow the colours, subscribe with
@@ -995,7 +1005,8 @@ npm run format    # Biome format (write)
 
 The default (`WS_TRANSPORT=inprocess`) fan-out (delta filtering, bbox filtering,
 backpressure, encoding and the ping/pong heartbeat, all in `ClientFanout`) runs on the
-simulation's own event loop, once per flush (10 Hz by default). Clients with the same
+simulation's own event loop, once per flush: after every tick of the simulation, and at up to
+10 Hz for what changes in between. Clients with the same
 `subscribe` filter and encoding are served from one filtered, encoded buffer, so the cost
 follows the number of distinct filters rather than the number of clients. It still competes
 with the simulation tick for the same thread, and dashboards that each send their own
@@ -1017,6 +1028,10 @@ ws.onmessage = ({ data }) => {
   const vehicles = typeof data === "string" ? JSON.parse(data).data : reader.read(data);
 };
 ```
+
+Each frame also carries the time it is for, the corners the vehicles went around, which of them
+were moved rather than driven, and which of them the filter has begun to leave out. That is what
+the dashboard draws even motion from. A client that ignores it still has every position.
 
 It works the same through the Redis gateway, which does the encoding for its own clients.
 

@@ -31,6 +31,7 @@ import { createServer } from "node:http";
 import { loadavg, tmpdir } from "node:os";
 import { extname, join, normalize, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import type { TrafficLevel, TrafficRoad, TrafficSnapshot } from "../../packages/shared-types/src";
 import { setupWebSocket } from "../../apps/simulator/src/setup/websocket";
 import { Chrome, sleep, type TraceEvent } from "./chrome.mts";
 import { SyntheticFleet } from "./synthetic-fleet.mts";
@@ -79,15 +80,34 @@ function apiResponse(path: string, fleet: SyntheticFleet): unknown {
       return { minSpeed: 10, maxSpeed: 50, updateInterval: interval };
     case "/start-points":
       return { startPoints: [] };
+    case "/traffic":
+      return traffic(fleet);
     default:
       return EMPTY_LISTS.has(path) ? [] : undefined;
   }
 }
 const EMPTY_LISTS = new Set(
-  "pois directions heatzones incidents jobs geofences conditions traffic recordings scenarios"
+  "pois directions heatzones incidents jobs geofences conditions recordings scenarios"
     .split(" ")
     .map((name) => `/${name}`)
 );
+
+/** Every road coloured both ways, so that the traffic layers are part of what is measured. */
+function traffic(fleet: SyntheticFleet): TrafficSnapshot {
+  const { features } = fleet.network();
+  return {
+    seq: 1,
+    ways: features.length,
+    driveSide: "right",
+    roads: features.flatMap(({ geometry }, way): TrafficRoad[] => {
+      const end = geometry.coordinates.length - 1;
+      return [
+        [way, 0, end, (1 + (way % 4)) as TrafficLevel],
+        [way, end, 0, 1],
+      ];
+    }),
+  };
+}
 
 function startServer(fleet: SyntheticFleet, dist: string) {
   const server = createServer((req, res) => {

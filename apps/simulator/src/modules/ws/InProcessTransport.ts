@@ -3,6 +3,7 @@ import type { VehicleDTO, SubscribeFilter } from "../../types";
 import type { WsMessageMap, WsDataMessageType } from "@moveet/shared-types";
 import type { BroadcastTransport } from "./BroadcastTransport";
 import { ClientFanout } from "./ClientFanout";
+import type { VehicleStep } from "./vehicleStep";
 
 /**
  * Default transport: fans flushed batches out to in-process WebSocket clients
@@ -27,8 +28,8 @@ export class InProcessTransport implements BroadcastTransport {
     this.fanout.stop();
   }
 
-  publishVehicleUpdates(vehicles: VehicleDTO[]): void {
-    this.fanout.fanoutVehicles(vehicles);
+  publishVehicleUpdates(vehicles: VehicleDTO[], step?: VehicleStep): void {
+    this.fanout.fanoutVehicles(vehicles, step);
   }
 
   publishMessage<K extends WsDataMessageType>(type: K, data: WsMessageMap[K]): void {

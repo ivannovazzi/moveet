@@ -57,6 +57,30 @@ describe("vehicle frame codec", () => {
     });
   });
 
+  it("carries how the vehicles got there, in whole numbers", () => {
+    const frame = decodeVehicleFrame(
+      encodeVehicleFrame(1, [vehicle("a"), vehicle("b"), vehicle("c")], [4, 5, 6], [], {
+        times: { at: 1_790_000_000_500, from: 1_790_000_000_000 },
+        paths: [undefined, [[-1.2863881, 36.8172259]], []],
+        jumps: [2],
+        gone: [9],
+        outside: 1,
+      })
+    );
+    expect(frame).toMatchObject({
+      times: { at: 1_790_000_000_500, from: 1_790_000_000_000 },
+      paths: [1, 1, 1, 2],
+      jumps: [2],
+      gone: [9],
+      outside: 1,
+    });
+  });
+
+  it("says nothing of how they got there when that is not known", () => {
+    const frame = decodeVehicleFrame(encodeAll([vehicle("a")]));
+    expect(frame).toMatchObject({ times: undefined, paths: [], jumps: [], gone: [] });
+  });
+
   it("omits the optional fields a vehicle does not carry", () => {
     const [decoded] = new VehicleFrameReader().read(encodeAll([vehicle("a")])) ?? [];
     expect(Object.keys(decoded).sort()).toEqual([
