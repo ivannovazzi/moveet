@@ -1,5 +1,6 @@
 import { useMemo, useRef } from "react";
 import { resolveVehicleMarks, type VehicleMark } from "@/lib/conditions";
+import { simulatedNow } from "@/lib/simulatedTime";
 import type { ConditionDTO } from "@moveet/shared-types";
 
 const NO_MARKS: ReadonlyMap<string, VehicleMark> = new Map();
@@ -26,7 +27,7 @@ export function useConditionMarks(
       previous.current = NO_MARKS;
       return NO_MARKS;
     }
-    const next = resolveVehicleMarks(conditions, Math.max(clock, Date.now()));
+    const next = resolveVehicleMarks(conditions, Math.max(clock, simulatedNow()));
     if (sameMarks(previous.current, next)) return previous.current;
     previous.current = next;
     return next;

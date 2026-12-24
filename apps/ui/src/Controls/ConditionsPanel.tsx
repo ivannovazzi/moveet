@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
+import { simulatedNow } from "@/lib/simulatedTime";
 import { Button, SquaredButton } from "@/components/Inputs";
 import { Input } from "@/components/ui/input";
 import { Eyebrow, LList, LRow, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
@@ -122,14 +123,14 @@ export default function ConditionsPanel({
   selectedVehicleId,
 }: ConditionsPanelProps) {
   const { conditions, loading, error } = api;
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => simulatedNow());
 
   // One shared 1 Hz tick for every countdown, only while something counts.
   const counting = conditions.some((c) => c.startsAt !== undefined || c.endsAt !== undefined);
   useEffect(() => {
     if (!counting) return;
-    setNow(Date.now());
-    const interval = setInterval(() => setNow(Date.now()), 1000);
+    setNow(simulatedNow());
+    const interval = setInterval(() => setNow(simulatedNow()), 1000);
     return () => clearInterval(interval);
   }, [counting]);
 

@@ -18,6 +18,8 @@ import { calculateDistance } from "../utils/helpers";
 import { getProfile } from "../utils/vehicleProfiles";
 import { config } from "../utils/config";
 import logger from "../utils/logger";
+import { wallTimers, type TimerHandle, type Timers } from "../utils/timers";
+import { SUPERSEDED_ROUTE_ERROR } from "./RouteManager";
 
 /**
  * The slice of `VehicleManager` this module needs. Declared structurally so
@@ -67,6 +69,19 @@ const MAX_ASSIGN_ATTEMPTS = 3;
 /** Cadence of the SLA / pending-queue sweep. */
 const SWEEP_INTERVAL_MS = 1000;
 
+export interface JobManagerDeps {
+  /**
+   * Clock and scheduling behind every job timestamp, the pickup dwell, the SLA
+   * and the sweep. Pass the simulation's so a job takes as long as the vehicle
+   * serving it; wall time by default.
+   */
+  timers?: Timers;
+  /** Generates job ids. Default: random UUIDs. */
+  newId?: () => string;
+  /** Ms between sweeps. Default 1000. */
+  sweepIntervalMs?: number;
+}
+
 const TERMINAL = new Set<JobStatus>(TERMINAL_JOB_STATUSES);
 
 /** Per-job bookkeeping that never goes on the wire. */
@@ -76,7 +91,7 @@ interface JobRuntime {
   /** Vehicle the operator named, for `manual` jobs. */
   manualVehicleId?: string;
   /** Pending on-scene → transporting transition. */
-  dwellTimer?: NodeJS.Timeout;
+  dwellTimer?: TimerHandle;
 }
 
 function referenceFromId(id: string): string {
@@ -102,16 +117,23 @@ export class JobManager extends EventEmitter {
   private busyVehicles = new Map<string, string>();
   /** Jobs with an in-flight assignment, so the sweep can't double-assign. */
   private assigning = new Set<string>();
-  private sweepTimer: NodeJS.Timeout | null = null;
+  private sweepTimer: TimerHandle | null = null;
+  private readonly timers: Timers;
+  private readonly newId: () => string;
+  private readonly sweepIntervalMs: number;
 
   constructor(
     private vehicles: JobVehicleGateway,
     private options: { slaSeconds: number; pickupDwellSeconds: number } = {
       slaSeconds: config.jobSlaSeconds,
       pickupDwellSeconds: config.jobPickupDwellSeconds,
-    }
+    },
+    deps: JobManagerDeps = {}
   ) {
     super();
+    this.timers = deps.timers ?? wallTimers;
+    this.newId = deps.newId ?? randomUUID;
+    this.sweepIntervalMs = deps.sweepIntervalMs ?? SWEEP_INTERVAL_MS;
     this.vehicles.on("waypoint:reached", (payload) => this.onWaypointReached(payload));
     this.vehicles.on("route:completed", (payload) => this.onRouteCompleted(payload));
     this.vehicles.on("direction", (payload) => this.onDirection(payload));
@@ -151,8 +173,8 @@ export class JobManager extends EventEmitter {
    * the assigned vehicle in the 201 body.
    */
   async createJob(request: CreateJobRequest): Promise<JobDTO> {
-    const id = randomUUID();
-    const createdAt = Date.now();
+    const id = this.newId();
+    const createdAt = this.timers.now();
     const slaSeconds = request.slaSeconds ?? this.options.slaSeconds;
     const strategy: JobAssignmentStrategy = request.vehicleId
       ? "manual"
@@ -289,7 +311,14 @@ export class JobManager extends EventEmitter {
 
     try {
       const state = this.requireRuntime(id);
-      const { vehicle, rosterSize, blocked } = await this.pickVehicle(job, state);
+      let { vehicle, rosterSize, blocked } = await this.pickVehicle(job, state);
+      // Several jobs are assigned at once, and choosing takes a while: another
+      // one may have claimed this vehicle since. Choose again.
+      while (vehicle && this.busyVehicles.has(vehicle.id)) {
+        ({ vehicle, rosterSize, blocked } = await this.pickVehicle(job, state));
+      }
+      // Cancelled, reassigned or reset while choosing.
+      if (this.jobs.get(id) !== job || job.status !== "pending") return;
 
       if (!vehicle) {
         // A named vehicle that has left the fleet is never coming back, and the
@@ -328,7 +357,7 @@ export class JobManager extends EventEmitter {
       job.vehicleId = vehicle.id;
       job.vehicleName = vehicle.name;
       job.status = "assigned";
-      job.assignedAt = Date.now();
+      job.assignedAt = this.timers.now();
       job.error = undefined;
       this.publish(job);
 
@@ -341,7 +370,14 @@ export class JobManager extends EventEmitter {
         { position: job.dropoff.position, label: `${job.reference} dropoff`, dwellTime: 0 },
       ]);
 
+      // Cancelled, taken back or reset while the route was searched.
+      const current = this.jobs.get(id);
+      if (current?.status !== "assigned" || current.vehicleId !== vehicle.id) return;
+
       if (result.status !== "ok") {
+        // Another dispatch got in between: that says nothing about whether this
+        // vehicle can reach the pickup, so it stays a candidate.
+        if (result.error === SUPERSEDED_ROUTE_ERROR) state.attempted.delete(vehicle.id);
         // Vehicle-specific failure: put the job back in the queue so the sweep
         // can try a different unit (bounded by MAX_ASSIGN_ATTEMPTS).
         this.releaseVehicle(job);
@@ -469,7 +505,7 @@ export class JobManager extends EventEmitter {
     if (payload.waypointIndex !== 0) return;
 
     job.status = "on_scene";
-    job.pickedUpAt = Date.now();
+    job.pickedUpAt = this.timers.now();
     this.publish(job);
 
     // RouteManager holds the vehicle at the pickup for exactly the dwellTime we
@@ -477,14 +513,12 @@ export class JobManager extends EventEmitter {
     // that same duration here rather than inventing a second timing source.
     const state = this.requireRuntime(job.id);
     this.clearDwell(state);
-    const timer = setTimeout(() => {
+    state.dwellTimer = this.timers.setTimeout(() => {
       const current = this.jobs.get(job.id);
       if (current?.status !== "on_scene") return;
       current.status = "transporting";
       this.publish(current);
     }, this.options.pickupDwellSeconds * 1000);
-    timer.unref?.();
-    state.dwellTimer = timer;
   }
 
   /**
@@ -554,7 +588,7 @@ export class JobManager extends EventEmitter {
 
     if (job.status === "transporting" || job.status === "on_scene") {
       job.status = "complete";
-      job.completedAt = Date.now();
+      job.completedAt = this.timers.now();
       this.releaseVehicle(job);
       if (!job.slaBreached && job.completedAt > job.slaDeadline) {
         job.slaBreached = true;
@@ -580,15 +614,12 @@ export class JobManager extends EventEmitter {
 
   private ensureSweep(): void {
     if (this.sweepTimer) return;
-    const timer = setInterval(() => void this.sweep(), SWEEP_INTERVAL_MS);
-    // Unref'd so an unfinished job can never hold the process open at shutdown.
-    timer.unref?.();
-    this.sweepTimer = timer;
+    this.sweepTimer = this.timers.setInterval(() => void this.sweep(), this.sweepIntervalMs);
   }
 
   private stopSweep(): void {
     if (!this.sweepTimer) return;
-    clearInterval(this.sweepTimer);
+    this.timers.clear(this.sweepTimer);
     this.sweepTimer = null;
   }
 
@@ -606,7 +637,7 @@ export class JobManager extends EventEmitter {
    * kicks off; the interval itself discards the promise.
    */
   async sweep(): Promise<void> {
-    const now = Date.now();
+    const now = this.timers.now();
     const assignments: Promise<void>[] = [];
     for (const job of this.jobs.values()) {
       if (TERMINAL.has(job.status)) continue;
@@ -638,7 +669,9 @@ export class JobManager extends EventEmitter {
   }
 
   private releaseVehicle(job: JobDTO): void {
-    if (job.vehicleId) this.busyVehicles.delete(job.vehicleId);
+    if (job.vehicleId && this.busyVehicles.get(job.vehicleId) === job.id) {
+      this.busyVehicles.delete(job.vehicleId);
+    }
     if (!TERMINAL.has(job.status)) {
       // A terminal job keeps its vehicle on the record for the audit trail; a
       // re-queued one must not claim a unit it no longer holds.
@@ -649,7 +682,7 @@ export class JobManager extends EventEmitter {
 
   private clearDwell(state: JobRuntime): void {
     if (!state.dwellTimer) return;
-    clearTimeout(state.dwellTimer);
+    this.timers.clear(state.dwellTimer);
     state.dwellTimer = undefined;
   }
 

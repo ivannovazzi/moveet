@@ -127,6 +127,12 @@ export interface DeviceFaultManagerOptions {
   default?: DeviceFaultProfile;
   vehicles?: Record<string, DeviceFaultProfile>;
   layers?: FaultLayerSource;
+  /**
+   * Turns the report time into the timestamp the device puts on its fix.
+   * Default: the same. A live server stamps real time, because the consumers
+   * of its telemetry compare it with theirs.
+   */
+  stampTime?: (now: number) => number;
 }
 
 /** FNV-1a over the vehicle id, mixed with the configured seed. */
@@ -207,6 +213,7 @@ export class DeviceFaultManager extends EventEmitter {
    * that took the uplink down has ended.
    */
   private uplinkDown = new Set<string>();
+  private readonly stampTime: (now: number) => number;
 
   constructor(options: DeviceFaultManagerOptions = {}) {
     super();
@@ -217,6 +224,7 @@ export class DeviceFaultManager extends EventEmitter {
       this.profiles.set(id, profile);
     }
     this.layers = options.layers;
+    this.stampTime = options.stampTime ?? ((now) => now);
   }
 
   /** Installs (or removes) the condition layer source. */
@@ -723,14 +731,14 @@ export class DeviceFaultManager extends EventEmitter {
     }
 
     // ── Clock skew: the device stamps its fix with the wrong time ──
-    let timestamp = now;
+    let timestamp = this.stampTime(now);
     let skewMs: number | undefined;
     if (profile.clockSkew) {
       const minutes = Math.max(0, now - device.bornAt) / 60_000;
       const skew = profile.clockSkew.offsetMs + (profile.clockSkew.driftMsPerMinute ?? 0) * minutes;
       if (skew !== 0) {
         skewMs = Math.round(skew);
-        timestamp = now + skewMs;
+        timestamp += skewMs;
         active.push("clock_skew");
         if (advance) this.counts.clock_skew++;
       }

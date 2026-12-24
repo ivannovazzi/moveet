@@ -24,14 +24,16 @@ import {
 } from "./types";
 import type { ConditionDTO, ConditionSpec, VehicleType } from "../../types";
 import { createLogger } from "../../utils/logger";
+import { wallTimers, type TimerHandle, type Timers } from "../../utils/timers";
 
 const log = createLogger("scenario");
 
 /**
  * Which clock drives event execution.
  *
- * `wall` is the operator-facing mode: `setTimeout`s fire against real time so a
- * scenario plays out in the UI at the speed it was authored at. `manual` is the
+ * `wall` is the operator-facing mode: timers fire on the injected
+ * {@link Timers}. The server passes the simulation's, so at 10x a scenario plays
+ * ten times faster and it waits while the simulation is stopped. `manual` is the
  * headless mode: no timers exist and the caller advances simulated time in
  * explicit steps, exactly like {@link VehicleManager.advance}. The two never mix
  * — `start()` selects one, `startManual()` the other.
@@ -50,12 +52,12 @@ export class ScenarioManager extends EventEmitter {
    */
   private scenarioConditions = new Set<string>();
   private watchingConditions = false;
-  private startTime: number = 0; // wall-clock ms when scenario started
+  private startTime: number = 0; // timers' ms when scenario started
   private pausedAt: number = 0; // elapsed ms when paused
   private eventIndex: number = 0; // next event to execute
   private eventsExecuted: number = 0;
-  private pendingTimer: ReturnType<typeof setTimeout> | null = null;
-  private completionTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingTimer: TimerHandle | null = null;
+  private completionTimer: TimerHandle | null = null;
   private clockMode: ClockMode = "wall";
   private manualElapsed = 0; // elapsed simulated ms, manual mode only
 
@@ -73,7 +75,8 @@ export class ScenarioManager extends EventEmitter {
      * Optional, same reasoning as `jobManager`; a scenario carrying
      * `set_weather` events needs it (see {@link handleSetWeather}).
      */
-    private weatherManager?: WeatherManager
+    private weatherManager?: WeatherManager,
+    private timers: Timers = wallTimers
   ) {
     super();
   }
@@ -119,7 +122,7 @@ export class ScenarioManager extends EventEmitter {
     this.resetState();
     this.state = "running";
     this.clockMode = "wall";
-    this.startTime = Date.now();
+    this.startTime = this.timers.now();
 
     this.emit("scenario:started", {
       name: this.scenario.name,
@@ -225,7 +228,7 @@ export class ScenarioManager extends EventEmitter {
   resume(): void {
     if (this.state !== "paused") return;
 
-    this.startTime = Date.now() - this.pausedAt;
+    this.startTime = this.timers.now() - this.pausedAt;
     this.state = "running";
 
     this.emit("scenario:resumed", {
@@ -300,7 +303,7 @@ export class ScenarioManager extends EventEmitter {
   private elapsed(): number {
     if (this.clockMode === "manual") return this.manualElapsed;
     if (this.state === "paused") return this.pausedAt;
-    if (this.state === "running") return Date.now() - this.startTime;
+    if (this.state === "running") return this.timers.now() - this.startTime;
     return 0;
   }
 
@@ -318,11 +321,11 @@ export class ScenarioManager extends EventEmitter {
 
   private clearTimers(): void {
     if (this.pendingTimer !== null) {
-      clearTimeout(this.pendingTimer);
+      this.timers.clear(this.pendingTimer);
       this.pendingTimer = null;
     }
     if (this.completionTimer !== null) {
-      clearTimeout(this.completionTimer);
+      this.timers.clear(this.completionTimer);
       this.completionTimer = null;
     }
   }
@@ -343,7 +346,7 @@ export class ScenarioManager extends EventEmitter {
     const elapsedMs = this.elapsed();
     const delay = Math.max(0, eventTimeMs - elapsedMs);
 
-    this.pendingTimer = setTimeout(() => {
+    this.pendingTimer = this.timers.setTimeout(() => {
       this.pendingTimer = null;
       if (this.state !== "running") return;
       try {
@@ -382,7 +385,7 @@ export class ScenarioManager extends EventEmitter {
     if (remaining <= 0) {
       this.handleCompleted();
     } else {
-      this.completionTimer = setTimeout(() => {
+      this.completionTimer = this.timers.setTimeout(() => {
         this.completionTimer = null;
         if (this.state === "running") {
           this.handleCompleted();

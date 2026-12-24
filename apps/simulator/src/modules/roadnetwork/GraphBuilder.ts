@@ -11,7 +11,6 @@
  * garbage-collected — the built graph is the single source of truth at runtime.
  */
 
-import crypto from "crypto";
 import type { Feature, FeatureCollection, LineString } from "geojson";
 import type { Node, Edge, POI, HighwayType } from "../../types";
 import * as utils from "../../utils/helpers";
@@ -243,12 +242,13 @@ export class GraphBuilder {
   }
 
   private buildGraph(data: FeatureCollection): void {
-    data.features.forEach((feature) => {
+    data.features.forEach((feature, index) => {
       if (feature.geometry?.type === "LineString") {
         // OSM way id when present (the network CLI exports it as `@id`), which is
         // what turn restrictions reference; stringified so ids compare equal.
+        // Otherwise its place in the file, so every load gives the same id.
         const streetId = String(
-          feature.properties?.id || feature.properties?.["@id"] || crypto.randomUUID()
+          feature.properties?.id || feature.properties?.["@id"] || `feature-${index}`
         );
         // Stamp the resolved streetId back onto the feature for the /network API
         feature.properties!.streetId = streetId;
@@ -531,15 +531,15 @@ export class GraphBuilder {
 
   private extractPOIs(data: FeatureCollection): POI[] {
     const poi: POI[] = [];
-    for (const feature of data.features) {
+    for (const [index, feature] of data.features.entries()) {
       if (feature.geometry?.type === "Point") {
         const type = this.getPoiType(feature);
         if (type === null) continue;
         const [lon, lat] = feature.geometry.coordinates as [number, number];
         poi.push({
           // The OSM node id (`@id`, from the export) keeps POI ids stable
-          // across loads; only features without one get a random id.
-          id: String(feature.properties?.id || feature.properties?.["@id"] || crypto.randomUUID()),
+          // across loads; without one, the feature's place in the file does.
+          id: String(feature.properties?.id || feature.properties?.["@id"] || `feature-${index}`),
           type,
           name: feature.properties?.name || null,
           coordinates: [lat, lon],

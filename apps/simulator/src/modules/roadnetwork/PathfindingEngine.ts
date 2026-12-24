@@ -83,6 +83,7 @@ export class PathfindingEngine {
   // Incident-based edge cost penalties: edge ID → speedFactor (lowest wins; 0 = blocked)
   private incidentEdges: Map<string, number> = new Map();
   private cachedIncidentFingerprint: string | null = null;
+  private incidentEdgesVersion = 0;
 
   /**
    * Global weather speed factor (fleetsim-all-1ajn.5), `(0, 1]`, 1 = no effect.
@@ -502,6 +503,11 @@ export class PathfindingEngine {
     return this.turnBans;
   }
 
+  /** Clock behind the route cache's TTL (wall time unless replaced). */
+  public setTimeSource(now: () => number): void {
+    this.routeCache.setTimeSource(now);
+  }
+
   /** Clear all cached routes. */
   public clearRouteCache(): void {
     this.routeCache.clear();
@@ -533,12 +539,20 @@ export class PathfindingEngine {
   public setIncidentEdges(edgeSpeedFactors: Map<string, number>): void {
     this.incidentEdges = edgeSpeedFactors;
     this.cachedIncidentFingerprint = null;
+    this.incidentEdgesVersion++;
   }
 
   /** Clear all incident edge data. Cache invalidation is via the fingerprint key. */
   public clearIncidentEdges(): void {
-    this.incidentEdges.clear();
+    // A new map, not clear(): searches still queued hold the old one.
+    this.incidentEdges = new Map();
     this.cachedIncidentFingerprint = null;
+    this.incidentEdgesVersion++;
+  }
+
+  /** Bumped whenever the incident edges change, so a cached price can tell it is stale. */
+  public get incidentVersion(): number {
+    return this.incidentEdgesVersion;
   }
 
   /** Current weather speed factor (1 = no effect). See the field's doc comment. */

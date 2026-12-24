@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { EventEmitter } from "events";
 import type { DirectionResult, JobDTO, VehicleDTO, Waypoint } from "@moveet/shared-types";
 import { JobManager, type JobVehicleGateway } from "../modules/JobManager";
+import { SUPERSEDED_ROUTE_ERROR } from "../modules/RouteManager";
 
 /**
  * A stand-in for VehicleManager: an EventEmitter carrying a vehicle roster plus
@@ -628,5 +629,61 @@ describe("JobManager", () => {
 
     expect(order[0]).toBe("created:pending");
     expect(order).toContain("updated:en_route");
+  });
+
+  it("never gives two jobs queued at the same moment to one vehicle", async () => {
+    setup([vehicle("a", 0.1, 0.1), vehicle("b", 0.2, 0.2)]);
+
+    const jobs = await Promise.all([
+      manager.createJob({ pickup: PICKUP, dropoff: DROPOFF }),
+      manager.createJob({ pickup: PICKUP, dropoff: DROPOFF }),
+      manager.createJob({ pickup: PICKUP, dropoff: DROPOFF }),
+    ]);
+
+    expect(jobs.map((job) => job.vehicleId)).toEqual(["a", "b", undefined]);
+    expect(vehicles.routeCalls.map((call) => call.vehicleId)).toEqual(["a", "b"]);
+    // Finishing the first frees its vehicle for the job still waiting.
+    vehicles.arriveAtPickup("a");
+    vehicles.finishRoute("a");
+    await manager.sweep();
+    expect(manager.getJob(jobs[2].id)?.vehicleId).toBe("a");
+  });
+
+  it.each(["ok", "error"] as const)(
+    "keeps a job cancelled when its route search ends later (%s)",
+    async (status) => {
+      setup([vehicle("a", 0.1, 0.1), vehicle("b", 0.2, 0.2)]);
+      let land!: (result: DirectionResult) => void;
+      vehicles.findAndSetWaypointRoutes = () => new Promise((resolve) => (land = resolve));
+      const creating = manager.createJob({ pickup: PICKUP, dropoff: DROPOFF });
+      await vi.waitFor(() => expect(land).toBeDefined());
+      const [job] = manager.getJobs();
+      manager.cancelJob(job.id);
+      land({ vehicleId: "a", status, error: status === "error" ? "superseded" : undefined });
+      await creating;
+      expect(manager.getJob(job.id)?.status).toBe("cancelled");
+    }
+  );
+
+  it("tries a vehicle again when another dispatch interrupted its route search", async () => {
+    setup([vehicle("a", 0.1, 0.1)]);
+    const search = vi
+      .spyOn(vehicles, "findAndSetWaypointRoutes")
+      .mockResolvedValueOnce({ vehicleId: "a", status: "error", error: SUPERSEDED_ROUTE_ERROR });
+    const job = await manager.createJob({ pickup: PICKUP, dropoff: DROPOFF, vehicleId: "a" });
+    expect(job.status).toBe("pending");
+    await manager.sweep();
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(manager.getJob(job.id)?.status).toBe("en_route");
+  });
+
+  it("does not assign a job cancelled while its vehicle was being chosen", async () => {
+    setup([vehicle("a", 0.1, 0.1)]);
+    const creating = manager.createJob({ pickup: PICKUP, dropoff: DROPOFF, strategy: "best_eta" });
+    manager.cancelJob(manager.getJobs()[0].id);
+
+    expect((await creating).status).toBe("cancelled");
+    expect(vehicles.routeCalls).toHaveLength(0);
+    expect(manager.isVehicleBusy("a")).toBe(false);
   });
 });

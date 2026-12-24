@@ -618,9 +618,41 @@ dispatch work with the `create_job` action (pickup + dropoff + `strategy`), whic
 job assertions grade. Assertions are evaluated only by this harness — a scenario played live
 from the UI has no exit code to fail, so `ScenarioManager` ignores them there.
 
-The run is reproducible for a fixed `--seed`: RNG is seeded, waypoint dwell and the
-pathfind-retry cooldown are measured on the simulation clock rather than wall time, and
-in-flight pathfinding is settled at each step boundary.
+The run is reproducible: the same scenario, seed, network and options give a byte-identical
+report, however busy the machine is. Every simulation draws from its own seeded streams, starts
+at a fixed date (07:00 UTC on 2024-01-01) and applies routes at the end of the step that asked
+for them, in the order they were asked for. Wall time is therefore not part of the JSON report.
+Recordings made by headless generation are reproducible in the same way.
+
+The report has a `routing` section: how many route searches were `requested`, `routed`, ended
+without a route (`noRoute`), were `superseded` or `failed`, and which vehicles were still
+without a route at the end (`unroutedVehicles`, `unroutedVehicleIds`). A run with failed
+searches does not pass, whatever its assertions say.
+
+Running the CLI with `node` directly skips the step that builds the pathfinding worker. If it
+is missing, the run stops at once and names the command to run (`npm run build:worker`).
+
+### Simulated time
+
+Live and headless runs share one engine (`src/modules/SimulationEngine.ts`) that advances the
+clock, timers, vehicles, incidents, jobs, conditions and traffic together, in steps of at most
+one simulated second.
+
+- The speed multiplier (`POST /clock`) scales the whole simulation: at 10x vehicles cover ten
+  times the distance per real second. Clients still get one update per vehicle per
+  `UPDATE_INTERVAL`.
+- When the machine cannot keep up, simulated time slows down; steps never get longer and
+  vehicles never jump. The log says so, and `achievedMultiplier` in the `status` and `clock`
+  messages gives the speed really reached.
+- Job SLAs and dwells, incident expiry, condition windows and live scenarios are measured in
+  simulated time, so they wait while the simulation is stopped. Compare their timestamps with
+  `timeline` in the `status` and `clock` messages, not with the wall clock.
+- A live run is not reproducible: its routes apply when they arrive.
+
+New per-step behaviour is registered with `vehicleManager.engine.addSystem`. It should schedule
+on `vehicleManager.timers` and draw from `vehicleManager.random.stream("name")`.
+`src/simulation/Simulation.ts` builds a complete simulation with its own clock, seed and
+settings, so several can run in one process.
 
 ### Lint & format
 
