@@ -370,6 +370,7 @@ export class StateStore {
   private countScenarioRunsStmt: Database.Statement;
   private getScenarioRunStmt: Database.Statement;
   private deleteScenarioRunStmt: Database.Statement;
+  private pruneScenarioRunsStmt: Database.Statement;
 
   // Key/value metadata
   private getMetaStmt: Database.Statement;
@@ -498,6 +499,11 @@ export class StateStore {
     this.countScenarioRunsStmt = this.db.prepare(`SELECT COUNT(*) AS count FROM scenario_runs`);
     this.getScenarioRunStmt = this.db.prepare(`SELECT record FROM scenario_runs WHERE id = ?`);
     this.deleteScenarioRunStmt = this.db.prepare(`DELETE FROM scenario_runs WHERE id = ?`);
+    this.pruneScenarioRunsStmt = this.db.prepare(`
+      DELETE FROM scenario_runs WHERE rowid NOT IN (
+        SELECT rowid FROM scenario_runs ORDER BY started_at DESC, rowid DESC LIMIT ?
+      )
+    `);
 
     // ─── Metadata prepared statements ─────────────────────────────
     this.getMetaStmt = this.db.prepare(`SELECT value FROM meta WHERE key = ?`);
@@ -889,8 +895,12 @@ export class StateStore {
 
   // ─── Scenario run methods ────────────────────────────────────────
 
-  insertScenarioRun(row: ScenarioRunRow): void {
-    this.insertScenarioRunStmt.run(row);
+  /** Adds a run and drops all but the newest `keep`. */
+  insertScenarioRun(row: ScenarioRunRow, keep: number): void {
+    this.db.transaction(() => {
+      this.insertScenarioRunStmt.run(row);
+      this.pruneScenarioRunsStmt.run(keep);
+    })();
   }
 
   /** The `summary` JSON of the newest runs, newest first. */

@@ -95,6 +95,29 @@ describe.each(["sqlite", "memory"] as const)("scenario run history (%s)", (kind)
   });
 });
 
+describe("SqliteScenarioRunStore", () => {
+  const ids = (db: StateStore) => new SqliteScenarioRunStore(db).list(10).map((r) => r.id);
+
+  it("keeps only the newest runs", () => {
+    const db = new StateStore(":memory:");
+    const store = new SqliteScenarioRunStore(db, 2);
+    for (const id of ["1", "2", "3"]) store.save(record(id));
+    expect(ids(db)).toEqual(["3", "2"]);
+    expect(store.count()).toBe(2);
+    expect(store.get("1")).toBeUndefined();
+    db.close();
+  });
+
+  it("applies a lowered cap to what is already stored, by start time and not by insertion", () => {
+    const db = new StateStore(":memory:");
+    const before = new SqliteScenarioRunStore(db, 10);
+    for (const id of ["4", "1", "3", "2"]) before.save(record(id));
+    new SqliteScenarioRunStore(db, 2).save(record("5"));
+    expect(ids(db)).toEqual(["5", "4"]);
+    db.close();
+  });
+});
+
 describe("MemoryScenarioRunStore", () => {
   it("drops the oldest run beyond its capacity", () => {
     const store = new MemoryScenarioRunStore(2);

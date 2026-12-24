@@ -2817,7 +2817,8 @@ paths:
       operationId: listScenarioRuns
       summary: List finished scenario runs, newest first
       description: >
-        Kept in the state database when persistence is enabled. Otherwise the
+        With persistence enabled the newest SCENARIO_RUN_HISTORY_LIMIT runs (500
+        by default) are kept in the state database. Otherwise the
         last 50 are kept in memory and `persistent` is false.
       tags: [Scenarios]
       parameters:

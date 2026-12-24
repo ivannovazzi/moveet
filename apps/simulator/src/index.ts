@@ -260,7 +260,9 @@ const ctx: RouteContext = {
   recordingManager,
   simulationController,
   scenarioManager,
-  scenarioRuns: stateStore ? new SqliteScenarioRunStore(stateStore) : new MemoryScenarioRunStore(),
+  scenarioRuns: stateStore
+    ? new SqliteScenarioRunStore(stateStore, config.scenarioRunHistoryLimit)
+    : new MemoryScenarioRunStore(),
   generationManager,
   stateStore,
   weatherManager,

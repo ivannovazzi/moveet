@@ -20,23 +20,29 @@ export function summarizeRun(record: ScenarioRunRecord): ScenarioRunSummary {
   return summary;
 }
 
-/** Runs in the simulator's SQLite database. */
+/** The most recent runs, in the simulator's SQLite database. */
 export class SqliteScenarioRunStore implements ScenarioRunStore {
   readonly persistent = true;
 
-  constructor(private readonly db: StateStore) {}
+  constructor(
+    private readonly db: StateStore,
+    private readonly capacity = 500
+  ) {}
 
   save(record: ScenarioRunRecord): void {
-    this.db.insertScenarioRun({
-      id: record.id,
-      scenario: record.scenario.name,
-      seed: record.seed,
-      map: record.map,
-      started_at: record.startedAt,
-      verdict: record.verdict,
-      summary: JSON.stringify(summarizeRun(record)),
-      record: JSON.stringify(record),
-    });
+    this.db.insertScenarioRun(
+      {
+        id: record.id,
+        scenario: record.scenario.name,
+        seed: record.seed,
+        map: record.map,
+        started_at: record.startedAt,
+        verdict: record.verdict,
+        summary: JSON.stringify(summarizeRun(record)),
+        record: JSON.stringify(record),
+      },
+      this.capacity
+    );
   }
 
   list(limit: number): ScenarioRunSummary[] {

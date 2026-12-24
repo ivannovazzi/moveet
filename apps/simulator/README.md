@@ -109,6 +109,7 @@ All config is parsed and validated through a single zod schema in `src/utils/con
 | `PERSISTENCE_INTERVAL`        | Auto-save snapshot interval (seconds)                                                    | 30                     |
 | `RESTORE_STATE`               | Restore state from the latest snapshot on startup                                        | false                  |
 | `STATE_DB_PATH`               | Path to the SQLite state database                                                        | data/state.db          |
+| `SCENARIO_RUN_HISTORY_LIMIT`  | Finished scenario runs kept in the state database; the oldest are dropped                | 500                    |
 | `ANALYTICS_INTERVAL`          | How often (ms) the analytics snapshot is broadcast and persisted                         | 5000                   |
 | `LOG_LEVEL`                   | Pino log level (`fatal`/`error`/`warn`/`info`/`debug`/`trace`/`silent`)                  | info                   |
 | `WS_TRANSPORT`                | WebSocket fan-out transport: `inprocess` (default) or `redis`                            | inprocess              |
@@ -635,8 +636,9 @@ It is not seeded, so use the harness when you need the same numbers twice.
 
 Finished live runs are listed by `GET /scenarios/runs` with their verdict, map and start time;
 `GET /scenarios/runs/:id` adds metrics and assertion results, and `DELETE` removes one. With
-`PERSISTENCE_ENABLED=true` they are kept in the state database. Without it the last 50 are kept in
-memory until the simulator restarts.
+`PERSISTENCE_ENABLED=true` the newest `SCENARIO_RUN_HISTORY_LIMIT` runs (500 by default) are kept in
+the state database: each finished run drops whatever is over the limit. Without persistence the last
+50 are kept in memory until the simulator restarts.
 
 The run is reproducible for a fixed `--seed`: RNG is seeded, waypoint dwell and the
 pathfind-retry cooldown are measured on the simulation clock rather than wall time, and
