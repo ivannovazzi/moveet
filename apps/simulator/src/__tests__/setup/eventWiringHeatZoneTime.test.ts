@@ -84,7 +84,12 @@ describe("wireEvents — heat-zone time-of-day scaling", () => {
     const vehicleManager = Object.assign(new EventEmitter(), {
       clock,
       getTrafficProfile: vi.fn(() => DEFAULT_TRAFFIC_PROFILE),
-      getTrafficSnapshot: vi.fn().mockReturnValue({ edges: {} }),
+      roadState: {
+        activate: vi.fn(),
+        changes: () => null,
+        forgetHeatZones: vi.fn(),
+        hide: vi.fn(),
+      },
       analytics: { getSnapshot: vi.fn().mockReturnValue({}) },
       faults: new EventEmitter(),
       conditions: new EventEmitter(),

@@ -613,8 +613,8 @@ components:
             $ref: ./openapi.yaml#/components/schemas/ClockState
     traffic:
       name: traffic
-      title: Traffic snapshot
-      summary: Per-edge congestion snapshot, broadcast on an interval.
+      title: Traffic changes
+      summary: Roads whose traffic changed level, at most every 2 s and only when one did. Read `GET /traffic` once for the rest.
       payload:
         type: object
         required:
@@ -625,9 +625,19 @@ components:
             type: string
             const: traffic
           data:
-            type: array
-            items:
-              $ref: ./openapi.yaml#/components/schemas/TrafficEdge
+            type: object
+            required:
+              - seq
+              - roads
+            properties:
+              seq:
+                type: integer
+                description: One more than in the message before. When it is higher, one was missed or everything changed (another map, a reset, a replay); read `GET /traffic` again.
+              roads:
+                type: array
+                description: The new level of each piece of road that changed. Level 0 takes it off the map.
+                items:
+                  $ref: ./openapi.yaml#/components/schemas/TrafficRoad
     signals:
       name: signals
       title: Signal changes

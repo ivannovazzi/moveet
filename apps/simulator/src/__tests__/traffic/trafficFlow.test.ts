@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TrafficWorld, type Way, type WorldMap } from "../fixtures/trafficWorld";
+import type { TrafficManager } from "../../modules/TrafficManager";
 import type { Vehicle } from "../../types";
 
 vi.mock("../../utils/logger", async (original) => {
@@ -461,7 +462,11 @@ describe("a vehicle spawned mid-run", () => {
     const world = new TrafficWorld({ at, ways: [[names]] }, { config: { trafficModel: "simple" } });
     world.vehicles.spawnVehicle("a", "a", "car");
     const { currentEdge } = world.vehicles.registry.get("a") as Vehicle;
-    expect(world.vehicles.getTrafficSnapshot().map((e) => e.edgeId)).toEqual([currentEdge.id]);
+    const { traffic } = world.vehicles as unknown as {
+      traffic: TrafficManager;
+    };
+    const factor = traffic.getCongestionFactor(currentEdge.id, currentEdge.distance);
+    expect(factor).toBeLessThan(1);
   });
 });
 

@@ -142,7 +142,7 @@ export class RoadNetwork extends EventEmitter {
    */
   private landmarkCount: number;
   private freeFlowFactors: Record<HighwayType, number>;
-  private driveSide: DriveSide;
+  public readonly driveSide: DriveSide;
   private speedProfileRatio: number | null;
   private pathfindingKernel: PathfindingKernel;
   /** Last applied learned-speed table, replayed to the pool when it starts. */
@@ -508,6 +508,11 @@ export class RoadNetwork extends EventEmitter {
     if (incidents.size === 0) return 1;
     const factor = incidents.get(edgeId);
     return factor === undefined ? 1 : Math.max(factor, CLOSURE_CRAWL_FACTOR);
+  }
+
+  /** Speed multiplier of every edge with an incident; 0 is a closure. */
+  public incidentSpeedFactors(): ReadonlyMap<string, number> {
+    return this.pathfinding.incidents;
   }
 
   private incidentsForRequest(): Map<string, number> | undefined {

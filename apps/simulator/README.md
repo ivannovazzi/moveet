@@ -974,6 +974,16 @@ How the realistic model works (`src/modules/traffic`):
 ETAs use the model's own expected delays at signals, signs and turns. They do not predict queues.
 Route choice still uses the average delay per signal it always did.
 
+`GET /traffic` returns how traffic runs on the roads (`src/modules/traffic/RoadState.ts`), in stretches of
+some 250 m per direction. The level compares the speed of the vehicles there over the last two minutes
+with free flow: free, slow below 67%, heavy below 50%, jammed below 30%, the limits the Highway Capacity
+Manual sets for urban streets. A level changes only once the speed is 4 points past a limit. Waiting for a
+signal counts only once it takes longer than a whole cycle, and fewer than three vehicles do not decide a
+road on their own: the less there is to see, the more the time of day, heat zones, weather and incidents
+do. Main roads (tertiary and up) are always listed, smaller ones only while they are slow. `traffic`
+messages then carry the roads that changed. Each has a `seq` one higher than the last; when one is
+missing, read `GET /traffic` again.
+
 `GET /traffic/stats` returns stops, time lost at signals and the longest queues since the last reset.
 Scenario reports carry the same figures under `metrics.traffic`. `GET /traffic/signals` returns every
 signal with its plan, colours and queues. To follow the colours, subscribe with
