@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import Adapter from "../modules/Adapter";
+import { config } from "../utils/config";
 
 // Mock the config module
 vi.mock("../utils/config", () => ({
@@ -323,6 +324,29 @@ describe("Adapter", () => {
 
       const callArgs = (global.fetch as any).mock.calls[0];
       expect(callArgs[1].headers["x-request-id"]).toBeUndefined();
+    });
+  });
+
+  describe("API token", () => {
+    const mutable = config as unknown as { adapterApiToken?: string };
+    afterEach(() => {
+      delete mutable.adapterApiToken;
+    });
+
+    it("sends the adapter token on reads and writes, keeping the other headers", async () => {
+      mutable.adapterApiToken = "adapter-token-1";
+      vi.mocked(global.fetch).mockImplementation(async () => Response.json([]));
+
+      await adapter.get();
+      await adapter.sync({ vehicles: [] }, "corr-1");
+
+      const [getCall, syncCall] = vi.mocked(global.fetch).mock.calls;
+      expect(getCall[1]?.headers).toEqual({ Authorization: "Bearer adapter-token-1" });
+      expect(syncCall[1]?.headers).toEqual({
+        "Content-Type": "application/json",
+        "x-request-id": "corr-1",
+        Authorization: "Bearer adapter-token-1",
+      });
     });
   });
 

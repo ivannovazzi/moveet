@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import type { AdapterConfig, PluginConfig } from "../plugins/types";
 import type { CandidatePlugin, ConfigValidationReport } from "../plugins/validation";
 import type { StartupConfig } from "../utils/config";
+import { safeErrorMessage } from "../utils/secrets";
 
 /**
  * `POST /config/validate` — dry-run configuration check.
@@ -119,7 +120,7 @@ export function createConfigValidateHandler(deps: ConfigValidateDeps) {
         // Resolution itself failed (bad JSON in an env var, unreadable or
         // malformed config file). Still a configuration error the operator must
         // fix — reported as an invalid config, not a server fault.
-        const message = err instanceof Error ? err.message : String(err);
+        const message = safeErrorMessage(err);
         res.json({
           valid: false,
           checked,

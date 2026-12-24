@@ -2,6 +2,7 @@ import type { VehicleUpdate } from "../types";
 import type { PublishResult } from "../plugins/types";
 import { ReplayEmitter } from "./ReplayEmitter";
 import { createLogger } from "../utils/logger";
+import { safeErrorMessage } from "../utils/secrets";
 
 const logger = createLogger("emitJob");
 
@@ -26,6 +27,8 @@ export interface StartEmitParams {
 export interface EmitJobDeps {
   /** Base URL of the simulator (e.g. config.simulatorUrl). */
   simulatorUrl: string;
+  /** The simulator's API token, sent as a bearer token when set. */
+  apiToken?: string;
   /** Real sink fan-out — PluginManager.publishToSinks. */
   publish: (updates: VehicleUpdate[]) => Promise<PublishResult>;
   /** Configured REALISM_CONFIG knobs; the realism-on path forces enabled:true. */
@@ -99,7 +102,10 @@ export class EmitJobRunner {
     const fetchFn = this.deps.fetchFn ?? fetch;
     const url = `${this.deps.simulatorUrl}/recordings/${params.recordingId}/download`;
     try {
-      const res = await fetchFn(url);
+      const { apiToken } = this.deps;
+      const res = apiToken
+        ? await fetchFn(url, { headers: { Authorization: `Bearer ${apiToken}` } })
+        : await fetchFn(url);
       if (!res.ok) {
         throw new Error(`Simulator returned ${res.status} for ${url}`);
       }
@@ -132,7 +138,7 @@ export class EmitJobRunner {
       };
       logger.info({ jobId, emitted: emitter.emitted }, "Emit job complete");
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = safeErrorMessage(err);
       this.status = {
         state: "error",
         jobId,

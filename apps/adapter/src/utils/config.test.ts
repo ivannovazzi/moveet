@@ -121,6 +121,37 @@ describe("loadConfig", () => {
     expect(cfg.corsOrigins).toBe("*");
   });
 
+  it("binds loopback with no API token by default, also for blank values", () => {
+    delete process.env.HOST;
+    delete process.env.API_TOKEN;
+    delete process.env.SIMULATOR_API_TOKEN;
+    expect(loadConfig()).toMatchObject({
+      host: "127.0.0.1",
+      apiToken: "",
+      simulatorApiToken: "",
+    });
+    expect(loadConfig({ HOST: " " }).host).toBe("127.0.0.1");
+    expect(loadConfig({ HOST: "0.0.0.0" }).host).toBe("0.0.0.0");
+  });
+
+  it("rejects an API token that cannot be sent in a header", () => {
+    expect(loadConfig({ API_TOKEN: "tok-1" }).apiToken).toBe("tok-1");
+    expect(() => loadConfig({ API_TOKEN: "two words" })).toThrow(/API_TOKEN/);
+  });
+
+  it("does not quote the content of malformed JSON, which may hold a secret", () => {
+    for (const bad of ['{"password":"pw-1" "x":1}', '"pw-1', "pw-1"]) {
+      let error: Error | undefined;
+      try {
+        loadConfig({ SOURCE_CONFIG: bad });
+      } catch (err) {
+        error = err as Error;
+      }
+      expect(error?.message).toMatch(/Invalid JSON in environment variable SOURCE_CONFIG/);
+      expect(`${error?.message} ${error?.stack} ${String(error?.cause)}`).not.toContain("pw-1");
+    }
+  });
+
   it("trims whitespace from CORS_ORIGINS entries", () => {
     process.env.CORS_ORIGINS = " http://a.com , http://b.com ";
 

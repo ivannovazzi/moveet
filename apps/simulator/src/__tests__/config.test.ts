@@ -46,6 +46,36 @@ describe("envSchema / parseEnv", () => {
     expect(cfg.SPEED_VARIATION).toBe(0.1);
   });
 
+  it("binds loopback and allows only the local UI and docs origins by default", () => {
+    const cfg = parseEnv({});
+    expect(cfg.HOST).toBe("127.0.0.1");
+    expect(cfg.CORS_ORIGINS).toEqual([
+      "http://localhost:5012",
+      "http://127.0.0.1:5012",
+      "http://localhost:5010",
+      "http://127.0.0.1:5010",
+    ]);
+    expect(cfg.API_TOKEN).toBe("");
+    expect(cfg.ADAPTER_API_TOKEN).toBe("");
+  });
+
+  it("does not turn a blank HOST into every interface", () => {
+    expect(parseEnv(validEnv({ HOST: "" })).HOST).toBe("127.0.0.1");
+    expect(parseEnv(validEnv({ HOST: "0.0.0.0" })).HOST).toBe("0.0.0.0");
+  });
+
+  it("parses CORS_ORIGINS as a list, or * for any origin", () => {
+    expect(
+      parseEnv(validEnv({ CORS_ORIGINS: "https://a.example, https://b.example/" })).CORS_ORIGINS
+    ).toEqual(["https://a.example", "https://b.example"]);
+    expect(parseEnv(validEnv({ CORS_ORIGINS: "*" })).CORS_ORIGINS).toBe("*");
+  });
+
+  it("rejects an API token that cannot be sent in a header", () => {
+    expect(parseEnv(validEnv({ API_TOKEN: " tok-1 " })).API_TOKEN).toBe("tok-1");
+    expect(() => parseEnv(validEnv({ API_TOKEN: "two words" }))).toThrow(/API_TOKEN/);
+  });
+
   it("parses FREE_FLOW_FACTORS overrides over the per-class defaults", () => {
     expect(parseEnv({}).FREE_FLOW_FACTORS.residential).toBeGreaterThan(0);
     const cfg = parseEnv(validEnv({ FREE_FLOW_FACTORS: "residential=0.5" }));
@@ -349,6 +379,24 @@ describe("logConfig", () => {
     ];
     expect(context.config).toHaveProperty("pathfindingLandmarks");
     expect(typeof context.config.pathfindingLandmarks).toBe("number");
+  });
+
+  it("keeps tokens and URL credentials out of the dump", async () => {
+    vi.resetModules();
+    vi.stubEnv("API_TOKEN", "own-token-1");
+    vi.stubEnv("ADAPTER_API_TOKEN", "adapter-token-1");
+    vi.stubEnv("REDIS_URL", "redis://user:redis-pass-1@cache:6379");
+    vi.stubEnv("NOMINATIM_URL", "https://geo.example/?key=geo-key-1");
+    const fresh = await import("../utils/config");
+    const freshLogger = (await import("../utils/logger")).default;
+    vi.mocked(freshLogger.info).mockClear();
+
+    fresh.logConfig();
+
+    const dump = JSON.stringify(vi.mocked(freshLogger.info).mock.calls);
+    expect(dump).not.toMatch(/own-token-1|adapter-token-1|redis-pass-1|geo-key-1/);
+    expect(dump).toContain("cache:6379");
+    vi.unstubAllEnvs();
   });
 
   it("redacts the adapter URL", () => {

@@ -17,6 +17,26 @@ export {
   type CorrelationIdOptions,
 } from "./correlationId";
 
+export {
+  LOOPBACK_HOST,
+  WS_TOKEN_PARAM,
+  apiTokenError,
+  authorizeUpgrade,
+  bindHost,
+  createOriginGuard,
+  createTokenGuard,
+  createUpgradeVerifier,
+  isOriginAllowed,
+  isTokenValid,
+  parseAllowedOrigins,
+  type AccessOptions,
+  type AllowedOrigins,
+  type GuardLogger,
+  type UpgradeDecision,
+} from "./accessControl";
+
+export { REDACTED_PLACEHOLDER, redactUrlSecrets } from "./redactUrls";
+
 export { createErrorHandler, type ErrorHandlerOptions } from "./errorHandler";
 
 export {
