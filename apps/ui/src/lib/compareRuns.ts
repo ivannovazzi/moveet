@@ -52,6 +52,13 @@ const METRICS: Metric[] = [
   { label: "Jobs failed", read: (r) => r.metrics.jobs.failed },
   { label: "Jobs unfinished", read: (r) => r.metrics.jobs.unfinished },
   { label: "Jobs past SLA", read: (r) => r.metrics.jobs.slaBreached },
+  { label: "Jobs late", read: (r) => r.metrics.jobs.late ?? null },
+  {
+    label: "Wait for pickup, p95",
+    unit: "s",
+    read: (r) => p95(r.metrics.jobs.pickupWaitSeconds ?? []),
+  },
+  { label: "Driven empty", unit: "km", read: (r) => r.metrics.fleetUse?.emptyKm ?? null },
   { label: "Pickup ETA, p95", unit: "s", read: (r) => p95(r.metrics.jobs.etaToPickupSeconds) },
   { label: "Dropoff ETA, p95", unit: "s", read: (r) => p95(r.metrics.jobs.etaToDropoffSeconds) },
 ];
