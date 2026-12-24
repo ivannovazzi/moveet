@@ -1,28 +1,42 @@
 import { EventEmitter } from "events";
-import crypto from "crypto";
+import { randomUUID } from "crypto";
 import type { Incident, IncidentDTO, IncidentType } from "../types";
 import type { SimulationClock } from "./SimulationClock";
+import { wallTimers, type TimerHandle, type Timers } from "../utils/timers";
+
+export interface IncidentManagerOptions {
+  /** Time and scheduling; pass the simulation's so incidents expire in simulated time. */
+  timers?: Timers;
+  /** Generates incident ids. Default: random UUIDs. */
+  newId?: () => string;
+}
 
 export class IncidentManager extends EventEmitter {
   private incidents: Map<string, Incident> = new Map();
   private edgeIndex: Map<string, Set<string>> = new Map();
-  private cleanupTimer: NodeJS.Timeout | null = null;
+  private cleanupTimer: TimerHandle | null = null;
+  private readonly timers: Timers;
+  private readonly newId: () => string;
 
   /**
-   * Optional simulation clock. When provided, incident timestamps use sim time
-   * so headless / back-dated runs stay consistent. Falls back to `Date.now()`
-   * (wall clock) when absent, preserving the live-server behavior.
+   * Incidents start and expire on `options.timers` when given. A `clock` alone
+   * supplies the timestamps but not the cleanup schedule. With neither,
+   * everything is wall time.
    */
-  private clock?: SimulationClock;
-
-  constructor(clock?: SimulationClock) {
+  constructor(
+    private readonly clock?: SimulationClock,
+    options: IncidentManagerOptions = {}
+  ) {
     super();
-    this.clock = clock;
+    const { timers } = options;
+    this.timers = timers ?? wallTimers;
+    if (timers) this.clock = undefined;
+    this.newId = options.newId ?? randomUUID;
   }
 
-  /** Current time in epoch ms: sim clock if injected, else wall clock. */
+  /** Current time in epoch ms, on the clock incidents are measured on. */
   private now(): number {
-    return this.clock ? this.clock.getState().currentTime.getTime() : Date.now();
+    return this.clock ? this.clock.timeline() : this.timers.now();
   }
 
   /**
@@ -44,7 +58,7 @@ export class IncidentManager extends EventEmitter {
     const speedFactor = this.computeSpeedFactor(type, severity);
 
     const incident: Incident = {
-      id: crypto.randomUUID(),
+      id: this.newId(),
       edgeIds,
       type,
       severity,
@@ -151,11 +165,11 @@ export class IncidentManager extends EventEmitter {
    * Removes all active incidents, emitting 'incident:cleared' for each.
    */
   clearAll(): void {
-    for (const [id] of this.incidents) {
-      this.emit("incident:cleared", { id, reason: "manual" });
-    }
+    const ids = [...this.incidents.keys()];
+    // Emptied first: listeners rebuild the slowed-down roads from what is left.
     this.incidents.clear();
     this.edgeIndex.clear();
+    for (const id of ids) this.emit("incident:cleared", { id, reason: "manual" });
   }
 
   /**
@@ -165,7 +179,7 @@ export class IncidentManager extends EventEmitter {
    */
   startCleanup(intervalMs: number = 5000): void {
     this.stopCleanup();
-    this.cleanupTimer = setInterval(() => this.cleanupExpired(), intervalMs);
+    this.cleanupTimer = this.timers.setInterval(() => this.cleanupExpired(), intervalMs);
   }
 
   /**
@@ -173,7 +187,7 @@ export class IncidentManager extends EventEmitter {
    */
   stopCleanup(): void {
     if (this.cleanupTimer) {
-      clearInterval(this.cleanupTimer);
+      this.timers.clear(this.cleanupTimer);
       this.cleanupTimer = null;
     }
   }
@@ -208,6 +222,7 @@ export class IncidentManager extends EventEmitter {
   restoreIncidents(incidents: Array<Record<string, unknown>>): void {
     this.incidents.clear();
     this.edgeIndex.clear();
+    const now = this.now();
 
     for (const raw of incidents) {
       const incident: Incident = {
@@ -216,7 +231,9 @@ export class IncidentManager extends EventEmitter {
         type: raw.type as IncidentType,
         severity: raw.severity as number,
         speedFactor: raw.speedFactor as number,
-        startTime: raw.startTime as number,
+        // Simulated time runs ahead of real time above 1x and starts over from
+        // real time in a new process, so a saved start can lie in the future.
+        startTime: Math.min(raw.startTime as number, now),
         duration: raw.duration as number,
         autoClears: raw.autoClears as boolean,
         position: raw.position as [number, number],
@@ -270,7 +287,7 @@ export class IncidentManager extends EventEmitter {
   private cleanupExpired(): void {
     const now = this.now();
     for (const [id, incident] of this.incidents) {
-      if (incident.autoClears && now > incident.startTime + incident.duration) {
+      if (incident.autoClears && now >= incident.startTime + incident.duration) {
         this.removeFromIndex(incident);
         this.incidents.delete(id);
         this.emit("incident:cleared", { id, reason: "expired" });

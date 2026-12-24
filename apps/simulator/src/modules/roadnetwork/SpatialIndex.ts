@@ -12,7 +12,7 @@
 import type { Node, Edge, POI, BoundingBox } from "../../types";
 import * as utils from "../../utils/helpers";
 import { SPATIAL_GRID } from "../../constants";
-import { rng } from "../../utils/rng";
+import { getAmbientRng, type Rng } from "../../utils/rng";
 import { config } from "../../utils/config";
 import { runSliced, runToEnd, SLICE_MASK } from "../../utils/sliced";
 
@@ -166,24 +166,24 @@ export class SpatialIndex {
     return { ...this.bbox };
   }
 
-  public getRandomEdge(): Edge {
+  public getRandomEdge(rng: Rng = getAmbientRng()): Edge {
     // Geographic sector normalization: pick a random occupied sector
     // (10×10 coarse grid over the bbox), then pick a random edge within it.
-    const bucket = this.sectorEdges[Math.floor(rng() * this.sectorEdges.length)];
-    return bucket[Math.floor(rng() * bucket.length)];
+    const bucket = this.sectorEdges[Math.floor(rng.next() * this.sectorEdges.length)];
+    return bucket[Math.floor(rng.next() * bucket.length)];
   }
 
-  public getRandomNode(): Node {
+  public getRandomNode(rng: Rng = getAmbientRng()): Node {
     // Sector-based: pick a random occupied sector, then a random node within it.
-    const bucket = this.sectorNodes[Math.floor(rng() * this.sectorNodes.length)];
-    return bucket[Math.floor(rng() * bucket.length)];
+    const bucket = this.sectorNodes[Math.floor(rng.next() * this.sectorNodes.length)];
+    return bucket[Math.floor(rng.next() * bucket.length)];
   }
 
-  public getRandomPOINode(): Node | null {
+  public getRandomPOINode(rng: Rng = getAmbientRng()): Node | null {
     const buckets = this.getPOISectorBuckets();
     if (buckets.length === 0) return null;
-    const bucket = buckets[Math.floor(rng() * buckets.length)];
-    return bucket[Math.floor(rng() * bucket.length)];
+    const bucket = buckets[Math.floor(rng.next() * buckets.length)];
+    return bucket[Math.floor(rng.next() * bucket.length)];
   }
 
   /**

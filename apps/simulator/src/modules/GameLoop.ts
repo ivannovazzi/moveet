@@ -3,24 +3,30 @@ import type { SimulationClock } from "./SimulationClock";
 import type { VehicleRegistry } from "./VehicleRegistry";
 import type { FleetManager } from "./FleetManager";
 import type { AnalyticsAccumulator } from "./AnalyticsAccumulator";
+import { SimulationEngine, splitIntoSteps } from "./SimulationEngine";
 import { config } from "../utils/config";
 import { serializeVehicle } from "../utils/serializer";
+import { createThrottledLog } from "../utils/throttledLog";
 import { EventEmitter } from "events";
 import logger from "../utils/logger";
 
-/**
- * Maximum tick delta as a multiple of the loop interval. Deltas larger than
- * this (e.g. after the event loop stalls or the host machine sleeps) are
- * clamped so vehicles don't teleport on the next tick.
- */
-const MAX_DELTA_FACTOR = 2;
+export { FAILURE_LOG_SAMPLE_RATE } from "./SimulationEngine";
 
 /**
- * After the first per-vehicle update failure is logged, repeat failures are
- * only logged every Nth occurrence so a deterministically failing vehicle
- * doesn't flood the logs on every tick. Shared with VehicleManager.advance.
+ * Most loop intervals one tick makes up for. A tick that comes later than this
+ * (the event loop stalled, the host slept) skips the rest: simulated time falls
+ * behind real time instead of the fleet racing to catch up.
  */
-export const FAILURE_LOG_SAMPLE_RATE = 100;
+const MAX_INTERVALS_PER_TICK = 2;
+
+/**
+ * Share of the loop interval a tick may spend simulating. The rest is left for
+ * requests, WebSocket traffic and route results.
+ */
+const TICK_BUDGET_SHARE = 0.7;
+
+/** Weight of the newest tick in {@link GameLoop.getAchievedMultiplier}'s average. */
+const ACHIEVED_SMOOTHING = 0.2;
 
 /**
  * Callback type for updating a vehicle each tick.
@@ -37,28 +43,37 @@ export type UpdateVehicleFn = (vehicle: Vehicle, deltaMs: number) => void;
 export type EtaProvider = (vehicle: Vehicle) => number | undefined;
 
 /**
- * Manages the single game loop that ticks all active vehicles.
- * Emits: 'update' (VehicleDTO per vehicle per tick)
+ * Paces the {@link SimulationEngine} against real time.
+ *
+ * Every loop interval it runs the simulated time that interval is worth
+ * (interval x speed multiplier) as a whole number of equal steps, then emits one
+ * `update` (VehicleDTO) per active vehicle. So the multiplier changes how far
+ * vehicles move between updates, not how many updates clients get.
+ *
+ * When the machine cannot keep up, steps are never made longer and never pile
+ * up: a tick stops at its time budget and drops what is left. The simulation
+ * then runs slower than asked, which {@link getAchievedMultiplier} reports.
  */
 export class GameLoop extends EventEmitter {
+  readonly engine: SimulationEngine;
   private activeVehicles: Set<string> = new Set();
   private gameLoopInterval: NodeJS.Timeout | null = null;
-  private gameLoopIntervalMs: number = config.updateInterval;
-  private lastClockTick: number = Date.now();
-  private lastUpdateTimes: Map<string, number> = new Map();
-  /** Consecutive update-failure count per vehicle, cleared on success. */
-  private failureCounts: Map<string, number> = new Map();
+  private gameLoopIntervalMs: number;
+  /** Runs without any active vehicle; see {@link hold}. */
+  private held = false;
+  /** Wall time of the previous tick. */
+  private lastTickAt: number = Date.now();
+  /** Wall ms since the loop started that ticks have not accounted for yet. */
+  private unaccountedMs = 0;
+  /** Smoothed share of the asked-for simulated time that was actually run. */
+  private achievedShare = 1;
+  private readonly warnBehind = createThrottledLog((message) => logger.warn(message), 30_000);
 
   /**
-   * The function called to update each vehicle per tick.
+   * The function called to update each vehicle per step.
    * Assigned by the facade so that tests can stub it via (manager as any).updateVehicle.
    */
   public updateVehicleFn: UpdateVehicleFn;
-
-  /**
-   * Optional analytics accumulator. When set, stats are updated each tick per vehicle.
-   */
-  public analyticsAccumulator: AnalyticsAccumulator | null = null;
 
   /**
    * Optional live-ETA source. When set, every emitted sample carries the
@@ -71,10 +86,24 @@ export class GameLoop extends EventEmitter {
     private registry: VehicleRegistry,
     updateVehicleFn: UpdateVehicleFn,
     private fleetManager: FleetManager,
-    private clock: SimulationClock
+    private clock: SimulationClock,
+    intervalMs: number = config.updateInterval
   ) {
     super();
     this.updateVehicleFn = updateVehicleFn;
+    this.gameLoopIntervalMs = intervalMs;
+    this.engine = new SimulationEngine(clock, (vehicle, dtMs) =>
+      this.updateVehicleFn(vehicle, dtMs)
+    );
+  }
+
+  /** Optional analytics accumulator. When set, stats are updated each step per vehicle. */
+  get analyticsAccumulator(): AnalyticsAccumulator | null {
+    return this.engine.analytics;
+  }
+
+  set analyticsAccumulator(accumulator: AnalyticsAccumulator | null) {
+    this.engine.analytics = accumulator;
   }
 
   // ─── Game loop control ────────────────────────────────────────────
@@ -86,6 +115,9 @@ export class GameLoop extends EventEmitter {
     this.gameLoopIntervalMs = intervalMs;
     if (this.gameLoopInterval) return;
 
+    // Time the loop was not running does not count.
+    this.lastTickAt = Date.now();
+    this.unaccountedMs = 0;
     this.gameLoopInterval = setInterval(() => this.gameLoopTick(), intervalMs);
   }
 
@@ -104,72 +136,114 @@ export class GameLoop extends EventEmitter {
    */
   restartGameLoop(intervalMs: number): void {
     this.stopGameLoop();
-    if (this.activeVehicles.size > 0) {
+    if (this.isRunning()) {
       this.startGameLoop(intervalMs);
     }
   }
 
-  /**
-   * Single game loop tick: updates all active vehicles.
-   */
+  /** Keeps the loop, and with it simulated time, running with no vehicle to move. */
+  hold(intervalMs: number): void {
+    this.held = true;
+    this.startGameLoop(intervalMs);
+  }
+
+  /** Ends {@link hold}. The loop stops unless vehicles are still active. */
+  release(): void {
+    this.held = false;
+    if (!this.isRunning()) this.stopGameLoop();
+  }
+
+  /** One loop interval: runs the steps it is worth, then reports every active vehicle. */
   gameLoopTick(): void {
+    this.runSteps(this.intervalsDue());
+    this.emitUpdates();
+  }
+
+  /**
+   * How many loop intervals this tick stands for. Nearly always one: timers fire
+   * a little early or late, and that jitter is carried over rather than turned
+   * into steps of varying length.
+   */
+  private intervalsDue(): number {
     const now = Date.now();
-    const maxDeltaMs = this.gameLoopIntervalMs * MAX_DELTA_FACTOR;
+    const intervalMs = this.gameLoopIntervalMs;
+    this.unaccountedMs += now - this.lastTickAt;
+    this.lastTickAt = now;
 
-    // Tick simulation clock once per game loop. Clamp the delta so a stalled
-    // event loop or host sleep doesn't fast-forward the simulation.
-    const rawClockDelta = now - this.lastClockTick;
-    this.lastClockTick = now;
-    let clockDelta = rawClockDelta;
-    if (clockDelta > maxDeltaMs) {
-      logger.warn(`Game loop tick delta ${rawClockDelta}ms exceeds max ${maxDeltaMs}ms; clamping`);
-      clockDelta = maxDeltaMs;
+    const due = Math.max(1, Math.round(this.unaccountedMs / intervalMs));
+    if (due > MAX_INTERVALS_PER_TICK) {
+      logger.warn(
+        `Game loop is ${Math.round(this.unaccountedMs)}ms behind; clamping to ` +
+          `${MAX_INTERVALS_PER_TICK} intervals of ${intervalMs}ms`
+      );
+      this.unaccountedMs = 0;
+      return MAX_INTERVALS_PER_TICK;
     }
-    this.clock.tick(clockDelta);
+    this.unaccountedMs = Math.max(this.unaccountedMs - due * intervalMs, -intervalMs);
+    return due;
+  }
 
+  private runSteps(intervals: number): void {
+    const { speedMultiplier } = this.clock.getState();
+    // Sized from one interval, so a late tick runs more steps, not longer ones.
+    const { count, stepMs } = splitIntoSteps(this.gameLoopIntervalMs * speedMultiplier);
+    const wanted = count * intervals;
+    if (wanted === 0) return;
+
+    const startedAt = performance.now();
+    const budgetMs = this.gameLoopIntervalMs * TICK_BUDGET_SHARE;
+    let done = 0;
+    while (done < wanted) {
+      this.engine.step(stepMs, this.movingVehicles());
+      done++;
+      if (performance.now() - startedAt >= budgetMs) break;
+    }
+
+    this.achievedShare += ACHIEVED_SMOOTHING * (done / wanted - this.achievedShare);
+    if (done < wanted) {
+      this.warnBehind(
+        `Simulation cannot keep up with ${speedMultiplier}x for ${this.activeVehicles.size} ` +
+          `vehicles: ran ${done} of ${wanted} steps in ${Math.round(performance.now() - startedAt)}ms; ` +
+          "simulated time is running slower than asked"
+      );
+    }
+  }
+
+  private *movingVehicles(): Generator<Vehicle, void> {
     for (const vehicleId of this.activeVehicles) {
       const vehicle = this.registry.get(vehicleId);
-      if (!vehicle) continue;
+      if (vehicle) yield vehicle;
+    }
+  }
 
-      const lastUpdate = this.lastUpdateTimes.get(vehicleId) ?? now;
-      const deltaMs = Math.min(now - lastUpdate, maxDeltaMs);
-      this.lastUpdateTimes.set(vehicleId, now);
-
-      // Per-vehicle error isolation: one throwing vehicle must not abort
-      // the whole tick (or crash the interval callback).
-      try {
-        this.updateVehicleFn(vehicle, deltaMs);
-
-        // Accumulate per-vehicle analytics stats after movement update
-        if (this.analyticsAccumulator) {
-          this.analyticsAccumulator.updateVehicleStats(vehicle, deltaMs);
-        }
-
+  private emitUpdates(): void {
+    for (const vehicle of this.movingVehicles()) {
+      if (this.engine.isFailing(vehicle.id)) continue;
+      this.engine.guard(vehicle.id, () => {
         this.emit(
           "update",
           serializeVehicle(
             vehicle,
-            this.fleetManager.getVehicleFleetId(vehicleId),
+            this.fleetManager.getVehicleFleetId(vehicle.id),
             this.etaProvider?.(vehicle)
           )
         );
-        this.failureCounts.delete(vehicleId);
-      } catch (error) {
-        // Log the first failure per vehicle, then sample so a deterministically
-        // failing vehicle doesn't log on every tick.
-        const count = (this.failureCounts.get(vehicleId) ?? 0) + 1;
-        this.failureCounts.set(vehicleId, count);
-        if (count === 1 || count % FAILURE_LOG_SAMPLE_RATE === 0) {
-          logger.error(`Failed to update vehicle ${vehicleId} (failure #${count}): ${error}`);
-        }
-      }
+      });
     }
+  }
+
+  /**
+   * The speed the simulation has actually been running at lately: the clock's
+   * multiplier while the machine keeps up, less when it does not.
+   */
+  getAchievedMultiplier(): number {
+    const share = this.achievedShare > 0.995 ? 1 : this.achievedShare;
+    return this.clock.getState().speedMultiplier * share;
   }
 
   // ─── Vehicle activation ───────────────────────────────────────────
 
   startVehicleMovement(vehicleId: string, intervalMs: number): void {
-    this.lastUpdateTimes.set(vehicleId, Date.now());
     this.activeVehicles.add(vehicleId);
 
     if (!this.gameLoopInterval) {
@@ -182,13 +256,13 @@ export class GameLoop extends EventEmitter {
   stopVehicleMovement(vehicleId: string): void {
     this.activeVehicles.delete(vehicleId);
 
-    if (this.activeVehicles.size === 0) {
+    if (!this.isRunning()) {
       this.stopGameLoop();
     }
   }
 
   isRunning(): boolean {
-    return this.activeVehicles.size > 0;
+    return this.held || this.activeVehicles.size > 0;
   }
 
   getGameLoopIntervalMs(): number {
@@ -219,16 +293,13 @@ export class GameLoop extends EventEmitter {
     return this.gameLoopInterval;
   }
 
-  getLastUpdateTimes(): Map<string, number> {
-    return this.lastUpdateTimes;
-  }
-
   // ─── Reset ────────────────────────────────────────────────────────
 
   reset(): void {
+    this.held = false;
     this.stopGameLoop();
     this.activeVehicles.clear();
-    this.lastUpdateTimes.clear();
-    this.failureCounts.clear();
+    this.engine.reset();
+    this.achievedShare = 1;
   }
 }

@@ -31,6 +31,7 @@ import { useJobDraft } from "./hooks/useJobDraft";
 import { useJobsAutoReveal } from "./hooks/useJobsAutoReveal";
 import { useFaults } from "./hooks/useFaults";
 import { useConditions } from "./hooks/useConditions";
+import { simulatedNow } from "./lib/simulatedTime";
 import { useConditionMarks } from "./hooks/useConditionMarks";
 import { useStartPoints } from "./hooks/useStartPoints";
 import { useMapPick, type MapPickPurpose } from "./hooks/useMapPick";
@@ -392,7 +393,7 @@ export default function App() {
 
   const conditionMarks = useConditionMarks(conditions.conditions, conditions.clock);
   const activeConditionCount = useMemo(() => {
-    const now = Math.max(conditions.clock, Date.now());
+    const now = Math.max(conditions.clock, simulatedNow());
     return conditions.conditions.filter((c) => conditionPhase(c, now) === "active").length;
   }, [conditions.conditions, conditions.clock]);
 
@@ -612,7 +613,7 @@ export default function App() {
     return conditionsForVehicle(
       conditions.conditions,
       selectedVehicle.id,
-      Math.max(conditions.clock, Date.now())
+      Math.max(conditions.clock, simulatedNow())
     );
   }, [selectedVehicle, conditions.conditions, conditions.clock]);
 
@@ -655,7 +656,7 @@ export default function App() {
             conditions: selectedVehicleConditions,
             parked: selectedVehicleConditions.some(
               (c) =>
-                c.park && conditionPhase(c, Math.max(conditions.clock, Date.now())) === "active"
+                c.park && conditionPhase(c, Math.max(conditions.clock, simulatedNow())) === "active"
             ),
             onJob: jobs.jobByVehicleId.has(selectedVehicle.id),
             relocating:

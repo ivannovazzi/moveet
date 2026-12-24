@@ -1,5 +1,5 @@
 import type { DataVehicle, Vehicle, VehicleDTO, VehicleType } from "../types";
-import { config } from "../utils/config";
+import { config, type AppConfig } from "../utils/config";
 import Adapter, { type SyncVehicle } from "./Adapter";
 import { recordAdapterSync } from "../metrics";
 import logger from "../utils/logger";
@@ -71,13 +71,15 @@ export class AdapterSyncManager {
    */
   private lastSyncResult: "success" | "failure" | null = null;
 
+  constructor(private readonly settings: Pick<AppConfig, "adapterURL"> = config) {}
+
   /**
    * Whether adapter integration is configured (ADAPTER_URL set). Health
    * reporting treats an unconfigured adapter as "connected" (there is
    * nothing to be disconnected from) rather than surfacing a false alarm.
    */
   isEnabled(): boolean {
-    return !!config.adapterURL;
+    return !!this.settings.adapterURL;
   }
 
   /**
@@ -107,7 +109,7 @@ export class AdapterSyncManager {
     loadFallback: () => void,
     limit?: number
   ): Promise<void> {
-    if (!config.adapterURL) return;
+    if (!this.settings.adapterURL) return;
 
     try {
       const adapterVehicles = await this.adapter.get();
@@ -136,7 +138,7 @@ export class AdapterSyncManager {
    * to indicate that default data should be used.
    */
   async fetchAdapterVehicles(): Promise<DataVehicle[] | null> {
-    if (!config.adapterURL) return null;
+    if (!this.settings.adapterURL) return null;
 
     try {
       const adapterVehicles = await this.adapter.get();

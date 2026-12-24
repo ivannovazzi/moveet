@@ -27,10 +27,15 @@ function createMockVehicleManager() {
     isRunning: vi.fn().mockReturnValue(false),
     startVehicleMovement: vi.fn(),
     stopVehicleMovement: vi.fn(),
+    holdLoop: vi.fn(),
+    releaseLoop: vi.fn(),
+    getAchievedMultiplier: vi.fn().mockReturnValue(0.5),
     startLocationUpdates: vi.fn(),
     stopLocationUpdates: vi.fn(),
     getNetwork: vi.fn().mockReturnValue(networkMock),
     handleIncidentCreated: vi.fn(),
+    handleIncidentCleared: vi.fn(),
+    forgetIncidents: vi.fn(),
     reset: vi.fn().mockResolvedValue(undefined),
     getTrafficProfile: vi.fn().mockReturnValue({ name: "default", timeRanges: [] }),
     setTrafficProfile: vi.fn(),
@@ -69,6 +74,7 @@ vi.mock("../utils/config", () => ({
     adapterURL: "",
   },
   verifyConfig: vi.fn(),
+  parseLogLevel: () => "silent",
 }));
 
 describe("SimulationController listener lifecycle", () => {
@@ -203,6 +209,26 @@ describe("SimulationController listener lifecycle", () => {
     clock.emit("hour:changed", 10, "midday");
 
     expect(clockSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("publishes the simulated timeline and the speed reached, while running only", async () => {
+    const clockSpy = vi.fn();
+    controller.on("clock", clockSpy);
+    await controller.start({});
+    vi.advanceTimersByTime(5_000);
+    expect(clockSpy).toHaveBeenCalledTimes(2);
+    expect(clockSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        timeline: vehicleManager.clock.timeline(),
+        speedMultiplier: 1,
+        achievedMultiplier: 0.5,
+      })
+    );
+
+    controller.stop();
+    vi.advanceTimersByTime(60_000);
+    expect(clockSpy).toHaveBeenCalledTimes(2);
+    expect(controller.getStatus().clock?.timeline).toBe(vehicleManager.clock.timeline());
   });
 
   it("should work correctly without an incident manager", async () => {
