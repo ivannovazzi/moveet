@@ -162,7 +162,7 @@ describe("command palette → dock panels", () => {
 
     for (const [label, panel] of [
       ["Open Fleet › Groups", "Fleet"],
-      ["Open Monitor › Faults", "Monitor"],
+      ["Open Monitor › Conditions", "Monitor"],
       ["Open Session › Scenarios", "Session"],
       ["Open Settings › Advanced", "Settings"],
       ["Open Settings › Sinks", "Settings"],

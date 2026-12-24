@@ -1,9 +1,11 @@
-import { formatTimeReadout } from "./geometry";
+import { type ChartClock, formatTimeReadout } from "./geometry";
 import type { FacetSeries } from "./TimeSeriesFacet";
 
 export interface SeriesTableProps {
   timestamps: number[];
   series: FacetSeries[];
+  /** Which clock the timestamps are on. Default: the simulated one. */
+  clock?: ChartClock;
   /** Most recent N samples. Keeps the dock panel from growing without bound. */
   maxRows?: number;
   caption?: string;
@@ -16,7 +18,13 @@ export interface SeriesTableProps {
  * nothing is gated behind hover or behind colour perception. Newest first,
  * because that is the row a reader wants.
  */
-export function SeriesTable({ timestamps, series, maxRows = 40, caption }: SeriesTableProps) {
+export function SeriesTable({
+  timestamps,
+  series,
+  clock,
+  maxRows = 40,
+  caption,
+}: SeriesTableProps) {
   const indices: number[] = [];
   for (let i = timestamps.length - 1; i >= 0 && indices.length < maxRows; i--) {
     indices.push(i);
@@ -52,7 +60,7 @@ export function SeriesTable({ timestamps, series, maxRows = 40, caption }: Serie
                 scope="row"
                 className="py-1 pr-2 text-left font-mono font-normal tabular-nums text-muted-foreground"
               >
-                {formatTimeReadout(timestamps[i])}
+                {formatTimeReadout(timestamps[i], clock)}
               </th>
               {series.map((s) => (
                 <td

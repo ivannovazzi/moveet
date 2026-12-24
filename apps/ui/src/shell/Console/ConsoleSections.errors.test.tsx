@@ -36,7 +36,7 @@ describe("a panel that throws", () => {
     const panel = screen.getByRole("region", { name: "Monitor" });
     expect(within(panel).getByRole("alert")).toHaveTextContent("Incidents failed to load");
     expect(within(panel).getByRole("alert")).toHaveTextContent("incident without a position");
-    expect(within(panel).getAllByRole("tab")).toHaveLength(7);
+    expect(within(panel).getAllByRole("tab")).toHaveLength(6);
   });
 
   it("leaves the section's other views working", async () => {

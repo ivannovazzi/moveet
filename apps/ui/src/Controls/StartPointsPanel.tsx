@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { cn } from "@/lib/utils";
-import { Button, SquaredButton } from "@/components/Inputs";
+import { Button } from "@/components/Inputs";
 import { Input } from "@/components/ui/input";
-import { Eyebrow, LList, LRow, mono } from "@/Dock/DockPanelKit";
+import { Chip, Eyebrow, LList, LRow, mono } from "@/Dock/DockPanelKit";
 import { PanelEmptyState, PanelErrorState, PanelLoadingState } from "./PanelPrimitives";
 import { FlagIcon } from "@/components/Icons";
 import { VEHICLE_TYPES } from "@/lib/conditions";
@@ -48,16 +48,6 @@ function numberOrUndefined(value: string): number | undefined {
   const n = Number(value);
   return Number.isFinite(n) ? n : undefined;
 }
-
-const chipClass = (pressed: boolean) =>
-  cn(
-    "rounded-md px-2 py-[3px] text-micro font-medium",
-    "transition-[color,background-color] duration-fast ease-standard",
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-    pressed
-      ? "bg-foreground/[0.06] text-foreground shadow-[inset_0_0_0_1px_var(--color-border-soft)]"
-      : "text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground"
-  );
 
 const linkClass =
   "text-micro text-muted-foreground underline-offset-2 hover:text-foreground hover:underline";
@@ -177,7 +167,7 @@ export default function StartPointsPanel({ startPoints, pick, vehicles }: StartP
       )}
 
       <div className="flex items-center justify-between gap-2 border-t border-border-soft px-[15px] py-2.5">
-        <span className="text-micro text-muted-foreground/70">
+        <span className="text-micro text-muted-foreground">
           {dirty ? "Unsaved changes" : "Applies from the next reset"}
         </span>
         <div className="flex gap-1.5">
@@ -239,17 +229,11 @@ function StartPointEditor({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-micro text-muted-foreground">For</span>
-        <div className="flex gap-0.5" role="group" aria-label="Start point target">
+        <div className="flex gap-1" role="group" aria-label="Start point target">
           {(["all", "types", "vehicles"] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              aria-pressed={target === t}
-              onClick={() => setTarget(t)}
-              className={chipClass(target === t)}
-            >
+            <Chip key={t} pressed={target === t} onClick={() => setTarget(t)}>
               {t === "all" ? "All" : t === "types" ? "Types" : "Vehicles"}
-            </button>
+            </Chip>
           ))}
         </div>
       </div>
@@ -259,11 +243,9 @@ function StartPointEditor({
           {VEHICLE_TYPES.map((type: VehicleType) => {
             const on = point.vehicleTypes?.includes(type) ?? false;
             return (
-              <button
+              <Chip
                 key={type}
-                type="button"
-                aria-pressed={on}
-                className={chipClass(on)}
+                pressed={on}
                 onClick={() => {
                   const next = on
                     ? (point.vehicleTypes ?? []).filter((t) => t !== type)
@@ -273,7 +255,7 @@ function StartPointEditor({
                 }}
               >
                 {type}
-              </button>
+              </Chip>
             );
           })}
         </div>
@@ -283,19 +265,17 @@ function StartPointEditor({
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap gap-1">
             {(point.vehicleIds ?? []).map((id) => (
-              <button
+              <Chip
                 key={id}
-                type="button"
-                aria-pressed
+                pressed
                 title="Remove"
-                className={chipClass(true)}
                 onClick={() => {
                   const next = (point.vehicleIds ?? []).filter((x) => x !== id);
                   if (next.length > 0) onChange({ vehicleIds: next });
                 }}
               >
                 {names.get(id) ?? id} ×
-              </button>
+              </Chip>
             ))}
           </div>
           {available.length > 0 && (
@@ -382,14 +362,9 @@ function StartPointEditor({
       </div>
 
       <div className="flex justify-end">
-        <SquaredButton
-          icon={<span aria-hidden="true">×</span>}
-          variant="ghost"
-          tone="danger"
-          aria-label="Remove start point"
-          title="Remove this start point"
-          onClick={onRemove}
-        />
+        <Button variant="outline" size="sm" onClick={onRemove}>
+          Remove start point
+        </Button>
       </div>
     </div>
   );

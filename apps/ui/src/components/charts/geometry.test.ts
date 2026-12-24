@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { anchorSimulatedTime, resetSimulatedTime } from "@/lib/simulatedTime";
 import {
   buildSeries,
   downsample,
   extent,
+  formatTimeReadout,
   formatTimeTick,
   nearestIndexForFraction,
   niceTicks,
@@ -425,5 +427,24 @@ describe("formatTimeTick", () => {
 
   it("degrades gracefully for a non-finite timestamp", () => {
     expect(formatTimeTick(Number.NaN)).toBe("—");
+  });
+
+  it("reads samples on the simulated clock, and stored history on the real one", () => {
+    const seven = new Date(2024, 0, 1, 7, 0, 0);
+    anchorSimulatedTime(
+      {
+        currentTime: seven.toISOString(),
+        speedMultiplier: 1,
+        hour: 7,
+        timeOfDay: "morning_rush",
+        timeline: Date.now(),
+      },
+      false
+    );
+    const now = Date.now();
+    const real = new Date(2026, 5, 1, 15, 4, 5).getTime();
+    expect(formatTimeTick(now)).toMatch(/^0[67]:/);
+    expect(formatTimeReadout(real, "real")).toBe("15:04:05");
+    resetSimulatedTime();
   });
 });

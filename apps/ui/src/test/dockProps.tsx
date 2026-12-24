@@ -7,6 +7,7 @@ import { useDockNavigation, type DockNavigation } from "@/hooks/useDockNavigatio
 import type { DockTabId } from "@/Dock/dockSections";
 import type { DispatchFlow } from "@/hooks/useDispatchFlow";
 import type { JobsPanelProps } from "@/Controls/JobsPanel";
+import { NO_JOB_DETAILS } from "@/hooks/useJobDraft";
 import { DispatchState } from "@/hooks/useDispatchState";
 import type { ModeGuard } from "@/hooks/useModeGuard";
 import type { useAdapterConfig } from "@/Controls/Adapter/useAdapterConfig";
@@ -98,7 +99,7 @@ export function createDockProps(overrides: Partial<DockShellProps> = {}): DockSh
     jobs: {
       jobs: [],
       counts: { total: 0, live: 0, queued: 0, breached: 0 },
-      draft: { active: false } as unknown as JobsPanelProps["draft"],
+      draft: { active: false, details: NO_JOB_DETAILS } as unknown as JobsPanelProps["draft"],
       onCancelJob: async () => {},
       onDeleteJob: async () => {},
       onAssignJob: async () => {},

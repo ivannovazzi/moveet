@@ -1,9 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import JobsPanel, { type JobsPanelProps } from "./JobsPanel";
 import type { JobDTO, JobStatus } from "@/types";
-import type { JobDraft } from "@/hooks/useJobDraft";
+import { NO_JOB_DETAILS, type JobDraft } from "@/hooks/useJobDraft";
+import { RoadsContext } from "@/data/context";
+import { controlsRef, setMapControlsRef } from "@/components/Map/providers/controls";
+
+const { getDispatch } = vi.hoisted(() => ({ getDispatch: vi.fn() }));
+vi.mock("@/utils/client", () => ({
+  default: { getDispatch, onConnectionStateChange: () => () => {} },
+}));
 
 const NOW = 1_700_000_000_000;
 
@@ -32,9 +39,11 @@ function createDraft(overrides: Partial<JobDraft> = {}): JobDraft {
     pickup: null,
     strategy: "nearest",
     slaMinutes: 15,
+    details: NO_JOB_DETAILS,
     submitting: false,
     setStrategy: vi.fn(),
     setSlaMinutes: vi.fn(),
+    setDetails: vi.fn(),
     start: vi.fn(),
     cancel: vi.fn(),
     handleMapClick: vi.fn(),
@@ -64,6 +73,7 @@ function renderPanel(overrides: Partial<JobsPanelProps> = {}) {
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(NOW);
+  getDispatch.mockResolvedValue({ data: { external: null } });
 });
 
 afterEach(() => {
@@ -325,5 +335,183 @@ describe("JobsPanel", () => {
 
     const references = screen.getAllByText(/^JOB-(OLD|NEW)$/).map((el) => el.textContent);
     expect(references).toEqual(["JOB-NEW", "JOB-OLD"]);
+  });
+
+  describe("more options", () => {
+    const more = () => screen.getByRole("button", { name: /^More/ });
+
+    it("keeps the extra fields out of the way until asked for", () => {
+      renderPanel();
+      expect(more()).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByLabelText("Load")).not.toBeInTheDocument();
+      fireEvent.click(more());
+      expect(screen.getByLabelText("Load")).toBeInTheDocument();
+    });
+
+    it("sets load, windows and service times", () => {
+      const draft = createDraft();
+      renderPanel({ draft });
+      fireEvent.click(more());
+      const set = (label: string, value: string) =>
+        fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+      set("Load", "3");
+      expect(draft.setDetails).toHaveBeenLastCalledWith({ ...NO_JOB_DETAILS, demand: 3 });
+      set("Pickup opens after, in minutes", "5");
+      expect(draft.setDetails).toHaveBeenLastCalledWith({
+        ...NO_JOB_DETAILS,
+        pickup: { opensAfter: 5 },
+      });
+      set("Dropoff closes after, in minutes", "40");
+      expect(draft.setDetails).toHaveBeenLastCalledWith({
+        ...NO_JOB_DETAILS,
+        dropoff: { closesAfter: 40 },
+      });
+      set("Service time at the dropoff, in minutes", "2");
+      expect(draft.setDetails).toHaveBeenLastCalledWith({
+        ...NO_JOB_DETAILS,
+        dropoff: { serviceMinutes: 2 },
+      });
+    });
+
+    it("says what is set while folded away, and clears it", () => {
+      const draft = createDraft({
+        details: {
+          demand: 3,
+          pickup: { opensAfter: 5, closesAfter: 15 },
+          dropoff: { serviceMinutes: 2 },
+        },
+      });
+      renderPanel({ draft });
+      expect(
+        screen.getByText("Load 3 · pickup from 5 to 15 min · dropoff takes 2 min")
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+      expect(draft.setDetails).toHaveBeenCalledWith(NO_JOB_DETAILS);
+    });
+
+    it("does not start a job whose window ends before it starts", () => {
+      renderPanel({
+        draft: createDraft({
+          details: { demand: 1, pickup: { opensAfter: 20, closesAfter: 10 }, dropoff: {} },
+        }),
+      });
+      expect(screen.getByText("The pickup closes before it opens.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "New job" })).toBeDisabled();
+    });
+  });
+
+  describe("the external dispatcher", () => {
+    it("is not offered without one", async () => {
+      renderPanel();
+      await act(async () => {});
+      expect(getDispatch).toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: "External" })).not.toBeInTheDocument();
+    });
+
+    it("is offered when the simulator has one", async () => {
+      getDispatch.mockResolvedValue({ data: { external: { fallback: "nearest" } } });
+      const draft = createDraft();
+      renderPanel({ draft });
+      fireEvent.click(await screen.findByRole("button", { name: "External" }));
+      expect(draft.setStrategy).toHaveBeenCalledWith("external");
+    });
+
+    it("falls back to the default strategy when it is gone", async () => {
+      const draft = createDraft({ strategy: "external" });
+      renderPanel({ draft });
+      await vi.waitFor(() => expect(draft.setStrategy).toHaveBeenCalledWith("nearest"));
+    });
+  });
+
+  describe("active and done", () => {
+    const board = () => [
+      createJob({ id: "a", reference: "JOB-LIVE" }),
+      createJob({ id: "b", reference: "JOB-WAIT", status: "pending" }),
+      createJob({ id: "c", reference: "JOB-DONE", status: "complete", completedAt: NOW }),
+      createJob({ id: "d", reference: "JOB-GONE", status: "cancelled" }),
+    ];
+    const shown = () => screen.queryAllByText(/^JOB-/).map((el) => el.textContent);
+
+    it("shows the jobs being worked on, and the finished ones apart", () => {
+      renderPanel({ jobs: board() });
+      expect(shown().sort()).toEqual(["JOB-LIVE", "JOB-WAIT"]);
+      fireEvent.click(screen.getByRole("tab", { name: /Done/ }));
+      expect(shown().sort()).toEqual(["JOB-DONE", "JOB-GONE"]);
+    });
+
+    it("counts both", () => {
+      renderPanel({ jobs: board() });
+      expect(screen.getByRole("tab", { name: /Active/ })).toHaveTextContent("2");
+      expect(screen.getByRole("tab", { name: /Done/ })).toHaveTextContent("2");
+    });
+
+    it("says when nothing is active any more", () => {
+      renderPanel({ jobs: board().slice(2) });
+      fireEvent.click(screen.getByRole("tab", { name: /Active/ }));
+      expect(screen.getByText("No active jobs.")).toBeInTheDocument();
+    });
+  });
+
+  it("says where a job goes in street names, not coordinates", () => {
+    const props = {
+      jobs: [
+        createJob({
+          pickup: { position: [-1.29, 36.81] },
+          dropoff: { position: [-1.28, 36.81], label: "Ward B" },
+        }),
+      ],
+    };
+    const street = (lat: number): [number, number][] => [
+      [36.8, lat],
+      [36.82, lat],
+    ];
+    render(
+      <RoadsContext.Provider
+        value={{
+          roads: [{ name: "First Avenue", nodeIds: new Set(), streets: [street(-1.29)] }],
+          setRoads: vi.fn(),
+        }}
+      >
+        <JobsPanel
+          {...props}
+          counts={{ total: 1, live: 1, queued: 0, breached: 0 }}
+          draft={createDraft()}
+          onCancelJob={vi.fn()}
+          onDeleteJob={vi.fn()}
+          onAssignJob={vi.fn()}
+          vehicles={[]}
+          jobByVehicleId={new Map()}
+        />
+      </RoadsContext.Provider>
+    );
+    expect(screen.getByText("First Avenue to Ward B")).toBeInTheDocument();
+  });
+
+  it("shows a job on the map when its row is clicked", () => {
+    const original = controlsRef;
+    const setBounds = vi.fn();
+    setMapControlsRef({ ...original, setBounds });
+    renderPanel({ jobs: [createJob()] });
+    fireEvent.click(screen.getByRole("button", { name: "Show JOB-0001 on the map" }));
+    expect(setBounds).toHaveBeenCalledWith([
+      [36.82, -1.31],
+      [36.85, -1.29],
+    ]);
+    setMapControlsRef(original);
+  });
+
+  it("counts an ETA down from the assignment it was given at", () => {
+    renderPanel({
+      jobs: [createJob({ assignedAt: NOW - 120_000, etaToPickupSeconds: 300 })],
+    });
+    expect(screen.getByText("Unit 1 · pickup in 3m")).toBeInTheDocument();
+  });
+
+  it("does not count below zero", () => {
+    renderPanel({
+      jobs: [createJob({ assignedAt: NOW - 400_000, etaToPickupSeconds: 300 })],
+    });
+    expect(screen.getByText("Unit 1 · pickup due")).toBeInTheDocument();
   });
 });

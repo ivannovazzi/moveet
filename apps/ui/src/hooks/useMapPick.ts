@@ -2,14 +2,15 @@ import { useCallback, useRef, useState } from "react";
 import client from "@/utils/client";
 import { toast } from "@/lib/toast";
 import { toLatLng } from "@/utils/coordinates";
-import type { Position } from "@/types";
+import type { IncidentType, Position } from "@/types";
 
 /**
- * What the next map click is for. One tool, five answers:
+ * What the next map click is for. One tool, six answers:
  *  - `relocate`: move this vehicle there now (`POST /vehicles/:id/relocate`);
  *  - `start-point`: add a start point there;
  *  - `start-point-move`: move an existing start point there;
  *  - `start-destination`: set an existing start point's first destination;
+ *  - `incident`: put an incident of this type there;
  *  - `scenario-point`: fill in a coordinate of the scenario being edited.
  */
 export type MapPickPurpose =
@@ -17,6 +18,12 @@ export type MapPickPurpose =
   | { kind: "start-point" }
   | { kind: "start-point-move"; key: string }
   | { kind: "start-destination"; key: string }
+  | {
+      kind: "incident";
+      incidentType: IncidentType;
+      /** Receives `[lat, lng]`. */
+      onPick: (position: Position) => void;
+    }
   | {
       kind: "scenario-point";
       /** Which field asked, so that field can show it is waiting. */
@@ -133,6 +140,7 @@ export function useMapPick({
         case "start-destination":
           handlers.onSetStartDestination(current.key, point);
           break;
+        case "incident":
         case "scenario-point":
           current.onPick(point);
           break;

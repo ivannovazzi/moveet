@@ -135,9 +135,14 @@ export function PanelHeaderRow({
     <div className="flex shrink-0 items-start gap-2 border-b border-border-soft px-2.5 py-[7px]">
       <div className="flex h-6 shrink-0 items-center gap-1.5 text-foreground [&_svg]:size-[15px]">
         {icon}
-        <span className="whitespace-nowrap text-label font-semibold tracking-[-0.01em]">
+        {/* Takes the focus when the panel is opened from the keyboard. */}
+        <h2
+          data-panel-title=""
+          tabIndex={-1}
+          className="whitespace-nowrap rounded-sm text-label font-semibold tracking-[-0.01em] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           {title}
-        </span>
+        </h2>
       </div>
       {children}
       {right}
@@ -356,6 +361,35 @@ export function Tag({ tone, children }: { tone: SevTone; children: React.ReactNo
   );
 }
 
+/**
+ * A small on/off choice in a group: an effect, a strategy, a type. Pressed, it
+ * is filled and outlined in the accent colour, so what is chosen can be told
+ * from what is not without comparing two greys.
+ */
+export function Chip({
+  pressed,
+  className,
+  ...props
+}: { pressed: boolean } & React.ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      className={cn(
+        "rounded-md px-2 py-[3px] text-micro font-medium",
+        "transition-[color,background-color,box-shadow] duration-fast ease-standard",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "disabled:cursor-not-allowed disabled:opacity-40",
+        pressed
+          ? "bg-accent/20 text-foreground shadow-[inset_0_0_0_1px_var(--color-accent)]"
+          : "text-muted-foreground shadow-[inset_0_0_0_1px_var(--color-border-soft)] enabled:hover:bg-foreground/[0.06] enabled:hover:text-foreground",
+        className
+      )}
+      {...props}
+    />
+  );
+}
+
 /** Column wrapper for a run of `LRow`s: tight padding, first row un-ruled. */
 export function LList({ children, className }: { children: React.ReactNode; className?: string }) {
   return <div className={cn("flex flex-col px-2 pb-2.5 pt-1", className)}>{children}</div>;
@@ -372,12 +406,18 @@ export function LRow({
   secondary,
   meta,
   className,
+  onSelect,
+  selectLabel,
 }: {
   tone: SevTone;
   primary: React.ReactNode;
   secondary?: React.ReactNode;
   meta?: React.ReactNode;
   className?: string;
+  /** Makes the text of the row a control (locate it, open it). The meta slot keeps its own. */
+  onSelect?: () => void;
+  /** What `onSelect` does, naming the row: "Show JOB-0A7E on the map". */
+  selectLabel?: string;
 }) {
   return (
     <div
@@ -387,8 +427,28 @@ export function LRow({
       )}
     >
       <span className={cn("h-[26px] w-[3px] rounded-[2px]", SEV_BAR[tone])} />
-      <div className="min-w-0">
-        <div className="truncate text-label font-medium text-foreground">{primary}</div>
+      <div className={cn("min-w-0", onSelect && "group relative")}>
+        <div className="truncate text-label font-medium text-foreground">
+          {onSelect ? (
+            // The button is the name; its hit area is stretched over the lines
+            // below it, which stay ordinary text for a screen reader.
+            <button
+              type="button"
+              onClick={onSelect}
+              aria-label={selectLabel}
+              title={selectLabel}
+              className={cn(
+                "max-w-full cursor-pointer truncate text-left align-bottom group-hover:text-accent",
+                "after:absolute after:-inset-x-1 after:-inset-y-1 after:rounded-md",
+                "focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+              )}
+            >
+              {primary}
+            </button>
+          ) : (
+            primary
+          )}
+        </div>
         {secondary != null && (
           <div className={cn(mono, "mt-0.5 truncate text-meta text-muted-foreground")}>
             {secondary}

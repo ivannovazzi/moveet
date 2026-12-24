@@ -15,6 +15,7 @@ export type {
   AnalyticsSnapshot,
 } from "@moveet/shared-types";
 
+import { simulatedNow } from "@/lib/simulatedTime";
 import type { AnalyticsSummary, FleetAnalytics, AnalyticsSnapshot } from "@moveet/shared-types";
 
 const MAX_HISTORY = 60;
@@ -25,8 +26,18 @@ class AnalyticsStore {
   private fleetHistory = new Map<string, FleetAnalytics[]>();
   private version = 0;
 
-  /** Add a snapshot, trim to MAX_HISTORY entries. */
-  push(snapshot: AnalyticsSnapshot): void {
+  /**
+   * Add a snapshot, trim to MAX_HISTORY entries. The simulator stamps them with
+   * the real time; the charts run on the simulated one, so they are stamped
+   * again here. While that stands still a snapshot replaces the last.
+   */
+  push(received: AnalyticsSnapshot): void {
+    const timestamp = Math.round(simulatedNow());
+    const snapshot = { ...received, summary: { ...received.summary, timestamp } };
+    if (this.history[this.history.length - 1]?.summary.timestamp === timestamp) {
+      this.history.pop();
+      for (const fleet of snapshot.fleets) this.fleetHistory.get(fleet.fleetId)?.pop();
+    }
     this.history.push(snapshot);
     if (this.history.length > MAX_HISTORY) {
       this.history.shift();

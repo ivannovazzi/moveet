@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import { Flag, LogIn, LogOut, MapPin, Route as RouteIcon, Shuffle } from "lucide-react";
+import { formatSimulatedTime, toCalendar } from "@/lib/simulatedTime";
 import { cn } from "@/lib/utils";
 import { Eyebrow, Hairline, mono } from "@/Dock/DockPanelKit";
 import { useVehicleEvents, type VehicleEventKind } from "./vehicleEventStore";
@@ -31,14 +32,6 @@ const KIND_TONE: Record<VehicleEventKind, string> = {
   "geofence-exit": "border-accent/40 bg-accent/10 text-accent",
 };
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
-/** Local wall-clock `HH:MM:SS` — absolute, so no timer is needed to keep it fresh. */
-export function formatEventTime(at: number): string {
-  const d = new Date(at);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
-
 export default function VehicleEventTimeline({ vehicleId }: VehicleEventTimelineProps) {
   const events = useVehicleEvents(vehicleId);
   // Newest first; `events` is oldest → newest and owned by the store.
@@ -50,7 +43,7 @@ export default function VehicleEventTimeline({ vehicleId }: VehicleEventTimeline
       <div className="flex items-baseline justify-between gap-3 px-[15px] pb-[6px] pt-[10px]">
         <Eyebrow>Events</Eyebrow>
         {ordered.length > 0 && (
-          <span className={cn(mono, "text-micro text-muted-foreground/70")}>
+          <span className={cn(mono, "text-micro text-muted-foreground")}>
             {ordered.length} recent
           </span>
         )}
@@ -87,20 +80,17 @@ export default function VehicleEventTimeline({ vehicleId }: VehicleEventTimeline
                   </span>
                   {event.detail && (
                     <span
-                      className={cn(
-                        mono,
-                        "mt-0.5 block truncate text-micro text-muted-foreground/70"
-                      )}
+                      className={cn(mono, "mt-0.5 block truncate text-micro text-muted-foreground")}
                     >
                       {event.detail}
                     </span>
                   )}
                 </span>
                 <time
-                  dateTime={new Date(event.at).toISOString()}
-                  className={cn(mono, "shrink-0 pt-px text-micro text-muted-foreground/70")}
+                  dateTime={new Date(toCalendar(event.at)).toISOString()}
+                  className={cn(mono, "shrink-0 pt-px text-micro text-muted-foreground")}
                 >
-                  {formatEventTime(event.at)}
+                  {formatSimulatedTime(event.at, { seconds: true })}
                 </time>
               </li>
             );

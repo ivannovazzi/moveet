@@ -208,7 +208,7 @@ export const jobFailuresAssertionSchema = z.object({
 /**
  * Percentile of the assignment ETA across jobs, in seconds. `leg: "pickup"` is
  * the response-time question (how long until a unit arrives); `leg: "dropoff"`
- * is the whole two-leg trip.
+ * is the whole trip. Both count the service and waiting at the stops before.
  */
 export const jobEtaPercentileAssertionSchema = z.object({
   type: z.literal("job_eta_percentile"),

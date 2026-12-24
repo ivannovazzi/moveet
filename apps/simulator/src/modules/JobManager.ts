@@ -860,7 +860,7 @@ export class JobManager extends EventEmitter {
     if (plan.trip?.waypoints !== waypoints) plan.trip = { stops, waypoints, reached: 0 };
     const legs = result.legs ?? [];
     const vehicle = this.roster().find((v) => v.id === plan.vehicleId);
-    const type = vehicle?.type ?? "car";
+    const eta = arrivalSeconds(legs, waypoints, this.timers.now(), plan.service?.endsAt);
     const jobIds = new Set(stops.map((stop) => stop.jobId));
     let km = 0;
     const kmTo = legs.map((leg) => (km += leg.distance));
@@ -880,8 +880,8 @@ export class JobManager extends EventEmitter {
       if (job.status === "assigned") {
         if (vehicle) this.learnRoads(vehicle.position, stops, legs, [at.pickup, at.dropoff]);
         const totalKm = kmTo[at.dropoff] ?? result.route?.distance ?? 0;
-        job.etaToPickupSeconds = etaSeconds(kmTo[at.pickup] ?? 0, type);
-        job.etaToDropoffSeconds = etaSeconds(totalKm, type);
+        job.etaToPickupSeconds = eta[at.pickup];
+        job.etaToDropoffSeconds = eta[at.dropoff];
         job.routeDistanceKm = totalKm;
         job.status = "en_route";
         job.error = undefined;
@@ -1199,7 +1199,22 @@ export function cruiseKmh({ type }: Pick<VehicleDTO, "type">): number {
   return (profile.minSpeed + profile.maxSpeed) / 2;
 }
 
-/** Driving seconds for `km` at the vehicle type's cruise speed. */
-function etaSeconds(km: number, type: VehicleDTO["type"]): number {
-  return Math.round((km / cruiseKmh({ type })) * 3600);
+/**
+ * Seconds from `now` until the vehicle reaches each stop: the priced legs up to
+ * it, plus the service and the wait for opening hours at the stops before. A
+ * vehicle in the middle of a service leaves when that ends, at `freeAt`.
+ */
+function arrivalSeconds(
+  legs: NonNullable<DirectionResult["legs"]>,
+  waypoints: readonly Waypoint[],
+  now: number,
+  freeAt = now
+): number[] {
+  let clock = Math.max(now, freeAt);
+  return legs.map(({ seconds }, i) => {
+    const arrival = clock + seconds * 1000;
+    const { notBefore = 0, dwellTime = 0 } = waypoints[i] ?? {};
+    clock = Math.max(arrival, notBefore) + dwellTime * 1000;
+    return Math.round((arrival - now) / 1000);
+  });
 }

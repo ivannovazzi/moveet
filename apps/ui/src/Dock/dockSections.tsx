@@ -23,7 +23,6 @@ export type MonitorTabId =
   | "analytics"
   | "geofences"
   | "heatzones"
-  | "faults"
   | "conditions";
 export type SessionTabId = "recordings" | "scenarios" | "runs" | "maps" | "start-points";
 export type SettingsTabId = "source" | "sinks" | "realism" | "advanced";
@@ -67,7 +66,6 @@ export const DOCK_SECTIONS: DockSection[] = [
       { id: "analytics", label: "Analytics" },
       { id: "geofences", label: "Geofences" },
       { id: "heatzones", label: "Heat zones" },
-      { id: "faults", label: "Faults" },
       { id: "conditions", label: "Conditions" },
     ],
   },

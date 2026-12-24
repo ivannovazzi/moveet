@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import client from "@/utils/client";
+import { useReconnect } from "./useReconnect";
 import type { IncidentDTO, IncidentType } from "@/types";
 
 export interface UseIncidents {
@@ -8,6 +9,8 @@ export interface UseIncidents {
   remove: (id: string) => Promise<void>;
   createAtPosition: (lat: number, lng: number, type: IncidentType) => Promise<void>;
   error: string | null;
+  /** Reads the list again, and drops the error when that works. */
+  retry: () => Promise<void>;
 }
 
 export function useIncidents(): UseIncidents {
@@ -93,5 +96,14 @@ export function useIncidents(): UseIncidents {
     }
   }, []);
 
-  return { incidents, createRandom, remove, createAtPosition, error };
+  const retry = useCallback(async () => {
+    const res = await client.getIncidents();
+    setError(res.error ?? null);
+    if (res.data) setIncidents(res.data);
+  }, []);
+
+  // Also after a restart, which takes the incidents with it.
+  useReconnect(retry);
+
+  return { incidents, createRandom, remove, createAtPosition, error, retry };
 }

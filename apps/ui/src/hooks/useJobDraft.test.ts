@@ -78,6 +78,52 @@ describe("useJobDraft", () => {
     expect(request.slaSeconds).toBe(240);
   });
 
+  describe("the details", () => {
+    async function place(set: (draft: ReturnType<typeof useJobDraft>) => void) {
+      const { result } = renderHook(() => useJobDraft(createJob));
+      act(() => {
+        set(result.current);
+        result.current.start();
+      });
+      act(() => void result.current.handleMapClick(PICKUP));
+      await act(async () => {
+        result.current.handleMapClick(DROPOFF);
+      });
+      return createJob.mock.calls[0][0] as CreateJobRequest;
+    }
+
+    it("sends load, time windows and service times, in seconds", async () => {
+      const request = await place((draft) => {
+        draft.setDetails({
+          demand: 3,
+          pickup: { opensAfter: 5, closesAfter: 15, serviceMinutes: 1.5 },
+          dropoff: { closesAfter: 40, serviceMinutes: 0 },
+        });
+      });
+      expect(request.demand).toBe(3);
+      expect(request.pickup).toMatchObject({
+        window: { startSeconds: 300, endSeconds: 900 },
+        serviceSeconds: 90,
+      });
+      expect(request.dropoff).toMatchObject({ window: { endSeconds: 2400 }, serviceSeconds: 0 });
+    });
+
+    it("leaves out what was not set, for the simulator's defaults", async () => {
+      const request = await place(() => {});
+      expect(request).not.toHaveProperty("demand");
+      expect(request.pickup).toEqual({ lat: PICKUP[1], lng: PICKUP[0] });
+    });
+
+    it("keeps them for the next job", async () => {
+      const { result } = renderHook(() => useJobDraft(createJob));
+      const details = { demand: 2, pickup: {}, dropoff: {} };
+      act(() => result.current.setDetails(details));
+      act(() => result.current.start());
+      act(() => result.current.cancel());
+      expect(result.current.details).toEqual(details);
+    });
+  });
+
   it("never submits a non-positive SLA", async () => {
     const { result } = renderHook(() => useJobDraft(createJob));
 

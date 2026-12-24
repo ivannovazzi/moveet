@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import client from "@/utils/client";
+import { isSimulatedTimeKnown, simulatedNow, toCalendar } from "@/lib/simulatedTime";
 import type { ClockState, TimeOfDay } from "@/types";
 
 function getTimeOfDay(hour: number): TimeOfDay {
@@ -16,8 +17,7 @@ const DEFAULT_CLOCK: ClockState = {
   timeOfDay: "morning_rush",
 };
 
-/** The simulated clock, counted on locally between the simulator's updates. */
-export function useClock(running: boolean) {
+export function useClock() {
   const [clock, setClock] = useState<ClockState>(DEFAULT_CLOCK);
   const clockRef = useRef(clock);
   clockRef.current = clock;
@@ -25,6 +25,12 @@ export function useClock(running: boolean) {
   const hasReceivedWsUpdate = useRef(false);
 
   useEffect(() => {
+    hasReceivedWsUpdate.current = false;
+
+    client.getClock().then((res) => {
+      if (res.data && !hasReceivedWsUpdate.current) setClock(res.data);
+    });
+
     const handler = (state: ClockState) => {
       hasReceivedWsUpdate.current = true;
       setClock(state);
@@ -36,28 +42,16 @@ export function useClock(running: boolean) {
     };
   }, []);
 
-  // On mount, and again when the run stops or starts: nothing is broadcast for
-  // that, and the local count is only an estimate of where it stopped.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `running` is the trigger, not an input.
+  // Local tick — advance currentTime and derive hour/timeOfDay every real second.
+  // It reads the same simulated clock as every other time on screen, so it
+  // stands still while the simulation does and runs at the speed it reaches.
   useEffect(() => {
-    let current = true;
-    hasReceivedWsUpdate.current = false;
-    client.getClock().then((res) => {
-      if (current && res.data && !hasReceivedWsUpdate.current) setClock(res.data);
-    });
-    return () => {
-      current = false;
-    };
-  }, [running]);
-
-  // Local tick — advance currentTime and derive hour/timeOfDay every real second,
-  // while simulated time passes at all: the tempo of a paused run is zero.
-  useEffect(() => {
-    if (!running) return;
     const id = setInterval(() => {
       setClock((prev) => {
         const nextTime = new Date(
-          new Date(prev.currentTime).getTime() + prev.speedMultiplier * 1000
+          isSimulatedTimeKnown()
+            ? toCalendar(simulatedNow())
+            : new Date(prev.currentTime).getTime() + prev.speedMultiplier * 1000
         );
         const hour = nextTime.getHours();
         return {
@@ -69,7 +63,7 @@ export function useClock(running: boolean) {
       });
     }, 1000);
     return () => clearInterval(id);
-  }, [running]);
+  }, []);
 
   async function setSpeedMultiplier(value: number) {
     const res = await client.setClock({ speedMultiplier: value });

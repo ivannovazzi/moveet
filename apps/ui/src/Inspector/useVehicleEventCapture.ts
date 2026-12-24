@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import client from "@/utils/client";
+import { simulatedNow } from "@/lib/simulatedTime";
 import type { VehicleDirection } from "@/types";
 import type {
   GeoFenceEvent,
@@ -29,9 +30,8 @@ export function useVehicleEventCapture(): void {
       vehicleEventStore.record({
         vehicleId: data.vehicleId,
         kind: "reroute",
-        at: Date.now(),
+        at: simulatedNow(),
         label: "Rerouted around incident",
-        detail: data.incidentId,
       });
     };
 
@@ -41,9 +41,8 @@ export function useVehicleEventCapture(): void {
       vehicleEventStore.record({
         vehicleId: event.vehicleId,
         kind: entered ? "geofence-enter" : "geofence-exit",
-        at: Number.isNaN(at) ? Date.now() : at,
+        at: Number.isNaN(at) ? simulatedNow() : at,
         label: `${entered ? "Entered" : "Exited"} ${event.fenceName}`,
-        detail: event.fenceId,
       });
     };
 
@@ -51,7 +50,7 @@ export function useVehicleEventCapture(): void {
       vehicleEventStore.record({
         vehicleId: data.vehicleId,
         kind: "waypoint",
-        at: Date.now(),
+        at: simulatedNow(),
         label: `Reached ${data.waypointLabel ?? `waypoint ${data.waypointIndex + 1}`}`,
         detail: data.remaining > 0 ? `${data.remaining} left` : "last waypoint",
       });
@@ -61,7 +60,7 @@ export function useVehicleEventCapture(): void {
       vehicleEventStore.record({
         vehicleId: data.vehicleId,
         kind: "arrival",
-        at: Date.now(),
+        at: simulatedNow(),
         label: "Route completed",
       });
     };
@@ -71,7 +70,7 @@ export function useVehicleEventCapture(): void {
       vehicleEventStore.record({
         vehicleId: data.vehicleId,
         kind: "route",
-        at: Date.now(),
+        at: simulatedNow(),
         label: "New route assigned",
         detail: typeof km === "number" && km > 0 ? `${km.toFixed(1)} km` : undefined,
       });

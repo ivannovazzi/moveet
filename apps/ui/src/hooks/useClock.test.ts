@@ -1,47 +1,49 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import client from "@/utils/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { anchorSimulatedTime, resetSimulatedTime } from "@/lib/simulatedTime";
+import type { ClockState } from "@/types";
 import { useClock } from "./useClock";
 
 vi.mock("@/utils/client", () => ({
-  default: { getClock: vi.fn(), setClock: vi.fn(), onClock: vi.fn(), offClock: vi.fn() },
+  default: {
+    getClock: vi.fn().mockResolvedValue({}),
+    setClock: vi.fn().mockResolvedValue({}),
+    onClock: vi.fn(),
+    offClock: vi.fn(),
+  },
 }));
 
-const at = (currentTime: string) => ({
-  data: { currentTime, speedMultiplier: 3600, hour: 7, timeOfDay: "morning_rush" as const },
-});
-const SEVEN = "2026-01-05T07:00:00.000Z";
-
-beforeEach(() => {
-  vi.useFakeTimers();
-  vi.mocked(client.getClock).mockResolvedValue(at(SEVEN));
-});
-afterEach(() => {
-  vi.useRealTimers();
-  vi.clearAllMocks();
-});
-
-const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const SEVEN: ClockState = {
+  currentTime: new Date(2024, 0, 1, 7, 0, 0).toISOString(),
+  speedMultiplier: 10,
+  hour: 7,
+  timeOfDay: "morning_rush",
+  timeline: 50_000,
+};
 
 describe("useClock", () => {
-  it("stands still while the simulation is paused", async () => {
-    const { result } = renderHook(() => useClock(false));
-    await pass(3000);
-    expect(result.current.clock.currentTime).toBe(SEVEN);
+  beforeEach(() => {
+    vi.useFakeTimers();
   });
 
-  it("runs with the simulation, and takes the simulator's time when it pauses", async () => {
-    const { result, rerender } = renderHook(({ running }) => useClock(running), {
-      initialProps: { running: true },
-    });
-    await pass(0);
-    await pass(2000);
-    expect(result.current.clock.currentTime).toBe("2026-01-05T09:00:00.000Z");
+  afterEach(() => {
+    resetSimulatedTime();
+    vi.useRealTimers();
+  });
 
-    // The local count is an estimate; the stopped clock should be the real one.
-    vi.mocked(client.getClock).mockResolvedValue(at("2026-01-05T08:55:00.000Z"));
-    rerender({ running: false });
-    await pass(5000);
-    expect(result.current.clock.currentTime).toBe("2026-01-05T08:55:00.000Z");
+  const time = (clock: ClockState) => new Date(clock.currentTime).toLocaleTimeString("en-GB");
+
+  it("shows the simulated time between two frames, at the speed it runs at", () => {
+    anchorSimulatedTime({ ...SEVEN, achievedMultiplier: 6 }, true);
+    const { result } = renderHook(() => useClock());
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(time(result.current.clock)).toBe("07:01:00");
+  });
+
+  it("stands still while the simulation is stopped", () => {
+    anchorSimulatedTime(SEVEN, false);
+    const { result } = renderHook(() => useClock());
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(time(result.current.clock)).toBe("07:00:00");
   });
 });

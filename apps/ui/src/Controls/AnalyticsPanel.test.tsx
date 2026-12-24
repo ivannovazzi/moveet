@@ -221,7 +221,7 @@ describe("AnalyticsPanel — persisted history", () => {
     await user.click(screen.getByRole("tab", { name: "1h" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Failed to fetch");
+    expect(alert).toHaveTextContent("The simulator does not answer.");
   });
 
   it("returns to the in-memory window when Live is reselected", async () => {

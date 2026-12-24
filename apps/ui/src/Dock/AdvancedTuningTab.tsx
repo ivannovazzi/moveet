@@ -7,19 +7,54 @@ import { PanelBody, PanelHeader } from "@/Controls/PanelPrimitives";
 /** Every option but the traffic model is a number. */
 type NumericOption = Exclude<keyof StartOptions, "trafficModel">;
 
+const percent = (value: number) => `${Math.round(value * 100)}%`;
+const milliseconds = (value: number) => `${value} ms`;
+
+/**
+ * Top speed, acceleration and braking are not here: they come from the vehicle
+ * type, and the options of those names change nothing that moves.
+ */
 const sliders: {
   key: NumericOption;
   label: string;
+  help: string;
+  format: (value: number) => string;
   min: number;
   max: number;
-  step?: number;
+  step: number;
 }[] = [
-  { key: "maxSpeed", label: "Speed", min: 10, max: 120 },
-  { key: "acceleration", label: "Acceleration", min: 1, max: 10 },
-  { key: "deceleration", label: "Deceleration", min: 1, max: 10 },
+  {
+    key: "speedVariation",
+    label: "Speed variation",
+    help: "How far each vehicle strays from the speed of the road, faster or slower.",
+    format: percent,
+    min: 0,
+    max: 1,
+    step: 0.05,
+  },
+  {
+    key: "heatZoneSpeedFactor",
+    label: "Speed in heat zones",
+    help: "Share of the normal speed kept inside a zone of medium intensity.",
+    format: percent,
+    min: 0.1,
+    max: 1,
+    step: 0.05,
+  },
+  {
+    key: "turnThreshold",
+    label: "Slow down for turns over",
+    help: "Vehicles brake for a change of direction sharper than this.",
+    format: (value) => `${value}°`,
+    min: 0,
+    max: 180,
+    step: 5,
+  },
   {
     key: "updateInterval",
     label: "Update Interval",
+    help: "Time between two steps of the simulation. Shorter is smoother and costs more.",
+    format: milliseconds,
     min: 50,
     max: 2000,
     step: 50,
@@ -27,6 +62,8 @@ const sliders: {
   {
     key: "adapterSyncInterval",
     label: "Publish Interval",
+    help: "Time between two position reports to the adapter and its sinks.",
+    format: milliseconds,
     min: 50,
     max: 10000,
     step: 50,
@@ -37,13 +74,7 @@ export interface AdvancedTuningTabProps {
   maxSpeedRef: React.MutableRefObject<number>;
 }
 
-/**
- * Vehicle-physics + engine-cadence tuning, ported as-is from the old
- * `Controls/SpeedPanel.tsx`. Per the design doc's "Tempo / event-density
- * mechanics" section, these are real-time tuning knobs (not the Tempo
- * cluster's sim-time scrubber) and are demoted to a tab inside the Monitor
- * drawer (`MonitorDrawer.tsx`). No behavior change from `SpeedPanel`.
- */
+/** How vehicles drive and how often the simulation reports: live, for every vehicle. */
 export default memo(function AdvancedTuningTab({ maxSpeedRef }: AdvancedTuningTabProps) {
   const { options, updateOption } = useOptions(300);
 
@@ -59,20 +90,15 @@ export default memo(function AdvancedTuningTab({ maxSpeedRef }: AdvancedTuningTa
     <>
       <PanelHeader
         title="Advanced"
-        subtitle="Vehicle physics and update/publish cadence — real-time tuning, not simulated tempo."
+        subtitle="How vehicles drive and how often the simulation reports."
       />
-      <PanelBody className="gap-3">
-        {sliders.map(({ key, label, min, max, step }) => (
-          <Range
-            key={key}
-            label={label}
-            value={options[key]}
-            min={min}
-            max={max}
-            step={step}
-            onChange={handleChange(key)}
-          />
+      <PanelBody className="gap-4">
+        {sliders.map(({ key, ...slider }) => (
+          <Range key={key} {...slider} value={options[key]} onChange={handleChange(key)} />
         ))}
+        <p className="text-micro text-muted-foreground">
+          Top speed and acceleration come with the type of vehicle.
+        </p>
       </PanelBody>
     </>
   );

@@ -4,7 +4,7 @@ import FleetPanel, { type FleetPanelProps } from "./FleetPanel";
 import type { JobsPanelProps } from "@/Controls/JobsPanel";
 import type { DispatchFlow } from "@/hooks/useDispatchFlow";
 import { DispatchState } from "@/hooks/useDispatchState";
-import type { JobDraft } from "@/hooks/useJobDraft";
+import { NO_JOB_DETAILS, type JobDraft } from "@/hooks/useJobDraft";
 import type { JobDTO } from "@/types";
 
 // The vehicle list is virtualized and irrelevant here; the Jobs view is the
@@ -69,9 +69,11 @@ beforeEach(() => {
     pickup: null,
     strategy: "nearest",
     slaMinutes: 15,
+    details: NO_JOB_DETAILS,
     submitting: false,
     setStrategy: vi.fn(),
     setSlaMinutes: vi.fn(),
+    setDetails: vi.fn(),
     start: vi.fn(),
     cancel: vi.fn(),
     handleMapClick: vi.fn(),

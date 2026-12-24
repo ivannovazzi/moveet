@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 import client from "@/utils/client";
+import { vehicleStore } from "@/hooks/vehicleStore";
+import { simulatedNow } from "@/lib/simulatedTime";
 import type { DirectionResult, IncidentDTO, ReplayStatus } from "@/types";
 import type { GeoFenceEvent } from "@moveet/shared-types";
 import { LIVE_TIMELINE, sessionEventStore, type TimelineKey } from "./sessionEventStore";
@@ -90,10 +92,10 @@ export function useSessionEventCapture({
     const onIncident = (incident: IncidentDTO) => {
       sessionEventStore.record({
         category: "incident",
-        at: Date.now(),
+        at: simulatedNow(),
         replayTime: replayTime(),
         label: `${incident.type.replace(/_/g, " ")} incident`,
-        detail: incident.id,
+        position: incident.position,
       });
     };
 
@@ -102,12 +104,11 @@ export function useSessionEventCapture({
       const parsed = Date.parse(event.timestamp);
       sessionEventStore.record({
         category: entered ? "geofence-enter" : "geofence-exit",
-        at: Number.isNaN(parsed) ? Date.now() : parsed,
+        at: Number.isNaN(parsed) ? simulatedNow() : parsed,
         replayTime: replayTime(),
-        label: `${event.vehicleName || event.vehicleId} ${entered ? "entered" : "exited"} ${
+        label: `${event.vehicleName || event.vehicleId} ${entered ? "entered" : "left"} ${
           event.fenceName
         }`,
-        detail: event.fenceId,
         vehicleId: event.vehicleId,
       });
     };
@@ -131,18 +132,25 @@ export function useSessionEventCapture({
     if (dispatchResults.length === 0) return;
 
     const a = anchorRef.current;
-    const at = Date.now();
+    const at = simulatedNow();
     const offset = a.replaying
-      ? Math.max(a.currentTime + (a.paused ? 0 : (at - a.wall) * a.speed), 0)
+      ? Math.max(a.currentTime + (a.paused ? 0 : (Date.now() - a.wall) * a.speed), 0)
       : undefined;
 
     for (const result of dispatchResults) {
+      const ok = result.status === "ok";
+      const name = vehicleStore.get(result.vehicleId)?.name;
+      const label = name
+        ? `${name} ${ok ? "dispatched" : "could not be dispatched"}`
+        : ok
+          ? "Vehicle dispatched"
+          : "Dispatch failed";
       sessionEventStore.record({
         category: "dispatch",
         at,
         replayTime: offset,
-        label: result.status === "ok" ? "Vehicle dispatched" : "Dispatch failed",
-        detail: result.status === "ok" ? result.vehicleId : (result.error ?? result.vehicleId),
+        label,
+        detail: ok ? undefined : result.error,
         vehicleId: result.vehicleId,
       });
     }
