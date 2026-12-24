@@ -484,7 +484,7 @@ export class JobManager extends EventEmitter {
   private reportNoVehicle(job: JobDTO, state: JobRuntime, choice: Choice): void {
     const { blocked, rosterSize } = choice;
     // A named vehicle that has left the fleet is never coming back, and the
-    // manual path never grows `attempted` — so without this the job would
+    // manual path never grows `attempted`, so without this the job would
     // pend forever behind a unit that no longer exists.
     if (blocked?.fatal) {
       job.error = blocked.message;
@@ -492,7 +492,7 @@ export class JobManager extends EventEmitter {
       return;
     }
     // A small fleet exhausts its candidates before MAX_ASSIGN_ATTEMPTS, so
-    // the give-up point is whichever comes first — otherwise a two-vehicle
+    // the give-up point is whichever comes first; otherwise a two-vehicle
     // fleet that both fail to route would retry the same pair forever.
     const attemptCap = Math.min(MAX_ASSIGN_ATTEMPTS, Math.max(1, rosterSize));
     if (state.attempted.size >= attemptCap) {
@@ -500,7 +500,7 @@ export class JobManager extends EventEmitter {
       this.close(job, "failed");
       return;
     }
-    // Nothing free yet. Say so once — the sweep retries every second and
+    // Nothing free yet. Say so once: the sweep retries every second and
     // re-emitting the same message each time is pure noise.
     this.setPendingReason(job.id, blocked?.message ?? "Waiting for an available vehicle");
   }
@@ -946,7 +946,7 @@ export class JobManager extends EventEmitter {
     }
 
     // RouteManager holds the vehicle for exactly the dwell and opening time we
-    // gave it, and emits nothing when it releases it — so mirror them here
+    // gave it, and emits nothing when it releases it, so mirror them here
     // rather than inventing a second timing source.
     plan.service = {
       stop,
@@ -986,8 +986,8 @@ export class JobManager extends EventEmitter {
    * A route change for a vehicle that is holding a job.
    *
    * `JobManager` recognises its own routes by the waypoints it passed; any other
-   * route change means something else — an operator dispatch, a scenario, a
-   * replay — has taken the unit off its jobs. Waiting for `route:completed` to
+   * route change means something else (an operator dispatch, a scenario, a
+   * replay) has taken the unit off its jobs. Waiting for `route:completed` to
    * notice is not enough: that fires wherever the new route happens to end, which
    * for a job past its pickup would read as a delivery.
    */
@@ -1004,7 +1004,7 @@ export class JobManager extends EventEmitter {
       return;
     }
     // Our own route is still being searched, so any route change arriving now
-    // belongs to what the vehicle was doing BEFORE — typically its own random
+    // belongs to what the vehicle was doing BEFORE, typically its own random
     // destination, whose pathfind was already in flight. It is superseded by the
     // route about to be set, unless that search fails.
     if (routing) routing.displaced = true;

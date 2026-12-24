@@ -24,6 +24,9 @@ export type FallbackStrategy = "nearest" | "best_eta" | "insertion" | "none";
 /** Answers refused for one job before the fallback takes it. */
 const MAX_REJECTIONS = 3;
 
+/** Kept per run; a live server that is never reset must not collect them for ever. */
+const MAX_LATENCIES = 100_000;
+
 const TERMINAL = new Set<string>(TERMINAL_JOB_STATUSES);
 
 export interface DispatchRoundsOptions {
@@ -166,7 +169,7 @@ export class DispatchRounds implements ExternalStrategy {
   /** Acts on the outcome of a round, unless the run it was about is over. */
   private take(run: number, started: number, act: () => Promise<void>): void {
     if (run !== this.run) return;
-    this.latencies.push(performance.now() - started);
+    if (this.latencies.length < MAX_LATENCIES) this.latencies.push(performance.now() - started);
     void act()
       .catch((error: unknown) => logger.error(`Dispatch round failed: ${error}`))
       .finally(() => {
