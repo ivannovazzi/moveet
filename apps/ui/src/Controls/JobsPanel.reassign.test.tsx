@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import JobsPanel, { type JobsPanelProps } from "./JobsPanel";
+import { NO_JOB_DETAILS } from "@/hooks/useJobDraft";
 import type { JobDTO, JobStatus } from "@/types";
 
 function job(overrides: Partial<JobDTO> = {}): JobDTO {
@@ -41,9 +42,11 @@ function renderPanel(overrides: Partial<JobsPanelProps> = {}) {
       pickup: null,
       strategy: "nearest",
       slaMinutes: 15,
+      details: NO_JOB_DETAILS,
       submitting: false,
       setStrategy: vi.fn(),
       setSlaMinutes: vi.fn(),
+      setDetails: vi.fn(),
       start: vi.fn(),
       cancel: vi.fn(),
       handleMapClick: vi.fn(),

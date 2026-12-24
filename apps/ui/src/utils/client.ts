@@ -91,6 +91,7 @@ class SimulationService {
 
   // ─── Jobs ───────────────────────────────────────────────────────
   getJobs: JobSegment["getJobs"];
+  getDispatch: JobSegment["getDispatch"];
   createJob: JobSegment["createJob"];
   assignJob: JobSegment["assignJob"];
   cancelJob: JobSegment["cancelJob"];
@@ -291,6 +292,7 @@ class SimulationService {
     this.offRouteCompleted = fleets.offRouteCompleted;
 
     this.getJobs = jobs.getJobs;
+    this.getDispatch = jobs.getDispatch;
     this.createJob = jobs.createJob;
     this.assignJob = jobs.assignJob;
     this.cancelJob = jobs.cancelJob;

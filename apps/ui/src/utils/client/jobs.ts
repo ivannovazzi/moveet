@@ -2,6 +2,7 @@ import type { ClientDeps } from "./types";
 import type { ApiResponse } from "@/types";
 import type {
   CreateJobRequest,
+  DispatchStatus,
   JobAssignmentStrategy,
   JobDeletedPayload,
   JobDTO,
@@ -11,6 +12,7 @@ import type {
 export class JobSegment {
   constructor(private deps: ClientDeps) {
     this.getJobs = this.getJobs.bind(this);
+    this.getDispatch = this.getDispatch.bind(this);
     this.createJob = this.createJob.bind(this);
     this.assignJob = this.assignJob.bind(this);
     this.cancelJob = this.cancelJob.bind(this);
@@ -27,6 +29,11 @@ export class JobSegment {
 
   async getJobs(): Promise<ApiResponse<JobDTO[]>> {
     return this.deps.http.get<JobDTO[]>("/jobs");
+  }
+
+  /** Who hands out the jobs: the strategies in use and the external dispatcher, if any. */
+  async getDispatch(): Promise<ApiResponse<DispatchStatus>> {
+    return this.deps.http.get<DispatchStatus>("/dispatch");
   }
 
   async createJob(request: CreateJobRequest): Promise<ApiResponse<JobDTO>> {
