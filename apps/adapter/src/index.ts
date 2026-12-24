@@ -28,6 +28,7 @@ import { RedpandaSink } from "./plugins/sinks/redpanda";
 import { RedisPubSubSink } from "./plugins/sinks/redis";
 import { WebhookSink } from "./plugins/sinks/webhook";
 import { ConsoleSink } from "./plugins/sinks/console";
+import { MqttSink } from "./plugins/sinks/mqtt";
 
 const pluginManager = new PluginManager();
 
@@ -44,6 +45,7 @@ pluginManager.registerSink("redpanda", () => new RedpandaSink());
 pluginManager.registerSink("redis", () => new RedisPubSubSink());
 pluginManager.registerSink("webhook", () => new WebhookSink());
 pluginManager.registerSink("console", () => new ConsoleSink());
+pluginManager.registerSink("mqtt", () => new MqttSink());
 
 async function startup(): Promise<void> {
   const config = loadConfig();
