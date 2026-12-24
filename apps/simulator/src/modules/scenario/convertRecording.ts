@@ -1,4 +1,6 @@
+import fs from "fs";
 import type { Scenario, ScenarioEvent, ScenarioAction } from "./types";
+import { readLineHead, readLines, ROADS_LINE, RoadTable } from "../recordingFile";
 import type { RecordingHeader, RecordingEvent, VehicleType } from "../../types";
 
 // ─── Public interface ──────────────────────────────────────────────
@@ -92,19 +94,34 @@ export function convertRecordingToScenario(
 
 // ─── NDJSON parser ─────────────────────────────────────────────────
 
+/** Most of a recording, and nothing a scenario takes over. */
+const SKIPPED_LINES = ["vehicle", "keyframe", "heatzone", "waypoint"];
+
 /**
- * Parses raw NDJSON text into a recording header + event array.
+ * Reads the header of a recording and its events, without those that repeat
+ * where the vehicles are.
  */
-export function parseRecording(ndjson: string): {
+export async function parseRecording(filePath: string): Promise<{
   header: RecordingHeader;
   events: RecordingEvent[];
-} {
-  const lines = ndjson.split("\n").filter((l) => l.trim());
-  if (lines.length === 0) {
-    throw new Error("Empty recording file");
+}> {
+  let header: RecordingHeader | undefined;
+  const events: RecordingEvent[] = [];
+  const roads = new RoadTable();
+  const fd = fs.openSync(filePath, "r");
+  try {
+    for await (const { bytes } of readLines(fd)) {
+      const type = header && readLineHead(bytes)?.type;
+      if (type && SKIPPED_LINES.includes(type)) continue;
+      const line = JSON.parse(bytes.toString());
+      if (!header) header = line as RecordingHeader;
+      else if (line.type === ROADS_LINE) roads.add(line.data);
+      else events.push({ ...line, data: roads.unpack(line.type, line.data) });
+    }
+  } finally {
+    fs.closeSync(fd);
   }
-  const header = JSON.parse(lines[0]) as RecordingHeader;
-  const events = lines.slice(1).map((l) => JSON.parse(l) as RecordingEvent);
+  if (!header) throw new Error("Empty recording file");
   return { header, events };
 }
 

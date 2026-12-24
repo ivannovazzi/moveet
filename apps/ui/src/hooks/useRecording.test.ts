@@ -10,6 +10,8 @@ vi.mock("@/utils/client", () => ({
     getRecordingStatus: vi.fn(),
     startRecording: vi.fn(),
     stopRecording: vi.fn(),
+    onRecordingError: vi.fn(),
+    offRecordingError: vi.fn(),
     onConnectionStateChange: vi.fn(() => () => {}),
   },
 }));
@@ -197,6 +199,21 @@ describe("useRecording", () => {
 });
 
 describe("useRecording error handling", () => {
+  it("ends with the recording when the simulator could not go on writing it", async () => {
+    vi.mocked(client.getRecordingStatus).mockResolvedValue({ data: { recording: true } });
+    const { result, unmount } = renderHook(() => useRecording());
+    await vi.waitFor(() => expect(result.current.isRecording).toBe(true));
+
+    const [onError] = vi.mocked(client.onRecordingError).mock.calls[0];
+    const error = "Recording stopped: no space left on device";
+    await act(async () => onError({ error, filePath: "recordings/a.ndjson" }));
+    expect(result.current).toMatchObject({ isRecording: false, error });
+    expect(client.getRecordings).toHaveBeenCalledTimes(2);
+
+    unmount();
+    expect(client.offRecordingError).toHaveBeenCalledWith(onError);
+  });
+
   it("startRecording sets error on API error", async () => {
     vi.mocked(client.startRecording).mockResolvedValue({
       error: "Already recording",

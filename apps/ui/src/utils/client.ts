@@ -161,6 +161,8 @@ class SimulationService {
   offGenerateComplete: RecordingSegment["offGenerateComplete"];
   onGenerateError: RecordingSegment["onGenerateError"];
   offGenerateError: RecordingSegment["offGenerateError"];
+  onRecordingError: RecordingSegment["onRecordingError"];
+  offRecordingError: RecordingSegment["offRecordingError"];
 
   // ─── Clock / traffic / analytics ────────────────────────────────
   getClock: TelemetrySegment["getClock"];
@@ -369,6 +371,8 @@ class SimulationService {
     this.offGenerateComplete = recording.offGenerateComplete;
     this.onGenerateError = recording.onGenerateError;
     this.offGenerateError = recording.offGenerateError;
+    this.onRecordingError = recording.onRecordingError;
+    this.offRecordingError = recording.offRecordingError;
 
     this.getClock = telemetry.getClock;
     this.setClock = telemetry.setClock;

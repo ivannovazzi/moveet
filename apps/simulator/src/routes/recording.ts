@@ -28,6 +28,8 @@ function describeFile(
   };
 }
 
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 /** SQLite's `datetime('now')` is UTC without saying so. */
 const toIso = (sqlite: string) => new Date(`${sqlite.replace(" ", "T")}Z`).toISOString();
 
@@ -58,8 +60,12 @@ export function createRecordingRoutes(ctx: RouteContext): Router {
       }
       const options = simulationController.getOptions();
       const vehicleCount = simulationController.getVehicles().length;
-      const filePath = recordingManager.startRecording(options, vehicleCount);
-      res.json({ status: "recording", filePath });
+      try {
+        const filePath = recordingManager.startRecording(options, vehicleCount);
+        res.json({ status: "recording", filePath });
+      } catch (error) {
+        res.status(500).json({ error: `Recording could not start: ${reasonOf(error)}` });
+      }
     })
   );
 
@@ -70,13 +76,17 @@ export function createRecordingRoutes(ctx: RouteContext): Router {
         res.status(409).json({ error: "No recording in progress" });
         return;
       }
-      const metadata = recordingManager.stopRecording();
-      res.json(metadata);
+      try {
+        res.json(recordingManager.stopRecording());
+      } catch (error) {
+        res.status(500).json({ error: reasonOf(error) });
+      }
     })
   );
 
   router.get("/recording/status", (_req, res) => {
-    res.json({ recording: recordingManager.isRecording() });
+    const error = recordingManager.getFailure();
+    res.json({ recording: recordingManager.isRecording(), ...(error && { error }) });
   });
 
   router.get(

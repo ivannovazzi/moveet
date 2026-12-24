@@ -431,7 +431,15 @@ describe("RecordingSegment", () => {
     seg.offGenerateComplete();
     seg.onGenerateError(fn);
     seg.offGenerateError();
-    for (const e of ["replay:status", "generate:progress", "generate:complete", "generate:error"]) {
+    seg.onRecordingError(fn);
+    seg.offRecordingError();
+    for (const e of [
+      "replay:status",
+      "generate:progress",
+      "generate:complete",
+      "generate:error",
+      "recording:error",
+    ]) {
       expect(h.ws.on).toHaveBeenCalledWith(e, fn);
       expect(h.ws.off).toHaveBeenCalledWith(e, undefined);
     }

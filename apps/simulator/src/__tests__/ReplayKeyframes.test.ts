@@ -341,7 +341,8 @@ describe("RecordingManager keyframes", () => {
     // A keyframe reflects state at its exact line position: it is written right
     // after the vehicle batch that crossed the cadence, so the direction event
     // emitted later in the same step (route-120) is not in it yet.
-    expect((last.state.directions[0].route as { id: string }).id).toBe("route-110");
+    const announced = rec.events[last.state.directions[0].event as number];
+    expect((announced.data.route as { id: string }).id).toBe("route-110");
 
     // Full fleet, including the vehicle that never moves.
     expect(last.state.vehicles.map((v) => v.id).sort()).toEqual(["v-moving", "v-parked", "v-slow"]);
