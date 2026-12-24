@@ -429,6 +429,89 @@ describe("PluginManager", () => {
     });
   });
 
+  describe("broken disconnects and concurrent changes", () => {
+    const dead = () => vi.fn().mockRejectedValue(new Error("Connection is closed."));
+
+    it("replaces a sink whose disconnect fails, so a dead broker can recover", async () => {
+      const old = createMockSink({
+        disconnect: dead(),
+        healthCheck: vi.fn().mockResolvedValue({ healthy: false }),
+      });
+      const fresh = createMockSink();
+      const queue = [old, fresh];
+      manager.registerSink("mock", () => queue.shift()!);
+      await manager.addSink("mock", {});
+
+      expect(await manager.reconnectUnhealthySinks()).toEqual(["mock"]);
+      await manager.publishUpdates([{ id: "v1", latitude: 1, longitude: 2 }]);
+
+      expect(fresh.publishUpdates).toHaveBeenCalled();
+      expect(old.publishUpdates).not.toHaveBeenCalled();
+    });
+
+    it("removes a sink whose disconnect fails", async () => {
+      manager.registerSink("mock", () => createMockSink({ disconnect: dead() }));
+      await manager.addSink("mock", {});
+      await manager.removeSink("mock");
+      expect(manager.getConfig().activeSinks).toEqual([]);
+      expect((await manager.getStatus()).sinks).toEqual([]);
+    });
+
+    it("disconnects every sink on shutdown even when one fails", async () => {
+      const other = createMockSink();
+      manager.registerSource("src", () => createMockSource({ disconnect: dead() }));
+      manager.registerSink("a", () => createMockSink({ disconnect: dead() }));
+      manager.registerSink("b", () => other);
+      await manager.setSource("src", {});
+      await manager.addSink("a", {});
+      await manager.addSink("b", {});
+      await expect(manager.shutdown()).resolves.toBeUndefined();
+      expect(other.disconnect).toHaveBeenCalled();
+    });
+
+    it("does not bring back a sink removed while the sweep was reconnecting it", async () => {
+      let finishConnect: () => void = () => {};
+      const old = createMockSink({ healthCheck: vi.fn().mockResolvedValue({ healthy: false }) });
+      const fresh = createMockSink({
+        connect: vi.fn(() => new Promise<void>((resolve) => (finishConnect = resolve))),
+      });
+      const queue = [old, fresh];
+      manager.registerSink("mock", () => queue.shift()!);
+      await manager.addSink("mock", {});
+
+      const sweep = manager.reconnectUnhealthySinks();
+      await vi.waitFor(() => expect(fresh.connect).toHaveBeenCalled());
+      await manager.removeSink("mock");
+      finishConnect();
+
+      expect(await sweep).toEqual([]);
+      expect(fresh.disconnect).toHaveBeenCalled();
+      expect((await manager.getStatus()).sinks).toEqual([]);
+    });
+
+    it("keeps a sink reconfigured by the user while the sweep was reconnecting it", async () => {
+      let finishConnect: () => void = () => {};
+      const old = createMockSink({ healthCheck: vi.fn().mockResolvedValue({ healthy: false }) });
+      const swept = createMockSink({
+        connect: vi.fn(() => new Promise<void>((resolve) => (finishConnect = resolve))),
+      });
+      const chosen = createMockSink();
+      const queue = [old, swept, chosen];
+      manager.registerSink("mock", () => queue.shift()!);
+      await manager.addSink("mock", { url: "old" });
+
+      const sweep = manager.reconnectUnhealthySinks();
+      await vi.waitFor(() => expect(swept.connect).toHaveBeenCalled());
+      await manager.addSink("mock", { url: "new" });
+      finishConnect();
+      await sweep;
+
+      expect(manager.getConfig().sinkConfig.mock).toEqual({ url: "new" });
+      expect(swept.disconnect).toHaveBeenCalled();
+      expect(chosen.disconnect).not.toHaveBeenCalled();
+    });
+  });
+
   describe("runtime sink reconnect", () => {
     it("leaves a healthy sink alone (no reconnect)", async () => {
       let created = 0;

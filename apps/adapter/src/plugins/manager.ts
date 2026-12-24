@@ -114,6 +114,22 @@ export class PluginManager {
   }
 
   async addSink(type: string, pluginConfig: PluginConfig = {}): Promise<void> {
+    await this.installSink(type, pluginConfig);
+  }
+
+  /**
+   * Connect a fresh sink and swap it in for the active one of the same type.
+   *
+   * With `replaces`, the swap only happens while that instance is still the
+   * active one. The reconnect sweep needs this: connecting can take seconds, and
+   * a sink removed or reconfigured meanwhile must not be brought back with its
+   * old config. Returns whether the new sink was installed.
+   */
+  private async installSink(
+    type: string,
+    pluginConfig: PluginConfig,
+    replaces?: DataSink
+  ): Promise<boolean> {
     const factory = this.registry.getSinkFactory(type);
     if (!factory) {
       throw new Error(
@@ -125,25 +141,55 @@ export class PluginManager {
     this.registry.cacheSinkMeta(type, sink);
     await sink.connect(pluginConfig);
 
-    // Remove existing sink of same type (now safe because new one connected)
-    if (this.activeSinks.has(type)) {
-      await this.activeSinks.get(type)!.disconnect();
+    const previous = this.activeSinks.get(type);
+    if (replaces && previous !== replaces) {
+      await this.disconnectSink(type, sink);
+      return false;
     }
 
     this.activeSinks.set(type, sink);
-
     if (!this.config.activeSinks.includes(type)) {
       this.config.activeSinks.push(type);
     }
     this.config.sinkConfig[type] = pluginConfig;
+
+    // Remove existing sink of same type (now safe because new one connected)
+    if (previous) await this.disconnectSink(type, previous);
+    return true;
+  }
+
+  /**
+   * Best-effort disconnect. A sink whose backend is gone may well fail to
+   * disconnect cleanly, and that must not block replacing or removing it.
+   */
+  private async disconnectSink(type: string, sink: DataSink): Promise<void> {
+    try {
+      await sink.disconnect();
+    } catch (err) {
+      logger.warn(
+        { sink: type, err: err instanceof Error ? err.message : err },
+        "Sink did not disconnect cleanly"
+      );
+    }
+  }
+
+  private async disconnectSource(source: DataSource | null): Promise<void> {
+    try {
+      await source?.disconnect();
+    } catch (err) {
+      logger.warn(
+        { err: err instanceof Error ? err.message : err },
+        "Source did not disconnect cleanly"
+      );
+    }
   }
 
   async removeSink(type: string): Promise<void> {
     const sink = this.activeSinks.get(type);
     if (sink) {
-      await sink.disconnect();
       this.activeSinks.delete(type);
       this.config.activeSinks = this.config.activeSinks.filter((t) => t !== type);
+      await this.disconnectSink(type, sink);
     }
   }
 
@@ -214,11 +260,14 @@ export class PluginManager {
           continue;
         }
 
+        // Removed or reconfigured while the health check ran.
+        if (this.activeSinks.get(type) !== sink) continue;
+
         const config = this.config.sinkConfig[type] ?? {};
         try {
-          // addSink connects a fresh instance and only swaps it in on success,
+          // installSink connects a fresh instance and only swaps it in on success,
           // so a failed reconnect leaves the previous (broken) sink in place.
-          await this.addSink(type, config);
+          if (!(await this.installSink(type, config, sink))) continue;
           reconnected.push(type);
           logger.info({ sink: type }, "Reconnected previously-unhealthy sink");
           const fresh = this.activeSinks.get(type);
@@ -341,11 +390,15 @@ export class PluginManager {
         "Shutting down with updates still buffered in the in-memory outbox — they are lost (the outbox is not restart-durable)"
       );
     }
-    if (this.activeSource) await this.activeSource.disconnect();
-    for (const sink of this.activeSinks.values()) {
-      await sink.disconnect();
-    }
-    this.activeSinks.clear();
+    // Every plugin gets its disconnect, even when another one fails or is slow:
+    // they share one shutdown budget.
+    const source = this.activeSource;
+    const sinks = Array.from(this.activeSinks.entries());
     this.activeSource = null;
+    this.activeSinks.clear();
+    await Promise.all([
+      this.disconnectSource(source),
+      ...sinks.map(([type, sink]) => this.disconnectSink(type, sink)),
+    ]);
   }
 }
