@@ -365,6 +365,7 @@ Every time is simulated, in epoch milliseconds:
   "requestId": "round-7",
   "time": "2024-01-01T07:05:00.000Z",
   "timeMs": 1704092700000,
+  "detourFactor": 1.74,
   "jobs": [
     {
       "id": "...", "reference": "JOB-4F2A", "status": "pending", "demand": 2, "assignable": true,
@@ -385,8 +386,9 @@ Every time is simulated, in epoch milliseconds:
 
 `assignable` is false for a job that has to stay on its vehicle, because it was picked up or
 assigned by something else. `busyUntil` is set while a vehicle is serving a stop. `speedKmh` is the
-cruise speed scaled by what the fleet has made good on the roads so far. New fields may be added
-within a version.
+cruise speed scaled by what the fleet has made good on the roads so far, and `detourFactor` how much
+longer roads have been than straight lines, so a drive takes about
+`straight line * detourFactor / speedKmh`. New fields may be added within a version.
 
 The answer gives the complete list of stops from now on for each vehicle that should change.
 Vehicles left out keep theirs:

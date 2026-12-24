@@ -19,7 +19,8 @@ const LATE_COST = 10;
  * Goes through the waiting jobs, most urgent first, and puts each one where it
  * delays its vehicle's round the least.
  */
-export function decide({ version, timeMs, jobs, vehicles }) {
+export function decide({ version, timeMs, jobs, vehicles, detourFactor = 1.3 }) {
+  const cost = (vehicle, stops) => planCost(vehicle, stops, byId, timeMs, detourFactor);
   const byId = new Map(jobs.map((job) => [job.id, job]));
   const plans = new Map(vehicles.filter((v) => v.available).map((v) => [v, v.stops]));
   const changed = new Set();
@@ -31,7 +32,7 @@ export function decide({ version, timeMs, jobs, vehicles }) {
   for (const job of waiting) {
     let best = null;
     for (const [vehicle, stops] of plans) {
-      const before = cost(vehicle, stops, byId, timeMs);
+      const before = cost(vehicle, stops);
       for (let i = 0; i <= stops.length; i++) {
         for (let j = i; j <= stops.length; j++) {
           const plan = [
@@ -41,7 +42,7 @@ export function decide({ version, timeMs, jobs, vehicles }) {
             { jobId: job.id, kind: "dropoff" },
             ...stops.slice(j),
           ];
-          const added = cost(vehicle, plan, byId, timeMs) - before;
+          const added = cost(vehicle, plan) - before;
           if (Number.isFinite(added) && (!best || added < best.added)) {
             best = { vehicle, plan, added };
           }
@@ -67,7 +68,7 @@ export function decide({ version, timeMs, jobs, vehicles }) {
  * Seconds until the round is done and until each customer has their delivery,
  * plus a penalty for being late. Infinite when the vehicle would be overloaded.
  */
-function cost(vehicle, stops, jobs, now) {
+function planCost(vehicle, stops, jobs, now, detour) {
   let time = Math.max(now, vehicle.busyUntil ?? 0);
   let { position, load } = vehicle;
   let late = 0;
@@ -77,7 +78,8 @@ function cost(vehicle, stops, jobs, now) {
     const stop = job[kind];
     load += kind === "pickup" ? job.demand : -job.demand;
     if (load > vehicle.capacity) return Number.POSITIVE_INFINITY;
-    time += (distanceKm(position, stop.position) / vehicle.speedKmh) * 3_600_000;
+    const km = distanceKm(position, stop.position) * detour;
+    time += (km / vehicle.speedKmh) * 3_600_000;
     late += Math.max(0, time - (stop.window?.end ?? Number.POSITIVE_INFINITY));
     if (kind === "dropoff") {
       late += Math.max(0, time - job.deadline);
@@ -89,11 +91,11 @@ function cost(vehicle, stops, jobs, now) {
   return (time - now + waiting + late * LATE_COST) / 1000;
 }
 
-/** Straight-line distance, times what streets usually add to it. */
+/** Straight-line distance. */
 function distanceKm(a, b) {
   const rad = Math.PI / 180;
   const x = (b.lng - a.lng) * Math.cos(((a.lat + b.lat) / 2) * rad);
-  return Math.hypot(x, b.lat - a.lat) * rad * 6371 * 1.3;
+  return Math.hypot(x, b.lat - a.lat) * rad * 6371;
 }
 
 /** The HTTP side: one POST with JSON in and JSON out. */

@@ -49,6 +49,8 @@ export interface PlanStart {
   /** When it can leave, simulated epoch ms: later than now while it serves a stop. */
   freeAt: number;
   cruiseKmh: number;
+  /** Road distance over straight-line distance. */
+  detour: number;
   capacity: number;
   stops: readonly PlannedStop[];
 }

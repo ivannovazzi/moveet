@@ -124,6 +124,10 @@ export interface VehiclePlanView {
 const REDISPATCHED = "Vehicle was re-dispatched before pickup; job re-queued";
 const LOAD_LOST = "Vehicle was re-dispatched mid-trip; the load was not delivered";
 
+/** What the detour is taken to be before any route is known, and how many km that counts for. */
+const EXPECTED_DETOUR = 1.3;
+const EXPECTED_DETOUR_KM = 5;
+
 const TERMINAL = new Set<JobStatus>(TERMINAL_JOB_STATUSES);
 
 /** Per-job bookkeeping that never goes on the wire. */
@@ -203,6 +207,8 @@ export class JobManager extends EventEmitter {
   };
   private external: ExternalStrategy | null = null;
   private pace: () => number = () => 1;
+  /** Length of the routes jobs got so far, and of straight lines between their stops. */
+  private roads = { km: 0, straightKm: 0 };
 
   constructor(
     private vehicles: JobVehicleGateway,
@@ -252,6 +258,15 @@ export class JobManager extends EventEmitter {
   /** Speed plans for `vehicle` are estimated at. */
   planningKmh(vehicle: Pick<VehicleDTO, "type">): number {
     return cruiseKmh(vehicle) * this.pace();
+  }
+
+  /**
+   * What to multiply a straight line by to get the length of the road. One-way
+   * streets make a big difference, so it is learned from the routes found so far.
+   */
+  planningDetour(): number {
+    const { km, straightKm } = this.roads;
+    return (km + EXPECTED_DETOUR * EXPECTED_DETOUR_KM) / (straightKm + EXPECTED_DETOUR_KM);
   }
 
   getJobs(): JobDTO[] {
@@ -429,6 +444,7 @@ export class JobManager extends EventEmitter {
     this.runtime.clear();
     this.plans.clear();
     this.assigning.clear();
+    this.roads = { km: 0, straightKm: 0 };
     this.stopSweep();
     this.external?.reset();
     this.emit("reset");
@@ -635,6 +651,7 @@ export class JobManager extends EventEmitter {
           position: v.position,
           freeAt: plan?.service?.endsAt ?? now,
           cruiseKmh: this.planningKmh(v),
+          detour: this.planningDetour(),
           capacity: this.capacityOf(v),
           stops: plan?.stops ?? [],
         };
@@ -824,7 +841,8 @@ export class JobManager extends EventEmitter {
     // Normally set already, by the direction event.
     if (plan.trip?.waypoints !== waypoints) plan.trip = { stops, waypoints, reached: 0 };
     const legs = result.legs ?? [];
-    const type = this.roster().find((v) => v.id === plan.vehicleId)?.type ?? "car";
+    const vehicle = this.roster().find((v) => v.id === plan.vehicleId);
+    const type = vehicle?.type ?? "car";
     const jobIds = new Set(stops.map((stop) => stop.jobId));
     let km = 0;
     const kmTo = legs.map((leg) => (km += leg.distance));
@@ -842,6 +860,7 @@ export class JobManager extends EventEmitter {
       if (at.pickup !== -1) job.pickup.sequence = at.pickup + 1;
       job.dropoff.sequence = at.dropoff + 1;
       if (job.status === "assigned") {
+        if (vehicle) this.learnRoads(vehicle.position, stops, legs, [at.pickup, at.dropoff]);
         const totalKm = kmTo[at.dropoff] ?? result.route?.distance ?? 0;
         job.etaToPickupSeconds = etaSeconds(kmTo[at.pickup] ?? 0, type);
         job.etaToDropoffSeconds = etaSeconds(totalKm, type);
@@ -850,6 +869,26 @@ export class JobManager extends EventEmitter {
         job.error = undefined;
       } else if (!moved) continue;
       this.publish(job);
+    }
+  }
+
+  /** Compares the legs to the stops at `arrivals` with straight lines. */
+  private learnRoads(
+    from: Position,
+    stops: readonly PlannedStop[],
+    legs: NonNullable<DirectionResult["legs"]>,
+    arrivals: number[]
+  ): void {
+    const place = (i: number) => {
+      const { jobId, kind } = stops[i];
+      return this.jobs.get(jobId)?.[kind].position;
+    };
+    for (const i of arrivals) {
+      if (i === -1 || !legs[i]) continue;
+      const [start, end] = [i === 0 ? from : place(i - 1), place(i)];
+      if (!start || !end) continue;
+      this.roads.km += legs[i].distance;
+      this.roads.straightKm += calculateDistance(start, end);
     }
   }
 

@@ -6,6 +6,8 @@ import type { JobVehicleGateway } from "../../modules/JobManager";
 export class FakeFleet extends EventEmitter implements JobVehicleGateway {
   capacities = new Map<string, number>();
   trips = new Map<string, { waypoints: Waypoint[]; next: number }>();
+  /** Length of every leg of the routes it finds. */
+  legKm = 1;
   calls: { vehicleId: string; labels: string[]; waypoints: Waypoint[] }[] = [];
   /** Decides the outcome of the next route searches; ok when it returns nothing. */
   answer: (
@@ -37,12 +39,13 @@ export class FakeFleet extends EventEmitter implements JobVehicleGateway {
     if (outcome) return { vehicleId, status: "error" as const, error: "No route", ...outcome };
     this.trips.set(vehicleId, { waypoints, next: 0 });
     this.emit("direction", { vehicleId, waypoints, reason: "waypoints" });
-    const legs = waypoints.map(() => ({ start: [0, 0], end: [0, 0], distance: 1 }));
+    const distance = this.legKm;
+    const legs = waypoints.map(() => ({ start: [0, 0], end: [0, 0], distance }));
     return {
       vehicleId,
       status: "ok" as const,
       legs,
-      route: { distance: legs.length },
+      route: { distance: legs.length * distance },
     } as DirectionResult;
   }
 
