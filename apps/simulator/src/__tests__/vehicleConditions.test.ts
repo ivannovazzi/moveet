@@ -4,6 +4,7 @@ import { VehicleManager } from "../modules/VehicleManager";
 import { FleetManager } from "../modules/FleetManager";
 import { RoadNetwork } from "../modules/RoadNetwork";
 import { config } from "../utils/config";
+import { calculateDistance } from "../utils/helpers";
 import type { ConditionDTO, Route, VehicleDTO } from "../types";
 import { OutsideNetworkError } from "../modules/conditions";
 
@@ -89,8 +90,12 @@ describe("vehicle conditions, start points and relocation", () => {
   describe("start points", () => {
     it("places every vehicle at the configured point, snapped to the nearest node", () => {
       manager = build({ startPoints: [{ all: true, position: [45.50201, -73.56702] }] });
-      for (const v of manager.registry.getAll().values()) {
-        expect(v.position).toEqual(JUNCTION);
+      const [first, ...others] = manager.registry.getAll().values();
+      expect(first.position).toEqual(JUNCTION);
+      // The others stand along the road from there.
+      expect(others).toHaveLength(2);
+      for (const { position } of others) {
+        expect(calculateDistance(position, JUNCTION)).toBeLessThan(0.05);
       }
     });
 
@@ -294,6 +299,8 @@ describe("vehicle conditions, start points and relocation", () => {
       const vehicle = manager.registry.get("0")!;
       manager.routeManager.setRoute("0", { edges: [vehicle.currentEdge], distance: 1 });
       const frames: VehicleDTO[] = [];
+      // Out of the way of the place it is moved to.
+      for (const id of ["1", "2"]) manager.relocate(id, { position: FAR_END });
       manager.on("update", (s: VehicleDTO) => frames.push(s));
 
       const fix = manager.relocate("0", { position: [45.50202, -73.56701], heading: 320 });
@@ -402,7 +409,8 @@ describe("vehicle conditions, start points and relocation", () => {
 
       manager.spawnVehicle("scenario-9", "SV9", "car", placed);
 
-      expect(manager.registry.get("scenario-9")?.position).toEqual(JUNCTION);
+      const { position } = manager.registry.get("scenario-9")!;
+      expect(calculateDistance(position, JUNCTION)).toBeLessThan(0.05);
       expect(send).toHaveBeenCalledWith("scenario-9", FAR_END);
       expect(placed).toHaveBeenCalledWith("scenario-9");
     });

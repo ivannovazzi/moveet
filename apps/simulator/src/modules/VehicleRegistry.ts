@@ -8,6 +8,8 @@ import type { FleetManager } from "./FleetManager";
 import { distributeByWeight } from "../utils/vehicleProfiles";
 import type { Rng } from "../utils/rng";
 import type { EtaProvider } from "./GameLoop";
+import { KerbPlaces, type KerbPlace } from "./traffic/KerbPlaces";
+import { interpolatePosition } from "../utils/helpers";
 
 /**
  * Manages vehicle state: add/remove/get/update vehicles, visited edges, and edge spatial index.
@@ -25,6 +27,10 @@ export class VehicleRegistry {
    */
   public etaProvider: EtaProvider | null = null;
 
+  /** Where at the kerb vehicles enter the map. */
+  private readonly kerb: KerbPlaces;
+  private isKerbOutdated = false;
+
   constructor(
     private network: RoadNetwork,
     private fleetManager: FleetManager,
@@ -34,14 +40,17 @@ export class VehicleRegistry {
       /** Source of random start edges. Default: the ambient one. */
       random?: Rng;
     } = {}
-  ) {}
+  ) {
+    this.kerb = new KerbPlaces(network);
+  }
 
   // ─── Vehicle CRUD ──────────────────────────────────────────────────
 
   /**
    * Creates a new vehicle with default or random edge start.
    * When seedPosition is provided, finds the nearest node and uses one of
-   * its connected edges as the starting edge instead of a random one.
+   * its connected edges as the starting edge instead of a random one. The
+   * vehicle stands at the kerb, at the first free place from there on.
    *
    * @param onVehicleAdded - callback invoked after vehicle is placed (e.g. to set a route)
    * @param metadata - arbitrary source-provided metadata, stored opaquely on the vehicle
@@ -56,18 +65,23 @@ export class VehicleRegistry {
     metadata?: Record<string, unknown>,
     heading?: number
   ): void {
-    const startEdge = this.pickStartEdge(seedPosition, heading);
+    const { edge: startEdge, progress } = this.takeKerbPlace(
+      id,
+      this.pickStartEdge(seedPosition, heading),
+      vehicleType,
+      heading
+    );
 
     this.vehicles.set(id, {
       id,
       name,
       type: vehicleType,
       currentEdge: startEdge,
-      position: startEdge.start.coordinates,
+      position: positionOn(startEdge, progress),
       // It has not set off yet.
       speed: 0,
       bearing: startEdge.bearing,
-      progress: 0,
+      progress,
       ...(metadata !== undefined ? { sourceMetadata: metadata } : {}),
     });
 
@@ -105,19 +119,37 @@ export class VehicleRegistry {
   }
 
   /**
-   * Moves an existing vehicle onto the start of `edge`, resetting its progress
-   * and edge history. Returns the edge it left, for the caller's traffic
-   * bookkeeping. Route state is the caller's to clear.
+   * Vehicles have moved, so what stands at the kerb has to be looked up again
+   * before the next one is placed. Not before: many may be placed at once, and
+   * the way outward from their start is searched only once for all of them.
    */
-  relocate(vehicleId: string, edge: Edge): Edge | undefined {
+  vehiclesMoved(): void {
+    this.isKerbOutdated = true;
+  }
+
+  private takeKerbPlace(id: string, from: Edge, type: VehicleType, heading?: number): KerbPlace {
+    if (this.isKerbOutdated) {
+      this.kerb.reset([...this.vehicles.values()].filter(({ speed }) => speed === 0));
+      this.isKerbOutdated = false;
+    }
+    return this.kerb.take(id, from, type, heading);
+  }
+
+  /**
+   * Moves an existing vehicle to the first free place at the kerb from the start
+   * of `from` on, resetting its edge history. Returns the edge it left, for the
+   * caller's traffic bookkeeping. Route state is the caller's to clear.
+   */
+  relocate(vehicleId: string, from: Edge, heading?: number): Edge | undefined {
     const vehicle = this.vehicles.get(vehicleId);
     if (!vehicle) return undefined;
     const previous = vehicle.currentEdge;
+    const { edge, progress } = this.takeKerbPlace(vehicleId, from, vehicle.type, heading);
     this.moveInEdgeIndex(vehicleId, previous.id, edge.id);
     vehicle.currentEdge = edge;
-    vehicle.position = edge.start.coordinates;
+    vehicle.position = positionOn(edge, progress);
     vehicle.bearing = edge.bearing;
-    vehicle.progress = 0;
+    vehicle.progress = progress;
     vehicle.speed = 0;
     vehicle.dwellUntil = undefined;
     const buffer = new CircularBuffer<string>(VEHICLE_CONSTANTS.MAX_VISITED_EDGES);
@@ -262,5 +294,11 @@ export class VehicleRegistry {
     this.vehicles = new Map();
     this.visitedEdges = new Map();
     this.vehiclesByEdge = new Map();
+    this.kerb.reset();
+    this.isKerbOutdated = false;
   }
+}
+
+function positionOn({ start, end }: Edge, progress: number): [number, number] {
+  return interpolatePosition(start.coordinates, end.coordinates, progress);
 }

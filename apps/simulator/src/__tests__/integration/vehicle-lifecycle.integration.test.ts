@@ -98,7 +98,8 @@ describe("Integration: Vehicle Lifecycle", () => {
       expect(v.currentEdge).toBeDefined();
       expect(v.currentEdge.start).toBeDefined();
       expect(v.currentEdge.end).toBeDefined();
-      expect(v.progress).toBe(0);
+      expect(v.progress).toBeGreaterThanOrEqual(0);
+      expect(v.progress).toBeLessThan(1);
     }
   });
 

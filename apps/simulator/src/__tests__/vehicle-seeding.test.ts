@@ -17,7 +17,8 @@ describe("Vehicle seed position", () => {
   beforeEach(() => {
     origVehicleCount = config.vehicleCount;
     origAdapterURL = config.adapterURL;
-    (config as any).vehicleCount = 2;
+    // Nobody else on the map: a vehicle stands elsewhere if its place is taken.
+    (config as any).vehicleCount = 0;
     (config as any).adapterURL = "";
 
     network = new RoadNetwork(FIXTURE_PATH);

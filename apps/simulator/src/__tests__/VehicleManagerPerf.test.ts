@@ -364,6 +364,11 @@ describe("VehicleManager performance optimizations", () => {
   // ─── Task 3: findVehicleAhead ──────────────────────────────────────
 
   describe("findVehicleAhead", () => {
+    beforeEach(() => {
+      // Some start further on along the edge; here only those a test moves are ahead.
+      for (const vehicle of internalVehicles().values()) vehicle.progress = 0;
+    });
+
     it("should find the nearest vehicle ahead on the same edge", () => {
       const vehicles = Array.from(internalVehicles().values());
       expect(vehicles.length).toBeGreaterThanOrEqual(3);

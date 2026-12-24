@@ -2,7 +2,8 @@ import { laneMiddleMeters, VEHICLE_LENGTH_M } from "@moveet/shared-types";
 import type { Edge, LaneOffset, Position, Vehicle } from "../../types";
 import { simplifyPath, type LatLng } from "../../utils/simplifyPath";
 import type { DriveSide } from "../pathfinding/turns";
-import { roadShapeOf } from "./TrafficFlow";
+import { Ground, type Box } from "./Ground";
+import { KERB_M, roadShapeOf } from "./TrafficFlow";
 
 /** Turns are rounded over this much road before and after the junction, m. */
 const ROUNDING_M = 6;
@@ -12,8 +13,12 @@ const DRIFT = 0.15;
 const PULL_OVER_SPEED = 0.6;
 /** A vehicle makes for the kerb this far before its destination, m. */
 const PULL_OVER_M = 30;
-/** How far the middle of a vehicle at the kerb is off the edge of the road, m. */
-const KERB_M = 0.3;
+/** Where others stand at the destination, one stops up to this far short of them, m. */
+const MAX_SHORT_M = 40;
+/** Distance between two spots that are tried, m. */
+const SPOT_STEP_M = 1;
+/** Kept free around a junction on the way to the destination, m. */
+const MOUTH_M = 4;
 
 /** Vehicles are held back from a stop line over this much road, and make up for it after it, m. */
 const HOLD_BEFORE_M = 40;
@@ -23,10 +28,12 @@ const MAX_HOLD_M = 8;
 const HOLD_GAP_M = 1;
 /** Drawn progress lost or made up for per metre driven. */
 const HOLD_RATE = 0.4;
+/** The same for one that has to stop short; below 1, or it would be drawn standing. */
+const MAX_HOLD_RATE = 0.85;
 
 /** Road that has to be known around a vehicle. */
 const AHEAD_M = HOLD_BEFORE_M;
-const BEHIND_M = HOLD_AFTER_M + VEHICLE_LENGTH_M.bus + MAX_HOLD_M + ROUNDING_M;
+const BEHIND_M = HOLD_AFTER_M + VEHICLE_LENGTH_M.bus + MAX_HOLD_M + MAX_SHORT_M + ROUNDING_M;
 const MAX_EDGES_AHEAD = 30;
 
 /** At thousands of times real speed one tick is a drive across the map. */
@@ -67,6 +74,15 @@ interface Track {
   hold: number;
   offset: LaneOffset;
   drawn: LatLng;
+  /** Where it stands at the kerb, or will at its destination. */
+  spot?: Spot;
+}
+
+/** A place at the kerb that is kept for one vehicle. */
+interface Spot {
+  box: Box;
+  /** How far that is behind where the simulation has the vehicle stop, m. */
+  hold: number;
 }
 
 /** What {@link LanePositions.update} tells about a vehicle. */
@@ -96,7 +112,8 @@ const lengthOf = (edge: Edge): number => edge.distance * 1000;
  * meet would pass through each other. So for whoever draws them this adds how far
  * off they are: in their lane on the driving side, half a length back because a
  * position is a front bumper, before the road they wait to cross, at the kerb
- * while they are off the road, and on a rounded line through junctions.
+ * while they are off the road, and on a rounded line through junctions. Of several
+ * with the same destination the later ones stop short of those that stand there.
  *
  * It is worked out here, not on the map, since it takes the lane, the route and
  * the road behind, and has to be the same for every client.
@@ -104,6 +121,7 @@ const lengthOf = (edge: Edge): number => edge.distance * 1000;
 export class LanePositions {
   private readonly tracks = new Map<string, Track>();
   private readonly holds = new WeakMap<Edge, number>();
+  private readonly ground = new Ground();
 
   constructor(private readonly options: LanePositionsOptions) {}
 
@@ -113,7 +131,7 @@ export class LanePositions {
     if (!track) return;
     track.passed.push(currentEdge);
     // Nobody has asked for ages: it starts afresh when somebody does.
-    if (track.passed.length > MAX_PASSED) this.tracks.delete(id);
+    if (track.passed.length > MAX_PASSED) this.forget(id);
   }
 
   /** Works out where the vehicle got to, `simMs` after the last update. */
@@ -136,7 +154,14 @@ export class LanePositions {
     const target = this.lateralOf(vehicle, chain);
     const kerbDrift = this.options.laneOf(vehicle) === null ? (PULL_OVER_SPEED * simMs) / 1000 : 0;
     const lateral = approach(track.lateral, target, DRIFT * driven + kerbDrift);
-    const hold = approach(track.hold, this.holdAt(vehicle, chain), HOLD_RATE * driven);
+    const spot = this.spotOf(track, vehicle, chain, driven);
+    let hold: number;
+    if (spot) {
+      const rate = (spot.hold - track.hold) / Math.max(0.1, roadLeft(chain) + driven);
+      hold = approach(track.hold, spot.hold, Math.max(HOLD_RATE, rate) * driven);
+    } else {
+      hold = approach(track.hold, this.holdAt(vehicle, chain), HOLD_RATE * driven);
+    }
 
     const fromMiddle = from - half - track.hold;
     const toMiddle = chain.at - half - hold;
@@ -170,11 +195,14 @@ export class LanePositions {
 
   /** The vehicle was put somewhere else, or is gone. */
   forget(vehicleId: string): void {
+    const track = this.tracks.get(vehicleId);
+    if (track) this.leaveSpot(track);
     this.tracks.delete(vehicleId);
   }
 
   reset(): void {
     this.tracks.clear();
+    this.ground.clear();
   }
 
   private get side(): number {
@@ -182,8 +210,10 @@ export class LanePositions {
   }
 
   private place(vehicle: Vehicle): LaneUpdate {
+    this.forget(vehicle.id);
     const track = this.locate(vehicle);
     this.tracks.set(vehicle.id, track);
+    if (this.options.laneOf(vehicle) === null) this.standHere(track, vehicle);
     return { offset: track.offset, path: [] };
   }
 
@@ -191,7 +221,9 @@ export class LanePositions {
   private locate(vehicle: Vehicle): Track {
     const chain = this.chainOf(vehicle, [vehicle.currentEdge]);
     const lateral = this.lateralOf(vehicle, chain);
-    const hold = this.holdAt(vehicle, chain);
+    // One that has yet to set off stands where it was put, which need not be for a stop line.
+    const isWaiting = this.options.laneOf(vehicle) === null && vehicle.dwellUntil === undefined;
+    const hold = isWaiting ? 0 : this.holdAt(vehicle, chain);
     const middle = chain.at - VEHICLE_LENGTH_M[vehicle.type] / 2 - hold;
     const line = new RoadLine(chain, vehicle.position, this.side);
     const track: Track = {
@@ -206,6 +238,69 @@ export class LanePositions {
     this.keep(track, vehicle, chain, line.at(middle, lateral), line.headingAt(middle, lateral));
     return track;
   }
+
+  // ─── Spots at the kerb ────────────────────────────────────────────
+
+  /** The spot of a vehicle that stands at the kerb or is about to. */
+  private spotOf(track: Track, vehicle: Vehicle, chain: Chain, driven: number): Spot | undefined {
+    const isOffRoad = this.options.laneOf(vehicle) === null;
+    const arrives = this.options.hasDestination(vehicle) && roadLeft(chain) < MAX_SHORT_M;
+    if (!isOffRoad && !arrives) this.leaveSpot(track);
+    else if (!track.spot) {
+      // One that did not get here by driving pulls over where it is.
+      const isStopping = arrives || (vehicle.dwellUntil !== undefined && driven > 0);
+      if (isStopping) this.findSpot(track, vehicle, chain, driven);
+      else this.standHere(track, vehicle);
+    }
+    return track.spot;
+  }
+
+  /** Keeps the first free spot at the kerb for a vehicle, from its destination back. */
+  private findSpot(track: Track, vehicle: Vehicle, chain: Chain, driven: number): void {
+    const last = chain.edges.length - 1;
+    const left = roadLeft(chain);
+    const end = chain.at + left;
+    const half = VEHICLE_LENGTH_M[vehicle.type] / 2;
+    const atEnd = this.holdAt(vehicle, { ...chain, at: end });
+    const lateral = roadShapeOf(chain.edges[last]).widthMeters / 2 + KERB_M;
+    const line = new RoadLine(chain, vehicle.position, this.side);
+    // It cannot be drawn further back than it can fall behind on the way that is left.
+    const most = Math.min(atEnd + MAX_SHORT_M, track.hold + MAX_HOLD_RATE * (left + driven));
+    for (let hold = atEnd; hold <= Math.max(atEnd, most); hold += SPOT_STEP_M) {
+      const middle = end - half - hold;
+      const isInMouth = chain.edges.some(
+        ({ start }, i) =>
+          i > 0 &&
+          (start.degree ?? start.connections.length) > 2 &&
+          Math.abs(middle - chain.start[i]) < half + MOUTH_M
+      );
+      if (isInMouth) continue;
+      const box = this.ground.boxAt(
+        line.at(middle, lateral),
+        line.headingAt(middle, lateral),
+        vehicle.type
+      );
+      if (!this.ground.isFree(box)) continue;
+      this.ground.occupy(box);
+      track.spot = { box, hold };
+      return;
+    }
+  }
+
+  /** Takes up the ground where the vehicle is drawn now. */
+  private standHere(track: Track, vehicle: Vehicle): void {
+    const heading = vehicle.bearing + track.offset[2];
+    const box = this.ground.boxAt(track.drawn, heading, vehicle.type);
+    this.ground.occupy(box);
+    track.spot = { box, hold: track.hold };
+  }
+
+  private leaveSpot(track: Track): void {
+    if (track.spot) this.ground.release(track.spot.box);
+    track.spot = undefined;
+  }
+
+  // ─── The line a vehicle drives ────────────────────────────────────
 
   private keep(track: Track, vehicle: Vehicle, chain: Chain, drawn: LatLng, heading: number): void {
     const { current, start, at } = chain;
@@ -247,9 +342,7 @@ export class LanePositions {
     const { currentEdge: edge } = vehicle;
     const { widthMeters, lanes } = roadShapeOf(edge);
     const lane = this.options.laneOf(vehicle);
-    const last = chain.edges.length - 1;
-    const left = chain.start[last] + lengthOf(chain.edges[last]) - chain.at;
-    const arrives = left < PULL_OVER_M && this.options.hasDestination(vehicle);
+    const arrives = roadLeft(chain) < PULL_OVER_M && this.options.hasDestination(vehicle);
     if (lane === null || arrives) return widthMeters / 2 + KERB_M;
     return laneMiddleMeters({ widthMeters, lanes, isOneWay: edge.oneway }, lane);
   }
@@ -305,6 +398,12 @@ function edgesDriven({ edges, passed }: Track, { currentEdge, progress }: Vehicl
     if (driven[i - 1].end.id !== driven[i].start.id) return null;
   }
   return driven.slice(1);
+}
+
+/** Road from the vehicle to the end of what is known, m. */
+function roadLeft({ edges, start, at }: Chain): number {
+  const last = edges.length - 1;
+  return start[last] + lengthOf(edges[last]) - at;
 }
 
 /** Moves `from` towards `to` by at most `step`. */

@@ -94,12 +94,17 @@ describe("VehicleManager", () => {
       expect(manager.getVehicles().map((v) => v.speed)).toEqual(manager.getVehicles().map(() => 0));
     });
 
-    it("should place each vehicle at start of its assigned edge", () => {
+    it("should place each vehicle on its assigned edge, where no other stands", () => {
+      const places = new Set<string>();
       for (const v of internalVehicles().values()) {
-        expect(v.progress).toBe(0);
-        expect(v.position[0]).toBe(v.currentEdge.start.coordinates[0]);
-        expect(v.position[1]).toBe(v.currentEdge.start.coordinates[1]);
+        const { start, end } = v.currentEdge;
+        for (const i of [0, 1]) {
+          const along = end.coordinates[i] - start.coordinates[i];
+          expect(v.position[i]).toBeCloseTo(start.coordinates[i] + along * v.progress, 9);
+        }
+        places.add(`${v.currentEdge.id}|${v.progress}`);
       }
+      expect(places.size).toBe(internalVehicles().size);
     });
   });
 
