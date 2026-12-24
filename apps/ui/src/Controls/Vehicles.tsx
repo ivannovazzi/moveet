@@ -13,6 +13,7 @@ import { DispatchState } from "@/hooks/useDispatchState";
 import { useDirectionContext } from "@/data/useData";
 import type { RowFocus } from "@/hooks/useInspectFocus";
 import { useResizeObserver } from "@/hooks/useResizeObserver";
+import { useStaleSince } from "@/hooks/staleData";
 import { PanelBadge, PanelBody, PanelEmptyState, PanelHeader } from "./PanelPrimitives";
 import { StatusDot, mono } from "@/Dock/DockPanelKit";
 import { Search } from "@/components/Icons";
@@ -202,6 +203,7 @@ const VehicleRow = memo(function VehicleRow({
   const isSelected = !showCheckbox && !isResults && isRowSelected;
   const isDispatchSelected = showCheckbox && isChecked;
   const moving = speed > 0;
+  const stale = useStaleSince() !== null;
   const faultSummary = summarizeFaults(faults);
 
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -318,8 +320,8 @@ const VehicleRow = memo(function VehicleRow({
           </span>
         ) : (
           <span className="flex items-center gap-1.5 text-meta text-muted-foreground">
-            <StatusDot tone={moving ? "ok" : "idle"} />
-            {moving ? "Moving" : "Idle"}
+            <StatusDot tone={moving && !stale ? "ok" : "idle"} />
+            {stale ? "Unknown" : moving ? "Moving" : "Idle"}
           </span>
         )}
 

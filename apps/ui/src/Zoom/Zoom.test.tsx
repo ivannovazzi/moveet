@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+import { tipOf } from "@/test/tip";
 import type { ReactNode } from "react";
 import type { RoadNetwork } from "@/types";
 import { NetworkContext } from "@/data/context";
@@ -96,13 +97,13 @@ describe("Zoom (map controls cluster)", () => {
     expect(screen.getByRole("group", { name: "Map controls" }).className).toContain("flex-col");
   });
 
-  it("carries each key's shortcut in its tooltip", () => {
+  it("carries each key's shortcut in its tooltip", async () => {
     renderCluster();
 
-    expect(key("Fit network")).toHaveAttribute("title", "Fit network (0)");
-    expect(key("Tilt map")).toHaveAttribute("title", "Tilt map (T)");
-    expect(key("Zoom in")).toHaveAttribute("title", "Zoom in (+)");
-    expect(key("Zoom out")).toHaveAttribute("title", "Zoom out (−)");
+    expect(await tipOf(key("Fit network"))).toBe("Fit network (0)");
+    expect(await tipOf(key("Tilt map"))).toBe("Tilt map (T)");
+    expect(await tipOf(key("Zoom in"))).toBe("Zoom in (+)");
+    expect(await tipOf(key("Zoom out"))).toBe("Zoom out (−)");
   });
 
   it("steps the camera through the map controls", () => {

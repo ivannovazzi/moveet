@@ -1,13 +1,25 @@
+import { formatStaleSince } from "@/hooks/staleData";
 import { cn } from "@/lib/utils";
 import type { ConnectionStateInfo } from "@/utils/wsClient";
 
 interface ConnectionStatusProps {
   connectionInfo: ConnectionStateInfo;
-  /** Invoked when the user clicks Retry after reconnection gave up. */
+  /** Reconnects now: skips the wait, or starts over after giving up. */
   onRetry?: () => void;
+  /** When the last data arrived, so the banner can date what is on screen. */
+  staleSince?: number | null;
 }
 
-export default function ConnectionStatus({ connectionInfo, onRetry }: ConnectionStatusProps) {
+/**
+ * The simulator went away. A row above the map and the console rather than a
+ * strip over them: it used to lie on top of the search bar and the health
+ * lamps, which are what an operator looks at to find out what happened.
+ */
+export default function ConnectionStatus({
+  connectionInfo,
+  onRetry,
+  staleSince = null,
+}: ConnectionStatusProps) {
   const { state, attempt, maxAttempts } = connectionInfo;
 
   if (state === "connected" || state === "connecting") return null;
@@ -17,7 +29,8 @@ export default function ConnectionStatus({ connectionInfo, onRetry }: Connection
   return (
     <div
       className={cn(
-        "absolute inset-x-0 top-0 z-50 animate-fade-up px-6 py-3 text-center text-sm font-medium tracking-tight text-background shadow-elevated",
+        "flex shrink-0 animate-fade-in-fast flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 py-1.5",
+        "text-center text-label font-medium tracking-tight text-background",
         isReconnecting ? "bg-status-warn" : "bg-status-error"
       )}
       role="alert"
@@ -26,24 +39,27 @@ export default function ConnectionStatus({ connectionInfo, onRetry }: Connection
       {isReconnecting ? (
         <span className="inline-flex items-center gap-1.5">
           Reconnecting...{" "}
-          <span className="tabular-nums opacity-80">
+          <span className="tabular-nums">
             (attempt {attempt + 1}/{maxAttempts})
           </span>
         </span>
       ) : (
-        <span className="inline-flex items-center gap-3">
-          Disconnected
-          <button
-            type="button"
-            onClick={onRetry}
-            className="rounded border border-background/40 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider transition-colors duration-fast ease-standard hover:bg-background/15"
-            data-testid="connection-retry"
-          >
-            Retry
-          </button>
-          <span className="text-xs opacity-80">or refresh the page</span>
-        </span>
+        <span>Disconnected</span>
       )}
+      {staleSince !== null && (
+        <span className="tabular-nums">Last update {formatStaleSince(staleSince)}</span>
+      )}
+      {(onRetry || !isReconnecting) && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="rounded border border-background/50 px-2 py-0.5 text-label font-semibold transition-colors duration-fast ease-standard hover:bg-background/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background"
+          data-testid="connection-retry"
+        >
+          {isReconnecting ? "Retry now" : "Retry"}
+        </button>
+      )}
+      {!isReconnecting && <span>or refresh the page</span>}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import type { Modifiers } from "@/types";
 import { createModifiers } from "@/test/mocks/types";
+import { tipOf } from "@/test/tip";
 import { createMemoryLocalStorage } from "@/test/mocks/localStorage";
 
 // The trail-length control writes through to the store; jsdom has no vehicles.
@@ -105,11 +106,11 @@ describe("VisibilityRail", () => {
     expect(key("POIs")).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("has a Buildings key, off by default, that names its zoom range", () => {
+  it("has a Buildings key, off by default, that names its zoom range", async () => {
     renderRail({ showBuildings: undefined });
 
     expect(key("Buildings")).toHaveAttribute("aria-pressed", "false");
-    expect(key("Buildings")).toHaveAttribute("title", "Show Buildings (zoom 14+)");
+    expect(await tipOf(key("Buildings"))).toBe("Show Buildings (zoom 14+)");
     expect(screen.queryByTestId("rail-note")).toBeNull();
   });
 
@@ -130,7 +131,7 @@ describe("VisibilityRail", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("gives the Buildings key back once there is data", () => {
+  it("gives the Buildings key back once there is data", async () => {
     act(() => setBuildingsStatus("unavailable"));
     const { rerender } = renderRail({ showBuildings: false });
     expect(screen.getByTestId("rail-note")).toBeInTheDocument();
@@ -147,10 +148,10 @@ describe("VisibilityRail", () => {
     );
     expect(screen.queryByTestId("rail-note")).toBeNull();
     expect(key("Buildings")).not.toHaveAttribute("aria-disabled");
-    expect(key("Buildings")).toHaveAttribute("title", "Hide Buildings (zoom 14+)");
+    expect(await tipOf(key("Buildings"))).toBe("Hide Buildings (zoom 14+)");
   });
 
-  it("says so when the density view came on by itself, and offers to turn it off", () => {
+  it("says so when the density view came on by itself, and offers to turn it off", async () => {
     const setter = vi.fn();
     render(
       <VisibilityRail
@@ -163,7 +164,7 @@ describe("VisibilityRail", () => {
       />
     );
     expect(key("Density")).toHaveAttribute("aria-pressed", "true");
-    expect(key("Density").title).toMatch(/by itself/);
+    expect(await tipOf(key("Density"))).toMatch(/by itself/);
     fireEvent.click(key("Density"));
     expect(setter).toHaveBeenCalledWith(false);
   });
@@ -214,10 +215,10 @@ describe("VisibilityRail", () => {
     expect(key("Density").className).toContain("opacity-55");
   });
 
-  it("has a Signals key, on unless switched off, that says why nothing is drawn", () => {
+  it("has a Signals key, on unless switched off, that says why nothing is drawn", async () => {
     const { unmount } = renderRail({ showSignals: undefined });
     expect(key("Signals")).toHaveAttribute("aria-pressed", "true");
-    expect(key("Signals")).toHaveAttribute("title", "Hide Signals (zoom 15.5+)");
+    expect(await tipOf(key("Signals"))).toBe("Hide Signals (zoom 15.5+)");
     act(() => setSignalsStatus("none"));
     expect(screen.getByTestId("rail-note")).toHaveTextContent("No traffic signals on this map");
     act(() => setSignalsStatus("simple"));
@@ -305,7 +306,7 @@ describe("VisibilityRail", () => {
   });
 
   describe("density threshold", () => {
-    it("says what a lit-but-inert Density key is waiting for", () => {
+    it("says what a lit-but-inert Density key is waiting for", async () => {
       renderRail(
         { showDensity: true },
         vi.fn(() => vi.fn()),
@@ -321,8 +322,7 @@ describe("VisibilityRail", () => {
       expect(chip).toHaveTextContent(`needs ${DENSITY_MIN_VEHICLES}+ vehicles, 20 now`);
 
       const densityKey = key("Density");
-      expect(densityKey).toHaveAttribute(
-        "title",
+      expect(await tipOf(densityKey)).toBe(
         `Density — needs ${DENSITY_MIN_VEHICLES}+ vehicles (20 now)`
       );
       // The chip *is* the description, rather than a second copy of the text.
@@ -333,7 +333,7 @@ describe("VisibilityRail", () => {
       expect(densityKey.className).toContain("opacity-55");
     });
 
-    it("drops the hint once the fleet is big enough for the plate to draw", () => {
+    it("drops the hint once the fleet is big enough for the plate to draw", async () => {
       renderRail(
         { showDensity: true },
         vi.fn(() => vi.fn()),
@@ -341,11 +341,11 @@ describe("VisibilityRail", () => {
       );
 
       expect(screen.queryByTestId("density-threshold-chip")).toBeNull();
-      expect(key("Density")).toHaveAttribute("title", "Density on (press for off)");
+      expect(await tipOf(key("Density"))).toBe("Density on (press for off)");
       expect(key("Density")).not.toHaveAttribute("aria-describedby");
     });
 
-    it("says nothing about the threshold while Density is off", () => {
+    it("says nothing about the threshold while Density is off", async () => {
       renderRail(
         { showDensity: false },
         vi.fn(() => vi.fn()),
@@ -353,7 +353,7 @@ describe("VisibilityRail", () => {
       );
 
       expect(screen.queryByTestId("density-threshold-chip")).toBeNull();
-      expect(key("Density")).toHaveAttribute("title", "Density off (press for automatic)");
+      expect(await tipOf(key("Density"))).toBe("Density off (press for automatic)");
     });
   });
 

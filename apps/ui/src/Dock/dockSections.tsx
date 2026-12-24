@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CarIcon, ChartIcon, GaugeIcon, InspectIcon, RecordCircleIcon } from "@/components/Icons";
+import { CarIcon, ChartIcon, Gear, InspectIcon, RecordCircleIcon } from "@/components/Icons";
 
 /**
  * The dock's sections and the buttons each one expands into.
@@ -84,7 +84,7 @@ export const DOCK_SECTIONS: DockSection[] = [
   {
     id: "settings",
     label: "Settings",
-    icon: <GaugeIcon />,
+    icon: <Gear />,
     // Layer visibility is not here: it lives on the map's own left rail as icon
     // keys (see Map/VisibilityRail), where it is one press from what it changes.
     tabs: [

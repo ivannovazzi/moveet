@@ -25,9 +25,7 @@ export default function ZoneIntensityControl({ value, onChange }: ZoneIntensityC
 
   return (
     <div className="flex shrink-0 items-center gap-2">
-      <span className="text-micro uppercase tracking-wider text-muted-foreground/70">
-        Intensity
-      </span>
+      <span className="text-micro uppercase tracking-wider text-muted-foreground">Intensity</span>
       <Slider
         className="w-24"
         value={[pct]}

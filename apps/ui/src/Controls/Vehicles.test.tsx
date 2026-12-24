@@ -88,6 +88,31 @@ describe("VehicleList", () => {
     expect(onToggle.mock.calls).toEqual([["v1"], ["v1"]]);
   });
 
+  it("fills the panel also when the vehicles arrive after the panel is open", () => {
+    // A browser reports a size on observe; the stub in the test setup does not.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly report: ResizeObserverCallback) {}
+        observe() {
+          this.report(
+            [{ contentRect: { width: 400, height: 720 } } as ResizeObserverEntry],
+            this as unknown as ResizeObserver
+          );
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    try {
+      const { rerender } = render(<VehicleList {...defaultProps} vehicles={[]} />);
+      rerender(<VehicleList {...defaultProps} />);
+      expect(screen.getByRole("list")).toHaveStyle({ height: "720px" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("puts the unit next to the speed when the columns do not fit", () => {
     // 200% text: one rem is 32 px, in a list 396 px wide.
     const observe = vi.spyOn(ResizeObserver.prototype, "observe");

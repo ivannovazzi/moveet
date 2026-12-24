@@ -36,7 +36,7 @@ export function createAdapterState(
 export function passthroughGuard(): ModeGuard {
   return {
     pending: null,
-    request: (action: () => void) => action(),
+    request: (action) => action(),
     confirm: () => {},
     dismiss: () => {},
   };
@@ -60,6 +60,7 @@ export function createDockProps(overrides: Partial<DockShellProps> = {}): DockSh
     isRecording: false,
     onStartRecording: async () => {},
     onStopRecording: async () => {},
+    onReset: vi.fn(),
 
     modeDescriptor: null,
     guard: passthroughGuard(),

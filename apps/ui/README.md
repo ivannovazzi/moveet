@@ -101,8 +101,9 @@ App.tsx â€” layout, WS lifecycle, vehicle filters/selection, dispatch/geofence/â
 `Dock/dockSections.tsx` is the registry: each section (Fleet, Monitor, Session,
 Settings) declares its buttons and its panel width, and nothing in it depends on
 live data, so a section always unfolds to the same bar. Counts arrive separately
-as badges on those fixed buttons. Every floating piece is a `DockSurface`, and
-every panel is an `AnchoredPanel` lined up with the button that opened it. Health
+as badges on those fixed buttons. Every floating piece is a `DockSurface`. The sections open
+in the console beside the map; Tempo is an `AnchoredPanel` over the button that
+opened it, and the two can be open together. Health
 lamps (`StatusLeds`) sit in the top-right corner rather than on the row, since
 they are read and never pressed.
 
@@ -116,6 +117,22 @@ mode rail, the Escape/Enter routing, the launcher entries and the palette
 actions, so those surfaces cannot describe the same mode differently. Entering a
 mode goes through `useModeGuard`, which asks before discarding in-flight work
 (an unfinished polygon, a dispatch selection, a half-placed job).
+
+### Keyboard
+
+Press `?` in the dashboard for this list. One dispatcher
+(`useInteractionKeyboard` in `src/hooks/useInteractionMode.ts`) answers every key,
+`src/lib/shortcuts.ts` is the list the dialog shows, and a test keeps the two in step.
+
+| Key | Does |
+| --- | --- |
+| `Space` | Start or pause, also a replay |
+| `[` `]` | Slower or faster tempo |
+| `R` / `Shift+R` | Record / reset the run (asks first when there is a run to lose) |
+| `/` / `Cmd+K` or `Ctrl+K` | Search the map / search everything, with actions |
+| `D` `J` `G` `H` | Dispatch, place a job, draw a geofence, draw a heat zone |
+| `Enter` / `Esc` | Confirm / leave the active tool, then the selection, then the panel |
+| `+` `-` `0` `T` | Zoom in, zoom out, fit the network, tilt |
 
 ### Map system (deck.gl, no third-party map library)
 

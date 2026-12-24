@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import type { DispatchFlow } from "@/hooks/useDispatchFlow";
 import type { RowFocus } from "@/hooks/useInspectFocus";
 import type { Fleet, Vehicle } from "@/types";
+import { useStaleSince } from "@/hooks/staleData";
 import Vehicles from "@/Controls/Vehicles";
 import Fleets from "@/Controls/Fleets";
 import JobsPanel, { type JobsPanelProps } from "@/Controls/JobsPanel";
@@ -53,20 +54,30 @@ function FleetSummary({
   jobs: number;
   breached: number;
 }) {
+  const stale = useStaleSince() !== null;
   return (
     <div className="flex items-center gap-2.5 whitespace-nowrap px-[15px] py-2 text-meta text-muted-foreground">
       <span>
         <span className={cn(mono, "font-semibold text-foreground")}>{total}</span>{" "}
         {total === 1 ? "vehicle" : "vehicles"}
       </span>
-      <span className="flex items-center gap-1 text-status-ok">
-        <StatusDot tone="ok" />
-        <span className={cn(mono, "font-semibold")}>{enroute}</span> moving
-      </span>
-      <span className="flex items-center gap-1">
-        <StatusDot tone="idle" />
-        <span className={cn(mono, "font-semibold text-foreground")}>{idle}</span> idle
-      </span>
+      {stale ? (
+        <span className="flex items-center gap-1">
+          <StatusDot tone="idle" />
+          status unknown
+        </span>
+      ) : (
+        <>
+          <span className="flex items-center gap-1 text-status-ok">
+            <StatusDot tone="ok" />
+            <span className={cn(mono, "font-semibold")}>{enroute}</span> moving
+          </span>
+          <span className="flex items-center gap-1">
+            <StatusDot tone="idle" />
+            <span className={cn(mono, "font-semibold text-foreground")}>{idle}</span> idle
+          </span>
+        </>
+      )}
       {alert > 0 && (
         <span className="flex items-center gap-1 text-status-warn">
           <StatusDot tone="warn" />
@@ -190,10 +201,8 @@ export default function FleetPanel({
         </PanelScroll>
       ) : (
         // Bounded height so the virtualized vehicle list measures a real
-        // window (PanelScroll's auto-height would starve react-window) — the
-        // same envelope every other view scrolls inside, so the panel's top
-        // edge doesn't hop as you step between the Fleet views.
-        <div className={cn("flex min-h-0 flex-col", PANEL_BODY_H)}>
+        // window and scrolls by itself.
+        <div className={cn("flex flex-col", PANEL_BODY_H)}>
           <SuppressPanelHeader>
             <Vehicles
               filter={filter}

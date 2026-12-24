@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import type { ClockState } from "@/types";
 import { ClockIcon } from "@/components/Icons";
@@ -44,62 +45,64 @@ export default function TempoInline({
   const lit = Math.round((multiplierToSlider(clock.speedMultiplier) / 100) * 4);
 
   return (
-    <button
-      ref={ref}
-      type="button"
-      onClick={onToggleDetails}
-      disabled={disabled}
-      aria-expanded={detailsOpen}
-      aria-controls="dock-tempo-panel"
-      aria-label={`Tempo ${clock.speedMultiplier}×`}
-      title={
-        disabled
-          ? "Tempo applies to the live simulation, not a replay"
-          : `Tempo ${clock.speedMultiplier}× — open tempo controls`
+    <Tip
+      label={
+        disabled ? "Tempo applies to the live simulation, not a replay" : "Tempo and time of day"
       }
-      className={cn(
-        "group relative flex h-[42px] shrink-0 items-center gap-2 self-center rounded-[10px] px-2.5",
-        "transition-[background-color,color,opacity] duration-fast ease-standard",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent",
-        "disabled:pointer-events-none disabled:opacity-40",
-        "[&_svg]:size-[17px]",
-        detailsOpen
-          ? "bg-accent/[0.10] text-accent"
-          : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
-      )}
+      keys={disabled ? undefined : "[ ]"}
     >
-      <ClockIcon />
-      <span
+      <button
+        ref={ref}
+        type="button"
+        onClick={onToggleDetails}
+        disabled={disabled}
+        aria-expanded={detailsOpen}
+        aria-controls="dock-tempo-panel"
+        aria-label={`Tempo ${clock.speedMultiplier}×`}
         className={cn(
-          "font-mono text-label font-semibold tabular-nums",
-          isRealTime ? "text-foreground/80" : "text-accent"
+          "group relative flex h-[2.625rem] shrink-0 items-center gap-2 self-center rounded-[10px] px-2.5",
+          "transition-[background-color,color,opacity] duration-fast ease-standard",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent",
+          "disabled:pointer-events-none disabled:opacity-40",
+          "[&_svg]:size-[1.0625rem]",
+          detailsOpen
+            ? "bg-accent/[0.10] text-accent"
+            : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
         )}
       >
-        {clock.speedMultiplier}×
-      </span>
-      {/* four-segment gauge: how far up the tempo scale the run is */}
-      <span aria-hidden className="flex items-end gap-[2px]">
-        {[0, 1, 2, 3].map((i) => (
-          <span
-            key={i}
-            className={cn(
-              "w-[2px] rounded-full transition-[background-color,height] duration-normal ease-emphasized",
-              i === 0 && "h-[5px]",
-              i === 1 && "h-[8px]",
-              i === 2 && "h-[11px]",
-              i === 3 && "h-[14px]",
-              i < lit ? "bg-accent" : "bg-foreground/15"
-            )}
-          />
-        ))}
-      </span>
-      <span
-        aria-hidden
-        className={cn(
-          "absolute inset-x-[9px] bottom-[3px] h-[2px] rounded-full bg-accent transition-opacity duration-normal",
-          detailsOpen ? "opacity-100 shadow-[0_0_8px_var(--color-accent)]" : "opacity-0"
-        )}
-      />
-    </button>
+        <ClockIcon />
+        <span
+          className={cn(
+            "font-mono text-label font-semibold tabular-nums",
+            isRealTime ? "text-foreground" : "text-accent"
+          )}
+        >
+          {clock.speedMultiplier}×
+        </span>
+        {/* four-segment gauge: how far up the tempo scale the run is */}
+        <span aria-hidden className="flex items-end gap-[2px]">
+          {[0, 1, 2, 3].map((i) => (
+            <span
+              key={i}
+              className={cn(
+                "w-[2px] rounded-full transition-[background-color,height] duration-normal ease-emphasized",
+                i === 0 && "h-[5px]",
+                i === 1 && "h-[8px]",
+                i === 2 && "h-[11px]",
+                i === 3 && "h-[14px]",
+                i < lit ? "bg-accent" : "bg-foreground/15"
+              )}
+            />
+          ))}
+        </span>
+        <span
+          aria-hidden
+          className={cn(
+            "absolute inset-x-[9px] bottom-[3px] h-[2px] rounded-full bg-accent transition-opacity duration-normal",
+            detailsOpen ? "opacity-100 shadow-[0_0_8px_var(--color-accent)]" : "opacity-0"
+          )}
+        />
+      </button>
+    </Tip>
   );
 }

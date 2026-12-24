@@ -28,3 +28,12 @@ export function speedDescription(multiplier: number): string {
 }
 
 export const SPEED_PRESETS = [1, 60, 360, 3600] as const;
+
+/** The next preset above or below `multiplier`, or itself at either end. */
+export function stepPreset(multiplier: number, direction: 1 | -1): number {
+  const next =
+    direction > 0
+      ? SPEED_PRESETS.find((p) => p > multiplier)
+      : [...SPEED_PRESETS].reverse().find((p) => p < multiplier);
+  return next ?? multiplier;
+}

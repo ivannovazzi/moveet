@@ -1,30 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
-import client from "@/utils/client";
 import type { StartOptions } from "@/types";
 import { Pause, Play, Record, Reset } from "@/components/Icons";
-import { toast, toErrorMessage } from "@/lib/toast";
+import { pauseSimulation, startSimulation } from "@/lib/transport";
 import { IconButton } from "./DockBarKit";
-
-/**
- * Await an `ApiResponse`-returning client call and surface the outcome as a
- * toast.
- */
-async function runWithToast(
-  action: () => Promise<{ error?: string } | unknown>,
-  { success, failure }: { success?: string; failure: string }
-): Promise<void> {
-  try {
-    const res = (await action()) as { error?: string } | undefined;
-    if (res && typeof res === "object" && "error" in res && res.error) {
-      toast.error(`${failure}: ${res.error}`);
-      return;
-    }
-    if (success) toast.success(success);
-  } catch (err) {
-    toast.error(toErrorMessage(err, failure));
-  }
-}
 
 function formatTime(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -44,11 +24,10 @@ export interface TransportClusterProps {
   onStartRecording: () => Promise<void>;
   onStopRecording: () => Promise<unknown>;
   /**
-   * Runs an action, asking first if the active map mode is holding work that
-   * would be lost (see `useModeGuard`). Reset goes through this; play/pause
-   * doesn't, since it destroys nothing.
+   * Resets the run, asking first when there is one to lose (see
+   * `useResetRequest`). Play/pause needs no such care: it destroys nothing.
    */
-  guardRequest: (action: () => void) => void;
+  onReset: () => void;
   /** The simulator is unreachable — transport would fail. */
   disabled?: boolean;
   /**
@@ -76,41 +55,14 @@ export default function TransportCluster({
   isRecording,
   onStartRecording,
   onStopRecording,
-  guardRequest,
+  onReset,
   disabled = false,
   showRecord = true,
   showRun = true,
 }: TransportClusterProps) {
-  const handleStart = useCallback(
-    () =>
-      runWithToast(() => client.start(options), {
-        success: "Simulation started",
-        failure: "Failed to start simulation",
-      }),
-    [options]
-  );
-  const handleStop = useCallback(
-    () =>
-      runWithToast(() => client.stop(), {
-        success: "Simulation paused",
-        failure: "Failed to pause simulation",
-      }),
-    []
-  );
   const handlePlayPause = useCallback(
-    () => void (running ? handleStop() : handleStart()),
-    [running, handleStart, handleStop]
-  );
-  const handleReset = useCallback(
-    () =>
-      guardRequest(
-        () =>
-          void runWithToast(() => client.reset(), {
-            success: "Simulation reset",
-            failure: "Failed to reset simulation",
-          })
-      ),
-    [guardRequest]
+    () => void (running ? pauseSimulation() : startSimulation(options)),
+    [running, options]
   );
 
   const [elapsed, setElapsed] = useState(0);
@@ -129,23 +81,21 @@ export default function TransportCluster({
     <div className="flex items-center gap-[3px] px-2">
       {showRun && (
         <>
-          <IconButton
-            onClick={handlePlayPause}
-            disabled={disabled}
-            className={running ? "text-status-ok" : "text-status-ok/90"}
-            aria-label={running ? "Pause simulation" : "Start simulation"}
-            title={running ? "Pause simulation" : "Start simulation"}
-          >
-            {running ? <Pause /> : <Play />}
-          </IconButton>
-          <IconButton
-            onClick={handleReset}
-            disabled={disabled}
-            aria-label="Reset"
-            title="Reset the simulation"
-          >
-            <Reset />
-          </IconButton>
+          <Tip label={running ? "Pause simulation" : "Start simulation"} keys="Space">
+            <IconButton
+              onClick={handlePlayPause}
+              disabled={disabled}
+              className="text-status-ok"
+              aria-label={running ? "Pause simulation" : "Start simulation"}
+            >
+              {running ? <Pause /> : <Play />}
+            </IconButton>
+          </Tip>
+          <Tip label="Reset to the start" keys="Shift R">
+            <IconButton onClick={onReset} disabled={disabled} aria-label="Reset">
+              <Reset />
+            </IconButton>
+          </Tip>
         </>
       )}
       {/* The key keeps its 36px whether it is armed or counting: the elapsed time
@@ -157,23 +107,25 @@ export default function TransportCluster({
           it — a recording nobody can stop from the dock is worse than one extra
           key on the bar. */}
       {(showRecord || isRecording) && (
-        <IconButton
-          onClick={() => void (isRecording ? onStopRecording() : onStartRecording())}
-          disabled={disabled}
-          aria-label={isRecording ? "Stop recording" : "Start recording"}
-          title={
-            isRecording ? `Recording — ${formatTime(elapsed)}. Click to stop` : "Start recording"
-          }
-          className={cn(isRecording && "text-status-error")}
+        <Tip
+          label={isRecording ? `Recording ${formatTime(elapsed)}. Stop` : "Start recording"}
+          keys="R"
         >
-          {isRecording ? (
-            <span className="font-mono text-micro font-semibold tabular-nums text-status-error">
-              {formatTime(elapsed)}
-            </span>
-          ) : (
-            <Record className="fill-current" />
-          )}
-        </IconButton>
+          <IconButton
+            onClick={() => void (isRecording ? onStopRecording() : onStartRecording())}
+            disabled={disabled}
+            aria-label={isRecording ? "Stop recording" : "Start recording"}
+            className={cn(isRecording && "text-status-error")}
+          >
+            {isRecording ? (
+              <span className="font-mono text-micro font-semibold tabular-nums text-status-error">
+                {formatTime(elapsed)}
+              </span>
+            ) : (
+              <Record className="fill-current" />
+            )}
+          </IconButton>
+        </Tip>
       )}
     </div>
   );

@@ -1,9 +1,10 @@
-import { useCallback, type ComponentProps } from "react";
+import { useCallback, useLayoutEffect, useRef, type ComponentProps } from "react";
 import type { DockNavigation } from "@/hooks/useDockNavigation";
 import { useInspectFocus } from "@/hooks/useInspectFocus";
 import type { Fleet, ReplayStatus, Vehicle } from "@/types";
 import type { DispatchFlow } from "@/hooks/useDispatchFlow";
-import SectionTabs from "@/Dock/SectionTabs";
+import SectionTabs, { sectionTabId } from "@/Dock/SectionTabs";
+import { sectionKeyId } from "@/Dock/SectionPill";
 import FleetPanel from "@/Dock/FleetPanel";
 import MonitorPanel from "@/Dock/MonitorPanel";
 import SessionPanel from "@/Dock/SessionPanel";
@@ -25,6 +26,7 @@ import type RecordReplay from "@/Controls/RecordReplay";
 import type { useAdapterConfig } from "@/Controls/Adapter/useAdapterConfig";
 import Inspector, { inspectorTitle } from "@/Inspector/Inspector";
 import type { Fleet as FleetType, JobDTO, POI, Road } from "@/types";
+import ErrorBoundary, { SectionErrorFallback } from "@/components/ErrorBoundary";
 import Console from "./Console";
 
 /**
@@ -94,6 +96,10 @@ export interface ConsoleSectionsProps {
     job?: JobDTO;
     conditions?: ComponentProps<typeof Inspector>["conditions"];
   };
+}
+
+function PanelBody({ render }: { render: () => React.ReactNode }) {
+  return render();
 }
 
 export default function ConsoleSections({
@@ -219,19 +225,38 @@ export default function ConsoleSections({
     inspector,
   ]);
 
+  // Inspect is named after what is selected, not after itself: "Nairobi
+  // Van 12" is the answer to why the view is open, and the section's own
+  // label is only the fallback for an empty selection.
+  const title =
+    section?.id === "inspect"
+      ? inspectorTitle(inspector.vehicle, inspector.poi, inspector.road)
+      : (section?.label ?? "");
+  const bodyKey = `${expanded ?? "none"}:${tab ?? "none"}`;
+  // The view that would be named if it broke: "Incidents", or for a section
+  // with one view, the section's own title.
+  const viewLabel =
+    (section && section.tabs.length > 1 && section.tabs.find((t) => t.id === tab)?.label) || title;
+
+  // Closing it from the keyboard hands focus back to the key that opens it,
+  // instead of dropping the operator at the top of the page.
+  const lastSection = useRef(expanded);
+  useLayoutEffect(() => {
+    const closed = expanded === null ? lastSection.current : null;
+    lastSection.current = expanded;
+    if (closed === null) return;
+    const focused = document.activeElement;
+    if (focused?.closest("[data-console]") && focused.matches(":focus-visible")) {
+      document.getElementById(sectionKeyId(closed))?.focus();
+    }
+  }, [expanded]);
+
   return (
     <Console
       open={section !== null && tab !== null}
-      // Inspect is named after what is selected, not after itself: "Nairobi
-      // Van 12" is the answer to why the view is open, and the section's own
-      // label is only the fallback for an empty selection.
-      title={
-        section?.id === "inspect"
-          ? inspectorTitle(inspector.vehicle, inspector.poi, inspector.road)
-          : (section?.label ?? "")
-      }
+      title={title}
       icon={section?.icon}
-      bodyKey={`${expanded ?? "none"}:${tab ?? "none"}`}
+      bodyKey={bodyKey}
       tabs={
         section && tab ? (
           <SectionTabs
@@ -242,9 +267,22 @@ export default function ConsoleSections({
           />
         ) : undefined
       }
+      tabId={section && tab && section.tabs.length > 1 ? sectionTabId(tab) : undefined}
       onClose={close}
     >
-      {body()}
+      {/* One boundary per view, inside the console: a panel that throws takes
+          its own body down and leaves the tabs, the close button and the dock's
+          keys, so there is always a way out of it. */}
+      <ErrorBoundary
+        resetKey={`${bodyKey}:${inspector.vehicle?.id ?? inspector.poi?.id ?? ""}`}
+        fallback={({ error, reset }) => (
+          <SectionErrorFallback section={viewLabel} error={error} onRetry={reset} onClose={close} />
+        )}
+      >
+        {/* A component, not a call: the panels' own errors must be thrown under
+            the boundary, and so must one from choosing the panel. */}
+        <PanelBody render={body} />
+      </ErrorBoundary>
     </Console>
   );
 }

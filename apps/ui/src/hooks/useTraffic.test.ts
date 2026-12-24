@@ -9,6 +9,8 @@ vi.mock("@/utils/client", () => ({
     getTraffic: vi.fn(),
     onTraffic: vi.fn(),
     offTraffic: vi.fn(),
+    onReset: vi.fn(),
+    offReset: vi.fn(),
   },
 }));
 
@@ -69,6 +71,18 @@ describe("useTraffic", () => {
     });
 
     expect(result.current.edges).toEqual([wsEdge]);
+  });
+
+  it("drops the old run's colours on reset, and asks for the new ones", async () => {
+    vi.mocked(client.getTraffic).mockResolvedValue({ data: [createTrafficEdge()] });
+    const { result } = renderHook(() => useTraffic());
+    await vi.waitFor(() => expect(result.current.edges).toHaveLength(1));
+
+    vi.mocked(client.getTraffic).mockResolvedValue({ data: [] });
+    const onReset = vi.mocked(client.onReset).mock.calls[0][0];
+    act(() => onReset({ vehicles: [], directions: [] }));
+    expect(result.current.edges).toEqual([]);
+    expect(client.getTraffic).toHaveBeenCalledTimes(2);
   });
 
   it("handles fetch returning no data gracefully", async () => {

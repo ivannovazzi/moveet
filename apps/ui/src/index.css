@@ -8,6 +8,21 @@
    on <html> in index.html. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* The open map is too low for one column of keys (`map-short`), or for two
+   (`map-squat`). Container queries on the shell's middle row, in rem, so an
+   open console, a two-line dock and enlarged text all count, not only the
+   window (see `shell/ShellGrid`). */
+@custom-variant map-short {
+  @container shellmid (height < 42rem) or ((width < 40rem) and (height < 48rem)) {
+    @slot;
+  }
+}
+@custom-variant map-squat {
+  @container shellmid (height < 28rem) {
+    @slot;
+  }
+}
+
 @theme {
   --radius: 0.375rem;
 
@@ -34,6 +49,16 @@
   --color-muted-foreground: oklch(0.72 0.012 255);
   --color-accent: oklch(0.62 0.15 250);
   --color-accent-foreground: oklch(0.99 0 0);
+  /* The accent as ink. The fill above is 4.3:1 on a panel and 3.7:1 on its own
+     tint, which is not enough at the 10 to 12px most labels are set in. Only
+     the `text-*` utilities read these, so fills, rings and glows keep the
+     accent they had. Both hold 4.5:1 up to `secondary`, tinted or not. */
+  --text-color-accent: oklch(0.73 0.12 250);
+  --text-color-primary: oklch(0.73 0.12 250);
+  --text-color-status-error: oklch(0.73 0.15 22);
+  /* Fills that carry small white text: badges and the dock's filled keys. */
+  --color-accent-solid: oklch(0.55 0.15 250);
+  --color-error-solid: oklch(0.57 0.19 22);
   --color-destructive: oklch(0.62 0.2 22);
   --color-destructive-foreground: oklch(0.99 0 0);
   --color-border: oklch(1 0 0 / 10%);
@@ -171,6 +196,18 @@
    near-black, so a perfectly working `backdrop-filter` read as flat paint. At
    ~50%, paired with the brightened/saturated backdrop filters in `DockSurface`,
    the routes, zones and vehicles under a surface actually frost through it. */
+/* Low and narrow at once: a zoomed browser with the console open. The keys stay,
+   the start hint and the legends go; the dock has the same Start. */
+@custom-variant map-narrow {
+  @container shellmid (width < 40rem) {
+    @slot;
+  }
+}
+@custom-variant map-tiny {
+  @container shellmid (height < 28rem) and (width < 24rem) {
+    @slot;
+  }
+}
 @utility surface-glass {
   background-image: linear-gradient(
     180deg,
@@ -205,6 +242,33 @@
 }
 @utility glass-frost-strong {
   backdrop-filter: blur(40px) saturate(1.7) brightness(1.35);
+}
+/* The console on a window too narrow to stand it beside the map: a sheet over
+   the map's lower part, above the dock. The two offsets are the shell's own
+   measured bands (see `shell/ShellGrid`). It stays under the shell grid, so
+   the search results and the tempo panel still open on top of it. */
+@utility console-sheet {
+  /* `!important` where the docked form sets the same property. */
+  @media (width < 640px) {
+    position: absolute !important;
+    inset-inline: 0;
+    top: max(28%, var(--shell-top, 0px));
+    bottom: var(--shell-bottom, 0px);
+    z-index: 10;
+    width: auto !important;
+    height: auto !important;
+    border: 1px solid var(--color-border) !important;
+    border-inline: 0 !important;
+    border-start-start-radius: 14px;
+    border-start-end-radius: 14px;
+    overflow: hidden;
+  }
+}
+/* What the sheet covers is out of reach, not just out of sight. */
+@media (width < 640px) {
+  :has(> [data-console]) [data-shell-row="middle"] {
+    visibility: hidden;
+  }
 }
 @utility surface-raised {
   background-image: linear-gradient(180deg, oklch(0.264 0.011 255), oklch(0.238 0.011 255));
@@ -263,6 +327,11 @@
     --mode-frame-color 200ms ease-out;
 }
 
+/* The simulator is gone: the vehicles on the map are where they last were, not
+   where they are. Losing their colour says so without hiding them. */
+.map-backdrop[data-stale] canvas {
+  filter: grayscale(0.85) brightness(0.8);
+}
 .map-backdrop[data-mode]:not([data-mode="browse"])::after {
   opacity: 1;
 }
@@ -284,7 +353,7 @@
 }
 
 @utility surface-accent {
-  background-image: linear-gradient(180deg, oklch(0.658 0.15 250), oklch(0.6 0.15 250));
+  background-image: linear-gradient(180deg, oklch(0.57 0.15 250), oklch(0.54 0.15 250));
 }
 
 @keyframes fade-up {

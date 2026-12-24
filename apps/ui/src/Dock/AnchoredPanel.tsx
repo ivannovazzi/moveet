@@ -79,6 +79,9 @@ export default function AnchoredPanel({
       const target = e.target as Node;
       if (panelRef.current?.contains(target)) return;
       if (originRef.current?.contains(target)) return;
+      // The console and its keys stand beside the map, not behind this panel:
+      // using them is not dismissing it.
+      if ((target as Element).closest?.('[data-console], [data-dock="sections"]')) return;
       onClose();
     };
     document.addEventListener("mousedown", onPointerDown);
@@ -106,7 +109,7 @@ export default function AnchoredPanel({
         // the tab order (they used to be focusable under aria-hidden).
         inert={!open}
         className={cn(
-          "origin-bottom-left max-w-[calc(100vw-1.5rem)]",
+          "origin-bottom-left max-w-[calc(100cqw-1.5rem)]",
           open && "motion-safe:animate-scale-in",
           width
         )}

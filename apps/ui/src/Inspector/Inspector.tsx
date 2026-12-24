@@ -4,6 +4,7 @@ import type { Fleet, JobDTO, POI, Position, Road, Vehicle } from "@/types";
 import { invertLatLng, toMapPosition } from "@/utils/coordinates";
 import { roadLengthKm } from "@/utils/roadLength";
 import { Eyebrow, StatusDot, Tag, mono } from "@/Dock/DockPanelKit";
+import { useStaleSince } from "@/hooks/staleData";
 import VehicleDirections from "./VehicleDirections";
 import VehicleEta from "./VehicleEta";
 import VehicleTelemetry from "./VehicleTelemetry";
@@ -178,6 +179,7 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
   // fire on the press that exits dispatch or cancels a geofence draw.
 
   const moving = vehicle ? vehicle.speed > 0 : false;
+  const stale = useStaleSince() !== null;
   // A park condition is a reason, not just a speed: say so where "Idle" would.
   const parked = vehicle !== undefined && conditions?.vehicleId === vehicle.id && conditions.parked;
 
@@ -192,8 +194,8 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
             </Field>
             <Field label="Status">
               <span className="inline-flex items-center gap-1.5">
-                <StatusDot tone={parked ? "warn" : moving ? "ok" : "idle"} />
-                {parked ? "Parked" : moving ? "En route" : "Idle"}
+                <StatusDot tone={stale ? "idle" : parked ? "warn" : moving ? "ok" : "idle"} />
+                {stale ? "Unknown" : parked ? "Parked" : moving ? "En route" : "Idle"}
               </span>
             </Field>
             {job && (

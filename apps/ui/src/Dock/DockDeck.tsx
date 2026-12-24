@@ -80,6 +80,7 @@ export interface DockDeckProps {
   isRecording: boolean;
   onStartRecording: () => Promise<void>;
   onStopRecording: () => Promise<unknown>;
+  onReset: () => void;
 
   /** The mode launcher's menu, owned by `useDockNavigation`. */
   launcherOpen: boolean;
@@ -125,6 +126,7 @@ export default function DockDeck({
   isRecording,
   onStartRecording,
   onStopRecording,
+  onReset,
   launcherOpen,
   onLauncherOpenChange,
   clock,
@@ -185,7 +187,7 @@ export default function DockDeck({
           snapping one row of buttons into another. */}
       <div
         key={activity}
-        className="relative flex min-w-0 items-center gap-0.5 motion-safe:animate-fade-in-fast"
+        className="relative flex min-w-0 flex-wrap items-center justify-center gap-0.5 motion-safe:animate-fade-in-fast"
       >
         {activity === "guard" && guard.pending && (
           <GuardPrompt
@@ -226,7 +228,7 @@ export default function DockDeck({
               isRecording={isRecording}
               onStartRecording={onStartRecording}
               onStopRecording={onStopRecording}
-              guardRequest={guard.request}
+              onReset={onReset}
               disabled={!connected}
               showRun={showRun}
               showRecord={showRecord}

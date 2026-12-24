@@ -1,4 +1,6 @@
+import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
+import { onTabListKeyDown, tabStop } from "@/lib/rovingTabs";
 
 /**
  * Shared building blocks for dock panel contents, encoding the approved
@@ -60,7 +62,7 @@ export function Eyebrow({
   return (
     <div
       className={cn(
-        "text-micro font-semibold uppercase tracking-[0.12em] text-muted-foreground/70",
+        "text-micro font-semibold uppercase tracking-[0.12em] text-muted-foreground",
         className
       )}
     >
@@ -128,8 +130,10 @@ export function PanelHeaderRow({
   closeLabel?: string;
 }) {
   return (
-    <div className="flex items-center gap-2 border-b border-border-soft px-2.5 py-[7px]">
-      <div className="flex shrink-0 items-center gap-1.5 text-foreground [&_svg]:size-[15px]">
+    // Top-aligned: the switch can take a second line, and the title and the way
+    // out stay on the first.
+    <div className="flex shrink-0 items-start gap-2 border-b border-border-soft px-2.5 py-[7px]">
+      <div className="flex h-6 shrink-0 items-center gap-1.5 text-foreground [&_svg]:size-[15px]">
         {icon}
         {/* Takes the focus when the panel is opened from the keyboard. */}
         <h2
@@ -142,22 +146,23 @@ export function PanelHeaderRow({
       </div>
       {children}
       {right}
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label={closeLabel}
-        title={`${closeLabel} (Esc)`}
-        className={cn(
-          "ml-auto flex size-[22px] shrink-0 items-center justify-center rounded-md",
-          "text-muted-foreground transition-colors duration-fast ease-standard",
-          "hover:bg-foreground/[0.06] hover:text-foreground",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        )}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden className="size-3" fill="none" stroke="currentColor">
-          <path d="M4 4l8 8M12 4l-8 8" strokeWidth="1.6" strokeLinecap="round" />
-        </svg>
-      </button>
+      <Tip label={closeLabel} keys="Esc" side="bottom">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={closeLabel}
+          className={cn(
+            "ml-auto flex size-6 shrink-0 items-center justify-center rounded-md",
+            "text-muted-foreground transition-colors duration-fast ease-standard",
+            "hover:bg-foreground/[0.06] hover:text-foreground",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          )}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden className="size-3" fill="none" stroke="currentColor">
+            <path d="M4 4l8 8M12 4l-8 8" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+        </button>
+      </Tip>
     </div>
   );
 }
@@ -203,7 +208,12 @@ export function SegTabs<T extends string>({
   ariaLabel?: string;
 }) {
   return (
-    <div className="flex gap-0.5 px-[15px] py-[9px]" role="tablist" aria-label={ariaLabel}>
+    <div
+      className="flex gap-0.5 px-[15px] py-[9px]"
+      role="tablist"
+      aria-label={ariaLabel}
+      onKeyDown={onTabListKeyDown}
+    >
       {tabs.map((t) => {
         const selected = t.value === value;
         return (
@@ -212,6 +222,7 @@ export function SegTabs<T extends string>({
             type="button"
             role="tab"
             aria-selected={selected}
+            tabIndex={tabStop(selected)}
             onClick={() => onChange(t.value)}
             className={cn(
               "flex flex-1 items-center justify-center gap-1.5 rounded-md py-[5px] text-meta font-medium",
@@ -223,7 +234,7 @@ export function SegTabs<T extends string>({
           >
             {t.label}
             {t.count != null && (
-              <span className={cn(mono, "text-micro text-muted-foreground/70")}>{t.count}</span>
+              <span className={cn(mono, "text-micro text-muted-foreground")}>{t.count}</span>
             )}
           </button>
         );
@@ -233,19 +244,15 @@ export function SegTabs<T extends string>({
 }
 
 /**
- * The one height envelope every dock panel body lives in. Shared so the panel's
- * top edge doesn't hop when you step between a section's tabs — a scrolling
- * body and a virtualized list that needs a definite height both measure the
- * same cap.
+ * The height every console view takes: what the header leaves, all of it. The
+ * views used to be capped at 520px, from when they floated above the dock; the
+ * console has the window's height and left a third of it empty.
  */
-export const PANEL_BODY_MAX_H = "max-h-[min(60vh,520px)]";
-
-/** Same envelope as a fixed height, for bodies that must measure (react-window). */
-export const PANEL_BODY_H = "h-[min(60vh,520px)]";
+export const PANEL_BODY_H = "min-h-0 flex-1";
 
 /**
- * Scrollable region for panel bodies that can overflow (lists, tables). Caps
- * at `PANEL_BODY_MAX_H`; the panel surface itself stays put.
+ * Scrollable region for panel bodies that can overflow (lists, tables). Fills
+ * the console; the panel surface itself stays put.
  */
 export function PanelScroll({
   children,
@@ -254,7 +261,7 @@ export function PanelScroll({
   children: React.ReactNode;
   className?: string;
 }) {
-  return <div className={cn(PANEL_BODY_MAX_H, "overflow-y-auto", className)}>{children}</div>;
+  return <div className={cn(PANEL_BODY_H, "overflow-y-auto", className)}>{children}</div>;
 }
 
 export interface PanelTab<T extends string> {
@@ -284,6 +291,7 @@ export function PanelTabStrip<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
+      onKeyDown={onTabListKeyDown}
       className="flex gap-0.5 overflow-x-auto border-b border-border-soft px-2.5 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {tabs.map(({ id, label, badge }) => {
@@ -294,6 +302,7 @@ export function PanelTabStrip<T extends string>({
             type="button"
             role="tab"
             aria-selected={selected}
+            tabIndex={tabStop(selected)}
             onClick={() => onChange(id)}
             className={cn(
               "flex-shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-micro font-medium",
@@ -441,7 +450,7 @@ export function LRow({
           )}
         </div>
         {secondary != null && (
-          <div className={cn(mono, "mt-0.5 truncate text-meta text-muted-foreground/60")}>
+          <div className={cn(mono, "mt-0.5 truncate text-meta text-muted-foreground")}>
             {secondary}
           </div>
         )}
