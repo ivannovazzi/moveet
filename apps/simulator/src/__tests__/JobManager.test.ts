@@ -63,8 +63,8 @@ class FakeVehicles extends EventEmitter implements JobVehicleGateway {
       status: "ok",
       route: { start: [0, 0], end: [1, 1], distance: 12 },
       legs: [
-        { start: [0, 0], end: [0.5, 0.5], distance: 4 },
-        { start: [0.5, 0.5], end: [1, 1], distance: 8 },
+        { start: [0, 0], end: [0.5, 0.5], distance: 4, seconds: 700 },
+        { start: [0.5, 0.5], end: [1, 1], distance: 8, seconds: 1500 },
       ],
     };
   }
@@ -170,10 +170,11 @@ describe("JobManager", () => {
     it("derives per-leg ETAs and route distance from the routing result", async () => {
       const job = await manager.createJob({ pickup: PICKUP, dropoff: DROPOFF });
 
-      // car profile cruises at (20 + 60) / 2 = 40 km/h.
       expect(job.routeDistanceKm).toBe(12);
-      expect(job.etaToPickupSeconds).toBe(Math.round((4 / 40) * 3600));
-      expect(job.etaToDropoffSeconds).toBe(Math.round((12 / 40) * 3600));
+      // What the route is priced at, not its length at a cruise speed.
+      expect(job.etaToPickupSeconds).toBe(700);
+      // The dwell at the pickup comes before the drive to the dropoff.
+      expect(job.etaToDropoffSeconds).toBe(700 + 30 + 1500);
     });
 
     it("prefers the lowest probed driving ETA over raw proximity under best_eta", async () => {

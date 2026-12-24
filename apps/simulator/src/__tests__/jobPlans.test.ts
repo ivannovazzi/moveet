@@ -125,8 +125,31 @@ describe("vehicle plans", () => {
       ]);
       expect(b).toMatchObject({ status: "en_route", vehicleId: "v", dispatchedBy: "insertion" });
       expect(get(a).dropoff.sequence).toBe(3);
-      expect(b.etaToPickupSeconds).toBe(Math.round((2 / 40) * 3600));
-      expect(b.etaToDropoffSeconds).toBe(Math.round((4 / 40) * 3600));
+    });
+
+    it("counts the service at the stops before in a job's ETAs", async () => {
+      await create("a", { dropoff: place(5, { serviceSeconds: 45 }) });
+      const b = await create("b", { pickup: place(2), dropoff: place(6) });
+      expect(planOf("v")).toBe("pa pb da db");
+      // Drive, 30 s at a's pickup, drive.
+      expect(b.etaToPickupSeconds).toBe(90 + 30 + 90);
+      // Then 30 s at its own pickup, drive, 45 s at a's dropoff, drive.
+      expect(b.etaToDropoffSeconds).toBe(210 + 30 + 90 + 45 + 90);
+    });
+
+    it("counts the wait for a stop that opens later", async () => {
+      const job = await create("a", { pickup: place(1, { window: { startSeconds: 600 } }) });
+      expect(job.etaToPickupSeconds).toBe(90);
+      expect(job.etaToDropoffSeconds).toBe(600 + 30 + 90);
+    });
+
+    it("starts from the end of the service the vehicle is in", async () => {
+      await create("a", {});
+      fleet.arrive("v");
+      vi.advanceTimersByTime(10_000);
+      const b = await create("b", { pickup: place(2), dropoff: place(6) });
+      expect(planOf("v")).toBe("pb da db");
+      expect(b.etaToPickupSeconds).toBe(20 + 90);
     });
 
     it("carries both jobs through to the end", async () => {
