@@ -136,6 +136,40 @@ describe("VehiclesLayer sprite selection", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
+  it("does not select on a right click", () => {
+    seedVehicle();
+    const onClick = renderLayer();
+    pumpFrames();
+
+    const handler = iconLayer()?.props.onClick as (
+      info: { object?: { id: string } },
+      event: { srcEvent: { button: number } }
+    ) => unknown;
+    handler({ object: { id: "v1" } }, { srcEvent: { button: 2 } });
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("reports no hovered vehicle while a point is being placed", () => {
+    seedVehicle();
+    const onHover = vi.fn();
+    render(
+      <VehiclesLayer
+        scale={1.5}
+        vehicleFleetMap={new Map<string, Fleet>()}
+        hiddenFleetIds={new Set<string>()}
+        hiddenVehicleTypes={new Set<VehicleType>()}
+        onClick={vi.fn()}
+        onHover={onHover}
+        selectable={false}
+      />
+    );
+    pumpFrames();
+
+    const hover = iconLayer()?.props.onHover as (info: { object?: { id: string } }) => void;
+    hover({ object: { id: "v1" } });
+    expect(onHover).toHaveBeenLastCalledWith(undefined);
+  });
+
   it("never claims a click that hit no sprite", () => {
     seedVehicle();
     const onClick = renderLayer();

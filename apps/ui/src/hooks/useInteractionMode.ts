@@ -143,6 +143,7 @@ export type GlobalKeyAction =
   | "zoom-in"
   | "zoom-out"
   | "fit-network"
+  | "toggle-tilt"
   | "none";
 
 /**
@@ -154,7 +155,10 @@ const CAMERA_SHORTCUTS: Record<string, GlobalKeyAction> = {
   "+": "zoom-in",
   "=": "zoom-in",
   "-": "zoom-out",
+  _: "zoom-out",
   "0": "fit-network",
+  t: "toggle-tilt",
+  T: "toggle-tilt",
 };
 
 /** Single-letter shortcuts that start a map mode from browse. */
@@ -188,7 +192,7 @@ export interface GlobalKeyContext {
  * action (close the polygon, submit the pending dispatch) when it is available.
  * A bare letter in `MODE_SHORTCUTS` starts that mode, but only from browse —
  * mid-mode, a stray keypress must never swap the tool under the operator. The
- * camera keys (`+`/`=`, `-`, `0`) are the exception: they move the view without
+ * camera keys (`+`/`=`, `-`, `0`, `t`) are the exception: they move the view without
  * touching the tool, so they work in every mode.
  */
 export function keyActionFor(key: string, ctx: GlobalKeyContext): GlobalKeyAction {
@@ -227,6 +231,7 @@ export interface GlobalKeyHandlers {
   onZoomIn?: () => void;
   onZoomOut?: () => void;
   onFitNetwork?: () => void;
+  onToggleTilt?: () => void;
 }
 
 /**
@@ -287,6 +292,9 @@ export function useInteractionKeyboard(ctx: GlobalKeyContext, handlers: GlobalKe
           break;
         case "fit-network":
           (h.onFitNetwork ?? fitNetwork)();
+          break;
+        case "toggle-tilt":
+          (h.onToggleTilt ?? controlsRef.toggleTilt)();
           break;
       }
     };
