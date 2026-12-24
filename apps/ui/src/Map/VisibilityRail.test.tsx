@@ -19,6 +19,8 @@ import { VISIBILITY_LAYERS } from "./visibilityLayers";
 import { DENSITY_MIN_VEHICLES } from "./Vehicle/densityView";
 import { vehicleStore } from "@/hooks/vehicleStore";
 import { setBuildingsStatus } from "./Buildings/buildingsStatus";
+import { resetSignalsStore, setSignalsStatus } from "./Signals/signalsStore";
+import { densityGate } from "./Vehicle/densityGate";
 
 beforeEach(() => {
   // The Node test runtime's localStorage global throws on access.
@@ -28,7 +30,11 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  act(() => setBuildingsStatus("idle"));
+  act(() => {
+    setBuildingsStatus("idle");
+    resetSignalsStore();
+    densityGate.reset();
+  });
 });
 
 function renderRail(
@@ -52,7 +58,7 @@ const key = (label: string) => screen.getByRole("button", { name: label });
 
 describe("VisibilityRail", () => {
   it("renders one icon key per layer, and nothing else", () => {
-    renderRail();
+    renderRail({ showDensity: false }); // on Auto its key carries an "A"
 
     for (const { label } of VISIBILITY_LAYERS) {
       expect(key(label)).toBeInTheDocument();
@@ -105,26 +111,30 @@ describe("VisibilityRail", () => {
 
     expect(key("Buildings")).toHaveAttribute("aria-pressed", "false");
     expect(await tipOf(key("Buildings"))).toBe("Show Buildings (zoom 14+)");
-    expect(screen.queryByTestId("buildings-missing-chip")).toBeNull();
+    expect(screen.queryByTestId("rail-note")).toBeNull();
   });
 
-  it("dims a lit Buildings key and says why when the simulator has no data", () => {
-    renderRail({ showBuildings: true });
-    expect(screen.queryByTestId("buildings-missing-chip")).toBeNull();
+  it("disables the Buildings key and says why when this map has no building data", () => {
+    const { onChange } = renderRail({ showBuildings: true });
+    expect(screen.queryByTestId("rail-note")).toBeNull();
 
     act(() => setBuildingsStatus("unavailable"));
 
-    const chip = screen.getByTestId("buildings-missing-chip");
-    expect(chip).toHaveTextContent("no building data on the simulator");
-    expect(key("Buildings")).toHaveAttribute("aria-describedby", chip.id);
-    expect(key("Buildings")).toHaveAttribute("aria-pressed", "true");
-    expect(key("Buildings").className).toContain("opacity-55");
+    const note = screen.getByTestId("rail-note");
+    expect(note).toHaveTextContent("No building data for this map");
+    expect(key("Buildings")).toHaveAttribute("aria-describedby", note.id);
+    // Not lit, since there is nothing to show, and still focusable for its reason.
+    expect(key("Buildings")).toHaveAttribute("aria-pressed", "false");
+    expect(key("Buildings")).toHaveAttribute("aria-disabled", "true");
+    expect(key("Buildings")).not.toBeDisabled();
+    fireEvent.click(key("Buildings"));
+    expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("shows no missing-data hint while Buildings is off, or once data is ready", async () => {
+  it("gives the Buildings key back once there is data", async () => {
     act(() => setBuildingsStatus("unavailable"));
     const { rerender } = renderRail({ showBuildings: false });
-    expect(screen.queryByTestId("buildings-missing-chip")).toBeNull();
+    expect(screen.getByTestId("rail-note")).toBeInTheDocument();
 
     act(() => setBuildingsStatus("ready"));
     rerender(
@@ -136,7 +146,8 @@ describe("VisibilityRail", () => {
         vehicleCount={0}
       />
     );
-    expect(screen.queryByTestId("buildings-missing-chip")).toBeNull();
+    expect(screen.queryByTestId("rail-note")).toBeNull();
+    expect(key("Buildings")).not.toHaveAttribute("aria-disabled");
     expect(await tipOf(key("Buildings"))).toBe("Hide Buildings (zoom 14+)");
   });
 
@@ -144,7 +155,7 @@ describe("VisibilityRail", () => {
     const setter = vi.fn();
     render(
       <VisibilityRail
-        modifiers={{ ...createModifiers(), showDensity: true }}
+        modifiers={{ ...createModifiers(), showDensity: undefined }}
         onChangeModifiers={() => setter}
         hiddenVehicleTypes={new Set()}
         onToggleVehicleType={vi.fn()}
@@ -156,6 +167,74 @@ describe("VisibilityRail", () => {
     expect(await tipOf(key("Density"))).toMatch(/by itself/);
     fireEvent.click(key("Density"));
     expect(setter).toHaveBeenCalledWith(false);
+  });
+
+  it("steps the Density key through Auto, On and Off, and back to Auto", () => {
+    const setter = vi.fn();
+    const press = (showDensity: boolean | undefined, densityAuto = false) => {
+      const { unmount } = render(
+        <VisibilityRail
+          modifiers={{ ...createModifiers(), showDensity }}
+          onChangeModifiers={() => setter}
+          hiddenVehicleTypes={new Set()}
+          onToggleVehicleType={vi.fn()}
+          vehicleCount={10_000}
+          densityAuto={densityAuto}
+        />
+      );
+      fireEvent.click(key("Density"));
+      unmount();
+      return setter.mock.lastCall?.[0];
+    };
+    expect(press(undefined)).toBe(true);
+    expect(press(true)).toBe(false);
+    expect(press(false)).toBeUndefined();
+    // On by itself, the first press is for getting rid of it.
+    expect(press(undefined, true)).toBe(false);
+  });
+
+  it("marks the Density key as automatic only while it is", () => {
+    const { unmount } = renderRail({ showDensity: undefined }, undefined, 5000);
+    const badge = screen.getByTestId("density-auto-badge");
+    expect(key("Density")).toHaveAttribute("aria-describedby", badge.id);
+    expect(badge).toHaveTextContent(/automatic/i);
+    unmount();
+    renderRail({ showDensity: false }, undefined, 5000);
+    expect(screen.queryByTestId("density-auto-badge")).toBeNull();
+  });
+
+  it("says to zoom out when Density is on and the camera is too close for it", () => {
+    renderRail({ showDensity: true }, undefined, 5000);
+    expect(screen.queryByTestId("rail-note")).toBeNull();
+    act(() => {
+      densityGate.update(true, 17, 5000, { vehicles: 0, perSpot: 0 });
+    });
+    const note = screen.getByTestId("rail-note");
+    expect(note).toHaveTextContent("Zoom out to see density");
+    expect(key("Density")).toHaveAttribute("aria-describedby", note.id);
+    expect(key("Density").className).toContain("opacity-55");
+  });
+
+  it("has a Signals key, on unless switched off, that says why nothing is drawn", async () => {
+    const { unmount } = renderRail({ showSignals: undefined });
+    expect(key("Signals")).toHaveAttribute("aria-pressed", "true");
+    expect(await tipOf(key("Signals"))).toBe("Hide Signals (zoom 15.5+)");
+    act(() => setSignalsStatus("none"));
+    expect(screen.getByTestId("rail-note")).toHaveTextContent("No traffic signals on this map");
+    act(() => setSignalsStatus("simple"));
+    expect(screen.getByTestId("rail-note")).toHaveTextContent(/realistic traffic model/);
+    unmount();
+
+    renderRail({ showSignals: false });
+    expect(key("Signals")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("rail-note")).toBeNull();
+  });
+
+  it("draws its icons in full-strength ink, not a faded one", () => {
+    renderRail();
+    for (const button of screen.getAllByRole("button")) {
+      expect(button.className).not.toMatch(/(^| )text-muted-foreground\/\d+/);
+    }
   });
 
   it("reads an absent optional modifier as off", () => {
@@ -262,7 +341,7 @@ describe("VisibilityRail", () => {
       );
 
       expect(screen.queryByTestId("density-threshold-chip")).toBeNull();
-      expect(await tipOf(key("Density"))).toBe("Hide Density");
+      expect(await tipOf(key("Density"))).toBe("Density on (press for off)");
       expect(key("Density")).not.toHaveAttribute("aria-describedby");
     });
 
@@ -274,7 +353,7 @@ describe("VisibilityRail", () => {
       );
 
       expect(screen.queryByTestId("density-threshold-chip")).toBeNull();
-      expect(await tipOf(key("Density"))).toBe("Show Density");
+      expect(await tipOf(key("Density"))).toBe("Density off (press for automatic)");
     });
   });
 

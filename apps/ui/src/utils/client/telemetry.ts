@@ -1,5 +1,6 @@
 import type { ClientDeps } from "./types";
 import type { ApiResponse, ClockState, TrafficEdge, WeatherDTO } from "@/types";
+import type { SignalsDTO, SignalUpdate } from "@moveet/shared-types";
 import type { AnalyticsSnapshot, AnalyticsSummary, FleetAnalytics } from "@/hooks/analyticsStore";
 
 /** Simulation clock, traffic congestion, weather, and analytics queries/streams. */
@@ -12,6 +13,9 @@ export class TelemetrySegment {
     this.getTraffic = this.getTraffic.bind(this);
     this.onTraffic = this.onTraffic.bind(this);
     this.offTraffic = this.offTraffic.bind(this);
+    this.getSignals = this.getSignals.bind(this);
+    this.onSignals = this.onSignals.bind(this);
+    this.offSignals = this.offSignals.bind(this);
     this.getWeather = this.getWeather.bind(this);
     this.onWeather = this.onWeather.bind(this);
     this.offWeather = this.offWeather.bind(this);
@@ -55,6 +59,21 @@ export class TelemetrySegment {
 
   offTraffic(handler?: (data: TrafficEdge[]) => void): void {
     this.deps.ws.off("traffic", handler);
+  }
+
+  // ─── Traffic signals ─────────────────────────────────────────────
+
+  async getSignals(): Promise<ApiResponse<SignalsDTO>> {
+    return this.deps.http.get<SignalsDTO>("/traffic/signals");
+  }
+
+  /** Changes only, and only while the subscribe filter has `signals: true`. */
+  onSignals(handler: (data: SignalUpdate[]) => void): void {
+    this.deps.ws.on("signals", handler);
+  }
+
+  offSignals(handler?: (data: SignalUpdate[]) => void): void {
+    this.deps.ws.off("signals", handler);
   }
 
   // ─── Weather ──────────────────────────────────────────────────────

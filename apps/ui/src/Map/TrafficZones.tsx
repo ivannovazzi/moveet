@@ -4,6 +4,7 @@ import { PathStyleExtension, type PathStyleExtensionProps } from "@deck.gl/exten
 import { useHeatzones } from "@/hooks/useHeatzones";
 import { useHeatzoneEditorContext } from "@/data/HeatzoneEditorContext";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
+import { FLAT_ON_GROUND } from "@/components/Map/flatOnGround";
 import { useMapContext, useOverlay } from "@/components/Map/hooks";
 import { resolveMapColor } from "@/lib/mapColor";
 import { LABEL_TOKEN } from "@/lib/mapLabels";
@@ -30,20 +31,19 @@ const CLOSING_DASH: [number, number] = [3, 3];
  *  and hand it to every layer that later asks for the same token. */
 const DENSITY_TOKEN = "var(--color-overlay-density)";
 /** A committed zone's outline, and the brighter one the selected zone gets. */
-const ZONE_LINE_ALPHA = 153;
+const ZONE_LINE_ALPHA = 190;
 const SELECTED_LINE_ALPHA = 255;
 /** Soft wide halo under the selected zone's outline, so "which one is selected"
  *  survives a screen full of overlapping zones. */
 const SELECTED_GLOW_ALPHA = 70;
 
 /**
- * Committed fill alpha for an intensity in [0,1]. The old ramp (0.2 * intensity)
- * bottomed out at 12% alpha for a mid-intensity zone — effectively invisible
- * over the map ground. A floor plus a wider span keeps every zone legible while
- * intensity still reads as a difference.
+ * Committed fill alpha for an intensity in [0,1]. Light on purpose: zones
+ * overlap, and a stack of strong fills was a solid purple blot over the city.
+ * The outline is what marks a zone; the fill says how intense it is.
  */
 export function heatzoneFillAlpha(intensity: number): number {
-  return Math.round((0.12 + 0.35 * intensity) * 255);
+  return Math.round((0.03 + 0.05 * intensity) * 255);
 }
 interface HeatzoneDatum {
   id: string;
@@ -391,6 +391,7 @@ export default function Heatzones({ visible }: { visible: boolean }) {
       selected.length > 0
         ? [
             new PolygonLayer<HeatzoneDatum>({
+              ...FLAT_ON_GROUND,
               id: "traffic-zones-selected-glow",
               data: selected,
               getPolygon: (d) => d.polygon,
@@ -407,12 +408,13 @@ export default function Heatzones({ visible }: { visible: boolean }) {
       // The glow goes first so the crisp outline paints over it.
       ...glow,
       new PolygonLayer<HeatzoneDatum>({
+        ...FLAT_ON_GROUND,
         id: "traffic-zones",
         data,
         getPolygon: (d) => d.polygon,
         getFillColor: (d) => [fillR, fillG, fillB, heatzoneFillAlpha(d.intensity)],
         getLineColor: (d) => (d.selected ? selectedLineRgba : lineRgba),
-        getLineWidth: (d) => (d.selected ? 3 : 1),
+        getLineWidth: (d) => (d.selected ? 3 : 1.5),
         lineWidthUnits: "pixels",
         filled: true,
         stroked: true,

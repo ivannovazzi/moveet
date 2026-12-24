@@ -412,8 +412,8 @@ export default function App() {
     [setModifiers]
   );
 
-  // The rail and the palette show what is on the map, so a density view that
-  // came on by itself reads as on there, and pressing it turns it off for good.
+  // The palette offers what is on the map, so a density view that came on by
+  // itself reads as on there. The rail's key also steps back to Auto.
   const autoDensity = useAutoDensity();
   const shownModifiers = useMemo(
     () => ({ ...modifiers, showDensity: modifiers.showDensity ?? autoDensity }),
@@ -1126,28 +1126,27 @@ export default function App() {
                     />
                   </Region>
                 }
-                /* The left column, top to bottom: the legend stack, then the
-                   instruments that stand on the floor of the map. They share
-                   one column and one left edge, and the column is exactly the
-                   height the grid leaves between the search band and the dock
-                   — which is what used to take three clearance tokens to
-                   approximate. Click-through as a whole; the rail and the
-                   cluster take the pointer back for their own boxes. */
+                /* The left region: the instruments that stand on the floor of
+                   the map, and beside them the legends, each with the full
+                   height the grid leaves between the search band and the dock.
+                   Click-through as a whole; the rail and the cluster take the
+                   pointer back for their own boxes. */
                 left={
                   <Region
                     justify="start"
                     align="stretch"
                     interactive={false}
-                    className="flex flex-col justify-between gap-3"
+                    // Too narrow for a column of legends and the hint side by
+                    // side, the legends go back above the keys.
+                    className="flex gap-2 map-narrow:flex-col-reverse map-narrow:justify-between"
                   >
-                    <LegendStack />
-                    <div className="pointer-events-auto flex shrink-0 flex-col items-start gap-2 map-squat:flex-row map-squat:items-end">
+                    <div className="pointer-events-auto relative z-10 flex shrink-0 flex-col items-start gap-2 self-end map-narrow:self-start map-squat:flex-row map-squat:items-end">
                       {/* Layer visibility and the vehicle-type filters — see
                           VisibilityRail. Between them they replaced the
                           Settings › Visibility tab and the bottom-left type
                           legend. */}
                       <VisibilityRail
-                        modifiers={shownModifiers}
+                        modifiers={modifiers}
                         densityAuto={autoDensity}
                         onChangeModifiers={onChangeModifiers}
                         hiddenVehicleTypes={hiddenVehicleTypes}
@@ -1156,6 +1155,7 @@ export default function App() {
                       />
                       <Zoom />
                     </div>
+                    <LegendStack />
                   </Region>
                 }
                 /* Data credit (ODbL) in the open map's bottom-right corner, in

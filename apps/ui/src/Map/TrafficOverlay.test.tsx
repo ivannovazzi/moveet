@@ -35,7 +35,7 @@ function edge(overrides: Partial<TrafficEdge> = {}): TrafficEdge {
 
 interface LayerLike {
   id: string;
-  props: { data: unknown[]; widthUnits: string };
+  props: { data: unknown[]; widthUnits: string; parameters?: unknown };
 }
 
 describe("buildTrafficSegments", () => {
@@ -126,6 +126,14 @@ describe("TrafficOverlay", () => {
     for (const l of layers) {
       expect(l.props.widthUnits).toBe("meters");
       expect(l.props.data).toHaveLength(1);
+    }
+  });
+
+  it("keeps the line and its casing from fighting in depth when the map is tilted", () => {
+    edges = [edge()];
+    render(<TrafficOverlay visible={true} />);
+    for (const l of registeredLayers.get("traffic-overlay") as LayerLike[]) {
+      expect(l.props.parameters).toEqual({ depthWriteEnabled: false });
     }
   });
 

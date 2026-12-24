@@ -53,6 +53,29 @@ function toCss([r, g, b, a]: LegendColor): string {
   return `rgba(${r}, ${g}, ${b}, ${(a ?? 255) / 255})`;
 }
 
+/**
+ * The steps in words. Where the numbers are named bands ("Jammed", "Slow"),
+ * several steps can lie in one, so neighbours that would read the same are said
+ * once, and a step within a band is not a range.
+ */
+function describeSteps(breaks: number[], formatValue: (value: number) => string): string[] {
+  const total = breaks.length - 1;
+  const groups: { first: number; last: number; text: string }[] = [];
+  for (let step = 1; step <= total; step++) {
+    const from = formatValue(breaks[step - 1]);
+    const to = formatValue(breaks[step]);
+    const text = from === to ? from : `${from} to ${to}`;
+    const previous = groups[groups.length - 1];
+    if (previous?.text === text) previous.last = step;
+    else groups.push({ first: step, last: step, text });
+  }
+  return groups.map(({ first, last, text }) =>
+    first === last
+      ? `Step ${first} of ${total}: ${text}`
+      : `Steps ${first} to ${last} of ${total}: ${text}`
+  );
+}
+
 export interface ScaleLegendProps {
   /** What the ramp measures, e.g. "Vehicles per bin". */
   title: string;
@@ -157,13 +180,8 @@ export default function ScaleLegend({
       */}
       {breaks && (
         <ul className="sr-only" data-testid={`${testId}-table`}>
-          {colorRange.map((_, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: ramp steps are positional by definition
-            <li key={i}>
-              {`Step ${i + 1} of ${colorRange.length}: ${formatValue(breaks[i])} to ${formatValue(
-                breaks[i + 1]
-              )}`}
-            </li>
+          {describeSteps(breaks, formatValue).map((step) => (
+            <li key={step}>{step}</li>
           ))}
         </ul>
       )}

@@ -8,10 +8,10 @@ import { useSyncExternalStore } from "react";
  * The rail only needs one fact from the layer, "there is nothing to draw", so
  * it reads it from here rather than through state lifted out of `DeckGLMap`.
  *
- * - `idle`: never asked (the toggle has not been turned on this session)
+ * - `idle`: never asked, and the active map does not say it has none
  * - `loading`: the index request is in flight
  * - `ready`: the simulator has building tiles
- * - `unavailable`: no data generated (404) or the request failed
+ * - `unavailable`: the active map has none, or the request failed
  *
  * Nothing here fetches; importing it costs nothing while buildings are off.
  */
@@ -28,6 +28,15 @@ export function setBuildingsStatus(next: BuildingsStatus): void {
   if (next === status) return;
   status = next;
   for (const listener of listeners) listener();
+}
+
+/**
+ * What the active map says about itself, so the key is right before the first
+ * press. Undefined from a simulator that does not say.
+ */
+export function setMapHasBuildings(hasBuildings: boolean | undefined): void {
+  if (hasBuildings === false) setBuildingsStatus("unavailable");
+  else if (status === "unavailable") setBuildingsStatus("idle");
 }
 
 function subscribe(listener: () => void): () => void {

@@ -63,7 +63,8 @@ export function defaultColorForType(vehicleType: string): string {
 const REFERENCE_ZOOM = 16;
 const SIZE_ZOOM_EXPONENT = 0.4;
 const BASE_SIZE_PX = 24;
-export const MIN_SIZE_PX = 10;
+/** The body covers about a third of this across and three quarters along. */
+export const MIN_SIZE_PX = 14;
 const MAX_SIZE_PX = 72;
 
 // Idle vs. moving tint — below this speed a vehicle reads as stopped rather
@@ -73,8 +74,11 @@ export const IDLE_SPEED_KMH = 1;
 export const IDLE_ICON_ALPHA = 166; // 0.65 * 255
 export const MOVING_ICON_ALPHA = 255;
 
-/** Web Mercator ground resolution at zoom 0, metres per pixel (256px tiles). */
-const METERS_PER_PIXEL_AT_Z0 = 156543.03392;
+/**
+ * Web Mercator ground resolution at zoom 0, metres per pixel. deck.gl counts
+ * zoom in 512 px tiles, so this is half the figure for the usual 256 px ones.
+ */
+export const METERS_PER_PIXEL_AT_Z0 = 78271.51696;
 
 /**
  * Smallest a vehicle is allowed to get on screen, in pixels.
@@ -82,7 +86,7 @@ const METERS_PER_PIXEL_AT_Z0 = 156543.03392;
  * Below this the models stop being shapes and start being specks, so the floor
  * takes over from true scale. See `meshSizeScaleForZoom`.
  */
-export const MIN_MESH_PX = 7;
+export const MIN_MESH_PX = 14;
 
 /**
  * How much to scale the models by, given the camera.
@@ -94,10 +98,10 @@ export const MIN_MESH_PX = 7;
  * 16 — most of the width of a city block, and the reason the fleet looked
  * enormous against the street grid.
  *
- * True scale alone does not work at every zoom: a 4.4m car is under two pixels
- * at zoom 16 and invisible. So the return is clamped to a floor of
- * `MIN_MESH_PX` on screen. The two regimes meet at about zoom 18.3, where a
- * real car finally covers 7 pixels; from there in, the scale is honest, and
+ * True scale alone does not work at every zoom: a 4.4m car is under four pixels
+ * at zoom 16, too small to make out. So the return is clamped to a floor of
+ * `MIN_MESH_PX` on screen. The two regimes meet at about zoom 18, where a
+ * real car finally covers 14 pixels; from there in, the scale is honest, and
  * further out vehicles hold at a legible minimum instead of vanishing.
  *
  * Takes the ground resolution from `metersPerPixelAt`, which folds in the

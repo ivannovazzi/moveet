@@ -43,13 +43,16 @@ const LAYER_ORDER: Record<string, number> = {
   // The map's own ground: the density bloom and the honeycomb lattice, the one
   // thing that belongs under the roads.
   ground: 1,
+  // Heat zones are areas: a wash under the roads, so that however many overlap
+  // they never hide what drives there.
+  "traffic-zones": 3,
   // Optional 3D buildings: just over the road network (so they read as the
   // city the roads run through) and under every overlay, route and vehicle.
   buildings: 6,
   geofences: 10,
   "traffic-overlay": 20,
+  "road-names": 22,
   breadcrumbs: 30,
-  "traffic-zones": 35,
   heatmap: 40,
   // Density plate replaces vehicle sprites at low zoom — above the heatmap,
   // below routes so an inspected route still reads over it.
@@ -64,8 +67,10 @@ const LAYER_ORDER: Record<string, number> = {
   // units move against, and must never occlude a unit.
   jobs: 65,
   vehicles: 70,
+  // Over the vehicles: the queue in front of a signal would cover it.
+  "traffic-signals": 72,
   // Heatzone editing overlays sit above vehicles so handles/preview stay
-  // grabbable; the committed zone fill stays low at "traffic-zones" (35).
+  // grabbable; the committed zone fill stays low at "traffic-zones" (3).
   "heatzone-draw": 78,
   "heatzone-handles": 79,
   "geofence-draw": 80,

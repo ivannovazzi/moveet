@@ -13,7 +13,7 @@
    open console, a two-line dock and enlarged text all count, not only the
    window (see `shell/ShellGrid`). */
 @custom-variant map-short {
-  @container shellmid (height < 46rem) {
+  @container shellmid (height < 42rem) {
     @slot;
   }
 }
@@ -198,6 +198,11 @@
    the routes, zones and vehicles under a surface actually frost through it. */
 /* Low and narrow at once: a zoomed browser with the console open. The keys stay,
    the start hint and the legends go; the dock has the same Start. */
+@custom-variant map-narrow {
+  @container shellmid (width < 40rem) {
+    @slot;
+  }
+}
 @custom-variant map-tiny {
   @container shellmid (height < 28rem) and (width < 24rem) {
     @slot;

@@ -5,6 +5,7 @@ import type { Fleet, VehicleType } from "@/types";
 import { vehicleStore } from "@/hooks/vehicleStore";
 import { LayersIcon } from "@/components/Icons";
 import { useMapContext } from "@/components/Map/hooks";
+import { FLAT_ON_GROUND } from "@/components/Map/flatOnGround";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
 import ScaleLegend from "../ScaleLegend";
 import { renderInSlot, useLegendSlot, type LegendSlot } from "../LegendStack";
@@ -142,6 +143,7 @@ export default function VehicleDensityLayer({
     if (!drawing) return NO_LAYERS;
     return [
       new HexagonLayer<DensityPoint>({
+        ...FLAT_ON_GROUND,
         id: DENSITY_LAYER_ID,
         data: sample.points,
         getPosition: (d) => d,
@@ -150,6 +152,10 @@ export default function VehicleDensityLayer({
         // Flat plate — the map has no pitch control, so extrusion would only
         // cost fill rate and occlude neighbouring bins.
         extruded: false,
+        // On the CPU: a few thousand points once a second are cheap there,
+        // and the GPU path draws one frame without its colour buffer whenever a
+        // zoom step changes the number of bins.
+        gpuAggregation: false,
         // Count per bin: weight 1 per vehicle, summed.
         getColorWeight: 1,
         colorAggregation: "SUM",

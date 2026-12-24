@@ -162,7 +162,7 @@ export default function VehicleTypeKey({ hiddenVehicleTypes, onToggle }: Vehicle
                       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       "[&_svg]:size-4",
                       hidden
-                        ? "text-muted-foreground hover:bg-foreground/[0.05] hover:text-muted-foreground"
+                        ? "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
                         : "bg-foreground/[0.04] hover:bg-foreground/[0.08]"
                     )}
                   >

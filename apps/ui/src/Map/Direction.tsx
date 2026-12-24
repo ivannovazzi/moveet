@@ -10,6 +10,7 @@ import { findActiveEdgeIndex } from "@/utils/directionSteps";
 import { invertLatLng } from "@/utils/coordinates";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
 import { useMapContext } from "@/components/Map/hooks";
+import { FLAT_ON_GROUND } from "@/components/Map/flatOnGround";
 import { resolveMapColor } from "@/lib/mapColor";
 import {
   CASING_TOKEN,
@@ -388,6 +389,7 @@ export default function DirectionMap({ selected, hovered }: DirectionProps) {
     const glowLayer =
       committed.length > 0
         ? new PathLayer<PathDatum>({
+            ...FLAT_ON_GROUND,
             id: "direction-paths-glow",
             data: committed,
             getPath: (d) => d.path,
@@ -402,6 +404,7 @@ export default function DirectionMap({ selected, hovered }: DirectionProps) {
     const travelledLayer =
       travelled.length >= 2
         ? new PathLayer<{ path: LngLat[] }>({
+            ...FLAT_ON_GROUND,
             id: "direction-paths-travelled",
             data: [{ path: travelled }],
             getPath: (d) => d.path,
@@ -416,6 +419,7 @@ export default function DirectionMap({ selected, hovered }: DirectionProps) {
     const casingLayer =
       committed.length > 0
         ? new PathLayer<PathDatum>({
+            ...FLAT_ON_GROUND,
             id: "direction-paths-casing",
             data: committed,
             getPath: (d) => d.path,
@@ -428,6 +432,7 @@ export default function DirectionMap({ selected, hovered }: DirectionProps) {
         : null;
 
     const pathLayer = new PathLayer<PathDatum, PathStyleExtensionProps<PathDatum>>({
+      ...FLAT_ON_GROUND,
       id: "direction-paths",
       data: pathData,
       getPath: (d) => d.path,

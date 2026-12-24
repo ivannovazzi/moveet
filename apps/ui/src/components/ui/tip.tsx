@@ -19,7 +19,8 @@ export function TipProvider({ children }: { children: ReactNode }) {
 }
 
 export interface TipProps {
-  label: string;
+  /** Without one there is no tooltip, for a key whose reason stands beside it. */
+  label?: string;
   /** The keyboard shortcut that does the same, as printed on the key. */
   keys?: string;
   side?: "top" | "right" | "bottom" | "left";
@@ -38,23 +39,25 @@ export function Tip({ label, keys, side = "top", children }: TipProps) {
   const tip = (
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent
-        side={side}
-        sideOffset={8}
-        collisionPadding={12}
-        aria-label={keys ? `${label} (${keys})` : label}
-        // A label, not a surface: the pointer goes through it to the map.
-        className="pointer-events-none px-2 py-1"
-      >
-        <span className="flex items-center gap-2 whitespace-nowrap">
-          {label}
-          {keys && (
-            <kbd className="rounded border border-border bg-foreground/[0.04] px-1 py-px font-sans text-micro font-medium text-muted-foreground">
-              {keys}
-            </kbd>
-          )}
-        </span>
-      </TooltipContent>
+      {label && (
+        <TooltipContent
+          side={side}
+          sideOffset={8}
+          collisionPadding={12}
+          aria-label={keys ? `${label} (${keys})` : label}
+          // A label, not a surface: the pointer goes through it to the map.
+          className="pointer-events-none px-2 py-1"
+        >
+          <span className="flex items-center gap-2 whitespace-nowrap">
+            {label}
+            {keys && (
+              <kbd className="rounded border border-border bg-foreground/[0.04] px-1 py-px font-sans text-micro font-medium text-muted-foreground">
+                {keys}
+              </kbd>
+            )}
+          </span>
+        </TooltipContent>
+      )}
     </Tooltip>
   );
   // A component rendered on its own (a test, a story) still gets its tooltip.

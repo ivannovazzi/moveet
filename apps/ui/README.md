@@ -150,7 +150,11 @@ Built for fleets of 10,000. A vehicle update creates no objects between the sock
 2. `vehicleStore` keeps one typed array per field, indexed by slot. Vehicle objects are only built for callers that ask for them. `useVehicles` refreshes React's list once a second, updating one object per vehicle in place, so memoize on the array and copy a vehicle before memoizing on it. Trails are recorded only while the breadcrumb layer is mounted.
 3. `VehiclesLayer` runs a `requestAnimationFrame` loop: `vehicleMotion` interpolates position and heading (EMA-timed, with teleport detection), `vehicleInstances` writes the visible vehicles into reused buffers, and `vehicleLayers` wraps those as binary attributes for an `IconLayer` (sprites from a lazily built canvas atlas) or, close in, one `SimpleMeshLayer` per vehicle type. Positions are uploaded every frame, colours and icons only when the visible set or a vehicle's looks change (`vehicleStyles`).
 
-**Density view.** Zoomed out on 3,000 vehicles or more, the map switches to the hexagon density view by itself (below zoom 12.5, until zoom 13 or fewer than 2,400 vehicles). Pressing the Density key overrides that either way until the page is reloaded. Pressed by hand it works from 200 vehicles, as before.
+**Density view.** The Density key cycles Auto, On and Off, and starts on Auto until the page is reloaded. On Auto the map switches to hexagons when vehicles pile up on screen: 1,000 or more in view, four or more to a spot the size of a sprite, below zoom 14.5. It switches back at zoom 15, under 800 in view or under three to a spot. On works from 200 vehicles below zoom 15; closer in, the key says to zoom out.
+
+**Roads.** Drawn at a width in metres per OSM class with a minimum in pixels, so they stay visible zoomed out and hold their vehicles close in. Minor roads are left out only when zoomed out well beyond the fitted view. Street names show from zoom 15, turned along the road and kept clear of each other by `src/lib/mapLabels.ts`.
+
+**Traffic signals.** From zoom 15.5, in the realistic traffic model: a red square with a bar, an amber diamond or a green disc with an arrow before each stop line. States come from `GET /traffic/signals` and then the `signals` WebSocket channel, which is subscribed only while signals are on screen. The Signals key turns them off.
 
 To measure a change here, run `npm run bench:map` from the monorepo root: the built dashboard in headless Chrome with a synthetic fleet, frame times taken from the trace.
 

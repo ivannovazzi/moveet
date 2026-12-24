@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useId, useState } from "react";
+import { ZoomOut } from "@/components/Icons";
 import { Range } from "@/components/Inputs";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
@@ -7,7 +8,9 @@ import { DENSITY_MIN_VEHICLES } from "./Vehicle/densityView";
 import type { Modifiers, VehicleType } from "@/types";
 import VehicleTypeKey from "./VehicleTypeKey";
 import { useBuildingsStatus } from "./Buildings/buildingsStatus";
-import { VISIBILITY_LAYERS } from "./visibilityLayers";
+import { useSignalsStatus, type SignalsStatus } from "./Signals/signalsStore";
+import { useDensityTooClose } from "./Vehicle/densityGate";
+import { isLayerOn, VISIBILITY_LAYERS } from "./visibilityLayers";
 
 /**
  * A corner badge on a key — the trail length, Density's threshold. Same shape
@@ -20,6 +23,44 @@ const BADGE_CLASS = cn(
   "font-mono text-micro font-bold leading-none tabular-nums"
 );
 
+/**
+ * Why a key has nothing to show, in words beside it while it is hovered or
+ * focused. On the map and not in a native tooltip, which takes a second to
+ * come, never comes for the keyboard, and was the only place the reason stood.
+ */
+const NOTE_CLASS = cn(
+  "pointer-events-none invisible absolute left-full top-1/2 z-10 ml-2 w-max max-w-[200px] -translate-y-1/2",
+  "rounded-md border border-border surface-glass glass-frost px-2.5 py-1.5 text-meta text-foreground shadow-elevated",
+  "group-hover/key:visible group-has-[:focus-visible]/key:visible"
+);
+
+const SIGNALS_NOTES: Partial<Record<SignalsStatus, string>> = {
+  none: "No traffic signals on this map",
+  simple: "Signals need the realistic traffic model",
+};
+
+/** Layers that only draw close in say so. */
+const ZOOM_RANGES: Partial<Record<keyof Modifiers, string>> = {
+  showBuildings: " (zoom 14+)",
+  showSignals: " (zoom 15.5+)",
+};
+
+/**
+ * The Density key steps through Auto, On and Off. When Auto has already put the
+ * density view up, the first press is for getting rid of it, so On is skipped.
+ */
+function nextDensityMode(mode: boolean | undefined, autoOn: boolean): boolean | undefined {
+  if (mode === undefined) return !autoOn;
+  return mode ? false : undefined;
+}
+
+function densityTitle(mode: boolean | undefined, autoOn: boolean): string {
+  if (mode !== undefined) {
+    return mode ? "Density on (press for off)" : "Density off (press for automatic)";
+  }
+  return autoOn ? "Density on by itself (press for off)" : "Density automatic (press for on)";
+}
+
 export interface VisibilityRailProps {
   modifiers: Modifiers;
   onChangeModifiers: <T extends keyof Modifiers>(name: T) => (value: Modifiers[T]) => void;
@@ -30,13 +71,8 @@ export interface VisibilityRailProps {
    * Live fleet size. Density only engages above `DENSITY_MIN_VEHICLES`, so the
    * rail needs the count to say why a lit Density key is drawing nothing.
    *
-   * Only the fleet-size half of `shouldAggregate` is covered here, on purpose.
-   * The other half is zoom, which lives in the deck.gl view state inside
-   * `DeckGLMap` — the rail is App-level furniture and would need that state
-   * lifted and re-rendered on every wheel tick to report it. Fleet size is the
-   * half that stays wrong for minutes at a time (a small sim never reaches the
-   * threshold at all); zoom is one gesture away from fixing itself, and the
-   * plate appearing as you zoom out is its own feedback.
+   * The other half of `shouldAggregate` is zoom, which lives in the map; the rail
+   * hears about that from `densityGate`, only when it flips.
    */
   vehicleCount: number;
   /** Density came on by itself for a large fleet; its key says so. */
@@ -63,14 +99,11 @@ export interface VisibilityRailProps {
  * the flow moved every key below them down ~17px the moment one appeared — the
  * operator clicked Trails and the key they were aiming at next had moved.
  *
- * It is the bottom of the shell's left column, directly above the `Zoom`
+ * It stands on the floor of the shell's left region, directly above the `Zoom`
  * cluster (8px gap) and in the same 44px width, so the left edge reads as one
- * column of keys rather than several clusters near each other. The legend stack
- * is the top of the same column and grows down (see `LegendStack`). Sharing one
- * column is what keeps them apart: they divide a track between them rather than
- * each reserving a band of the map the other promised not to enter — which is
- * how a vertically-centred rail ended up under the traffic legend at a 1000px
- * window.
+ * column of keys rather than several clusters near each other. In a window too
+ * low for both, the cluster stands beside it. The legends have a column of their
+ * own next to it (see `LegendStack`).
  */
 export default function VisibilityRail({
   modifiers,
@@ -82,8 +115,11 @@ export default function VisibilityRail({
 }: VisibilityRailProps) {
   const trail = useTrailLength();
   const densityHintId = useId();
-  const buildingsHintId = useId();
+  const autoHintId = useId();
+  const hintsId = useId();
   const buildingsStatus = useBuildingsStatus();
+  const signalsStatus = useSignalsStatus();
+  const densityTooClose = useDensityTooClose();
   const [trailOpen, setTrailOpen] = useState(false);
   const trailsOn = modifiers.showBreadcrumbs;
 
@@ -99,53 +135,64 @@ export default function VisibilityRail({
       aria-label="Layer visibility"
       className="flex animate-fade-up flex-col gap-0.5 map-short:grid map-short:grid-cols-2 map-squat:grid-cols-4 rounded-lg border border-border surface-glass glass-frost p-1 shadow-elevated"
     >
-      {VISIBILITY_LAYERS.map(({ key, label, icon }) => {
-        // Density and Jobs are optional modifiers (absent = off), so coerce.
-        const on = modifiers[key] ?? false;
+      {VISIBILITY_LAYERS.map((layer) => {
+        const { key, label, icon } = layer;
         const isTrails = key === "showBreadcrumbs";
+        const isDensity = key === "showDensity";
+        const densityMode = modifiers.showDensity;
+        const buildingsMissing = key === "showBuildings" && buildingsStatus === "unavailable";
+        const on =
+          !buildingsMissing &&
+          Boolean(isDensity ? (densityMode ?? densityAuto) : isLayerOn(layer, modifiers));
         // Density silently draws nothing below its vehicle threshold, which
         // read as a broken toggle. Lit-but-inert is now a visible state: the
         // key dims and carries the count it is waiting for.
-        const densityStarved =
-          key === "showDensity" && Boolean(on) && vehicleCount < DENSITY_MIN_VEHICLES;
-        const starvedTitle = `Density — needs ${DENSITY_MIN_VEHICLES}+ vehicles (${vehicleCount} now)`;
-        const starvedHint = `needs ${DENSITY_MIN_VEHICLES}+ vehicles, ${vehicleCount} now`;
-        // Buildings are optional data the simulator may not have. Lit with
-        // nothing to draw is the same visible state as a starved Density key,
-        // so the toggle never just silently does nothing.
-        const buildingsMissing =
-          key === "showBuildings" && Boolean(on) && buildingsStatus === "unavailable";
+        const densityStarved = isDensity && on && vehicleCount < DENSITY_MIN_VEHICLES;
+        const tooClose = isDensity && on && densityTooClose;
+        const note = buildingsMissing
+          ? "No building data for this map"
+          : tooClose
+            ? "Zoom out to see density"
+            : key === "showSignals" && on
+              ? SIGNALS_NOTES[signalsStatus]
+              : undefined;
+        const automatic = isDensity && densityMode === undefined && !densityStarved;
         const hintId = densityStarved
           ? densityHintId
-          : buildingsMissing
-            ? buildingsHintId
-            : undefined;
+          : note
+            ? `${hintsId}-${key}`
+            : automatic
+              ? autoHintId
+              : undefined;
         const title = densityStarved
-          ? starvedTitle
-          : buildingsMissing
-            ? "Buildings: no building data on the simulator"
-            : key === "showBuildings"
-              ? `${on ? "Hide" : "Show"} ${label} (zoom 14+)`
-              : key === "showDensity" && densityAuto
-                ? "Hide Density (on by itself for a large fleet)"
-                : on
-                  ? `Hide ${label}`
-                  : `Show ${label}`;
+          ? `Density — needs ${DENSITY_MIN_VEHICLES}+ vehicles (${vehicleCount} now)`
+          : note
+            ? undefined
+            : isDensity
+              ? densityTitle(densityMode, densityAuto)
+              : `${on ? "Hide" : "Show"} ${label}${ZOOM_RANGES[key] ?? ""}`;
+        const press = () => {
+          if (buildingsMissing) return;
+          if (isDensity) onChangeModifiers(key)(nextDensityMode(densityMode, densityAuto));
+          else onChangeModifiers(key)(!on);
+        };
         return (
           <Fragment key={key}>
-            <div className="relative flex flex-col items-center">
+            <div className="group/key relative flex flex-col items-center">
               <Tip label={title} side="right">
                 <button
                   type="button"
-                  aria-pressed={Boolean(on)}
+                  aria-pressed={on}
                   aria-label={label}
-                  // The chip itself is the description, so point at it rather
-                  // than duplicating the sentence in an `aria-description` (still
-                  // only a draft attribute, and unsupported by most screen
-                  // readers). `aria-pressed` stays true: the layer *is* on, it is
-                  // the data that hasn't arrived.
+                  // Not `disabled`: the key stays focusable, so that its reason
+                  // can be reached without a mouse.
+                  aria-disabled={buildingsMissing || undefined}
+                  // The badge or note itself is the description, so point at it
+                  // rather than duplicating the sentence in an
+                  // `aria-description` (still only a draft attribute, and
+                  // unsupported by most screen readers).
                   aria-describedby={hintId}
-                  onClick={() => onChangeModifiers(key)(!on)}
+                  onClick={press}
                   className={cn(
                     "relative flex size-[2.125rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
                     "transition-[background-color,color] duration-fast ease-standard",
@@ -154,7 +201,8 @@ export default function VisibilityRail({
                     on
                       ? "bg-accent/[0.10] text-accent"
                       : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
-                    (densityStarved || buildingsMissing) && "opacity-55"
+                    (densityStarved || note) && "opacity-55",
+                    buildingsMissing && "cursor-not-allowed"
                   )}
                 >
                   {on && (
@@ -179,19 +227,46 @@ export default function VisibilityRail({
                   className={cn(BADGE_CLASS, "bg-muted-foreground text-background")}
                 >
                   <span aria-hidden>{`${DENSITY_MIN_VEHICLES}+`}</span>
-                  <span className="sr-only">{starvedHint}</span>
+                  <span className="sr-only">
+                    {`needs ${DENSITY_MIN_VEHICLES}+ vehicles, ${vehicleCount} now`}
+                  </span>
                 </span>
               )}
 
-              {buildingsMissing && (
+              {automatic && (
                 <span
-                  id={buildingsHintId}
-                  data-testid="buildings-missing-chip"
-                  className={cn(BADGE_CLASS, "bg-muted-foreground text-background")}
+                  id={autoHintId}
+                  data-testid="density-auto-badge"
+                  className={cn(
+                    BADGE_CLASS,
+                    "pointer-events-none",
+                    on ? "bg-accent text-white" : "bg-muted-foreground text-background"
+                  )}
                 >
-                  <span aria-hidden>!</span>
-                  <span className="sr-only">no building data on the simulator</span>
+                  <span aria-hidden>A</span>
+                  <span className="sr-only">
+                    Automatic: comes on where vehicles pile up on screen
+                  </span>
                 </span>
+              )}
+
+              {note && (
+                <>
+                  {tooClose && (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        BADGE_CLASS,
+                        "pointer-events-none bg-muted-foreground px-0 text-background"
+                      )}
+                    >
+                      <ZoomOut className="size-2.5" strokeWidth={3} />
+                    </span>
+                  )}
+                  <span id={hintId} data-testid="rail-note" className={NOTE_CLASS}>
+                    {note}
+                  </span>
+                </>
               )}
 
               {/* Trails is the one layer with a parameter. Its length rides a

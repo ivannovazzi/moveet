@@ -8,6 +8,8 @@
  * cell, added lazily as combinations appear in the data stream.
  */
 
+import { resolveMapColor } from "@/lib/mapColor";
+
 /** Atlas cell size in device pixels. Sprites are drawn at 128px and scaled
  * down by deck.gl, which keeps edges crisp at typical 16–40px display sizes. */
 const CELL = 128;
@@ -24,7 +26,7 @@ export type IconMappingEntry = {
 
 // ─── Color helpers ──────────────────────────────────────────────────
 
-/** Parse a hex or rgb()/rgba() color string to an [r, g, b] triple. */
+/** Parse a CSS color string to an [r, g, b] triple. */
 export function parseColor(color: string): [number, number, number] {
   const c = color.trim();
   if (c.startsWith("#")) {
@@ -33,9 +35,16 @@ export function parseColor(color: string): [number, number, number] {
     const n = parseInt(full, 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
-  const nums = c.match(/[\d.]+/g);
-  if (nums && nums.length >= 3) {
-    return [Math.round(+nums[0]), Math.round(+nums[1]), Math.round(+nums[2])];
+  if (c.startsWith("rgb")) {
+    const nums = c.match(/[\d.]+/g);
+    if (nums && nums.length >= 3) {
+      return [Math.round(+nums[0]), Math.round(+nums[1]), Math.round(+nums[2])];
+    }
+  }
+  // The tokens are oklch(): the browser has to convert those.
+  if (c.includes("(")) {
+    const [r, g, b] = resolveMapColor(c);
+    return [r, g, b];
   }
   return [220, 220, 220];
 }
@@ -59,7 +68,13 @@ export function shade(color: string, amt: number): string {
 // still yields type-appropriate on-screen sizes.
 
 const OUTLINE = "rgba(10, 12, 18, 0.65)";
-const HALO = "rgba(255, 255, 255, 0.30)";
+/**
+ * The light rim is what separates a vehicle from the near-black map and from
+ * the coloured road under it, so it has to survive scaling down to 14px, where
+ * this width leaves half a pixel on each side.
+ */
+const HALO = "rgba(240, 245, 255, 0.85)";
+const HALO_WIDTH = 12;
 const GLASS = "rgba(15, 20, 30, 0.82)";
 const WHEEL = "#1a1d24";
 
@@ -75,10 +90,10 @@ function rr(
   ctx.roundRect(x, y, w, h, r);
 }
 
-/** Stroke a wide translucent halo, then fill + outline the current path. */
+/** Stroke a wide light halo, then fill + outline the current path. */
 function bodyFill(ctx: CanvasRenderingContext2D, color: string) {
   ctx.strokeStyle = HALO;
-  ctx.lineWidth = 6;
+  ctx.lineWidth = HALO_WIDTH;
   ctx.stroke();
   ctx.fillStyle = color;
   ctx.fill();

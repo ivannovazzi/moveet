@@ -1,0 +1,113 @@
+import { useMemo, useRef } from "react";
+import { TextLayer } from "@deck.gl/layers";
+import type { Layer } from "@deck.gl/core";
+import type { RoadNetwork } from "@/types";
+import { useMapContext } from "@/components/Map/hooks";
+import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
+import { FLAT_ON_GROUND } from "@/components/Map/flatOnGround";
+import { resolveMapColor } from "@/lib/mapColor";
+import {
+  LABEL_PRIORITY,
+  LABEL_TOKEN,
+  mapLabelProps,
+  useVisibleLabels,
+  type LabelItem,
+} from "@/lib/mapLabels";
+import { useSettledZoom } from "./hooks/useSettledZoom";
+import {
+  ROAD_NAME_SIZE,
+  RoadNameIndex,
+  uprightAngle,
+  type GeoBox,
+  type RoadName,
+} from "./roadNamePlacement";
+
+/** From here in, streets are far enough apart to carry their names. */
+export const ROAD_NAMES_MIN_ZOOM = 15;
+
+/** Names sit back from what moves: a little fainter than the other labels. */
+const NAME_ALPHA = 215;
+/** How far beyond the view names are placed, as a share of its size. */
+const AREA_MARGIN = 0.5;
+
+const NO_LAYERS: Layer[] = [];
+const NO_NAMES: RoadName[] = [];
+
+/** `view` with a margin, kept until the view leaves it or the zoom settles anew. */
+function useArea(active: boolean, zoom: number): GeoBox | null {
+  const { getBoundingBox } = useMapContext();
+  const last = useRef<{ zoom: number; area: GeoBox } | null>(null);
+  if (!active) return null;
+  const [[west, south], [east, north]] = getBoundingBox();
+  const area = last.current?.area;
+  const inside =
+    area && west >= area.west && east <= area.east && south >= area.south && north <= area.north;
+  if (!inside || last.current?.zoom !== zoom) {
+    const lng = (east - west) * AREA_MARGIN;
+    const lat = (north - south) * AREA_MARGIN;
+    last.current = {
+      zoom,
+      area: { west: west - lng, south: south - lat, east: east + lng, north: north + lat },
+    };
+  }
+  return last.current?.area ?? null;
+}
+
+/** Street names along the roads, at street zoom. */
+export default function RoadNames({ network }: { network: RoadNetwork }) {
+  const { viewport, viewState, getZoom } = useMapContext();
+  const { settledZoom } = useSettledZoom(getZoom());
+  const active = getZoom() >= ROAD_NAMES_MIN_ZOOM;
+  const zoom = Math.max(settledZoom, ROAD_NAMES_MIN_ZOOM);
+  const area = useArea(active, zoom);
+  // In steps: a name only ever flips over, so it need not follow every degree.
+  const bearing = Math.round((viewState?.bearing ?? 0) / 15) * 15;
+
+  const index = useMemo(
+    () => (active ? new RoadNameIndex(network.features) : null),
+    [active, network]
+  );
+  const names = useMemo(
+    () => (index && area ? index.place(area, zoom) : NO_NAMES),
+    [index, area, zoom]
+  );
+  const items = useMemo<LabelItem[]>(
+    () =>
+      names.map((name) => ({
+        id: name.id,
+        position: name.position,
+        text: name.text,
+        size: ROAD_NAME_SIZE,
+        priority: name.major ? LABEL_PRIORITY.majorRoadName : LABEL_PRIORITY.roadName,
+        angle: name.angle + bearing,
+      })),
+    [names, bearing]
+  );
+  const visible = useVisibleLabels("road-names", items, viewport, settledZoom);
+
+  const layers = useMemo(() => {
+    if (names.length === 0) return NO_LAYERS;
+    return [
+      new TextLayer<RoadName>({
+        ...mapLabelProps(ROAD_NAME_SIZE),
+        ...FLAT_ON_GROUND,
+        id: "road-names",
+        data: names.filter(({ id }) => visible.has(id)),
+        getPosition: (name) => name.position,
+        getText: (name) => name.text,
+        getAngle: (name) => uprightAngle(name.angle, bearing),
+        getColor: resolveMapColor(LABEL_TOKEN, NAME_ALPHA),
+        getTextAnchor: "middle",
+        getAlignmentBaseline: "center",
+        // On the ground, turned with the map.
+        billboard: false,
+        pickable: false,
+        updateTriggers: { getAngle: bearing },
+      }),
+    ];
+  }, [names, visible, bearing]);
+
+  useRegisterLayers("road-names", layers);
+
+  return null;
+}
