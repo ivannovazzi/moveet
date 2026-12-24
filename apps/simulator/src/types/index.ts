@@ -4,6 +4,7 @@ export type {
   Position,
   VehicleType,
   VehicleDTO,
+  LaneOffset,
   ExportVehicle,
   VehicleUpdate,
   Fleet,
@@ -52,7 +53,7 @@ export type { ExportVehicle as DataVehicle } from "@moveet/shared-types";
 
 // `export type { ... } from` re-exports without binding locally, so the shared
 // types this file's own interfaces reference are imported separately.
-import type { EtaBreakdown } from "@moveet/shared-types";
+import type { EtaBreakdown, LaneOffset } from "@moveet/shared-types";
 
 // ─── Simulator-specific types ───────────────────────────────────────
 
@@ -304,4 +305,6 @@ export interface VehicleSnapshot {
   heading: number;
   edgeId: string;
   fleetId?: string;
+  /** Where on the road the vehicle is drawn. Not in raw recordings, which are data. */
+  laneOffset?: LaneOffset;
 }

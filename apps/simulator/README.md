@@ -101,6 +101,7 @@ All config is parsed and validated through a single zod schema in `src/utils/con
 | `VEHICLE_COUNT`               | Number of synthetic vehicles when running without an adapter                             | 70                     |
 | `VEHICLE_TYPES`               | Optional JSON vehicle-type distribution override (empty = built-in weighting)            | (built-in)             |
 | `TRAFFIC_MODEL`               | `realistic` or `simple`. See [Traffic model](#traffic-model)                             | realistic              |
+| `DRIVE_SIDE`                  | Side of the road traffic keeps to, `left` or `right`; empty = as in the map's country    | (from the map)         |
 | `IDLE_VEHICLES`               | What a vehicle without a job does: `roam` to random places, or `hold` its position       | roam                   |
 | `VEHICLE_CAPACITY`            | Job demand a vehicle carries at once, by type, as JSON: `{"car":4,"truck":20}`. See [Jobs and dispatching](#jobs-and-dispatching) | (built-in) |
 | `DISPATCH_STRATEGY`           | Strategy of jobs that name none: `nearest`, `best_eta`, `insertion` or `external`          | `external` with a dispatcher URL, else `nearest` |
@@ -990,6 +991,10 @@ How the realistic model works (`src/modules/traffic`):
   and have stood for ten seconds or more. Every second one pulls over to the kerb for at least 30
   seconds, and for two minutes nobody else may enter the road they were on. Vehicles are never moved
   or removed.
+- **Lanes** are for the eye. A vehicle's position is its front bumper on the middle of the road, and
+  distances, geofences and the adapter work with that. `laneOffset` in `GET /vehicles` and in the
+  WebSocket feed is what to add to draw it in its lane, on the driving side, rounded through junctions,
+  behind the stop line and at the kerb while it stands. Vehicles with a device fault profile have none.
 - **Load**: far more vehicles than the roads can carry still jam. 2000 vehicles on the demo map keep
   moving, but trips take over three times their ETA, and a vehicle at the kerb can wait half an hour.
 

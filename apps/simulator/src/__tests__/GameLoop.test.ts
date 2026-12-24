@@ -5,7 +5,8 @@ import { FleetManager } from "../modules/FleetManager";
 import { SimulationClock } from "../modules/SimulationClock";
 import { RoadNetwork } from "../modules/RoadNetwork";
 import { config } from "../utils/config";
-import type { Vehicle } from "../types";
+import type { LanePositions } from "../modules/traffic/LanePositions";
+import type { Vehicle, VehicleDTO } from "../types";
 import type { VehicleStep } from "../modules/ws/vehicleStep";
 import path from "path";
 import logger from "../utils/logger";
@@ -344,27 +345,22 @@ describe("GameLoop", () => {
       expect(steps[1].from).toBeGreaterThan(steps[0].at);
     });
 
-    it("tells the corner a vehicle went around, and not one it was moved across", () => {
-      const vehicle = registry.get("0") as Vehicle;
-      vehicle.position = [0, 0];
-      gameLoop.updateVehicleFn = () => {
-        gameLoop.passedNode("0", [20 * M, 0]);
-        vehicle.position = [20 * M, 15 * M];
-      };
+    it("tells the lane each vehicle is in and the way it took there", () => {
+      const passed: string[] = [];
+      gameLoop.lanes = {
+        passed: ({ id }: Vehicle) => passed.push(id),
+        update: () => ({ offset: [3, -1, 5], path: [[20 * M, 0]] }),
+        reset: () => {},
+      } as unknown as LanePositions;
+      gameLoop.updateVehicleFn = (vehicle) => gameLoop.passedEdge(vehicle);
+      const updates: VehicleDTO[] = [];
+      gameLoop.on("update", (dto: VehicleDTO) => updates.push(dto));
+      gameLoop.passedEdge(registry.get("0") as Vehicle); // not in a tick: nobody watches
       gameLoop.startVehicleMovement("0", 500);
       gameLoop.gameLoopTick();
-      expect(steps[0].paths.has("0")).toBe(false); // not known where it came from
-      vehicle.position = [0, 0];
-      gameLoop.forgetPath("0");
-      gameLoop.gameLoopTick();
-      expect(steps[1].paths.has("0")).toBe(false);
-
-      gameLoop.updateVehicleFn = () => {
-        gameLoop.passedNode("0", [40 * M, 15 * M]);
-        vehicle.position = [40 * M, 0];
-      };
-      gameLoop.gameLoopTick();
-      expect(steps[2].paths.get("0")).toEqual([[40 * M, 15 * M]]);
+      expect(passed).toEqual(["0"]);
+      expect(updates[0].laneOffset).toEqual([3, -1, 5]);
+      expect(steps[0].paths.get("0")).toEqual([[20 * M, 0]]);
     });
   });
 });

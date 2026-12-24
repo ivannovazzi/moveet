@@ -218,7 +218,7 @@ export class RoadState implements SimulationSystem {
     await this.ready();
     // Not `changes()`: that would keep the restart from the other readers.
     if (this.restarted) this.update();
-    const { count, ways, driveSide } = this.stretches as RoadStretches;
+    const { count, ways } = this.stretches as RoadStretches;
     const roads: TrafficRoad[] = [];
     for (let stretch = 0; stretch < count && !this.hidden; stretch++) {
       if (this.levels[stretch] !== NOTHING) roads.push(...this.roadsOf(stretch));
@@ -226,7 +226,7 @@ export class RoadState implements SimulationSystem {
     return {
       seq: this.seq,
       ways,
-      driveSide: driveSide ?? this.options.network.driveSide,
+      driveSide: this.options.network.driveSide,
       roads,
     };
   }

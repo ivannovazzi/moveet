@@ -1,5 +1,4 @@
 import type { FeatureCollection, LineString } from "geojson";
-import type { DriveSide } from "../pathfinding/turns";
 import type { Edge } from "../../types";
 import { SLICE_MASK } from "../../utils/sliced";
 import { nodeKey } from "../roadnetwork/GraphBuilder";
@@ -56,8 +55,6 @@ export interface RoadStretches {
   pieces: Array<Array<[way: number, from: number, to: number]>>;
   /** Number of ways the pieces refer to. */
   ways: number;
-  /** The side traffic keeps to, told by which way the roundabouts turn; null without any. */
-  driveSide: DriveSide | null;
 }
 
 /** Cuts the map into stretches. A generator, so a big city can be done in slices. */
@@ -69,12 +66,10 @@ export function* cutIntoStretches(network: StretchNetwork): Generator<void, Road
   const wayOf = new Int32Array(edgeCount).fill(-1);
   const fromVertex = new Int32Array(edgeCount);
   const step = new Int8Array(edgeCount);
-  let clockwise = 0;
   let seen = 0;
   for (let way = 0; way < features.length; way++) {
     const { properties, geometry } = features[way];
     const { coordinates } = geometry as LineString;
-    if (properties?.junction === "roundabout") clockwise += turnsClockwise(coordinates) ? 1 : -1;
     let key = nodeKey(coordinates[0][1], coordinates[0][0]);
     for (let i = 1; i < coordinates.length; i++) {
       const start = key;
@@ -181,7 +176,6 @@ export function* cutIntoStretches(network: StretchNetwork): Generator<void, Road
     main: Uint8Array.from(main),
     pieces,
     ways: features.length,
-    driveSide: clockwise === 0 ? null : clockwise > 0 ? "left" : "right",
   };
 }
 
@@ -271,14 +265,4 @@ function piecesOf(
     }
   }
   return pieces;
-}
-
-function turnsClockwise(ring: number[][]): boolean {
-  let area = 0;
-  for (let i = 0; i < ring.length; i++) {
-    const [x1, y1] = ring[i];
-    const [x2, y2] = ring[(i + 1) % ring.length];
-    area += (x1 - ring[0][0]) * (y2 - ring[0][1]) - (x2 - ring[0][0]) * (y1 - ring[0][1]);
-  }
-  return area < 0;
 }

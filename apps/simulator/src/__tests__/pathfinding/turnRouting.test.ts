@@ -21,7 +21,7 @@ afterAll(() => {
   for (const f of tmpFiles) fs.rmSync(f, { force: true });
 });
 
-function network(features: Record<string, unknown>[], driveSide?: "left" | "right") {
+function network(features: Record<string, unknown>[], driveSide: "left" | "right" = "right") {
   const file = writeTmpNetwork(features);
   tmpFiles.push(file);
   return { file, rn: new RoadNetwork(file, { landmarkCount: 2, driveSide }) };

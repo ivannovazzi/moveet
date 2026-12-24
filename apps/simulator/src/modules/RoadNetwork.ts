@@ -16,6 +16,7 @@ import {
 import type { Rng } from "../utils/rng";
 import { GraphBuilder, type BuiltNetwork, type SpeedLimitSign } from "./roadnetwork/GraphBuilder";
 import { buildGraphOffThread, type BuildOffThreadOptions } from "./roadnetwork/buildOffThread";
+import { driveSideOf } from "./roadnetwork/driveSide";
 import { SpatialIndex, type NearestEdge } from "./roadnetwork/SpatialIndex";
 import { PathfindingEngine } from "./roadnetwork/PathfindingEngine";
 import type { Road } from "./roadnetwork/types";
@@ -49,8 +50,8 @@ export interface RoadNetworkOptions {
    */
   freeFlowFactors?: Record<HighwayType, number>;
   /**
-   * Drive side for turn penalties. Defaults to `config.driveSide` (the parsed
-   * `DRIVE_SIDE`); threaded to the pool workers too.
+   * Side of the road traffic keeps to. Defaults to `config.driveSide` (the parsed
+   * `DRIVE_SIDE`), and without that to what is usual where the map is.
    */
   driveSide?: DriveSide;
   /**
@@ -144,6 +145,7 @@ export class RoadNetwork extends EventEmitter {
    */
   private landmarkCount: number;
   private freeFlowFactors: Record<HighwayType, number>;
+  /** The side traffic keeps to: for turn costs, lanes and the traffic colours alike. */
   public readonly driveSide: DriveSide;
   private speedProfileRatio: number | null;
   private pathfindingKernel: PathfindingKernel;
@@ -179,7 +181,6 @@ export class RoadNetwork extends EventEmitter {
     const settings = resolveGraphSettings(options);
     this.landmarkCount = settings.landmarkCount;
     this.freeFlowFactors = settings.freeFlowFactors;
-    this.driveSide = settings.driveSide;
     this.speedProfileRatio = settings.speedProfileRatio;
     this.pathfindingKernel = settings.pathfindingKernel;
     this.lockstepRouting = options?.lockstepRouting ?? false;
@@ -197,6 +198,7 @@ export class RoadNetwork extends EventEmitter {
     // The raw collection is unreferenced from here on; it is released for GC.
 
     this.nodes = built.nodes;
+    this.driveSide = settings.driveSide ?? driveSideOf(this.nodes);
     this.edges = built.edges;
     this.roads = built.roads;
     this.pois = built.pois;

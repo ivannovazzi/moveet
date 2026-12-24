@@ -41,6 +41,7 @@ const answer = (model: string, state = "GR") => ({
   data: {
     model,
     timeline: 0,
+    driveSide: "left",
     signals: [
       {
         id: "s1",
@@ -49,7 +50,9 @@ const answer = (model: string, state = "GR") => ({
         cycleSeconds: 60,
         offsetSeconds: 0,
         phases: [],
-        approaches: [{ edgeId: "-1.301,36.8--1.3,36.8", phase: 0, queue: 0, maxQueue: 0 }],
+        approaches: [
+          { edgeId: "-1.301,36.8--1.3,36.8", phase: 0, queue: 0, maxQueue: 0, roadWidthMeters: 9 },
+        ],
       },
     ],
   },

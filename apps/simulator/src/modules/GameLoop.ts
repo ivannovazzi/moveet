@@ -1,14 +1,14 @@
-import type { Vehicle } from "../types";
+import type { Position, Vehicle } from "../types";
 import type { VehicleStep } from "./ws/vehicleStep";
 import type { SimulationClock } from "./SimulationClock";
 import type { VehicleRegistry } from "./VehicleRegistry";
+import type { LanePositions } from "./traffic/LanePositions";
 import type { FleetManager } from "./FleetManager";
 import type { AnalyticsAccumulator } from "./AnalyticsAccumulator";
 import { SimulationEngine, splitIntoSteps } from "./SimulationEngine";
 import { config } from "../utils/config";
 import { serializeVehicle } from "../utils/serializer";
 import { createThrottledLog } from "../utils/throttledLog";
-import { MAX_RAW_CORNERS, simplifyPath, type LatLng } from "../utils/simplifyPath";
 import { EventEmitter } from "events";
 import logger from "../utils/logger";
 
@@ -72,9 +72,6 @@ export class GameLoop extends EventEmitter {
   private unaccountedMs = 0;
   /** The time on the evenly advancing clock the last tick was reported at. */
   private reportedAt = 0;
-  /** Where each vehicle was at the last tick, and the junctions it passed since. */
-  private readonly reported = new Map<string, LatLng>();
-  private readonly corners = new Map<string, LatLng[]>();
   private stepping = false;
   /** Smoothed share of the asked-for simulated time that was actually run. */
   private achievedShare = 1;
@@ -96,6 +93,9 @@ export class GameLoop extends EventEmitter {
    * without a second channel or a client-side guess.
    */
   public etaProvider: EtaProvider | null = null;
+
+  /** Where on the road vehicles are drawn. Without it, samples say nothing of that. */
+  public lanes: LanePositions | null = null;
 
   constructor(
     private registry: VehicleRegistry,
@@ -204,45 +204,32 @@ export class GameLoop extends EventEmitter {
     } finally {
       this.stepping = false;
     }
-    this.emitUpdates();
-    this.emitStep(intervals, this.clock.getState().timeline - timeline);
+    const simMs = this.clock.getState().timeline - timeline;
+    const paths = this.emitUpdates(simMs);
+    this.emitStep(intervals, simMs, paths);
   }
 
   /**
-   * Told of every junction a vehicle drives over. Clients only get where vehicles
-   * are at the end of a tick, and a straight line from there to the next tick
-   * would take them through whatever stands at the corner.
+   * Told of every edge a vehicle drives to the end of, while it is still on it.
+   * Clients only get where vehicles are at the end of a tick, and a straight line
+   * from there to the next tick would take them through whatever stands at the
+   * corner.
    */
-  passedNode(vehicleId: string, position: LatLng): void {
-    if (!this.stepping) return;
-    const corners = this.corners.get(vehicleId);
-    if (!corners) {
-      this.corners.set(vehicleId, [position]);
-      return;
-    }
-    corners.push(position);
-    // At thousands of times real speed one tick is a drive across the map.
-    if (corners.length > MAX_RAW_CORNERS) {
-      this.corners.set(
-        vehicleId,
-        corners.filter((_, i) => i % 2 === 0)
-      );
-    }
+  passedEdge(vehicle: Vehicle): void {
+    if (this.stepping) this.lanes?.passed(vehicle);
   }
 
   /** The vehicle was put somewhere else: what it drove before leads nowhere. */
   forgetPath(vehicleId: string): void {
-    this.corners.delete(vehicleId);
-    this.reported.delete(vehicleId);
+    this.lanes?.forget(vehicleId);
   }
 
-  private emitStep(intervals: number, simMs: number): void {
+  private emitStep(intervals: number, simMs: number, paths: VehicleStep["paths"]): void {
     const now = Date.now();
     const span = intervals * this.gameLoopIntervalMs;
     let at = this.reportedAt + span;
     // The first tick, one after a pause, or one after a stall that was skipped.
     if (Math.abs(at - now) > this.gameLoopIntervalMs) at = Math.max(now, this.reportedAt + 1);
-    const paths = new Map<string, readonly LatLng[]>();
     const step: VehicleStep = {
       at,
       from: Math.max(this.reportedAt, at - span),
@@ -250,16 +237,6 @@ export class GameLoop extends EventEmitter {
       paths,
     };
     this.reportedAt = at;
-    for (const { id, position } of this.movingVehicles()) {
-      const corners = this.corners.get(id);
-      const from = this.reported.get(id);
-      if (corners && from) {
-        const path = simplifyPath(from, corners, position);
-        if (path.length > 0) paths.set(id, path);
-      }
-      this.reported.set(id, position);
-    }
-    this.corners.clear();
     this.emit("step", step);
   }
 
@@ -326,20 +303,26 @@ export class GameLoop extends EventEmitter {
     }
   }
 
-  private emitUpdates(): void {
+  /** Emits every vehicle's state, and returns the corners they went around on the way. */
+  private emitUpdates(simMs: number): VehicleStep["paths"] {
+    const paths = new Map<string, readonly Position[]>();
     for (const vehicle of this.movingVehicles()) {
       if (this.engine.isFailing(vehicle.id)) continue;
       this.engine.guard(vehicle.id, () => {
+        const lane = this.lanes?.update(vehicle, simMs);
+        if (lane && lane.path.length > 0) paths.set(vehicle.id, lane.path);
         this.emit(
           "update",
           serializeVehicle(
             vehicle,
             this.fleetManager.getVehicleFleetId(vehicle.id),
-            this.etaProvider?.(vehicle)
+            this.etaProvider?.(vehicle),
+            lane?.offset
           )
         );
       });
     }
+    return paths;
   }
 
   /**
@@ -410,8 +393,7 @@ export class GameLoop extends EventEmitter {
     this.held = false;
     this.stopGameLoop();
     this.activeVehicles.clear();
-    this.corners.clear();
-    this.reported.clear();
+    this.lanes?.reset();
     this.engine.reset();
     this.achievedShare = 1;
     this.measuredAt = null;

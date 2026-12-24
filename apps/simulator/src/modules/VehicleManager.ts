@@ -19,6 +19,7 @@ import { config as processConfig, type AppConfig } from "../utils/config";
 import { EventEmitter } from "events";
 import { serializeVehicle } from "../utils/serializer";
 import { TrafficManager } from "./TrafficManager";
+import { LanePositions } from "./traffic/LanePositions";
 import { RoadState } from "./traffic/RoadState";
 import { TrafficFlow, type TrafficTally } from "./traffic/TrafficFlow";
 import { FleetManager } from "./FleetManager";
@@ -94,6 +95,8 @@ export class VehicleManager extends EventEmitter {
   private readonly traffic: TrafficManager;
   /** The realistic traffic model; idle while `trafficModel` is `simple`. */
   public readonly trafficFlow: TrafficFlow;
+  /** Where on the road each vehicle is, for the map. */
+  private readonly lanes: LanePositions;
   /** How every road runs, for the map. Idle until somebody watches. */
   public readonly roadState: RoadState;
   public readonly fleets = new FleetManager();
@@ -163,6 +166,19 @@ export class VehicleManager extends EventEmitter {
       this.clock,
       config.updateInterval
     );
+    this.lanes = new LanePositions({
+      driveSide: () => network.driveSide,
+      laneOf: (vehicle) => {
+        if (this.trafficFlow.enabled) return this.trafficFlow.laneOf(vehicle);
+        return vehicle.dwellUntil === undefined ? 0 : null;
+      },
+      edgeAhead: (vehicle, k) =>
+        this.routeManager.hasRoute(vehicle.id)
+          ? this.routeManager.edgeAhead(vehicle, k)
+          : this.trafficFlow.wanderEdge(vehicle, k),
+      hasDestination: (vehicle) => this.routeManager.hasRoute(vehicle.id),
+    });
+    this.gameLoop.lanes = this.lanes;
     this.engine.addSystem(this.trafficFlow);
     this.roadState = new RoadState({
       network,
@@ -278,9 +294,9 @@ export class VehicleManager extends EventEmitter {
     this.gameLoop.on("step", (step: VehicleStep) => {
       this.emit("step", this.faults.isActive() ? this.withoutFaultedPaths(step) : step);
     });
-    this.routeManager.onNodePassed = (id, position) => {
-      this.gameLoop.passedNode(id, position);
-      this.onNodePassed?.(id, position);
+    this.routeManager.onEdgePassed = (vehicle) => {
+      this.gameLoop.passedEdge(vehicle);
+      this.onNodePassed?.(vehicle.id, vehicle.currentEdge.end.coordinates);
     };
     this.routeManager.onTripFinished = (id) => this.analytics.onTripFinished(id);
 
@@ -684,8 +700,18 @@ export class VehicleManager extends EventEmitter {
     return this.registry.has(vehicleId);
   }
 
-  public getVehicles(): VehicleDTO[] {
+  /**
+   * The roster as its devices report it. With `lanes`, for a client that draws it,
+   * also where on the road each vehicle is.
+   */
+  public getVehicles({ lanes = false } = {}): VehicleDTO[] {
     const vehicles = this.registry.getAllSerialized();
+    if (lanes) {
+      for (const dto of vehicles) {
+        const vehicle = this.registry.get(dto.id);
+        if (vehicle) dto.laneOffset = this.lanes.offsetOf(vehicle);
+      }
+    }
     if (!this.faults.isActive()) return vehicles;
     // Project each device's currently-reported fix so a polling reader sees the
     // frozen/teleported/stale position the stream is reporting, not the truth.
@@ -851,6 +877,7 @@ export class VehicleManager extends EventEmitter {
     return {
       model: this.trafficModel,
       timeline: this.now(),
+      driveSide: this.network.driveSide,
       signals: this.trafficFlow.getSignals(),
     };
   }
@@ -872,7 +899,12 @@ export class VehicleManager extends EventEmitter {
     // Carries the live ETA like a game-loop sample does: clients replace the
     // whole DTO on each frame, so omitting it here would blank the vehicle's
     // ETA until the next tick.
-    const dto = serializeVehicle(vehicle, undefined, this.routeManager.etaSecondsFor(vehicle));
+    const dto = serializeVehicle(
+      vehicle,
+      undefined,
+      this.routeManager.etaSecondsFor(vehicle),
+      this.lanes.offsetOf(vehicle)
+    );
     return this.faults.isActive() ? this.faults.view(dto, this.now()) : dto;
   }
 

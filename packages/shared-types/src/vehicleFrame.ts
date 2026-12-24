@@ -21,12 +21,14 @@
 //
 // The tail also says how the vehicles got where the columns put them: over what
 // time, around which corners, and which of them were not followed on the way.
+// And it says how far off the middle of the road, where every position is, they
+// are to be drawn.
 // A client that ignores all of that still has every position.
 //
 // Columns rather than records: every column is naturally aligned, so a client
 // reads the frame through typed-array views without copying or parsing it.
 
-import type { DeviceFaultInfo, Position, VehicleDTO, VehicleType } from "./index";
+import type { DeviceFaultInfo, LaneOffset, Position, VehicleDTO, VehicleType } from "./index";
 
 /** WebSocket subprotocol a client offers to receive binary vehicle frames. */
 export const BINARY_VEHICLES_PROTOCOL = "moveet.vehicles.v1";
@@ -40,6 +42,14 @@ export const VEHICLE_FRAME_DEGREE_SCALE = 1e7;
 export const VEHICLE_FRAME_CENTI = 100;
 /** Divide the offsets in `paths` by this to get degrees (about 10 cm). */
 export const VEHICLE_FRAME_PATH_SCALE = 1e6;
+
+/** Multiply the numbers in `lanes` by these to get metres and degrees. */
+export const VEHICLE_FRAME_LANE_METERS = 0.15;
+export const VEHICLE_FRAME_LANE_DEGREES = 1.5;
+/** Numbers per vehicle in `lanes`: east, north, turn. */
+export const VEHICLE_FRAME_LANE_SIZE = 3;
+/** In place of "east" for a vehicle that has no lane offset. */
+const NO_LANE = -128;
 
 const MAGIC = 0x3156564d; // "MVV1"
 
@@ -82,6 +92,14 @@ export interface VehicleFrameTail extends Partial<VehicleFrameTimes> {
    * longitude of each, as offsets from the vehicle's position in this frame.
    */
   paths?: number[];
+  /**
+   * `VehicleDTO.laneOffset` of the vehicles in the columns, without the `outside`
+   * ones: three signed bytes each, as base64. East and north in steps of
+   * {@link VEHICLE_FRAME_LANE_METERS}, the turn in steps of
+   * {@link VEHICLE_FRAME_LANE_DEGREES}; an east of -128 for a vehicle without one.
+   * The corners in `paths` already have it.
+   */
+  lanes?: string;
   /** Indexes of vehicles that did not drive here from where they were last sent. */
   jumps?: number[];
   /** Handles of vehicles this client no longer gets every move of. */
@@ -117,6 +135,8 @@ export interface VehicleFrame {
   samples: VehicleFrameSample[];
   /** Absent when the server does not say. */
   times?: VehicleFrameTimes;
+  /** Lane offsets as sent, see {@link VehicleFrameTail.lanes}; absent when no vehicle has one. */
+  lanes?: Int8Array;
   paths: number[];
   jumps: number[];
   gone: number[];
@@ -169,6 +189,8 @@ export function encodeVehicleFrame(
   const tail: VehicleFrameTail = { ...motion.times };
   const paths = encodePaths(vehicles, motion.paths);
   if (paths.length > 0) tail.paths = paths;
+  const lanes = encodeLanes(vehicles, n - (motion.outside ?? 0));
+  if (lanes) tail.lanes = lanes;
   if (motion.jumps?.length) tail.jumps = [...motion.jumps];
   if (motion.gone?.length) tail.gone = [...motion.gone];
   if (motion.outside) tail.outside = motion.outside;
@@ -195,6 +217,56 @@ export function encodeVehicleFrame(
   }
   bytes.set(tailBytes, bytes.length - tailBytes.length);
   return bytes;
+}
+
+function encodeLanes(vehicles: readonly VehicleDTO[], count: number): string | undefined {
+  const bytes = new Uint8Array(count * VEHICLE_FRAME_LANE_SIZE);
+  const lanes = new Int8Array(bytes.buffer);
+  const steps = (value: number, step: number) =>
+    Math.max(-127, Math.min(127, Math.round(value / step)));
+  let any = false;
+  for (let i = 0; i < count; i++) {
+    const at = i * VEHICLE_FRAME_LANE_SIZE;
+    const { laneOffset } = vehicles[i];
+    if (!laneOffset) {
+      lanes[at] = NO_LANE;
+      continue;
+    }
+    any = true;
+    lanes[at] = steps(laneOffset[0], VEHICLE_FRAME_LANE_METERS);
+    lanes[at + 1] = steps(laneOffset[1], VEHICLE_FRAME_LANE_METERS);
+    lanes[at + 2] = steps(laneOffset[2], VEHICLE_FRAME_LANE_DEGREES);
+  }
+  if (!any) return undefined;
+  // In pieces: a call takes only so many arguments.
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  }
+  return btoa(binary);
+}
+
+function decodeLanes(base64: string): Int8Array {
+  const binary = atob(base64);
+  const lanes = new Int8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) lanes[i] = binary.charCodeAt(i);
+  return lanes;
+}
+
+/** Whether `lanes` of a frame says something of its `i`-th vehicle. */
+export function hasLaneOffset(lanes: Int8Array, i: number): boolean {
+  const at = i * VEHICLE_FRAME_LANE_SIZE;
+  return at < lanes.length && lanes[at] !== NO_LANE;
+}
+
+function laneOffsetAt({ lanes }: VehicleFrame, i: number): LaneOffset | undefined {
+  if (!lanes || !hasLaneOffset(lanes, i)) return undefined;
+  const at = i * VEHICLE_FRAME_LANE_SIZE;
+  return [
+    lanes[at] * VEHICLE_FRAME_LANE_METERS,
+    lanes[at + 1] * VEHICLE_FRAME_LANE_METERS,
+    lanes[at + 2] * VEHICLE_FRAME_LANE_DEGREES,
+  ];
 }
 
 function encodePaths(vehicles: readonly VehicleDTO[], paths: VehicleFrameMotion["paths"]) {
@@ -243,9 +315,11 @@ export function decodeVehicleFrame(data: ArrayBuffer | Uint8Array): VehicleFrame
   if (bytes.byteLength !== tailStart + tailLength) return null;
 
   let tail: VehicleFrameTail = {};
+  let lanes: Int8Array | undefined;
   if (tailLength > 0) {
     try {
       tail = JSON.parse(new TextDecoder().decode(bytes.subarray(tailStart))) as VehicleFrameTail;
+      if (tail.lanes) lanes = decodeLanes(tail.lanes);
     } catch {
       return null;
     }
@@ -260,6 +334,7 @@ export function decodeVehicleFrame(data: ArrayBuffer | Uint8Array): VehicleFrame
       tail.at !== undefined && tail.from !== undefined
         ? { at: tail.at, from: tail.from }
         : undefined,
+    lanes,
     paths: tail.paths ?? [],
     jumps: tail.jumps ?? [],
     gone: tail.gone ?? [],
@@ -300,6 +375,8 @@ export class VehicleFrameReader {
         heading: frame.heading[i] / VEHICLE_FRAME_CENTI,
       };
       if (fleetId !== undefined) vehicle.fleetId = fleetId;
+      const laneOffset = laneOffsetAt(frame, i);
+      if (laneOffset) vehicle.laneOffset = laneOffset;
       if (!Number.isNaN(frame.eta[i])) vehicle.etaSeconds = frame.eta[i];
       const sample = samples.get(i);
       if (sample?.timestamp !== undefined) vehicle.timestamp = sample.timestamp;

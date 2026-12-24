@@ -25,7 +25,7 @@ export function createVehicleRoutes(ctx: RouteContext): Router {
   router.get(
     "/vehicles",
     asyncHandler(async (_req, res) => {
-      const vehicles = await vehicleManager.getVehicles();
+      const vehicles = await vehicleManager.getVehicles({ lanes: true });
       res.json(vehicles);
     })
   );

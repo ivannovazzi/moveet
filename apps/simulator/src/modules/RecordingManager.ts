@@ -492,6 +492,7 @@ export class RecordingManager extends EventEmitter {
         heading: v.heading,
         edgeId: "", // VehicleDTO doesn't carry edgeId; caller can enrich if needed
         ...(v.fleetId ? { fleetId: v.fleetId } : {}),
+        ...(v.laneOffset && !this.raw ? { laneOffset: v.laneOffset } : {}),
       };
 
       // Track EVERY vehicle for keyframes, including ones dedup drops below.

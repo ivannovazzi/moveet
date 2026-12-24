@@ -103,6 +103,8 @@ interface Selection {
 }
 
 const METERS_PER_DEGREE = 111_320;
+/** Sideways moves smaller than this wait: offsets come in steps of 0.1 m. */
+const LANE_DELTA_M = 0.15;
 
 /** Whether several audiences take JSON, and can share what is serialized. */
 function shareJson(audiences: Iterable<Audience>): boolean {
@@ -531,6 +533,9 @@ export class ClientFanout {
       sent.lat[handle] = batch.lat[i];
       sent.lng[handle] = batch.lng[i];
       sent.speed[handle] = batch.vehicles[i].speed;
+      const { laneOffset } = batch.vehicles[i];
+      sent.east[handle] = laneOffset?.[0] ?? 0;
+      sent.north[handle] = laneOffset?.[1] ?? 0;
       sent.silent[handle] = isSilentDevice(batch.vehicles[i].faults) ? 1 : 0;
       if (binary) sent.revision[handle] = this.handles.revision(handle);
     }
@@ -566,7 +571,7 @@ export class ClientFanout {
     const outside: number[] = [];
     for (let i = 0; i < vehicles.length; i++) {
       const handle = handles[i];
-      const { fleetId, type, speed, faults } = vehicles[i];
+      const { fleetId, type, speed, laneOffset, faults } = vehicles[i];
       const isWanted =
         (!fleetIds || (fleetId !== undefined && fleetIds.includes(fleetId))) &&
         (!vehicleTypes || vehicleTypes.includes(type));
@@ -584,7 +589,9 @@ export class ClientFanout {
         !isSilenceNew &&
         dLat < threshold &&
         dLng < threshold &&
-        Math.abs(speed - sent.speed[handle]) < WS_BROADCASTER.SPEED_DELTA_THRESHOLD;
+        Math.abs(speed - sent.speed[handle]) < WS_BROADCASTER.SPEED_DELTA_THRESHOLD &&
+        Math.abs((laneOffset?.[0] ?? 0) - sent.east[handle]) < LANE_DELTA_M &&
+        Math.abs((laneOffset?.[1] ?? 0) - sent.north[handle]) < LANE_DELTA_M;
 
       if (!isWanted || !isInside) {
         if (sent.following[handle] !== Following.No) {

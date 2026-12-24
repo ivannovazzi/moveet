@@ -353,34 +353,36 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
         if (!info || styles.hidden[slot]) continue;
         if (vehicleStore.lat[slot] === 0 && vehicleStore.lng[slot] === 0) continue; // not placed yet
         if (!motion.locate(slot)) continue;
-        const frontLat = motion.at[0];
-        const frontLng = motion.at[1];
+        const lat = motion.at[0];
+        const lng = motion.at[1];
         const isSelected = slot === selectedSlot;
         const isHovered = slot === hoveredSlot;
         if (
           cull &&
           !isSelected &&
           !isHovered &&
-          (frontLng < minLng || frontLng > maxLng || frontLat < minLat || frontLat > maxLat)
+          (lng < minLng || lng > maxLng || lat < minLat || lat > maxLat)
         ) {
           continue;
         }
 
         motion.turn(slot);
         const heading = motion.at[2];
-        // A vehicle's position is its front bumper. Drawn around that point it
-        // would stand over the stop line, and in the one it queues behind.
+        // The front bumper stays where it is at any size. Drawn larger around its
+        // middle, a vehicle would stand over the stop line, and in the one it
+        // queues behind.
         const type = styles.mesh[slot];
         let scale = isEnlarged ? queues.scale(slot, scales[type], leastScale) : scales[type];
         // Larger than its neighbours where they are all larger than life.
         if (isSelected) scale += SELECTED_GROWTH * Math.min(scale, scales[type] - 1);
         const length = shown === "dots" ? 0 : LENGTHS[type] * scale;
-        let drawnLat = frontLat;
-        let drawnLng = frontLng;
+        let drawnLat = lat;
+        let drawnLng = lng;
         if (length > 0) {
           const course = (heading * Math.PI) / 180;
-          drawnLat -= (Math.cos(course) * length) / 2 / METERS_PER_DEGREE;
-          drawnLng -= (Math.sin(course) * length) / 2 / lngMeters;
+          const back = length / 2 - vehicleStore.bumper[slot];
+          drawnLat -= (Math.cos(course) * back) / METERS_PER_DEGREE;
+          drawnLng -= (Math.sin(course) * back) / lngMeters;
         }
         if (measureQueues) visible.push(slot);
         // Heading is compass degrees (0 = north, CW); both deck.gl's icon

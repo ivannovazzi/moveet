@@ -117,6 +117,19 @@ describe("what a frame says about time", () => {
   });
 });
 
+describe("where on the road a vehicle is", () => {
+  it("is told of a vehicle that pulls over without driving on", () => {
+    const client = connect();
+    const at = (east: number): VehicleDTO => ({ ...vehicle("a", -1, 0), laneOffset: [east, 0, 0] });
+    tick([at(2)]);
+    tick([at(2.05)]);
+    expect(client.frames).toHaveLength(1);
+    tick([at(2.3)]);
+    expect(client.frames).toHaveLength(2);
+    expect(client.last.jumps).toEqual([]);
+  });
+});
+
 describe("a device that goes silent", () => {
   const silent = (v: VehicleDTO): VehicleDTO => ({ ...v, faults: { active: ["signal_loss"] } });
 

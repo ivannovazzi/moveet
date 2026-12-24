@@ -166,7 +166,7 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
     this._ready = true;
     this.resets += 1;
     this.emit("reset", {
-      vehicles: this.vehicleManager.getVehicles(),
+      vehicles: this.vehicleManager.getVehicles({ lanes: true }),
       directions: this.vehicleManager.getDirections(),
     });
     this.emit("updateStatus", this.getStatus());

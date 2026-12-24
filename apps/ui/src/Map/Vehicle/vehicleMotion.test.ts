@@ -193,6 +193,16 @@ describe("VehicleMotion", () => {
     expect(Math.max(...drive.steps(5_000))).toBeLessThan((840 / 60) * 1.3);
   });
 
+  it("goes on from where it stood when the simulator stalls for most of a second", () => {
+    const drive = new Drive().report(0);
+    for (let i = 1; i < 40; i++)
+      drive.report(i * 5 * M, 0, { late: i === 25 ? 900 : i === 26 ? 400 : 0 });
+    // 10 m/s, and a little more while it makes up for the pause.
+    const steps = drive.steps(5_000);
+    expect(Math.max(...steps)).toBeLessThan((10 / 60) * 1.3);
+    expect(Math.min(...steps)).toBeGreaterThanOrEqual(0);
+  });
+
   it("points along the road through a bend taken with the clock sped up", () => {
     const drive = new Drive().report(0);
     for (let i = 1; i < 12; i++) drive.report(i * 420 * M);

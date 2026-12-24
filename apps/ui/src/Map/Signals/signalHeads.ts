@@ -2,13 +2,15 @@
  * One signal head per approach of a junction: where it stands, which way it
  * faces, which phase it shows. Pure geometry, apart from the layer.
  */
-import type { SignalDTO, SignalUpdate } from "@moveet/shared-types";
+import type { SignalDTO, SignalsDTO, SignalUpdate } from "@moveet/shared-types";
 
 const METERS_PER_DEGREE = 111_320;
 
-/** How far a head stands from the stop line and from the road's centre line. */
+/** How far a head stands from the stop line, and at least from the road's centre line. */
 const SETBACK = { meters: 9, pixels: 14 };
-const ASIDE = { meters: 4, pixels: 8 };
+const MIN_ASIDE_PX = 9;
+/** Its distance from the edge of the road, metres. */
+const OFF_ROAD_M = 1.2;
 
 export type SignalColor = "red" | "amber" | "green";
 
@@ -19,6 +21,10 @@ export interface SignalHead {
   /** `[lng, lat]` of the stop line, and the unit vector of travel, east and north. */
   stopLine: [number, number];
   heading: [number, number];
+  /** 1 if the kerb of its lane is to the right, -1 if it is to the left. */
+  side: number;
+  /** From the middle of the road to where it stands beside it, metres. */
+  aside: number;
 }
 
 /** An edge id is `lat,lng-lat,lng`: where it starts, and its end at the stop line. */
@@ -31,10 +37,13 @@ function parseEdge(edgeId: string): { from: [number, number]; to: [number, numbe
   return { from: [fromLat, fromLng], to: [toLat, toLng] };
 }
 
-export function signalHeads(signals: readonly SignalDTO[]): SignalHead[] {
+export function signalHeads(
+  signals: readonly SignalDTO[],
+  driveSide: SignalsDTO["driveSide"]
+): SignalHead[] {
   const heads: SignalHead[] = [];
   for (const signal of signals) {
-    for (const { edgeId, phase } of signal.approaches) {
+    for (const { edgeId, phase, roadWidthMeters } of signal.approaches) {
       const edge = parseEdge(edgeId);
       if (!edge) continue;
       const { from, to } = edge;
@@ -48,6 +57,8 @@ export function signalHeads(signals: readonly SignalDTO[]): SignalHead[] {
         phase,
         stopLine: [to[1], to[0]],
         heading: [east / length, north / length],
+        side: driveSide === "right" ? 1 : -1,
+        aside: roadWidthMeters / 2 + OFF_ROAD_M,
       });
     }
   }
@@ -55,18 +66,18 @@ export function signalHeads(signals: readonly SignalDTO[]): SignalHead[] {
 }
 
 /**
- * Where to draw a head: before the stop line and to the left of the lane, so
- * the approaches of one junction do not cover each other. At least so many
+ * Where to draw a head: before the stop line and at the kerb of its lane, so that
+ * it covers neither the vehicles that wait nor the other approaches. At least so many
  * pixels, because from further out the metres come to nothing.
  */
 export function headPosition(
-  { stopLine: [lng, lat], heading: [east, north] }: SignalHead,
+  { stopLine: [lng, lat], heading: [east, north], side, aside: beside }: SignalHead,
   metersPerPixel: number
 ): [number, number] {
   const back = Math.max(SETBACK.meters, SETBACK.pixels * metersPerPixel);
-  const aside = Math.max(ASIDE.meters, ASIDE.pixels * metersPerPixel);
-  const eastMeters = -east * back - north * aside;
-  const northMeters = -north * back + east * aside;
+  const aside = side * Math.max(beside, MIN_ASIDE_PX * metersPerPixel);
+  const eastMeters = -east * back + north * aside;
+  const northMeters = -north * back - east * aside;
   return [
     lng + eastMeters / (METERS_PER_DEGREE * Math.cos((lat * Math.PI) / 180)),
     lat + northMeters / METERS_PER_DEGREE,

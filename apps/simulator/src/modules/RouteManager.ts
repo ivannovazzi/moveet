@@ -509,6 +509,15 @@ export class RouteManager extends EventEmitter {
     return route.edges.findIndex((edge) => edge.id === vehicle.currentEdge.id);
   }
 
+  hasRoute(vehicleId: string): boolean {
+    return this.routes.has(vehicleId);
+  }
+
+  /** The `k`-th edge after the vehicle's own on its route. */
+  edgeAhead(vehicle: Vehicle, k: number): Edge | undefined {
+    return this.routes.get(vehicle.id)?.edges[this.routeEdgeIndex(vehicle) + 1 + k];
+  }
+
   /** Every active route. Without `edges`, each route's list of them is empty. */
   getDirections(options?: { edges?: boolean }): Direction[] {
     return [...this.eachDirection(options)];
@@ -1071,12 +1080,12 @@ export class RouteManager extends EventEmitter {
         this.updateVehiclePositionAndBearing(vehicle);
 
         const completedEdge = vehicle.currentEdge;
-        this.onNodePassed?.(vehicle.id, vehicle.position);
         const nextEdgeResult = this.getNextEdgeForVehicle(vehicle, route);
         if (nextEdgeResult && this.closesAhead(vehicle, nextEdgeResult.edge)) {
           vehicle.speed = 0;
           break;
         }
+        this.onEdgePassed?.(vehicle);
         if (recorder) {
           msLeft -= msToEnd;
           recorder.exit(vehicle, msToEnd, nextEdgeResult?.edge ?? null, options.turnThreshold);
@@ -1385,8 +1394,8 @@ export class RouteManager extends EventEmitter {
 
   // ─── Clock integration ────────────────────────────────────────────
 
-  /** Told of every junction a vehicle drives over, for whoever draws its path. */
-  onNodePassed?: (vehicleId: string, position: [number, number]) => void;
+  /** Told of every edge a vehicle completes, for whoever draws its path. */
+  onEdgePassed?: (vehicle: Vehicle) => void;
 
   /** Told when a vehicle reaches the end of its trip, in the middle of a step. */
   onTripFinished?: (vehicleId: string) => void;
