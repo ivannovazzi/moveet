@@ -1,5 +1,5 @@
 import type { Scenario, ScenarioEvent, ScenarioAction } from "./types";
-import type { RecordingHeader, RecordingEvent } from "../../types";
+import type { RecordingHeader, RecordingEvent, VehicleType } from "../../types";
 
 // ─── Public interface ──────────────────────────────────────────────
 
@@ -129,7 +129,7 @@ function aggregateSpawns(
   const result: ScenarioEvent[] = [];
   let windowStart = sorted[0].timestampMs;
   let count = 0;
-  const vehicleTypes: Record<string, number> = {};
+  const vehicleTypes: Partial<Record<VehicleType, number>> = {};
 
   function flushWindow(atMs: number): void {
     if (count === 0) return;
@@ -147,12 +147,12 @@ function aggregateSpawns(
       // Reset
       windowStart = spawn.timestampMs;
       count = 0;
-      for (const key of Object.keys(vehicleTypes)) {
+      for (const key of Object.keys(vehicleTypes) as VehicleType[]) {
         delete vehicleTypes[key];
       }
     }
     count++;
-    const vType = spawn.data.vehicleType as string | undefined;
+    const vType = spawn.data.vehicleType as VehicleType | undefined;
     if (vType) {
       vehicleTypes[vType] = (vehicleTypes[vType] ?? 0) + 1;
     }

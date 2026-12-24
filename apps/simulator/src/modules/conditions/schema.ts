@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { vehicleTypeSchema } from "../../utils/vehicleTypes";
 import { faultProfileSchema } from "../faults/schema";
 import type { ConditionSpec, StartPoint } from "../../types";
 import { MAX_CONDITIONS } from "./ConditionManager";
@@ -11,8 +12,6 @@ import { MAX_CONDITIONS } from "./ConditionManager";
  * and the scenario actions. Objects are `.strict()` so a mistyped key is an
  * error rather than a condition that silently targets nothing.
  */
-
-export const vehicleTypeSchema = z.enum(["car", "truck", "motorcycle", "ambulance", "bus"]);
 
 /** [latitude, longitude], range-checked. */
 export const latLonSchema = z.tuple([

@@ -306,12 +306,13 @@ function ChoicesField({ schema, value, path, label, required }: FieldProps) {
   );
 }
 
-/** Numbers by name. The format allows any name; the vehicle types are the ones that work. */
+/** Numbers by vehicle type. A name that is none is shown too, so that it can be cleared. */
 function CountsField({ value, path, label }: FieldProps) {
   const id = useId();
   const { issues, onChange } = useContext(Context);
   const counts = (value ?? {}) as Record<string, unknown>;
   const names = [...new Set<string>([...VEHICLE_TYPES, ...Object.keys(counts)])];
+  const problem = issues.get(pathKey(path));
   return (
     <div className="flex flex-col gap-1" role="group" aria-labelledby={id}>
       <span id={id} className="text-meta text-muted-foreground">
@@ -345,6 +346,7 @@ function CountsField({ value, path, label }: FieldProps) {
           );
         })}
       </div>
+      {problem && <FieldError message={problem} />}
     </div>
   );
 }

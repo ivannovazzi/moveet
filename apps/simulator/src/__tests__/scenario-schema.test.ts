@@ -229,6 +229,20 @@ describe("spawnVehiclesActionSchema", () => {
     expect(result.success).toBe(false);
   });
 
+  it("rejects a vehicle type that does not exist and names those that do", () => {
+    const result = spawnVehiclesActionSchema.safeParse({
+      type: "spawn_vehicles",
+      count: 3,
+      vehicleTypes: { car: 1, van: 2 },
+    });
+    expect(result.error?.issues).toMatchObject([
+      {
+        path: ["vehicleTypes"],
+        message: 'Unknown vehicle type "van". Use car, truck, motorcycle, ambulance or bus',
+      },
+    ]);
+  });
+
   it("rejects negative vehicleType counts", () => {
     const result = spawnVehiclesActionSchema.safeParse({
       type: "spawn_vehicles",

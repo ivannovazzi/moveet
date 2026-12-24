@@ -148,6 +148,16 @@ describe("startSchema", () => {
     expect(res.body.body.vehicleTypes).toEqual({ car: 5, truck: 3 });
   });
 
+  it("rejects a vehicle type that does not exist and names those that do", async () => {
+    const res = await request(app)
+      .post("/test")
+      .send({ vehicleTypes: { van: 2 } });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body.details)).toContain(
+      "Use car, truck, motorcycle, ambulance or bus"
+    );
+  });
+
   it("rejects unknown keys (strict mode)", async () => {
     const res = await request(app).post("/test").send({
       unknownField: true,

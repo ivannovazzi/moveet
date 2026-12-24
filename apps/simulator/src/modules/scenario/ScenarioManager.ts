@@ -525,7 +525,7 @@ export class ScenarioManager extends EventEmitter {
   // ─── Action handlers ──────────────────────────────────────────────
 
   private handleSpawnVehicles(action: SpawnVehiclesAction): void {
-    const vehicleTypes = action.vehicleTypes as Partial<Record<VehicleType, number>> | undefined;
+    const { vehicleTypes } = action;
 
     if (vehicleTypes && Object.keys(vehicleTypes).length > 0) {
       // Spawn vehicles by type distribution

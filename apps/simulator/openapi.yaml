@@ -3924,6 +3924,23 @@ components:
         vehicleTypes:
           type: object
           description: Vehicle type distribution overrides
+          additionalProperties: false
+          properties:
+            car:
+              type: integer
+              minimum: 0
+            truck:
+              type: integer
+              minimum: 0
+            motorcycle:
+              type: integer
+              minimum: 0
+            ambulance:
+              type: integer
+              minimum: 0
+            bus:
+              type: integer
+              minimum: 0
         trafficModel:
           $ref: "#/components/schemas/TrafficModel"
 
@@ -5257,6 +5274,9 @@ components:
                 type: integer
             fallbackJobs:
               type: integer
+            refusedJobs:
+              type: integer
+              description: Jobs without a vehicle because the last plan for them was refused; left out when there are none
             lastError:
               type: string
         fleetUse:
