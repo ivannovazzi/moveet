@@ -96,6 +96,31 @@ describe("the A* kernels agree on the committed fixtures", () => {
   }
 });
 
+describe("the worker graph names its roads as the main-thread one does", () => {
+  it("with and without OSM ids, whatever else the file says", () => {
+    const features = randomNetwork(5, 6);
+    // Turn restrictions name roads by these ids, so both graphs must agree.
+    features.forEach((feature, i) => {
+      const properties = feature.properties as Record<string, unknown>;
+      if (i % 3 === 0) delete properties["@id"];
+      if (i % 3 === 1) properties.streetId = "stale";
+    });
+    const file = writeTmpNetwork(features);
+    tmpFiles.push(file);
+    const network = new RoadNetwork(file, { landmarkCount: 0 });
+    const main = new Map<string, string>();
+    for (let i = 0; i < network.edgeCount; i++) {
+      const edge = network.edgeAt(i)!;
+      main.set(edge.id, edge.streetId);
+    }
+    const worker = new Map(
+      [...buildGraph(file, 0).values()].flatMap((n) => n.edges.map((e) => [e.id, e.streetId]))
+    );
+    expect(worker).toEqual(main);
+    expect([...main.values()].some((id) => id.startsWith("feature-"))).toBe(true);
+  });
+});
+
 describe("the A* kernels agree on random networks", () => {
   const cases = [
     { seed: 1, landmarks: 4, driveSide: "left" },

@@ -249,7 +249,7 @@ function buildGraph(
     return node;
   }
 
-  for (const feature of data.features) {
+  for (const [index, feature] of data.features.entries()) {
     if (feature.geometry.type !== "LineString") continue;
 
     // Skip access-restricted roads (private estates, gated communities)
@@ -278,9 +278,10 @@ function buildGraph(
     const forwardSpeed = resolveMaxSpeed(feature.properties, highway, "forward") * roundaboutFactor;
     const backwardSpeed =
       resolveMaxSpeed(feature.properties, highway, "backward") * roundaboutFactor;
-    // Stringified like GraphBuilder's, so OSM way ids match restriction from/to.
+    // Exactly GraphBuilder's, so OSM way ids match restriction from/to and a
+    // road without one is named after its place in the file.
     const streetId = String(
-      feature.properties?.streetId || feature.properties?.id || feature.properties?.["@id"] || ""
+      feature.properties?.id || feature.properties?.["@id"] || `feature-${index}`
     );
     const smoothnessFactor = parseSmoothness(feature.properties?.smoothness);
     const rawLanes = parseInt(feature.properties?.lanes ?? "1", 10);
