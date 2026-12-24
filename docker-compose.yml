@@ -156,13 +156,13 @@ services:
       - "${MOVEET_BIND_ADDRESS:-127.0.0.1}:5020:5020"
 
   # ── MQTT broker for the adapter's MQTT sink (opt-in via `--profile mqtt`) ──
-  # Accepts anonymous clients, so it is published on the loopback address only.
+  # Accepts anonymous clients, so its port is not published: only the other
+  # services reach it. Watch the messages with
+  #   docker compose exec mosquitto mosquitto_sub -v -t 'moveet/#'
   mosquitto:
     image: eclipse-mosquitto:2
     profiles: ["mqtt"]
     command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
-    ports:
-      - "127.0.0.1:1883:1883"
 
 volumes:
   # The simulator's map library (MAPS_DIR).

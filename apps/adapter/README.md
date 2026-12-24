@@ -160,8 +160,8 @@ A sink that cannot connect at startup does not stop the adapter. It is listed as
 unhealthy with the reason, publishes to it fail (or are buffered when
 `SINK_OUTBOX_ENABLED` is set), and it is retried every 30 s until it connects or is
 removed with `DELETE /config/sinks/:type`. A malformed configuration does stop the
-adapter. A source that fails to start is listed as unhealthy too, and `GET /vehicles`
-returns an error; it is not retried, so set it again with `POST /config/source`.
+adapter. A source that cannot connect at startup is handled the same way: it is listed
+as unhealthy, `GET /vehicles` returns an error, and it is retried every 30 s.
 
 ### Observability
 
@@ -404,8 +404,8 @@ outbox (`SINK_OUTBOX_ENABLED`), and expect duplicates.
 loses its network, the broker publishes `offline` as the last will. The user needs
 permission to publish to that topic.
 
-To try it with the bundled Mosquitto broker (anonymous, reachable from this machine
-only), run this from the repository root:
+To try it with the bundled Mosquitto broker (anonymous, reachable from the other
+compose services only), run this from the repository root:
 
 ```bash
 SINK_TYPES=console,mqtt SINK_MQTT_CONFIG='{"url":"mqtt://mosquitto:1883"}' \

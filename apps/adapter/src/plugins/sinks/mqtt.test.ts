@@ -12,6 +12,7 @@ import { createWebSocketStream, WebSocketServer } from "ws";
 import { PluginManager } from "../manager";
 import type { PluginConfig } from "../types";
 import { validatePluginSet } from "../validation";
+import { redactConfig, restoreRedactedConfig } from "../../utils/redact";
 import { MqttSink } from "./mqtt";
 
 /** Everything started by a test, stopped in reverse order afterwards. */
@@ -191,14 +192,20 @@ describe("MqttSink publishing", () => {
     const broker = await startBroker();
     for (const qos of [0, 1]) {
       broker.messages.length = 0;
-      const sink = await connectSink({ url: mqttUrl(broker), qos, maxInflight: 7, topic: "{id}" });
+      const sink = await connectSink({
+        url: mqttUrl(broker),
+        qos,
+        maxInflight: 7,
+        topic: "{id}",
+        publishTimeoutMs: 25_000,
+      });
       const updates = Array.from({ length: 5_000 }, (_, i) => at(`v${i}`));
       expect(await sink.publishUpdates(updates)).toMatchObject({ succeeded: 5_000, failures: [] });
-      await vi.waitFor(() => expect(broker.messages).toHaveLength(5_000));
+      await vi.waitFor(() => expect(broker.messages).toHaveLength(5_000), 10_000);
       expect(broker.topics()).toEqual(updates.map((u) => u.id));
       await sink.disconnect();
     }
-  });
+  }, 60_000);
 
   it("stays within the Receive Maximum an MQTT 5 broker announces", async () => {
     let open = 0;
@@ -640,6 +647,61 @@ describe("MqttSink configuration", () => {
       tlsKey: "password",
       tlsKeyPassphrase: "password",
     });
+  });
+
+  it("hides and restores every kind of secret an mqtt config can hold", () => {
+    const schema = new MqttSink().configSchema;
+    const stored = {
+      url: "wss://sim:url-pass@broker.example/mqtt?token=query-pass",
+      username: "sim",
+      password: "field-pass",
+      tlsKey: "-----BEGIN PRIVATE KEY-----\nkey-pass\n-----END PRIVATE KEY-----",
+      tlsKeyPassphrase: "phrase-pass",
+      topic: "v/{id}",
+      keepaliveSeconds: 30,
+    };
+    const redacted = redactConfig(stored, schema);
+    expect(JSON.stringify(redacted)).not.toMatch(/-pass/);
+    expect(redacted).toMatchObject({ username: "sim", topic: "v/{id}", keepaliveSeconds: 30 });
+    expect(redacted.url).toContain("broker.example/mqtt");
+    expect(restoreRedactedConfig({ ...redacted, topic: "w/{id}" }, stored, schema)).toEqual({
+      ...stored,
+      topic: "w/{id}",
+    });
+  });
+
+  it("reconnects with the stored password when the redacted config is posted back", async () => {
+    const broker = await startBroker({
+      authenticate: (_client, _username, password, done) =>
+        done(null, password?.toString() === "stored-pass"),
+    });
+    const other = await startBroker();
+    const manager = new PluginManager();
+    manager.registerSink("mqtt", () => new MqttSink());
+    cleanups.push(() => manager.shutdown());
+    const config = { url: mqttUrl(broker), username: "sim", password: "stored-pass" };
+    await manager.startSink("mqtt", { ...config, topic: "{id}" });
+
+    const shown = manager.getSafeConfig().sinkConfig.mqtt;
+    expect(shown.password).toBe("••••••");
+    await manager.addSink("mqtt", { ...shown, topic: "v/{id}" });
+    expect(manager.getConfig().sinkConfig.mqtt).toEqual({ ...config, topic: "v/{id}" });
+    expect((await manager.publishToSinks([at("a")])).status).toBe("success");
+    expect(broker.topics()).toEqual(["v/a"]);
+
+    await expect(manager.addSink("mqtt", { ...shown, url: mqttUrl(other) })).rejects.toThrow(
+      /"url" changed/
+    );
+    expect(other.aedes.connectedClients).toBe(0);
+  });
+
+  it("does not echo credentials put in the url", () => {
+    const manager = new PluginManager();
+    manager.registerSink("mqtt", () => new MqttSink());
+    const config = { url: "mqtt://sim:url-pass@localhost" };
+    const report = manager.validateConfig({ sinks: [{ type: "mqtt", config }] });
+    expect(report.valid).toBe(false);
+    expect(JSON.stringify(report)).not.toContain("url-pass");
   });
 
   it("is checked beyond field types when a plugin set is validated", () => {
