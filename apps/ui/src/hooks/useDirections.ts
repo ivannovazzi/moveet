@@ -1,5 +1,11 @@
 import { useDirectionContext } from "@/data/useData";
-import type { EtaBreakdown, Route, VehicleDirection, VehicleEtaUpdate } from "@/types";
+import type {
+  EtaBreakdown,
+  ReplayStatus,
+  Route,
+  VehicleDirection,
+  VehicleEtaUpdate,
+} from "@/types";
 import client from "@/utils/client";
 import { useCallback, useEffect, useRef } from "react";
 
@@ -182,6 +188,17 @@ export function useDirections({ selected, hovered }: { selected?: string; hovere
       setDirections(buildDirectionMap(data.directions));
     };
 
+    // A recording has routes of its own; the live ones come back when it ends.
+    let playing: string | undefined;
+    const replayHandler = (status: ReplayStatus) => {
+      const next = status.mode === "replay" ? (status.file ?? "") : undefined;
+      if (next === playing) return;
+      playing = next;
+      requests.current.clear();
+      fetchDirections();
+    };
+
+    client.onReplayStatus(replayHandler);
     client.onConnect(connectHandler);
     client.onDirection(directionHandler);
     client.onEta(etaHandler);
@@ -190,6 +207,7 @@ export function useDirections({ selected, hovered }: { selected?: string; hovere
     client.onReset(resetHandler);
 
     return () => {
+      client.offReplayStatus(replayHandler);
       client.offConnect(connectHandler);
       client.offDirection(directionHandler);
       client.offEta(etaHandler);

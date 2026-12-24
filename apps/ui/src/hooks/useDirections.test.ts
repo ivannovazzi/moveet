@@ -23,6 +23,8 @@ vi.mock("@/utils/client", () => ({
     offReset: vi.fn(),
     offWaypointReached: vi.fn(),
     offRouteCompleted: vi.fn(),
+    onReplayStatus: vi.fn(),
+    offReplayStatus: vi.fn(),
   },
 }));
 
@@ -367,6 +369,24 @@ describe("useDirections route edges", () => {
     act(() => vi.mocked(client.onRouteCompleted).mock.calls[0][0]({ vehicleId: "v1" }));
     await answers.v1(full("v1", "e1"));
     expect(result.current.has("v1")).toBe(false);
+  });
+
+  it("swaps the live routes for the recorded ones when a replay starts, and back", async () => {
+    const { result } = await mount("v1");
+    await answers.v1(full("v1", "live"));
+    const status = vi.mocked(client.onReplayStatus).mock.calls[0][0];
+
+    vi.mocked(client.getDirections).mockResolvedValue({ data: [lean("v2")] });
+    await act(async () => status({ mode: "replay", file: "a.ndjson", currentTime: 0 }));
+    expect([...result.current.keys()]).toEqual(["v2"]);
+    await act(async () => status({ mode: "replay", file: "a.ndjson", currentTime: 500 }));
+    expect(client.getDirections).toHaveBeenCalledTimes(2);
+
+    vi.mocked(client.getDirections).mockResolvedValue({ data: [lean("v1")] });
+    await act(async () => status({ mode: "live" }));
+    expect([...result.current.keys()]).toEqual(["v1"]);
+    await answers.v1(full("v1", "live"));
+    expect(edgeIds(result.current, "v1")).toEqual(["live"]);
   });
 
   it("keeps what it knows when the route cannot be loaded", async () => {
