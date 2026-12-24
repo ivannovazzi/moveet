@@ -2792,25 +2792,19 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [valid, issues]
+                required: [valid, issues, warnings]
                 properties:
                   valid:
                     type: boolean
                   issues:
                     type: array
                     items:
-                      type: object
-                      required: [path, message]
-                      properties:
-                        path:
-                          type: array
-                          description: Keys and indexes leading to the problem
-                          items:
-                            oneOf:
-                              - type: string
-                              - type: integer
-                        message:
-                          type: string
+                      $ref: "#/components/schemas/ScenarioIssue"
+                  warnings:
+                    type: array
+                    description: What a valid scenario holds that will be ignored
+                    items:
+                      $ref: "#/components/schemas/ScenarioIssue"
 
   /scenarios/runs:
     get:
@@ -2917,13 +2911,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [status, scenario]
+                required: [status, scenario, warnings]
                 properties:
                   status:
                     type: string
                     enum: [loaded]
                   scenario:
                     $ref: "#/components/schemas/ScenarioSummary"
+                  warnings:
+                    type: array
+                    description: What the simulator will ignore
+                    items:
+                      $ref: "#/components/schemas/ScenarioIssue"
         "400":
           description: Validation error
           content:
@@ -2950,13 +2949,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [status, scenario]
+                required: [status, scenario, warnings]
                 properties:
                   status:
                     type: string
                     enum: [loaded]
                   scenario:
                     $ref: "#/components/schemas/ScenarioSummary"
+                  warnings:
+                    type: array
+                    description: What the simulator will ignore
+                    items:
+                      $ref: "#/components/schemas/ScenarioIssue"
         "400":
           description: Not a scenario file name
           content:
@@ -5334,9 +5338,28 @@ components:
           type: integer
         assertionCount:
           type: integer
+        warnings:
+          type: array
+          description: What the simulator will ignore
+          items:
+            $ref: "#/components/schemas/ScenarioIssue"
         error:
           type: string
           description: Why the file cannot be used. The scenario fields are then absent.
+
+    ScenarioIssue:
+      type: object
+      required: [path, message]
+      properties:
+        path:
+          type: array
+          description: Keys and indexes leading to the place in the document
+          items:
+            oneOf:
+              - type: string
+              - type: integer
+        message:
+          type: string
 
     ScenarioInput:
       type: object
@@ -5358,6 +5381,8 @@ components:
           default: 1
         variables:
           type: object
+          deprecated: true
+          description: Accepted but has no effect. Answered with a warning when not empty.
           additionalProperties:
             oneOf:
               - type: string

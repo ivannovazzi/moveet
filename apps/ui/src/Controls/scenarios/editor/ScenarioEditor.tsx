@@ -182,6 +182,14 @@ function Editor({
         </span>
         <ValidationNote validation={validation} />
       </div>
+      {validation.warnings.map(({ path, message }) => (
+        <div key={path.join(".")} className="flex items-start justify-between gap-2">
+          <p className="text-meta text-status-warn">{message}</p>
+          <Button size="sm" onClick={() => setAt(path, undefined)}>
+            Remove {path.join(" ")}
+          </Button>
+        </div>
+      ))}
 
       <section aria-label="Scenario details" className="flex flex-col gap-1.5">
         <SchemaFields

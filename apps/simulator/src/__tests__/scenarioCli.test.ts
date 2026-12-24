@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -162,6 +162,24 @@ describe("scenario CLI", () => {
     expect(onDisk.passed).toBe(true);
     // --json means the printed output IS the report.
     expect(JSON.parse(lines.join("\n")).scenario.name).toBe("cli-test");
+  });
+
+  it("warns on stderr about scenario variables, which do nothing", async () => {
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const file = tmpFile(
+      JSON.stringify({ ...JSON.parse(scenarioJson([])), variables: { fleetSize: 10 } })
+    );
+    const { lines, out } = capture();
+
+    const code = await main([file, "--network", FIXTURE_PATH, "--vehicles", "1", "--json"], out);
+
+    expect(code).toBe(EXIT_PASS);
+    expect(stderr).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^Warning: variables have no effect/)
+    );
+    // The report on stdout stays parseable.
+    expect(JSON.parse(lines.join("\n")).scenario.name).toBe("cli-test");
+    stderr.mockRestore();
   });
 
   it("says so when a scenario has no assertions", async () => {

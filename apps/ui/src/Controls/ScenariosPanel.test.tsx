@@ -75,7 +75,7 @@ vi.mock("@/utils/client", () => ({
     getScenarioSchema: async () => ({
       data: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
     }),
-    validateScenario: async () => ({ data: { valid: true, issues: [] } }),
+    validateScenario: async () => ({ data: { valid: true, issues: [], warnings: [] } }),
     startScenario: (...args: unknown[]) => mockStartScenario(...args),
     pauseScenario: (...args: unknown[]) => mockPauseScenario(...args),
     resumeScenario: (...args: unknown[]) => mockResumeScenario(...args),
@@ -172,6 +172,7 @@ describe("ScenariosPanel", () => {
           duration: 90,
           eventCount: 7,
           assertionCount: 1,
+          warnings: [{ path: ["variables"], message: "variables have no effect" }],
         },
         { ...mockScenarios[1], error: "duration: Required" },
       ],
@@ -181,6 +182,8 @@ describe("ScenariosPanel", () => {
     const good = await screen.findByLabelText("Load scenario rush-hour.json");
     expect(good).toHaveTextContent("Rush hour");
     expect(good).toHaveTextContent("Morning peak on the ring road");
+    expect(good).toHaveTextContent("variables have no effect");
+    expect(good).toBeEnabled();
     expect(good).toHaveTextContent("rush-hour.json1m 30s7 events1 assertion");
     const bad = screen.getByLabelText("Load scenario night-shift.json");
     expect(bad).toBeDisabled();

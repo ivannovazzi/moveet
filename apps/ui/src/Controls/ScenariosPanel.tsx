@@ -333,6 +333,11 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
                           {file.description}
                         </div>
                       )}
+                      {file.warnings?.map(({ message }) => (
+                        <div key={message} className="mt-0.5 text-meta text-status-warn">
+                          {message}
+                        </div>
+                      ))}
                       {file.error && (
                         <div className="mt-0.5 line-clamp-2 break-words text-meta text-status-error">
                           {file.error}

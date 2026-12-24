@@ -3,7 +3,13 @@ import type { Response } from "express";
 import fs from "fs";
 import path from "path";
 import { z } from "zod";
-import type { ScenarioRunList, ScenarioSummary, ScenarioValidation } from "@moveet/shared-types";
+import type {
+  ScenarioIssue,
+  ScenarioLoadResponse,
+  ScenarioRunList,
+  ScenarioSummary,
+  ScenarioValidation,
+} from "@moveet/shared-types";
 import type { RouteContext } from "./types";
 import { asyncHandler } from "./helpers";
 import { validateBody } from "../middleware/validate";
@@ -13,6 +19,7 @@ import {
   ScenarioLibraryError,
   describeIssues,
   scenarioSchema,
+  scenarioWarnings,
   type Scenario,
 } from "../modules/scenario";
 import { convertRecordingToScenario, parseRecording } from "../modules/scenario/convertRecording";
@@ -45,6 +52,12 @@ function summarize(scenario: Scenario): ScenarioSummary {
     assertionCount: scenario.assertions?.length ?? 0,
   };
 }
+
+const loadedAnswer = (scenario: Scenario, warnings: ScenarioIssue[]): ScenarioLoadResponse => ({
+  status: "loaded",
+  scenario: summarize(scenario),
+  warnings,
+});
 
 const asKey = (key: PropertyKey) => (typeof key === "number" ? key : String(key));
 
@@ -117,7 +130,8 @@ export function createScenarioRoutes(
     const issues = checked.success
       ? []
       : checked.error.issues.map(({ path: at, message }) => ({ path: at.map(asKey), message }));
-    res.json({ valid: checked.success, issues } satisfies ScenarioValidation);
+    const warnings = checked.success ? scenarioWarnings(checked.data) : [];
+    res.json({ valid: checked.success, issues, warnings } satisfies ScenarioValidation);
   });
 
   // ─── Run history ──────────────────────────────────────────────────
@@ -160,7 +174,7 @@ export function createScenarioRoutes(
     validateBody(scenarioSchema),
     asyncHandler(async (req, res) => {
       const scenario = scenarioManager.loadScenarioFromJSON(req.body);
-      res.json({ status: "loaded", scenario: summarize(scenario) });
+      res.json(loadedAnswer(scenario, scenarioWarnings(req.body)));
     })
   );
 
@@ -185,7 +199,7 @@ export function createScenarioRoutes(
         return;
       }
       const scenario = scenarioManager.loadScenarioFromJSON(checked.data);
-      res.json({ status: "loaded", scenario: summarize(scenario) });
+      res.json(loadedAnswer(scenario, scenarioWarnings(checked.data)));
     })
   );
 

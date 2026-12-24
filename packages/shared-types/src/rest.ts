@@ -80,6 +80,8 @@ export interface ScenarioFile {
   duration?: number;
   eventCount?: number;
   assertionCount?: number;
+  /** What the simulator will ignore. */
+  warnings?: ScenarioIssue[];
   /** Why the file cannot be used as a scenario; the fields above are then absent. */
   error?: string;
 }
@@ -110,6 +112,8 @@ export interface ScenarioDocumentEvent {
 export interface ScenarioValidation {
   valid: boolean;
   issues: ScenarioIssue[];
+  /** What a valid scenario holds that will be ignored. */
+  warnings: ScenarioIssue[];
 }
 
 export interface ScenarioIssue {
@@ -216,6 +220,8 @@ export interface ScenarioRunRecord extends ScenarioRunSummary {
 export interface ScenarioLoadResponse {
   status: string;
   scenario: ScenarioSummary;
+  /** What the simulator will ignore. */
+  warnings: ScenarioIssue[];
 }
 
 export interface ScenarioStatus {

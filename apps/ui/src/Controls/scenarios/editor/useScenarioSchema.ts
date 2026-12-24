@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import client from "@/utils/client";
 import { indexIssues, type JsonSchema } from "@/lib/scenarioSchema";
-import type { ScenarioDocument } from "@/types";
+import type { ScenarioDocument, ScenarioIssue } from "@/types";
 
 const VALIDATE_DELAY_MS = 250;
 
@@ -24,6 +24,8 @@ export interface DraftValidation {
   /** `unknown`: the simulator could not be asked. */
   state: "checking" | "valid" | "invalid" | "unknown";
   issues: ReadonlyMap<string, string>;
+  /** What the simulator will ignore. */
+  warnings: ScenarioIssue[];
 }
 
 /** Checks the draft with the simulator's own schema, shortly after each change. */
@@ -37,7 +39,12 @@ export function useDraftValidation(doc: ScenarioDocument): DraftValidation {
       const res = await client.validateScenario(doc);
       if (stale) return;
       const state = !res.data ? "unknown" : res.data.valid ? "valid" : "invalid";
-      setChecked({ doc, state, issues: indexIssues(res.data?.issues ?? []) });
+      setChecked({
+        doc,
+        state,
+        issues: indexIssues(res.data?.issues ?? []),
+        warnings: res.data?.warnings ?? [],
+      });
     }, VALIDATE_DELAY_MS);
     return () => {
       stale = true;
@@ -49,5 +56,6 @@ export function useDraftValidation(doc: ScenarioDocument): DraftValidation {
   return {
     state: checked?.doc === doc ? checked.state : "checking",
     issues: checked?.issues ?? new Map(),
+    warnings: checked?.warnings ?? [],
   };
 }

@@ -4,6 +4,7 @@ import path from "path";
 import express from "express";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ScenarioLibrary } from "../../modules/scenario";
 import { createScenarioRoutes } from "../../routes/scenarios";
 import type { RouteContext } from "../../routes/types";
 
@@ -112,7 +113,7 @@ describe("scenario files", () => {
   it("validates a scenario without loading it, saying where each problem is", async () => {
     const good = await request(app).post("/scenarios/validate").send(scenario);
     expect(good.status).toBe(200);
-    expect(good.body).toEqual({ valid: true, issues: [] });
+    expect(good.body).toEqual({ valid: true, issues: [], warnings: [] });
 
     const bad = await request(app)
       .post("/scenarios/validate")
@@ -124,6 +125,37 @@ describe("scenario files", () => {
       ["events", 0, "action", "id"],
     ]);
     expect(loadScenarioFromJSON).not.toHaveBeenCalled();
+  });
+
+  it("accepts variables but says, wherever a scenario comes in, that they do nothing", async () => {
+    const withVariables = { ...scenario, variables: { fleetSize: 10 } };
+    const warnings = [
+      { path: ["variables"], message: expect.stringContaining("variables have no effect") },
+    ];
+    const checked = await request(app).post("/scenarios/validate").send(withVariables);
+    expect(checked.body).toEqual({ valid: true, issues: [], warnings });
+    expect((await save({ fileName: "night", scenario: withVariables })).body).toMatchObject({
+      name: "Night shift",
+      warnings,
+    });
+    for (const [url, body] of [
+      ["/scenarios/load", withVariables],
+      ["/scenarios/load/night.json", undefined],
+    ] as const) {
+      const loaded = await request(app).post(url).send(body);
+      expect(loaded.status).toBe(200);
+      expect(loaded.body.warnings).toEqual(warnings);
+    }
+    const empty = await request(app)
+      .post("/scenarios/load")
+      .send({ ...scenario, variables: {} });
+    expect(empty.body.warnings).toEqual([]);
+  });
+
+  it("ships no scenario with something in it that is ignored", () => {
+    const shipped = new ScenarioLibrary(path.join(__dirname, "../../../data/scenarios")).list();
+    expect(shipped.length).toBeGreaterThan(0);
+    for (const { warnings } of shipped) expect(warnings).toEqual([]);
   });
 
   it("answers 422 for a recording it cannot convert", async () => {

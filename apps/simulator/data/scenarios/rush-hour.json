@@ -4,12 +4,6 @@
   "city": "nairobi",
   "version": 1,
   "duration": 600,
-  "variables": {
-    "initialVehicles": 50,
-    "secondWave": 30,
-    "thirdWave": 20,
-    "peakDemandMultiplier": 2.5
-  },
   "events": [
     {
       "at": 0,

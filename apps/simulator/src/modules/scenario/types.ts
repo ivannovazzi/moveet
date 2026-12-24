@@ -163,6 +163,9 @@ export const scenarioMetadataSchema = z.object({
 });
 
 // ─── Variables ──────────────────────────────────────────────────────
+//
+// Accepted so that files which have them keep loading, but never read: the
+// format has no way to refer to one. scenarioWarnings() says so.
 
 export const scenarioVariablesSchema = z.record(z.string(), z.union([z.string(), z.number()]));
 

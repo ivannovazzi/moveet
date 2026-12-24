@@ -3,6 +3,7 @@ import path from "path";
 import type { ScenarioFile } from "@moveet/shared-types";
 import type { z } from "zod";
 import { scenarioSchema, type Scenario } from "./types";
+import { scenarioWarnings } from "./warnings";
 
 /**
  * What a new file may be called: letters, digits, spaces and `. _ -`, starting
@@ -134,6 +135,7 @@ export class ScenarioLibrary {
       duration,
       eventCount: events.length,
       assertionCount: assertions?.length ?? 0,
+      warnings: scenarioWarnings(parsed.data),
     };
   }
 }

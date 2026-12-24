@@ -164,7 +164,7 @@ beforeEach(() => {
   discardDraft();
   openDraft(doc, "night.json");
   getScenarioSchema.mockResolvedValue({ data: schema });
-  validateScenario.mockResolvedValue({ data: { valid: true, issues: [] } });
+  validateScenario.mockResolvedValue({ data: { valid: true, issues: [], warnings: [] } });
   onRun.mockResolvedValue(undefined);
 });
 
@@ -308,6 +308,7 @@ describe("ScenarioEditor", () => {
           { path: ["duration"], message: "Invalid input: expected number, received undefined" },
           { path: ["events", 1, "action", "vehicleId"], message: "no such vehicle" },
         ],
+        warnings: [],
       },
     });
     const user = await open();
@@ -317,6 +318,27 @@ describe("ScenarioEditor", () => {
     expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: /Edit event: Dispatch/ }));
     expect(screen.getByLabelText("Vehicle id")).toHaveAccessibleDescription("no such vehicle");
+  });
+
+  it("shows what the simulator will ignore, without holding back, and can remove it", async () => {
+    openDraft({ ...doc, variables: { fleetSize: 10 } });
+    validateScenario.mockImplementation(async (sent: ScenarioDocument) => ({
+      data: {
+        valid: true,
+        issues: [],
+        warnings: sent.variables
+          ? [{ path: ["variables"], message: "variables have no effect" }]
+          : [],
+      },
+    }));
+    const user = await open();
+    expect(await screen.findByText("variables have no effect")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Remove variables" }));
+    expect(current()).not.toHaveProperty("variables");
+    await waitFor(() =>
+      expect(screen.queryByText("variables have no effect")).not.toBeInTheDocument()
+    );
   });
 
   it("warns about an event after the end", async () => {
