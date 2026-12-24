@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { convertRecordingToScenario, parseRecording } from "../modules/scenario/convertRecording";
+import { scenarioSchema } from "../modules/scenario/types";
 import type { RecordingHeader, RecordingEvent } from "../types";
 
 // ─── Helpers ───────────────────────────────────────────────────────
@@ -311,6 +312,93 @@ describe("convertRecordingToScenario", () => {
       const scenario = convertRecordingToScenario(makeHeader(), events);
       const dispatchEvents = scenario.events.filter((e) => e.action.type === "dispatch");
       expect(dispatchEvents).toHaveLength(0);
+    });
+  });
+
+  // ─── What the simulator actually records ───────────────────────
+
+  describe("recordings made by the simulator", () => {
+    const convert = (...events: RecordingEvent[]) =>
+      convertRecordingToScenario(makeHeader(), events).events.slice(1);
+    const edge = (lat: number, lng: number) => ({ end: { coordinates: [lat, lng] } });
+
+    it("reads waypoints, whose place is a [lat, lng] position", () => {
+      const [event] = convert(
+        makeEvent(4000, "direction", {
+          vehicleId: "v-1",
+          reason: "waypoints",
+          waypoints: [
+            { position: [-1.28, 36.81], label: "Depot", dwellTime: 30 },
+            { position: [-1.29, 36.82], dwellTime: 0 },
+          ],
+        })
+      );
+      expect(event.action).toEqual({
+        type: "dispatch",
+        vehicleId: "v-1",
+        // A dwell of 0 is no dwell, and the scenario schema refuses it.
+        waypoints: [
+          { lat: -1.28, lng: 36.81, label: "Depot", dwellTime: 30 },
+          { lat: -1.29, lng: 36.82 },
+        ],
+      });
+    });
+
+    it("sends a vehicle to the end of a route that has no waypoints", () => {
+      const [event] = convert(
+        makeEvent(4000, "direction", {
+          vehicleId: "v-1",
+          reason: "dispatch",
+          route: { edges: [edge(1, 1), edge(-1.3, 36.9)] },
+        })
+      );
+      expect(event.action).toMatchObject({ waypoints: [{ lat: -1.3, lng: 36.9 }] });
+    });
+
+    it.each(["random", "reroute"])("does not turn a %s route into a dispatch", (reason) => {
+      const data = {
+        vehicleId: "v-1",
+        reason,
+        route: { edges: [edge(1, 1)] },
+        waypoints: [{ position: [1, 1] }],
+      };
+      expect(convert(makeEvent(4000, "direction", data))).toEqual([]);
+    });
+
+    it("reads an incident, whose duration is in milliseconds", () => {
+      const startTime = Date.parse("2026-01-15T10:00:10Z");
+      const [event] = convert(
+        makeEvent(10_000, "incident", {
+          action: "created",
+          id: "i-1",
+          type: "closure",
+          severity: 1,
+          edgeIds: ["e-1"],
+          startTime,
+          duration: 90_000,
+          expiresAt: startTime + 90_000,
+          position: [-1.29, 36.82],
+        })
+      );
+      expect(event.action).toMatchObject({ duration: 90, position: { lat: -1.29, lng: 36.82 } });
+    });
+
+    it("produces a scenario that passes its own schema", () => {
+      const scenario = convertRecordingToScenario(makeHeader(), [
+        makeEvent(1000, "direction", {
+          vehicleId: "v-1",
+          reason: "waypoints",
+          waypoints: [{ position: [-1.28, 36.81], dwellTime: 0 }],
+        }),
+        makeEvent(2000, "incident", {
+          action: "created",
+          type: "accident",
+          duration: 60_000,
+          expiresAt: 1,
+          position: [1, 2],
+        }),
+      ]);
+      expect(scenarioSchema.safeParse(scenario).success).toBe(true);
     });
   });
 

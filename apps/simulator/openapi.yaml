@@ -2656,6 +2656,97 @@ paths:
                 items:
                   $ref: "#/components/schemas/ScenarioFile"
 
+  /scenarios/files:
+    post:
+      operationId: saveScenarioFile
+      summary: Save a scenario to a file
+      description: >
+        Writes the scenario into the folder listed by GET /scenarios. An
+        existing file is only replaced when `overwrite` is true.
+      tags: [Scenarios]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fileName, scenario]
+              properties:
+                fileName:
+                  type: string
+                  description: >
+                    Letters, digits, spaces, dots, dashes and underscores, up to
+                    100 characters. `.json` is added when missing.
+                scenario:
+                  $ref: "#/components/schemas/ScenarioInput"
+                overwrite:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: The file was written with `overwrite`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioFile"
+        "201":
+          description: The file was created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioFile"
+        "400":
+          description: Invalid scenario or file name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "409":
+          description: A file of that name exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /scenarios/files/{fileName}:
+    get:
+      operationId: getScenarioFile
+      summary: Read a scenario file as written
+      description: The file is not checked against the scenario schema, so one with a mistake can be opened and repaired.
+      tags: [Scenarios]
+      parameters:
+        - name: fileName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Scenario JSON filename from GET /scenarios
+      responses:
+        "200":
+          description: The scenario
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioInput"
+        "400":
+          description: Not a scenario file name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Scenario file not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: The file is not valid JSON
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /scenarios/load:
     post:
       operationId: loadScenario
@@ -2714,12 +2805,24 @@ paths:
                     enum: [loaded]
                   scenario:
                     $ref: "#/components/schemas/ScenarioSummary"
+        "400":
+          description: Not a scenario file name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: Scenario file not found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: The file is not valid JSON or not a valid scenario
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
 
   /scenarios/start:
     post:
@@ -2842,8 +2945,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                description: A full Scenario object
+                $ref: "#/components/schemas/ScenarioInput"
         "400":
           description: Missing or invalid file parameter
           content:
@@ -2852,6 +2954,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: Recording file not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: The file is not a readable recording, or holds something a scenario cannot
           content:
             application/json:
               schema:
@@ -5058,6 +5166,20 @@ components:
         modifiedAt:
           type: string
           format: date-time
+        name:
+          type: string
+        description:
+          type: string
+        duration:
+          type: number
+          description: Scenario duration in seconds
+        eventCount:
+          type: integer
+        assertionCount:
+          type: integer
+        error:
+          type: string
+          description: Why the file cannot be used. The scenario fields are then absent.
 
     ScenarioInput:
       type: object

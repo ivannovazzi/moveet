@@ -1,40 +1,98 @@
 import { Router } from "express";
+import type { Response } from "express";
 import fs from "fs";
 import path from "path";
+import { z } from "zod";
+import type { ScenarioSummary } from "@moveet/shared-types";
 import type { RouteContext } from "./types";
 import { asyncHandler } from "./helpers";
 import { validateBody } from "../middleware/validate";
-import { scenarioSchema } from "../modules/scenario";
+import {
+  ScenarioLibrary,
+  ScenarioLibraryError,
+  describeIssues,
+  scenarioSchema,
+  type Scenario,
+} from "../modules/scenario";
 import { convertRecordingToScenario, parseRecording } from "../modules/scenario/convertRecording";
 
 const SCENARIOS_DIR = path.resolve("data/scenarios");
 const RECORDINGS_DIR = path.resolve("recordings");
 
 /**
- * Routes for scenario management: list, load, start, pause, stop, status.
+ * Body limit for scenario routes. A converted recording can hold thousands of
+ * dispatches, which is more than express's default 100 KB.
  */
-export function createScenarioRoutes(ctx: RouteContext): Router {
+export const SCENARIO_BODY_LIMIT = "5mb";
+
+const scenarioFileSaveSchema = z.object({
+  fileName: z.string(),
+  scenario: scenarioSchema,
+  overwrite: z.boolean().optional(),
+});
+
+function summarize(scenario: Scenario): ScenarioSummary {
+  return {
+    name: scenario.name,
+    description: scenario.description,
+    duration: scenario.duration,
+    eventCount: scenario.events.length,
+    assertionCount: scenario.assertions?.length ?? 0,
+  };
+}
+
+function sendLibraryError(res: Response, error: unknown): void {
+  if (!(error instanceof ScenarioLibraryError)) throw error;
+  res.status(error.status).json({ error: error.message });
+}
+
+/**
+ * Routes for scenario management: list, save, load, start, pause, stop, status.
+ */
+export function createScenarioRoutes(
+  ctx: RouteContext,
+  dirs = { scenarios: SCENARIOS_DIR, recordings: RECORDINGS_DIR }
+): Router {
   const router = Router();
   const { scenarioManager } = ctx;
+  const library = new ScenarioLibrary(dirs.scenarios);
 
   // ─── List available scenario files ────────────────────────────────
   router.get(
     "/scenarios",
     asyncHandler(async (_req, res) => {
-      if (!fs.existsSync(SCENARIOS_DIR)) {
-        res.json([]);
-        return;
+      res.json(library.list());
+    })
+  );
+
+  // ─── Read a scenario file, as written ─────────────────────────────
+  router.get(
+    "/scenarios/files/:fileName",
+    asyncHandler(async (req, res) => {
+      try {
+        res.json(library.read(req.params.fileName as string));
+      } catch (error) {
+        sendLibraryError(res, error);
       }
-      const files = fs.readdirSync(SCENARIOS_DIR).filter((f) => f.endsWith(".json"));
-      const result = files.map((fileName) => {
-        const stat = fs.statSync(path.join(SCENARIOS_DIR, fileName));
-        return {
-          fileName,
-          fileSize: stat.size,
-          modifiedAt: stat.mtime.toISOString(),
-        };
-      });
-      res.json(result);
+    })
+  );
+
+  // ─── Save a scenario to a file ────────────────────────────────────
+  router.post(
+    "/scenarios/files",
+    validateBody(scenarioFileSaveSchema),
+    asyncHandler(async (req, res) => {
+      const { fileName, scenario, overwrite } = req.body as {
+        fileName: string;
+        scenario: Scenario;
+        overwrite?: boolean;
+      };
+      try {
+        const file = library.save(fileName, scenario, { overwrite });
+        res.status(overwrite ? 200 : 201).json(file);
+      } catch (error) {
+        sendLibraryError(res, error);
+      }
     })
   );
 
@@ -44,14 +102,7 @@ export function createScenarioRoutes(ctx: RouteContext): Router {
     validateBody(scenarioSchema),
     asyncHandler(async (req, res) => {
       const scenario = scenarioManager.loadScenarioFromJSON(req.body);
-      res.json({
-        status: "loaded",
-        scenario: {
-          name: scenario.name,
-          duration: scenario.duration,
-          eventCount: scenario.events.length,
-        },
-      });
+      res.json({ status: "loaded", scenario: summarize(scenario) });
     })
   );
 
@@ -60,24 +111,23 @@ export function createScenarioRoutes(ctx: RouteContext): Router {
     "/scenarios/load/:fileName",
     asyncHandler(async (req, res) => {
       const fileName = req.params.fileName as string;
-      const filePath = path.join(SCENARIOS_DIR, fileName);
-
-      if (!fs.existsSync(filePath)) {
-        res.status(404).json({ error: `Scenario file not found: ${fileName}` });
+      let json: unknown;
+      try {
+        json = library.read(fileName);
+      } catch (error) {
+        sendLibraryError(res, error);
         return;
       }
-
-      const raw = fs.readFileSync(filePath, "utf-8");
-      const parsed = JSON.parse(raw);
-      const scenario = scenarioManager.loadScenarioFromJSON(parsed);
-      res.json({
-        status: "loaded",
-        scenario: {
-          name: scenario.name,
-          duration: scenario.duration,
-          eventCount: scenario.events.length,
-        },
-      });
+      const checked = scenarioSchema.safeParse(json);
+      if (!checked.success) {
+        res.status(422).json({
+          error: `${fileName} is not a valid scenario`,
+          details: describeIssues(checked.error),
+        });
+        return;
+      }
+      const scenario = scenarioManager.loadScenarioFromJSON(checked.data);
+      res.json({ status: "loaded", scenario: summarize(scenario) });
     })
   );
 
@@ -161,7 +211,7 @@ export function createScenarioRoutes(ctx: RouteContext): Router {
 
       // Prevent directory traversal
       const sanitized = path.basename(file);
-      const filePath = path.join(RECORDINGS_DIR, sanitized);
+      const filePath = path.join(dirs.recordings, sanitized);
 
       if (!fs.existsSync(filePath)) {
         res.status(404).json({ error: `Recording file not found: ${sanitized}` });
@@ -169,13 +219,25 @@ export function createScenarioRoutes(ctx: RouteContext): Router {
       }
 
       const raw = fs.readFileSync(filePath, "utf-8");
-      const { header, events } = parseRecording(raw);
-      const scenario = convertRecordingToScenario(header, events, {
-        name,
-        description,
-      });
+      let converted: Scenario;
+      try {
+        const { header, events } = parseRecording(raw);
+        converted = convertRecordingToScenario(header, events, { name, description });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        res.status(422).json({ error: `${sanitized} is not a readable recording: ${reason}` });
+        return;
+      }
+      const checked = scenarioSchema.safeParse(converted);
+      if (!checked.success) {
+        res.status(422).json({
+          error: `${sanitized} does not convert to a valid scenario`,
+          details: describeIssues(checked.error),
+        });
+        return;
+      }
 
-      res.json(scenario);
+      res.json(checked.data);
     })
   );
 

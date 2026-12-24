@@ -599,6 +599,12 @@ Every assertion also accepts `label` to override the generated description. Scen
 dispatch work with the `create_job` action (pickup + dropoff + `strategy`), which is what the
 job assertions grade.
 
+Scenario files are listed by `GET /scenarios` and saved by `POST /scenarios/files`, which takes a
+plain file name and answers 409 instead of replacing a file, unless `overwrite` is set.
+`POST /scenarios/convert` turns a recording into a scenario: requested trips become `dispatch`
+events and incidents become `create_incident`. Vehicles are referred to by id and are not spawned,
+so run the result against a fleet with the same ids.
+
 A scenario played live from the UI is graded by the same evaluator. `GET /scenarios/status`
 reports the result under `run`, and the `scenario:completed` and `scenario:stopped` messages
 carry it. A run with no assertions, or one stopped early, is `not_graded`, never `passed`. A

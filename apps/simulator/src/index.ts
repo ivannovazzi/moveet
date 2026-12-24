@@ -41,6 +41,7 @@ import {
   createMapBuildRoutes,
 } from "./routes";
 import { jsonBodyParser } from "./routes/speedProfiles";
+import { SCENARIO_BODY_LIMIT } from "./routes/scenarios";
 import { SpeedProfileManager } from "./modules/speedprofiles/SpeedProfileManager";
 import { WeatherManager } from "./modules/weather/WeatherManager";
 import { createGeofenceRoutes } from "./routes/geofences";
@@ -63,6 +64,7 @@ logConfig();
 const app = express();
 app.use(cors({ origin: true }));
 app.use(compression());
+app.use("/scenarios", express.json({ limit: SCENARIO_BODY_LIMIT }));
 // The speed-profile import takes a whole profile file; every other route (and
 // that one too when speed profiles are disabled) keeps express's default limit.
 app.use(jsonBodyParser(config.speedProfilesEnabled));

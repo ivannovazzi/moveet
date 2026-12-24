@@ -75,6 +75,13 @@ export interface ScenarioFile {
   fileName: string;
   fileSize: number;
   modifiedAt: string;
+  name?: string;
+  description?: string;
+  duration?: number;
+  eventCount?: number;
+  assertionCount?: number;
+  /** Why the file cannot be used as a scenario; the fields above are then absent. */
+  error?: string;
 }
 
 /**
