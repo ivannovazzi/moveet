@@ -86,6 +86,7 @@ function otherDeps(): Omit<CommandDeps, "dock"> {
     onCreateRandomIncident: vi.fn(),
     heatzones: { seed: vi.fn(), clearAll: vi.fn() },
     modifiers: createModifiers(),
+    hasBuildings: true,
     onChangeModifiers: () => vi.fn(),
     onClearSelection: vi.fn(),
     onReset: vi.fn(),
@@ -129,6 +130,21 @@ const sectionButton = (name: string) => cluster(name);
  * skip hidden nodes, so this is exactly the set of *visible* panels.
  */
 const openPanels = () => screen.queryAllByRole("region").map((r) => r.getAttribute("aria-label"));
+
+describe("layer entries", () => {
+  const labels = (hasBuildings: boolean) =>
+    buildCommands({
+      dock: { openPanel: vi.fn() } as unknown as CommandDeps["dock"],
+      ...otherDeps(),
+      hasBuildings,
+    }).map((action) => action.label);
+
+  it("offers buildings only on a map that has them", () => {
+    expect(labels(true).filter((l) => /Buildings/.test(l))).toHaveLength(1);
+    expect(labels(false).filter((l) => /Buildings/.test(l))).toEqual([]);
+    expect(labels(false).filter((l) => /Speed Limits/.test(l))).toHaveLength(1);
+  });
+});
 
 describe("command palette → dock panels", () => {
   it("lands on the target panel in one activation", async () => {

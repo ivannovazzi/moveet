@@ -67,6 +67,7 @@ import ErrorBoundary, { SectionErrorFallback } from "./components/ErrorBoundary"
 import { useAnalytics } from "./hooks/useAnalytics";
 import { useNetwork } from "./hooks/useNetwork";
 import { useMapsSync } from "./Maps/mapsStore";
+import { useBuildingsStatus } from "./Map/Buildings/buildingsStatus";
 import { useRoads } from "./hooks/useRoads";
 import { useDataReady, useOptionsContext, usePOIContext } from "./data/useData";
 import CommandPalette, { buildCommands, loadScenarioActions } from "./components/CommandPalette";
@@ -415,6 +416,7 @@ export default function App() {
   // The palette offers what is on the map, so a density view that came on by
   // itself reads as on there. The rail's key also steps back to Auto.
   const autoDensity = useAutoDensity();
+  const hasBuildings = useBuildingsStatus() !== "unavailable";
   const shownModifiers = useMemo(
     () => ({ ...modifiers, showDensity: modifiers.showDensity ?? autoDensity }),
     [modifiers, autoDensity]
@@ -823,6 +825,7 @@ export default function App() {
         onCreateRandomIncident: incidents.createRandom,
         heatzones: heatzoneEditor,
         modifiers: shownModifiers,
+        hasBuildings,
         onChangeModifiers,
         onClearSelection: resetSelection,
         onShowShortcuts: showShortcuts,
@@ -854,6 +857,7 @@ export default function App() {
       incidents.createRandom,
       heatzoneEditor,
       shownModifiers,
+      hasBuildings,
       onChangeModifiers,
       resetSelection,
     ]

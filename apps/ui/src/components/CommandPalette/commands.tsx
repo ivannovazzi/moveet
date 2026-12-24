@@ -95,6 +95,8 @@ export interface CommandDeps {
 
   /** Layer visibility — the same state the map's left rail flips. */
   modifiers: Modifiers;
+  /** False once the open map is known to have no building data. */
+  hasBuildings: boolean;
   onChangeModifiers: <T extends keyof Modifiers>(name: T) => (value: Modifiers[T]) => void;
 
   /** Clears the current vehicle/POI/road selection (map Escape equivalent). */
@@ -140,6 +142,7 @@ export function buildCommands(deps: CommandDeps): PaletteAction[] {
     onCreateRandomIncident,
     heatzones,
     modifiers,
+    hasBuildings,
     onChangeModifiers,
     onClearSelection,
     onShowShortcuts,
@@ -346,6 +349,9 @@ export function buildCommands(deps: CommandDeps): PaletteAction[] {
   // missed Density and Jobs while it kept a copy of the list.
   for (const layer of VISIBILITY_LAYERS) {
     const { key, label, icon } = layer;
+    // The rail's key stays, with the reason beside it; an entry here would run
+    // and change nothing.
+    if (key === "showBuildings" && !hasBuildings) continue;
     const on = isLayerOn(layer, modifiers);
     actions.push({
       id: `toggle-${key}`,
