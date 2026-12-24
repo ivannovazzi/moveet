@@ -1,4 +1,5 @@
 import { createModuleLoggerFactory } from "@moveet/server-kit";
+import { scrubSecrets } from "./secrets";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -8,6 +9,7 @@ const isDev = process.env.NODE_ENV !== "production";
 const { logger, child } = createModuleLoggerFactory({
   level: process.env.LOG_LEVEL ?? "info",
   pretty: isDev,
+  scrub: scrubSecrets,
 });
 
 export const createLogger = (module: string) => child(module);

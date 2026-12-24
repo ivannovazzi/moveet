@@ -8,17 +8,25 @@
 # `npx tsx apps/network/src/cli.ts prepare <region>` into a fresh library,
 # uncomment the import mount below; the host file must exist first, or Docker
 # creates an empty directory in its place.
+#
+# Ports are published on 127.0.0.1 only. To serve other machines, set
+# MOVEET_BIND_ADDRESS=0.0.0.0 together with API_TOKEN and CORS_ORIGINS. The
+# published UI image carries no token, so with API_TOKEN set build the UI from
+# source instead (see docker-compose.yml).
 services:
   simulator:
     image: ghcr.io/ivannovazzi/moveet-simulator:latest
     ports:
-      - "5010:3000"
+      - "${MOVEET_BIND_ADDRESS:-127.0.0.1}:5010:3000"
     environment:
       - PORT=3000
       - UPDATE_INTERVAL=300
       - USE_ADAPTER=true
       - ADAPTER_URL=http://adapter:5011
       - MAPS_DIR=/data/maps
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:5012,http://127.0.0.1:5012,http://localhost:5010,http://127.0.0.1:5010}
+      - API_TOKEN=${API_TOKEN:-}
+      - ADAPTER_API_TOKEN=${API_TOKEN:-}
     volumes:
       - maps:/data/maps
       # - ./apps/simulator/data/network.geojson:/repo/apps/simulator/data/network.geojson:ro
@@ -26,16 +34,20 @@ services:
   adapter:
     image: ghcr.io/ivannovazzi/moveet-adapter:latest
     ports:
-      - "5011:5011"
+      - "${MOVEET_BIND_ADDRESS:-127.0.0.1}:5011:5011"
     environment:
       - PORT=5011
       - SOURCE_TYPE=static
       - SINK_TYPES=console
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:5012,http://127.0.0.1:5012,http://localhost:5010,http://127.0.0.1:5010}
+      - API_TOKEN=${API_TOKEN:-}
+      - SIMULATOR_API_TOKEN=${API_TOKEN:-}
+      - SIMULATOR_URL=http://simulator:3000
 
   ui:
     image: ghcr.io/ivannovazzi/moveet-ui:latest
     ports:
-      - "5012:8080"
+      - "${MOVEET_BIND_ADDRESS:-127.0.0.1}:5012:8080"
     # No environment block: the UI is a static SPA (built by Vite, served by
     # Caddy). VITE_API_URL / VITE_WS_URL are baked into the bundle at image
     # BUILD time (see the `ui` target in the root Dockerfile — no build args, so

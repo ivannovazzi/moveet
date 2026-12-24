@@ -1,4 +1,5 @@
 import type { ConfigField, PluginConfig } from "./types";
+import { isSensitiveField } from "../utils/redact";
 
 /**
  * Schema-driven validation of a *candidate* plugin set.
@@ -60,6 +61,8 @@ export interface CandidatePlugin {
   config?: PluginConfig;
   /** Optional provenance label, echoed back in the report. */
   origin?: string;
+  /** Issues found before validation, reported along with the schema ones. */
+  issues?: ConfigIssue[];
 }
 
 export interface CandidatePluginSet {
@@ -80,11 +83,12 @@ export interface PluginSchemaProvider {
   redactSinkConfig(configs: Record<string, PluginConfig>): Record<string, PluginConfig>;
 }
 
-function describe(value: unknown): string {
+function describe(value: unknown, sensitive = false): string {
   if (value === null) return "null";
   if (Array.isArray(value)) return "an array";
   const t = typeof value;
   if (t === "object") return "an object";
+  if (sensitive) return t;
   return `${t} ${JSON.stringify(value)}`;
 }
 
@@ -174,7 +178,9 @@ function checkValue(field: ConfigField, value: unknown): ConfigIssue | null {
     }
     default: {
       // "string" and "password"
-      return typeof value === "string" ? null : error(`must be a string (got ${describe(value)})`);
+      return typeof value === "string"
+        ? null
+        : error(`must be a string (got ${describe(value, isSensitiveField(field.name, [field]))})`);
     }
   }
 }
@@ -249,7 +255,7 @@ function validateOne(
   }
 
   const schema = kind === "source" ? registry.getSourceSchema(type) : registry.getSinkSchema(type);
-  const issues = validatePluginConfig(config, schema);
+  const issues = [...(candidate.issues ?? []), ...validatePluginConfig(config, schema)];
 
   return {
     kind,

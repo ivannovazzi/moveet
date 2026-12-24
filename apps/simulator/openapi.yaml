@@ -5,6 +5,13 @@ info:
     REST API for the Moveet vehicle fleet simulation engine.
     Simulates vehicle movement on real road networks (OpenStreetMap) with
     A* pathfinding, heat zones, incidents, recording/replay, and fleet management.
+
+    **Access.** The server binds to loopback unless `HOST` says otherwise. A
+    state-changing request whose `Origin` is not listed in `CORS_ORIGINS` is
+    answered `403`; requests without an `Origin` are not affected. When
+    `API_TOKEN` is set, every request except `GET /health` needs
+    `Authorization: Bearer <token>` and is answered `401` without it. Both
+    errors have the usual `{ "error": "..." }` body.
   version: 0.2.1 # x-release-please-version
   license:
     name: MIT
@@ -12,6 +19,11 @@ info:
 servers:
   - url: http://localhost:5010
     description: Local development server
+
+# The token is optional: it applies only when the server sets API_TOKEN.
+security:
+  - {}
+  - bearerAuth: []
 
 tags:
   - name: Simulation
@@ -3329,6 +3341,11 @@ paths:
                 $ref: "#/components/schemas/Error"
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: The server's API_TOKEN. Not required when none is configured.
   schemas:
     # ─── Core types ──────────────────────────────────────────────────
     Error:
