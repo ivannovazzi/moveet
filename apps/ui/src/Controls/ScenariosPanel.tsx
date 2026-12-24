@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import client from "@/utils/client";
-import type { ScenarioFile, ScenarioStatus, ScenarioEventPayload } from "@/types";
+import { humanize } from "@/lib/scenarioRuns";
+import { useScenarioRun } from "@/hooks/useScenarioRun";
+import type { ScenarioFile } from "@/types";
 import {
   PanelBadge,
   PanelBody,
@@ -9,15 +11,10 @@ import {
   PanelHeader,
   PanelSectionLabel,
 } from "./PanelPrimitives";
+import RunResult from "./scenarios/RunResult";
 import { Button } from "@/components/Inputs";
 import { Play, Pause, Stop, ScenarioIcon } from "@/components/Icons";
 import { LList, Tag, mono } from "@/Dock/DockPanelKit";
-
-interface LogEntry {
-  time: number;
-  type: string;
-  detail?: string;
-}
 
 function formatFileSize(bytes: number): string {
   if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(1)} MB`;
@@ -41,115 +38,31 @@ function formatSeconds(seconds: number): string {
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
+function assertionLabel(count = 0): string {
+  if (count === 0) return "no assertions";
+  return `${count} assertion${count === 1 ? "" : "s"}`;
+}
+
 const controlIconClass = "size-3.5";
 
 export default function ScenariosPanel() {
+  const { status, log, start, pause, resume, stop, load } = useScenarioRun();
   const [scenarios, setScenarios] = useState<ScenarioFile[]>([]);
-  const [status, setStatus] = useState<ScenarioStatus>({
-    state: "idle",
-    scenario: null,
-    elapsed: 0,
-    eventIndex: 0,
-    eventsExecuted: 0,
-    upcomingEvents: [],
-  });
-  const [eventLog, setEventLog] = useState<LogEntry[]>([]);
   const [loading, setLoading] = useState<string | null>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // ─── Fetch scenario list ────────────────────────────────────────
   const fetchScenarios = useCallback(() => {
     client.getScenarios().then((res) => {
       if (res.data) setScenarios(res.data);
     });
   }, []);
 
-  const fetchStatus = useCallback(() => {
-    client.getScenarioStatus().then((res) => {
-      if (res.data) setStatus(res.data);
-    });
-  }, []);
+  useEffect(() => fetchScenarios(), [fetchScenarios]);
 
-  useEffect(() => {
-    fetchScenarios();
-    fetchStatus();
-  }, [fetchScenarios, fetchStatus]);
-
-  // ─── Poll status when running/paused ────────────────────────────
-  useEffect(() => {
-    if (status.state === "running" || status.state === "paused") {
-      pollRef.current = setInterval(fetchStatus, 1000);
-    } else if (pollRef.current) {
-      clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
-    return () => {
-      if (pollRef.current) {
-        clearInterval(pollRef.current);
-        pollRef.current = null;
-      }
-    };
-  }, [status.state, fetchStatus]);
-
-  // ─── WebSocket events for event log ─────────────────────────────
-  useEffect(() => {
-    const handler = (data: ScenarioEventPayload) => {
-      const entry: LogEntry = {
-        time: data.at ?? data.elapsed ?? 0,
-        type: data.type ?? data.action?.type ?? "unknown",
-        detail: data.name,
-      };
-      setEventLog((prev) => {
-        const next = [entry, ...prev];
-        return next.length > 100 ? next.slice(0, 100) : next;
-      });
-
-      // If scenario completed or stopped, refresh status
-      if (data.type === "scenario:completed" || data.type === "scenario:stopped") {
-        fetchStatus();
-      }
-    };
-
-    client.onScenarioEvent(handler);
-    return () => {
-      client.offScenarioEvent();
-    };
-  }, [fetchStatus]);
-
-  // ─── Actions ────────────────────────────────────────────────────
-  const loadScenario = useCallback(
-    async (fileName: string) => {
-      setLoading(fileName);
-      const res = await client.loadScenarioByName(fileName);
-      setLoading(null);
-      if (res.data) {
-        fetchStatus();
-        setEventLog([]);
-      }
-    },
-    [fetchStatus]
-  );
-
-  const startScenario = useCallback(async () => {
-    const res = await client.startScenario();
-    if (res.data) {
-      setStatus(res.data);
-      setEventLog([]);
-    }
-  }, []);
-
-  const pauseScenario = useCallback(async () => {
-    const res = await client.pauseScenario();
-    if (res.data) setStatus(res.data);
-  }, []);
-
-  const stopScenario = useCallback(async () => {
-    const res = await client.stopScenario();
-    if (res.data) {
-      setStatus(res.data);
-      setEventLog([]);
-    }
-  }, []);
+  const loadScenario = async (fileName: string) => {
+    setLoading(fileName);
+    await load(fileName);
+    setLoading(null);
+  };
 
   const hasScenario = status.scenario !== null;
   const isRunning = status.state === "running";
@@ -176,8 +89,12 @@ export default function ScenariosPanel() {
           <>
             <div className="flex flex-col gap-2 rounded-md border border-accent/15 bg-accent/5 p-3">
               <div className="text-sm font-semibold text-foreground">{status.scenario!.name}</div>
-              <div className="flex gap-4 text-xs text-muted-foreground">
+              {status.scenario!.description && (
+                <p className="text-meta text-muted-foreground">{status.scenario!.description}</p>
+              )}
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                 <span>{status.scenario!.eventCount} events</span>
+                <span>{assertionLabel(status.scenario!.assertionCount)}</span>
                 <span>{formatSeconds(status.scenario!.duration)}</span>
                 <span
                   className={cn(
@@ -194,19 +111,19 @@ export default function ScenariosPanel() {
 
             <div className="flex gap-2 py-1">
               {status.state === "idle" && (
-                <Button variant="default" onClick={startScenario} aria-label="Start scenario">
+                <Button variant="default" onClick={start} aria-label="Start scenario">
                   <Play className={controlIconClass} />
                   Start
                 </Button>
               )}
               {isRunning && (
-                <Button onClick={pauseScenario} aria-label="Pause scenario">
+                <Button onClick={pause} aria-label="Pause scenario">
                   <Pause className={controlIconClass} />
                   Pause
                 </Button>
               )}
               {isPaused && (
-                <Button variant="default" onClick={startScenario} aria-label="Resume scenario">
+                <Button variant="default" onClick={resume} aria-label="Resume scenario">
                   <Play className={controlIconClass} />
                   Resume
                 </Button>
@@ -214,7 +131,7 @@ export default function ScenariosPanel() {
               {isActive && (
                 <Button
                   className="text-status-error hover:text-status-error"
-                  onClick={stopScenario}
+                  onClick={stop}
                   aria-label="Stop scenario"
                 >
                   <Stop className={controlIconClass} />
@@ -222,6 +139,16 @@ export default function ScenariosPanel() {
                 </Button>
               )}
             </div>
+
+            {status.simulationRunning === false && (
+              <p
+                className="rounded-md border border-status-warn/30 bg-status-warn/10 px-2.5 py-1.5 text-meta text-foreground"
+                role="status"
+              >
+                The simulation is stopped, so vehicles will not move during this run. Start it
+                first.
+              </p>
+            )}
 
             {/* ── Progress bar ── */}
             {isActive && (
@@ -237,7 +164,10 @@ export default function ScenariosPanel() {
                 <div
                   className="h-[5px] overflow-hidden rounded-full bg-muted"
                   role="progressbar"
-                  aria-valuenow={progress}
+                  aria-label="Scenario progress"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(progress)}
                 >
                   <div
                     className="h-full rounded-full bg-accent transition-[width] duration-normal ease-standard"
@@ -246,6 +176,9 @@ export default function ScenariosPanel() {
                 </div>
               </div>
             )}
+
+            {/* ── Pass or fail ── */}
+            {status.run && <RunResult run={status.run} />}
 
             {/* ── Upcoming events ── */}
             {isActive && status.upcomingEvents.length > 0 && (
@@ -268,24 +201,24 @@ export default function ScenariosPanel() {
             )}
 
             {/* ── Event log ── */}
-            {eventLog.length > 0 && (
+            {log.length > 0 && (
               <>
                 <PanelSectionLabel>Event Log</PanelSectionLabel>
                 <div
                   className="flex max-h-[200px] flex-col gap-1 overflow-y-auto"
                   data-testid="event-log"
                 >
-                  {eventLog.map((entry, i) => (
+                  {log.map((entry) => (
                     <div
-                      key={i}
+                      key={entry.id}
                       className="flex items-baseline gap-3 rounded-sm bg-muted/30 px-2 py-1 text-xs"
                     >
                       <span className="min-w-10 font-mono tabular-nums text-muted-foreground">
-                        {formatSeconds(entry.time)}
+                        {entry.time === undefined ? "" : formatSeconds(entry.time)}
                       </span>
-                      <span className="text-muted-foreground">
-                        {entry.type}
-                        {entry.detail ? ` — ${entry.detail}` : ""}
+                      <span className="min-w-0 break-words text-muted-foreground">
+                        {humanize(entry.label)}
+                        {entry.error && <span className="text-status-error"> {entry.error}</span>}
                       </span>
                     </div>
                   ))}

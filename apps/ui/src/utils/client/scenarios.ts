@@ -7,6 +7,16 @@ import type {
   ScenarioEventPayload,
 } from "@/types";
 
+const SCENARIO_EVENTS = [
+  "scenario:event",
+  "scenario:event-error",
+  "scenario:started",
+  "scenario:completed",
+  "scenario:paused",
+  "scenario:resumed",
+  "scenario:stopped",
+] as const;
+
 /** Scenario discovery/load/transport plus the consolidated scenario WS event fan-in. */
 export class ScenarioSegment {
   constructor(private deps: ClientDeps) {
@@ -14,6 +24,7 @@ export class ScenarioSegment {
     this.loadScenarioByName = this.loadScenarioByName.bind(this);
     this.startScenario = this.startScenario.bind(this);
     this.pauseScenario = this.pauseScenario.bind(this);
+    this.resumeScenario = this.resumeScenario.bind(this);
     this.stopScenario = this.stopScenario.bind(this);
     this.getScenarioStatus = this.getScenarioStatus.bind(this);
     this.onScenarioEvent = this.onScenarioEvent.bind(this);
@@ -38,6 +49,11 @@ export class ScenarioSegment {
     return this.deps.http.post<undefined, ScenarioStatus>("/scenarios/pause");
   }
 
+  /** Continues a paused scenario; `startScenario` would start it over. */
+  async resumeScenario(): Promise<ApiResponse<ScenarioStatus>> {
+    return this.deps.http.post<undefined, ScenarioStatus>("/scenarios/resume");
+  }
+
   async stopScenario(): Promise<ApiResponse<ScenarioStatus>> {
     return this.deps.http.post<undefined, ScenarioStatus>("/scenarios/stop");
   }
@@ -46,21 +62,17 @@ export class ScenarioSegment {
     return this.deps.http.get<ScenarioStatus>("/scenarios/status");
   }
 
+  /**
+   * Fans the scenario messages into one handler. A payload does not say which
+   * message it came in, so the message type is added to it as `type`.
+   */
   onScenarioEvent(handler: (data: ScenarioEventPayload) => void): void {
-    this.deps.ws.on("scenario:event", handler);
-    this.deps.ws.on("scenario:started", handler);
-    this.deps.ws.on("scenario:completed", handler);
-    this.deps.ws.on("scenario:paused", handler);
-    this.deps.ws.on("scenario:resumed", handler);
-    this.deps.ws.on("scenario:stopped", handler);
+    for (const type of SCENARIO_EVENTS) {
+      this.deps.ws.on<ScenarioEventPayload>(type, (data) => handler({ ...data, type }));
+    }
   }
 
   offScenarioEvent(): void {
-    this.deps.ws.off("scenario:event");
-    this.deps.ws.off("scenario:started");
-    this.deps.ws.off("scenario:completed");
-    this.deps.ws.off("scenario:paused");
-    this.deps.ws.off("scenario:resumed");
-    this.deps.ws.off("scenario:stopped");
+    for (const type of SCENARIO_EVENTS) this.deps.ws.off(type);
   }
 }

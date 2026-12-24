@@ -45,7 +45,11 @@ export type {
   GenerateRecordingRequest,
   GenerateAcceptedResponse,
   GenerateStatus,
+  ScenarioAssertionResult,
+  ScenarioAssertionState,
   ScenarioFile,
+  ScenarioRunResult,
+  ScenarioVerdict,
   ScenarioLoadResponse,
   ScenarioStatus,
 } from "@moveet/shared-types";

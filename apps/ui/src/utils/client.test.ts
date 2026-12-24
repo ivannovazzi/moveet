@@ -677,6 +677,7 @@ describe("SimulationService", () => {
       "loadScenarioByName",
       "startScenario",
       "pauseScenario",
+      "resumeScenario",
       "stopScenario",
       "getScenarioStatus",
       "onScenarioEvent",

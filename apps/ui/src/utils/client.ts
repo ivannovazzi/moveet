@@ -191,6 +191,7 @@ class SimulationService {
   loadScenarioByName: ScenarioSegment["loadScenarioByName"];
   startScenario: ScenarioSegment["startScenario"];
   pauseScenario: ScenarioSegment["pauseScenario"];
+  resumeScenario: ScenarioSegment["resumeScenario"];
   stopScenario: ScenarioSegment["stopScenario"];
   getScenarioStatus: ScenarioSegment["getScenarioStatus"];
   onScenarioEvent: ScenarioSegment["onScenarioEvent"];
@@ -374,6 +375,7 @@ class SimulationService {
     this.loadScenarioByName = scenarios.loadScenarioByName;
     this.startScenario = scenarios.startScenario;
     this.pauseScenario = scenarios.pauseScenario;
+    this.resumeScenario = scenarios.resumeScenario;
     this.stopScenario = scenarios.stopScenario;
     this.getScenarioStatus = scenarios.getScenarioStatus;
     this.onScenarioEvent = scenarios.onScenarioEvent;

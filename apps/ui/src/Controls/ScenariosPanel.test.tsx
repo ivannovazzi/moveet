@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ScenariosPanel from "./ScenariosPanel";
-import type { ScenarioFile, ScenarioStatus } from "@/types";
+import type { ScenarioFile, ScenarioRunResult, ScenarioStatus } from "@/types";
 
 const idleStatus: ScenarioStatus = {
   state: "idle",
@@ -57,6 +57,7 @@ const mockGetScenarioStatus = vi.fn();
 const mockLoadScenarioByName = vi.fn();
 const mockStartScenario = vi.fn();
 const mockPauseScenario = vi.fn();
+const mockResumeScenario = vi.fn();
 const mockStopScenario = vi.fn();
 const mockOnScenarioEvent = vi.fn();
 const mockOffScenarioEvent = vi.fn();
@@ -68,6 +69,7 @@ vi.mock("@/utils/client", () => ({
     loadScenarioByName: (...args: unknown[]) => mockLoadScenarioByName(...args),
     startScenario: (...args: unknown[]) => mockStartScenario(...args),
     pauseScenario: (...args: unknown[]) => mockPauseScenario(...args),
+    resumeScenario: (...args: unknown[]) => mockResumeScenario(...args),
     stopScenario: (...args: unknown[]) => mockStopScenario(...args),
     onScenarioEvent: (...args: unknown[]) => mockOnScenarioEvent(...args),
     offScenarioEvent: (...args: unknown[]) => mockOffScenarioEvent(...args),
@@ -197,6 +199,108 @@ describe("ScenariosPanel", () => {
       expect(screen.getByText("addVehicles")).toBeInTheDocument();
       expect(screen.getByText("sendDirection")).toBeInTheDocument();
     });
+  });
+
+  it("resumes a paused scenario instead of starting it over", async () => {
+    const user = userEvent.setup();
+    mockGetScenarioStatus.mockResolvedValue({ data: pausedStatus });
+    mockResumeScenario.mockResolvedValue({ data: runningStatus });
+    render(<ScenariosPanel />);
+
+    await user.click(await screen.findByLabelText("Resume scenario"));
+
+    expect(mockResumeScenario).toHaveBeenCalledOnce();
+    expect(mockStartScenario).not.toHaveBeenCalled();
+    expect(await screen.findByLabelText("Pause scenario")).toBeInTheDocument();
+  });
+
+  it("warns when the simulation is not running", async () => {
+    mockGetScenarioStatus.mockResolvedValue({
+      data: { ...loadedStatus, simulationRunning: false },
+    });
+    render(<ScenariosPanel />);
+    expect(await screen.findByText(/vehicles will not move/)).toBeInTheDocument();
+  });
+
+  describe("run result", () => {
+    const gradedRun: ScenarioRunResult = {
+      runId: "r1",
+      outcome: "completed",
+      verdict: "failed",
+      assertions: [
+        {
+          type: "job_failures",
+          label: "at most 0 failed jobs",
+          state: "passed",
+          expected: "<= 0",
+          actual: "0",
+        },
+        {
+          type: "fleet_avg_speed",
+          label: "fleet average speed >= 20 km/h",
+          state: "failed",
+          expected: ">= 20 km/h",
+          actual: "12.5 km/h",
+        },
+      ],
+      eventErrors: [{ at: 65, action: "dispatch", error: "Vehicle x not found" }],
+    };
+    const withRun = (run: ScenarioRunResult) => ({ data: { ...loadedStatus, run } });
+
+    it("shows the verdict and every assertion with expected, actual and state", async () => {
+      mockGetScenarioStatus.mockResolvedValue(withRun(gradedRun));
+      render(<ScenariosPanel />);
+
+      const result = await screen.findByRole("region", { name: "Run result" });
+      expect(within(result).getByRole("status")).toHaveTextContent("Failed");
+      const rows = within(within(result).getByRole("list", { name: "Assertions" })).getAllByRole(
+        "listitem"
+      );
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toHaveTextContent("Pass");
+      expect(rows[1]).toHaveTextContent("Fail");
+      expect(rows[1]).toHaveTextContent("expected>= 20 km/h");
+      expect(rows[1]).toHaveTextContent("actual12.5 km/h");
+      expect(within(result).getByRole("list", { name: "Events that failed" })).toHaveTextContent(
+        "1:05Dispatch Vehicle x not found"
+      );
+    });
+
+    it("says not graded, never passed, when there are no assertions", async () => {
+      mockGetScenarioStatus.mockResolvedValue(
+        withRun({ ...gradedRun, verdict: "not_graded", assertions: [], eventErrors: [] })
+      );
+      render(<ScenariosPanel />);
+      const result = await screen.findByRole("region", { name: "Run result" });
+      expect(within(result).getByRole("status")).toHaveTextContent("Not graded");
+      expect(result).not.toHaveTextContent(/pass/i);
+    });
+
+    it("fetches the grade as soon as the run completes", async () => {
+      mockGetScenarioStatus.mockResolvedValue({ data: loadedStatus });
+      render(<ScenariosPanel />);
+      await screen.findByLabelText("Start scenario");
+      mockGetScenarioStatus.mockResolvedValue(withRun(gradedRun));
+      act(() => mockOnScenarioEvent.mock.calls[0][0]({ type: "scenario:completed", elapsed: 120 }));
+      expect(await screen.findByRole("region", { name: "Run result" })).toBeInTheDocument();
+      expect(screen.getByTestId("event-log")).toHaveTextContent("2m 0sRun completed");
+    });
+  });
+
+  it("logs actions, failures and pauses with their time on the timeline", async () => {
+    mockGetScenarioStatus.mockResolvedValue({ data: runningStatus });
+    render(<ScenariosPanel />);
+    await screen.findByLabelText("Pause scenario");
+    act(() => {
+      const emit = mockOnScenarioEvent.mock.calls[0][0];
+      emit({ type: "scenario:event", at: 5, action: { type: "create_job" } });
+      emit({ type: "scenario:event-error", at: 6, action: { type: "dispatch" }, error: "gone" });
+      // The simulator reports a pause in milliseconds.
+      emit({ type: "scenario:paused", elapsed: 7000 });
+    });
+    expect(screen.getByTestId("event-log")).toHaveTextContent(
+      "7sRun paused6sDispatch gone5sCreate job"
+    );
   });
 
   it("subscribes and unsubscribes to scenario events", () => {

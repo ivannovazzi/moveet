@@ -509,8 +509,10 @@ describe("ScenarioSegment", () => {
     await seg.loadScenarioByName("rush hour.json");
     await seg.startScenario();
     await seg.pauseScenario();
+    await seg.resumeScenario();
     await seg.stopScenario();
     await seg.getScenarioStatus();
+    expect(h.http.post).toHaveBeenCalledWith("/scenarios/resume");
     expect(h.http.get).toHaveBeenCalledWith("/scenarios");
     // file name must be URL-encoded into the path
     expect(h.http.post).toHaveBeenCalledWith("/scenarios/load/rush%20hour.json");
@@ -526,6 +528,7 @@ describe("ScenarioSegment", () => {
     seg.offScenarioEvent();
     const events = [
       "scenario:event",
+      "scenario:event-error",
       "scenario:started",
       "scenario:completed",
       "scenario:paused",
@@ -533,8 +536,12 @@ describe("ScenarioSegment", () => {
       "scenario:stopped",
     ];
     for (const e of events) {
-      expect(h.ws.on).toHaveBeenCalledWith(e, fn);
+      const call = h.ws.on.mock.calls.find(([type]) => type === e);
+      // The payload does not carry its message type, so the segment adds it.
+      call?.[1]({ name: "s" });
+      expect(fn).toHaveBeenLastCalledWith({ name: "s", type: e });
       expect(h.ws.off).toHaveBeenCalledWith(e);
     }
+    expect(fn).toHaveBeenCalledTimes(events.length);
   });
 });
