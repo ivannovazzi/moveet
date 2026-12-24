@@ -3,7 +3,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 export interface PendingModeChange {
   /** What the change would throw away, phrased as an object ("4-point zone"). */
   loses: string;
+  /** The confirming button, when it is not "Discard". */
+  label?: string;
   run: () => void;
+}
+
+/**
+ * A question of the action's own, asked whether or not a mode is holding work:
+ * resetting throws away the run, which no mode knows about.
+ */
+export interface GuardQuestion {
+  loses: string;
+  label: string;
 }
 
 export interface ModeGuard {
@@ -11,9 +22,10 @@ export interface ModeGuard {
   pending: PendingModeChange | null;
   /**
    * Run `action` now, or hold it behind a confirmation when the active mode is
-   * carrying work that switching would destroy.
+   * carrying work that switching would destroy, or when the action brings a
+   * question of its own.
    */
-  request: (action: () => void) => void;
+  request: (action: () => void, question?: GuardQuestion) => void;
   /** Run the held action. */
   confirm: () => void;
   /** Drop the held action and stay where we are. */
@@ -38,8 +50,16 @@ export function useModeGuard(dirty: string | null): ModeGuard {
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
-  const request = useCallback((action: () => void) => {
+  const request = useCallback((action: () => void, question?: GuardQuestion) => {
     const loses = dirtyRef.current;
+    if (question) {
+      setPending({
+        ...question,
+        loses: loses ? `${question.loses} and ${loses}` : question.loses,
+        run: action,
+      });
+      return;
+    }
     if (!loses) {
       action();
       return;
@@ -62,9 +82,10 @@ export function useModeGuard(dirty: string | null): ModeGuard {
 
   // The mode let go of its work while we were asking (it finished, or the user
   // exited it another way). The obstacle is gone, so honour what was asked for
-  // rather than making them click twice.
+  // rather than making them click twice. Not so for a question the action
+  // brought itself: the mode was never what it asked about.
   useEffect(() => {
-    if (dirty === null && pending) {
+    if (dirty === null && pending && !pending.label) {
       pending.run();
       setPending(null);
     }

@@ -43,7 +43,7 @@ function setup(overrides: Partial<React.ComponentProps<typeof SearchBar>> = {}) 
 }
 
 function getInput() {
-  return screen.getByRole("textbox", { name: "Search" });
+  return screen.getByRole("combobox", { name: "Search" });
 }
 
 afterEach(() => {
@@ -107,6 +107,41 @@ describe("SearchBar keyboard navigation", () => {
     fireEvent.keyDown(input, { key: "Enter" });
 
     expect(onItemSelect).toHaveBeenCalledWith(roads[0]);
+  });
+});
+
+describe("SearchBar as a combobox", () => {
+  it("points the input at its list, and at the highlighted option in it", () => {
+    setup();
+    const input = getInput();
+    expect(input).toHaveAttribute("aria-expanded", "false");
+    expect(input).not.toHaveAttribute("aria-controls");
+
+    fireEvent.change(input, { target: { value: "sim" } });
+    const list = screen.getByRole("listbox", { name: "Search results" });
+    expect(input).toHaveAttribute("aria-expanded", "true");
+    expect(input).toHaveAttribute("aria-controls", list.id);
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const active = screen.getByRole("option", { selected: true });
+    expect(active).toHaveTextContent("Simba Road");
+    expect(input).toHaveAttribute("aria-activedescendant", active.id);
+  });
+
+  it("offers no empty list when nothing matches", () => {
+    setup();
+    fireEvent.change(getInput(), { target: { value: "zzzzzz" } });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(getInput()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("status")).toHaveTextContent("No matches");
+  });
+
+  it("floats the results, so nothing below the bar moves", () => {
+    setup();
+    fireEvent.change(getInput(), { target: { value: "sim" } });
+    // The nearest positioned box is the bar, and the list is out of its flow.
+    expect(screen.getByRole("listbox").className).toContain("absolute");
+    expect(screen.getByRole("listbox").className).toContain("top-full");
   });
 });
 

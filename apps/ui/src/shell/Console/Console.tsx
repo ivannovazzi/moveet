@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useReportInset } from "@/components/Map/mapInsets";
 import { cn } from "@/lib/utils";
 import { PanelHeaderRow } from "@/Dock/DockPanelKit";
+import { CONSOLE_VIEW_ID } from "@/Dock/SectionTabs";
 import { formatStaleSince, useStaleSince } from "@/hooks/staleData";
 import { presenceClass, usePresence } from "../usePresence";
 import { CONSOLE_MIN_WIDTH, useConsoleSize } from "./useConsoleSize";
@@ -34,6 +35,8 @@ export interface ConsoleProps {
   icon?: React.ReactNode;
   /** The tab strip for the open section. */
   tabs?: React.ReactNode;
+  /** Id of the selected tab, which then labels the body as its tab panel. */
+  tabId?: string;
   /** Header slot before the close button — a health chip, a count. */
   headerRight?: React.ReactNode;
   /**
@@ -51,6 +54,7 @@ export default function Console({
   title,
   icon,
   tabs,
+  tabId,
   headerRight,
   bodyKey,
   onClose,
@@ -156,6 +160,9 @@ export default function Console({
 
       <div
         key={bodyKey}
+        id={CONSOLE_VIEW_ID}
+        role={tabId ? "tabpanel" : undefined}
+        aria-labelledby={tabId}
         data-console-body=""
         // `overflow-hidden`, like the panel surface these views used to live
         // on: each one owns its own scrolling (the vehicle list virtualizes,

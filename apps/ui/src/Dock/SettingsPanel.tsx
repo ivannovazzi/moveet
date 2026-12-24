@@ -62,13 +62,13 @@ function AdapterTab({
   const status = feedHealth(health);
 
   return (
-    <div aria-busy={loading}>
+    <div aria-busy={loading} className="flex min-h-0 flex-1 flex-col">
       {/*
        * Health used to occupy a header row of its own that held nothing else.
        * It is a single 28px status line now, so the body starts one row down
        * instead of two.
        */}
-      <div className="flex h-7 items-center justify-end gap-1.5 px-[15px]">
+      <div className="flex h-7 shrink-0 items-center justify-end gap-1.5 px-[15px]">
         <span className="text-micro font-bold uppercase tracking-[0.12em] text-muted-foreground">
           Adapter ·
         </span>

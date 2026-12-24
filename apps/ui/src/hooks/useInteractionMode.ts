@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { controlsRef } from "@/components/Map/providers/controls";
 import { toast } from "@/lib/toast";
 import { fitNetwork } from "@/Zoom/fitNetwork";
+import { MAP_SEARCH_ID } from "@/SearchBar/searchId";
+import { stepTempo } from "@/Dock/tempoStep";
 import type { MapPickKind } from "./useMapPick";
 
 /**
@@ -143,6 +145,14 @@ export type GlobalKeyAction =
   | "zoom-in"
   | "zoom-out"
   | "fit-network"
+  | "toggle-tilt"
+  | "play-pause"
+  | "record"
+  | "reset"
+  | "slower"
+  | "faster"
+  | "search"
+  | "shortcuts"
   | "none";
 
 /**
@@ -155,6 +165,20 @@ const CAMERA_SHORTCUTS: Record<string, GlobalKeyAction> = {
   "=": "zoom-in",
   "-": "zoom-out",
   "0": "fit-network",
+  t: "toggle-tilt",
+  T: "toggle-tilt",
+};
+
+/**
+ * The run's transport. Offered where the dock offers the same keys: while
+ * browsing, and while dispatching, where the operator wants to stop time and
+ * think. Recording is browse only, as on the dock.
+ */
+const TRANSPORT_SHORTCUTS: Record<string, GlobalKeyAction> = {
+  " ": "play-pause",
+  "[": "slower",
+  "]": "faster",
+  R: "reset",
 };
 
 /** Single-letter shortcuts that start a map mode from browse. */
@@ -178,6 +202,8 @@ export interface GlobalKeyContext {
    * the mode underneath it.
    */
   overlayOpen: boolean;
+  /** A replay is on: it plays and pauses, and has no tempo, capture or reset. */
+  replaying?: boolean;
 }
 
 /**
@@ -189,7 +215,7 @@ export interface GlobalKeyContext {
  * A bare letter in `MODE_SHORTCUTS` starts that mode, but only from browse —
  * mid-mode, a stray keypress must never swap the tool under the operator. The
  * camera keys (`+`/`=`, `-`, `0`) are the exception: they move the view without
- * touching the tool, so they work in every mode.
+ * touching the tool, so they work in every mode, and so does `?`.
  */
 export function keyActionFor(key: string, ctx: GlobalKeyContext): GlobalKeyAction {
   // While an overlay (context menu / dialog) is open, it owns the keyboard —
@@ -208,6 +234,13 @@ export function keyActionFor(key: string, ctx: GlobalKeyContext): GlobalKeyActio
   }
   const camera = CAMERA_SHORTCUTS[key];
   if (camera) return camera;
+  if (key === "?") return "shortcuts";
+  if (!inMode || ctx.modeKind === "dispatch") {
+    const transport = TRANSPORT_SHORTCUTS[key];
+    if (transport) return ctx.replaying && transport !== "play-pause" ? "none" : transport;
+  }
+  if (!inMode && key === "/") return "search";
+  if (!inMode && key === "r") return ctx.replaying ? "none" : "record";
   if (!inMode && MODE_SHORTCUTS[key.toLowerCase()]) return "start-mode";
   return "none";
 }
@@ -227,7 +260,18 @@ export interface GlobalKeyHandlers {
   onZoomIn?: () => void;
   onZoomOut?: () => void;
   onFitNetwork?: () => void;
+  onToggleTilt?: () => void;
+  onPlayPause?: () => void;
+  onRecord?: () => void;
+  onReset?: () => void;
+  onShortcuts?: () => void;
 }
+
+/** What Enter and Space press, when it is where the keyboard is. */
+const PRESSABLE = 'button, a[href], summary, [role="button"], [role="tab"], [role="option"]';
+
+/** Widgets in which a letter jumps to an entry. */
+const TYPEAHEAD = 'select, [role="listbox"], [role="menu"], [role="tree"]';
 
 /**
  * The app's ONE window-level keydown listener. Replaces the competing listeners
@@ -243,6 +287,18 @@ export function useInteractionKeyboard(ctx: GlobalKeyContext, handlers: GlobalKe
   handlersRef.current = handlers;
 
   useEffect(() => {
+    // The control the pointer pressed last, while it still has focus. A click
+    // leaves focus behind on a button the operator is done with, and Space
+    // should then run the simulation; on a button they reached with Tab, it
+    // should press the button.
+    let clicked: Element | null = null;
+    const onPointerDown = (e: PointerEvent) => {
+      clicked = (e.target as Element | null)?.closest?.(PRESSABLE) ?? null;
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      if (e.target !== clicked) clicked = null;
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       // An overlay (context menu / dialog / command palette) that already
       // consumed this key marks it handled — never double-fire an app action on
@@ -259,9 +315,17 @@ export function useInteractionKeyboard(ctx: GlobalKeyContext, handlers: GlobalKe
       ) {
         return;
       }
+      if (e.key === "Enter" || e.key === " ") {
+        const pressable = target?.closest?.(PRESSABLE);
+        if (pressable && pressable !== clicked) return;
+      } else if (e.key.length === 1 && target?.closest?.(TYPEAHEAD)) {
+        return;
+      }
       const action = keyActionFor(e.key, ctxRef.current);
       if (action === "none") return;
       e.preventDefault();
+      // A held key steps the camera; it must not toggle anything over and over.
+      if (e.repeat && action !== "zoom-in" && action !== "zoom-out") return;
       const h = handlersRef.current;
       switch (action) {
         case "exit-mode":
@@ -288,9 +352,39 @@ export function useInteractionKeyboard(ctx: GlobalKeyContext, handlers: GlobalKe
         case "fit-network":
           (h.onFitNetwork ?? fitNetwork)();
           break;
+        case "toggle-tilt":
+          (h.onToggleTilt ?? controlsRef.toggleTilt)();
+          break;
+        case "play-pause":
+          h.onPlayPause?.();
+          break;
+        case "record":
+          h.onRecord?.();
+          break;
+        case "reset":
+          h.onReset?.();
+          break;
+        case "slower":
+          stepTempo(-1);
+          break;
+        case "faster":
+          stepTempo(1);
+          break;
+        case "search":
+          document.getElementById(MAP_SEARCH_ID)?.focus();
+          break;
+        case "shortcuts":
+          h.onShortcuts?.();
+          break;
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("focusin", onFocusIn);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("focusin", onFocusIn);
+    };
   }, []);
 }

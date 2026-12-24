@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useState } from "react";
 import { Range } from "@/components/Inputs";
+import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import { TRAIL_LENGTH_RANGE, useTrailLength } from "@/hooks/useTrailLength";
 import { DENSITY_MIN_VEHICLES } from "./Vehicle/densityView";
@@ -133,37 +134,38 @@ export default function VisibilityRail({
         return (
           <Fragment key={key}>
             <div className="relative flex flex-col items-center">
-              <button
-                type="button"
-                aria-pressed={Boolean(on)}
-                aria-label={label}
-                // The chip itself is the description, so point at it rather
-                // than duplicating the sentence in an `aria-description` (still
-                // only a draft attribute, and unsupported by most screen
-                // readers). `aria-pressed` stays true: the layer *is* on, it is
-                // the data that hasn't arrived.
-                aria-describedby={hintId}
-                title={title}
-                onClick={() => onChangeModifiers(key)(!on)}
-                className={cn(
-                  "relative flex size-[2.125rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
-                  "transition-[background-color,color] duration-fast ease-standard",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  "[&_svg]:relative [&_svg]:size-4",
-                  on
-                    ? "bg-accent/[0.10] text-accent"
-                    : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
-                  (densityStarved || buildingsMissing) && "opacity-55"
-                )}
-              >
-                {on && (
-                  <span
-                    aria-hidden
-                    className="absolute inset-1.5 rounded-full bg-accent/25 blur-[8px]"
-                  />
-                )}
-                {icon}
-              </button>
+              <Tip label={title} side="right">
+                <button
+                  type="button"
+                  aria-pressed={Boolean(on)}
+                  aria-label={label}
+                  // The chip itself is the description, so point at it rather
+                  // than duplicating the sentence in an `aria-description` (still
+                  // only a draft attribute, and unsupported by most screen
+                  // readers). `aria-pressed` stays true: the layer *is* on, it is
+                  // the data that hasn't arrived.
+                  aria-describedby={hintId}
+                  onClick={() => onChangeModifiers(key)(!on)}
+                  className={cn(
+                    "relative flex size-[2.125rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
+                    "transition-[background-color,color] duration-fast ease-standard",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "[&_svg]:relative [&_svg]:size-4",
+                    on
+                      ? "bg-accent/[0.10] text-accent"
+                      : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
+                    (densityStarved || buildingsMissing) && "opacity-55"
+                  )}
+                >
+                  {on && (
+                    <span
+                      aria-hidden
+                      className="absolute inset-1.5 rounded-full bg-accent/25 blur-[8px]"
+                    />
+                  )}
+                  {icon}
+                </button>
+              </Tip>
 
               {/* The threshold Density is waiting for, as a corner badge — a
                   plain span, not a button: there is nothing to press, it is a
@@ -198,23 +200,24 @@ export default function VisibilityRail({
                 most of the time. */}
               {isTrails && trailsOn && (
                 <>
-                  <button
-                    type="button"
-                    aria-label="Trail length"
-                    aria-expanded={trailOpen}
-                    title={`Trail length: ${trail.value} points`}
-                    onClick={() => setTrailOpen((open) => !open)}
-                    className={cn(
-                      BADGE_CLASS,
-                      "cursor-pointer transition-colors duration-fast ease-standard",
-                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      trailOpen
-                        ? "bg-accent-solid text-white"
-                        : "bg-muted-foreground text-background hover:bg-foreground"
-                    )}
-                  >
-                    {trail.value}
-                  </button>
+                  <Tip label={`Trail length: ${trail.value} points`} side="right">
+                    <button
+                      type="button"
+                      aria-label="Trail length"
+                      aria-expanded={trailOpen}
+                      onClick={() => setTrailOpen((open) => !open)}
+                      className={cn(
+                        BADGE_CLASS,
+                        "cursor-pointer transition-colors duration-fast ease-standard",
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        trailOpen
+                          ? "bg-accent-solid text-white"
+                          : "bg-muted-foreground text-background hover:bg-foreground"
+                      )}
+                    >
+                      {trail.value}
+                    </button>
+                  </Tip>
                   {trailOpen && (
                     <div className="absolute left-full top-0 z-10 ml-2 w-[184px] animate-fade-in-fast rounded-lg border border-border surface-glass glass-frost p-3 shadow-elevated">
                       <Range

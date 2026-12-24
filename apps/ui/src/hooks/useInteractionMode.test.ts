@@ -214,6 +214,49 @@ describe("keyActionFor", () => {
   });
 });
 
+describe("the transport and help keys", () => {
+  const ctx = (over: Partial<GlobalKeyContext> = {}): GlobalKeyContext => ({
+    modeKind: "browse",
+    canConfirmMode: false,
+    hasSelection: false,
+    panelOpen: false,
+    overlayOpen: false,
+    ...over,
+  });
+
+  it("runs the simulation from the keyboard", () => {
+    expect(keyActionFor(" ", ctx())).toBe("play-pause");
+    expect(keyActionFor("r", ctx())).toBe("record");
+    expect(keyActionFor("R", ctx())).toBe("reset");
+    expect(keyActionFor("[", ctx())).toBe("slower");
+    expect(keyActionFor("]", ctx())).toBe("faster");
+  });
+
+  it("offers what the dock offers: a mode that draws has no transport", () => {
+    expect(keyActionFor(" ", ctx({ modeKind: "dispatch" }))).toBe("play-pause");
+    expect(keyActionFor("r", ctx({ modeKind: "dispatch" }))).toBe("none");
+    for (const key of [" ", "r", "R", "[", "]"]) {
+      expect(keyActionFor(key, ctx({ modeKind: "draw-geofence" }))).toBe("none");
+    }
+  });
+
+  it("finds things and explains itself in any mode", () => {
+    for (const modeKind of ["browse", "draw-geofence"] as const) {
+      expect(keyActionFor("t", ctx({ modeKind }))).toBe("toggle-tilt");
+      expect(keyActionFor("?", ctx({ modeKind }))).toBe("shortcuts");
+    }
+    // The search bar is only on screen while browsing.
+    expect(keyActionFor("/", ctx())).toBe("search");
+    expect(keyActionFor("/", ctx({ modeKind: "dispatch" }))).toBe("none");
+  });
+
+  it("stands down under an overlay", () => {
+    for (const key of [" ", "r", "R", "/", "?", "t"]) {
+      expect(keyActionFor(key, ctx({ overlayOpen: true }))).toBe("none");
+    }
+  });
+});
+
 describe("useInteractionKeyboard", () => {
   const makeHandlers = (): GlobalKeyHandlers => ({
     onExitMode: vi.fn(),
@@ -290,6 +333,46 @@ describe("useInteractionKeyboard", () => {
     expect(controls.zoomOut).toHaveBeenCalledOnce();
     expect(fit).toHaveBeenCalledOnce();
     setFitNetwork(null);
+  });
+
+  it("leaves Space and Enter to a control reached by keyboard", () => {
+    const handlers = { ...makeHandlers(), onPlayPause: vi.fn() };
+    renderHook(() =>
+      useInteractionKeyboard({ ...baseCtx, modeKind: "dispatch", canConfirmMode: true }, handlers)
+    );
+    const button = document.createElement("button");
+    document.body.appendChild(button);
+    button.focus();
+    // Otherwise Enter on the rail's Exit key would send the dispatch.
+    fireEvent.keyDown(button, { key: "Enter" });
+    fireEvent.keyDown(button, { key: " " });
+    expect(handlers.onConfirmMode).not.toHaveBeenCalled();
+    expect(handlers.onPlayPause).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document.body, { key: " " });
+    expect(handlers.onPlayPause).toHaveBeenCalledOnce();
+    button.remove();
+  });
+
+  it("ignores a held key for anything that is not a camera step", () => {
+    const handlers = { ...makeHandlers(), onPlayPause: vi.fn(), onZoomIn: vi.fn() };
+    renderHook(() => useInteractionKeyboard(baseCtx, handlers));
+    fireEvent.keyDown(document.body, { key: " ", repeat: true });
+    fireEvent.keyDown(document.body, { key: "+", repeat: true });
+    expect(handlers.onPlayPause).not.toHaveBeenCalled();
+    expect(handlers.onZoomIn).toHaveBeenCalledOnce();
+  });
+
+  it("does not take letters from an open list, where they jump to an option", () => {
+    const handlers = { ...makeHandlers(), onRecord: vi.fn() };
+    renderHook(() => useInteractionKeyboard({ ...baseCtx, modeKind: "browse" }, handlers));
+    const list = document.createElement("div");
+    list.setAttribute("role", "listbox");
+    list.tabIndex = -1;
+    document.body.appendChild(list);
+    fireEvent.keyDown(list, { key: "r" });
+    expect(handlers.onRecord).not.toHaveBeenCalled();
+    list.remove();
   });
 
   it("leaves the camera keys alone while typing in an input", () => {

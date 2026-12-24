@@ -25,6 +25,7 @@ export interface AnchorOffsetInput {
   /** Left edge of the button it should line up with. */
   anchorLeft: number;
   elementWidth: number;
+  /** Right edge of the room it may use: the map's, not the window's. */
   viewportWidth: number;
   /** Nudge left of the anchor so padding lines up with the label. */
   inset?: number;
@@ -93,7 +94,8 @@ export function useAnchorOffset(
       originLeft: originRect.left,
       anchorLeft: anchorRect.left,
       elementWidth,
-      viewportWidth: window.innerWidth,
+      viewportWidth:
+        origin.closest("[data-shell-grid]")?.getBoundingClientRect().right || window.innerWidth,
       inset,
     });
     // Where the key sits under the placed surface. A surface pulled back inside

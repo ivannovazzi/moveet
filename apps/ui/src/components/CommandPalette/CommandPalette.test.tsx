@@ -244,6 +244,23 @@ describe("CommandPalette keyboard navigation", () => {
   });
 });
 
+describe("CommandPalette actions that are looked up on opening", () => {
+  it("asks each time it opens, and lists what comes back", async () => {
+    const run = vi.fn();
+    const loadActions = vi
+      .fn()
+      .mockResolvedValue([{ id: "scenario-rush", label: "Run scenario: Rush hour", run }]);
+    setup({ loadActions });
+    expect(loadActions).not.toHaveBeenCalled();
+    const input = openPalette();
+    expect(loadActions).toHaveBeenCalledOnce();
+    fireEvent.change(input, { target: { value: "Rush hour" } });
+    expect(await screen.findByRole("option", { name: /Rush hour/ })).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(run).toHaveBeenCalledOnce();
+  });
+});
+
 describe("CommandPalette Escape scoping", () => {
   it("closes on Escape", () => {
     setup();

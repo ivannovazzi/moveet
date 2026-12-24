@@ -195,10 +195,8 @@ export default function FleetPanel({
         </PanelScroll>
       ) : (
         // Bounded height so the virtualized vehicle list measures a real
-        // window (PanelScroll's auto-height would starve react-window) — the
-        // same envelope every other view scrolls inside, so the panel's top
-        // edge doesn't hop as you step between the Fleet views.
-        <div className={cn("flex min-h-0 flex-col", PANEL_BODY_H)}>
+        // window and scrolls by itself.
+        <div className={cn("flex flex-col", PANEL_BODY_H)}>
           <SuppressPanelHeader>
             <Vehicles
               filter={filter}

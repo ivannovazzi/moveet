@@ -27,15 +27,19 @@ export interface DockNavigation {
 
   /** Expand `section`, optionally jumping straight to one of its tabs. */
   open: (section: DockSectionId, tab?: DockTabId) => void;
-  /** Collapse whichever section is expanded (and close the tempo panel). */
+  /** Collapse whichever section is expanded. */
   close: () => void;
+  /** Close the Tempo details panel. */
+  closeTempo: () => void;
+  /** Close one surface: what floats over the map first, then the section. */
+  dismissTop: () => void;
   /** Expand `section` if it isn't the expanded one; collapse it if it is. */
   toggle: (section: DockSectionId) => void;
   /** Select a tab within the expanded section. */
   selectTab: (tab: DockTabId) => void;
   /** Open/close the main dock's Tempo details panel. */
   toggleTempo: () => void;
-  /** Open/close the deck's mode launcher. Opening it closes everything else. */
+  /** Open/close the deck's mode launcher. Opening it closes Tempo. */
   setLauncherOpen: (open: boolean) => void;
   /** Toggle the launcher from its own key. */
   toggleLauncher: () => void;
@@ -84,8 +88,11 @@ export function useDockNavigation(): DockNavigation {
   // The section's *shape* never varies; only which of its fixed buttons is lit.
   const [lastTab, setLastTab] = useState<Partial<Record<DockSectionId, DockTabId>>>({});
 
+  // The console takes space beside the map and Tempo floats over the map, so
+  // the two have nothing to fight over: reading a panel while changing the
+  // speed is the point of having both. The launcher is a menu, and a menu goes
+  // when the operator turns to something else.
   const open = useCallback((section: DockSectionId, tab?: DockTabId) => {
-    setTempoOpen(false);
     setLauncher(false);
     setExpanded(section);
     if (tab && sectionHasTab(section, tab)) {
@@ -95,12 +102,12 @@ export function useDockNavigation(): DockNavigation {
 
   const close = useCallback(() => {
     setExpanded(null);
-    setTempoOpen(false);
     setLauncher(false);
   }, []);
 
+  const closeTempo = useCallback(() => setTempoOpen(false), []);
+
   const toggle = useCallback((section: DockSectionId) => {
-    setTempoOpen(false);
     setLauncher(false);
     setExpanded((current) => (current === section ? null : section));
   }, []);
@@ -122,21 +129,22 @@ export function useDockNavigation(): DockNavigation {
 
   const toggleTempo = useCallback(() => {
     const opening = !tempoRef.current;
-    // Tempo, the launcher and an expanded section are three surfaces floating
-    // over the same map; only one of them is ever open, so opening tempo takes
-    // the other two away.
-    if (opening) {
-      setExpanded(null);
-      setLauncher(false);
-    }
+    // Tempo and the launcher open over the same few pixels above the deck.
+    if (opening) setLauncher(false);
     setTempoOpen(opening);
   }, []);
 
-  const setLauncherOpen = useCallback((next: boolean) => {
-    if (next) {
-      setExpanded(null);
+  const dismissTop = useCallback(() => {
+    if (tempoRef.current || launcherRef.current) {
       setTempoOpen(false);
+      setLauncher(false);
+      return;
     }
+    setExpanded(null);
+  }, []);
+
+  const setLauncherOpen = useCallback((next: boolean) => {
+    if (next) setTempoOpen(false);
     setLauncher(next);
   }, []);
 
@@ -160,6 +168,8 @@ export function useDockNavigation(): DockNavigation {
       launcherOpen,
       open,
       close,
+      closeTempo,
+      dismissTop,
       toggle,
       selectTab,
       toggleTempo,
@@ -175,6 +185,8 @@ export function useDockNavigation(): DockNavigation {
       launcherOpen,
       open,
       close,
+      closeTempo,
+      dismissTop,
       toggle,
       selectTab,
       toggleTempo,

@@ -196,6 +196,13 @@
    near-black, so a perfectly working `backdrop-filter` read as flat paint. At
    ~50%, paired with the brightened/saturated backdrop filters in `DockSurface`,
    the routes, zones and vehicles under a surface actually frost through it. */
+/* Low and narrow at once: a zoomed browser with the console open. The keys stay,
+   the start hint and the legends go; the dock has the same Start. */
+@custom-variant map-tiny {
+  @container shellmid (height < 28rem) and (width < 24rem) {
+    @slot;
+  }
+}
 @utility surface-glass {
   background-image: linear-gradient(
     180deg,

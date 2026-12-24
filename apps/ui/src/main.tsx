@@ -29,6 +29,7 @@ import "./index.css";
 import App from "./App";
 import DataProvider from "./data";
 import { AppRestartProvider } from "./data/AppRestart";
+import { TipProvider } from "./components/ui/tip";
 import { HeatzoneEditorProvider } from "./data/HeatzoneEditorContext";
 import ErrorBoundary from "./components/ErrorBoundary";
 
@@ -38,7 +39,9 @@ createRoot(document.getElementById("root")!).render(
       <AppRestartProvider>
         <DataProvider>
           <HeatzoneEditorProvider>
-            <App />
+            <TipProvider>
+              <App />
+            </TipProvider>
           </HeatzoneEditorProvider>
         </DataProvider>
       </AppRestartProvider>

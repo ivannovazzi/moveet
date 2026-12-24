@@ -66,7 +66,10 @@ import { useNetwork } from "./hooks/useNetwork";
 import { useMapsSync } from "./Maps/mapsStore";
 import { useRoads } from "./hooks/useRoads";
 import { useDataReady, useOptionsContext, usePOIContext } from "./data/useData";
-import CommandPalette, { buildCommands } from "./components/CommandPalette";
+import CommandPalette, { buildCommands, loadScenarioActions } from "./components/CommandPalette";
+import ShortcutsDialog from "./components/ShortcutsDialog";
+import { useResetRequest } from "./hooks/useResetRequest";
+import { pauseSimulation, startSimulation } from "./lib/transport";
 import { CircleQuestionMark, Pause, Play, Rss, Wifi, WifiOff } from "lucide-react";
 import StatusLeds from "./Dock/StatusLeds";
 import { useAdapterConfig } from "./Controls/Adapter/useAdapterConfig";
@@ -570,6 +573,11 @@ export default function App() {
   const guard = useModeGuard(modeDescriptor?.dirty ?? null);
   const { enterDispatch, enterDrawGeofence } = interaction;
   const { request: guardRequest } = guard;
+  const requestReset = useResetRequest(guard, {
+    running: status.running,
+    distance: analytics.summary?.totalDistanceTraveled ?? 0,
+    jobs: jobs.jobs.length,
+  });
   const startMode = useCallback(
     (kind: InteractionModeKind) => {
       guardRequest(() => {
@@ -730,6 +738,13 @@ export default function App() {
   // removed so one press unwinds exactly one thing.
   const exitActiveMode = useCallback(() => modeDescriptor?.exit(), [modeDescriptor]);
   const confirmActiveMode = useCallback(() => modeDescriptor?.primary?.run(), [modeDescriptor]);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const showShortcuts = useCallback(() => setShortcutsOpen(true), []);
+  const togglePlay = () => {
+    const { paused } = replay.replayStatus;
+    if (replayActive) void (paused ? replay.resumeReplay() : replay.pauseReplay());
+    else void (status.running ? pauseSimulation() : startSimulation(options));
+  };
   useInteractionKeyboard(
     {
       modeKind: interaction.mode.kind,
@@ -739,14 +754,26 @@ export default function App() {
       // The map context menu or the CreateZoneDialog is open — those own
       // Escape/Enter themselves, so the global dispatcher stands down.
       overlayOpen:
-        contextMenuXY !== null || geofences.pendingPolygon !== null || guard.pending !== null,
+        contextMenuXY !== null ||
+        geofences.pendingPolygon !== null ||
+        guard.pending !== null ||
+        shortcutsOpen,
+      replaying: replayActive,
     },
     {
       onExitMode: exitActiveMode,
       onConfirmMode: confirmActiveMode,
       onClearSelection: resetSelection,
-      onClosePanel: dockNavigation.close,
+      onClosePanel: dockNavigation.dismissTop,
       onStartMode: startMode,
+      // The dock's keys are off while there is no connection, and so are these.
+      onPlayPause: connected ? togglePlay : undefined,
+      onReset: connected ? requestReset : undefined,
+      onRecord: connected
+        ? () =>
+            void (recording.isRecording ? recording.stopRecording() : recording.startRecording())
+        : undefined,
+      onShortcuts: showShortcuts,
     }
   );
 
@@ -761,6 +788,7 @@ export default function App() {
         dock: dockNavigation,
         running: status.running,
         options,
+        onReset: requestReset,
         isRecording: recording.isRecording,
         onStartRecording: recording.startRecording,
         onStopRecording: recording.stopRecording,
@@ -784,11 +812,14 @@ export default function App() {
         modifiers: shownModifiers,
         onChangeModifiers,
         onClearSelection: resetSelection,
+        onShowShortcuts: showShortcuts,
       }),
     [
       dockNavigation,
       status.running,
       options,
+      requestReset,
+      showShortcuts,
       recording.isRecording,
       recording.startRecording,
       recording.stopRecording,
@@ -813,6 +844,12 @@ export default function App() {
       onChangeModifiers,
       resetSelection,
     ]
+  );
+
+  const { open: openDockSection } = dockNavigation;
+  const loadScenarios = useCallback(
+    () => loadScenarioActions(() => openDockSection("session", "scenarios")),
+    [openDockSection]
   );
 
   // ─── Section badges and tab selection ───────────────────────────
@@ -931,12 +968,13 @@ export default function App() {
                 inset frame in the mode's own tone, so the map itself says a
                 tool has the next click - not just the dock. Browse is excluded
                 by the CSS selector. */}
-          <div
+          <main
             className="map-backdrop relative flex min-h-0 min-w-0 flex-1"
             data-stale={staleSince !== null ? "" : undefined}
             data-mode={interaction.mode.kind}
             data-mode-tone={modeDescriptor?.tone}
           >
+            <h1 className="sr-only">Moveet fleet simulator</h1>
             <LoadingOverlay
               visible={mapLoading}
               problem={loadProblem.problem}
@@ -1134,6 +1172,7 @@ export default function App() {
                     isRecording={recording.isRecording}
                     onStartRecording={recording.startRecording}
                     onStopRecording={recording.stopRecording}
+                    onReset={requestReset}
                     replayStatus={replay.replayStatus}
                     onPauseReplay={replay.pauseReplay}
                     onResumeReplay={replay.resumeReplay}
@@ -1150,7 +1189,7 @@ export default function App() {
               onSubmit={geofences.onCreateZone}
               onClose={geofences.closePendingPolygon}
             />
-          </div>
+          </main>
 
           {/* Everything that is read or configured rather than pointed at. It
             takes layout space beside the map instead of floating over it, which
@@ -1267,6 +1306,7 @@ export default function App() {
           roads={roads}
           pois={pois}
           actions={paletteActions}
+          loadActions={loadScenarios}
           onSelectVehicle={onSelectVehicleFromList}
           onSelectItem={onSelectItemFromList}
         />
@@ -1282,6 +1322,7 @@ export default function App() {
             hasDispatchSelection={dispatch.selectedForDispatch.length > 0}
           />
         </ContextMenu>
+        <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
         {/* Position lives in the component: one place decides where the app
             talks, so it can't drift per call site. */}
         <Toaster />

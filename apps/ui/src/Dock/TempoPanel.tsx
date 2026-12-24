@@ -15,12 +15,20 @@ export interface TempoPanelProps {
   onSetMultiplier: (multiplier: number) => void;
 }
 
-const TIME_OF_DAY_LABELS: Record<TimeOfDay, string> = {
-  morning_rush: "Morning Rush",
-  midday: "Midday",
-  evening_rush: "Evening Rush",
-  night: "Night",
-};
+/**
+ * What to call the hour. `timeOfDay` is a traffic profile, and its "midday" is
+ * every hour that is neither rush nor night, so 19:02 read "Midday".
+ */
+function dayPart(timeOfDay: TimeOfDay, hour: number): string {
+  if (timeOfDay === "morning_rush") return "Morning rush";
+  if (timeOfDay === "evening_rush") return "Evening rush";
+  if (timeOfDay === "night") return "Night";
+  if (hour < 7) return "Early morning";
+  if (hour < 11) return "Morning";
+  if (hour < 14) return "Midday";
+  if (hour < 17) return "Afternoon";
+  return "Evening";
+}
 
 /** Time-of-day eyebrow tint: rush hours warn, night accent, midday neutral. */
 const TIME_OF_DAY_TONE: Record<TimeOfDay, string> = {
@@ -43,7 +51,8 @@ const TIME_OF_DAY_TONE: Record<TimeOfDay, string> = {
  */
 export default function TempoPanel({ clock, onSetMultiplier }: TempoPanelProps) {
   const sliderValue = multiplierToSlider(clock.speedMultiplier);
-  const timeStr = new Date(clock.currentTime).toLocaleTimeString([], {
+  const now = new Date(clock.currentTime);
+  const timeStr = now.toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
@@ -68,7 +77,7 @@ export default function TempoPanel({ clock, onSetMultiplier }: TempoPanelProps) 
         </div>
         <div className="text-right">
           <Eyebrow className={TIME_OF_DAY_TONE[clock.timeOfDay]}>
-            {TIME_OF_DAY_LABELS[clock.timeOfDay]}
+            {dayPart(clock.timeOfDay, now.getHours())}
           </Eyebrow>
           <div
             className={cn(mono, "mt-[3px] text-[26px] font-semibold leading-none text-foreground")}

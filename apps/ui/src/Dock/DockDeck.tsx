@@ -75,6 +75,7 @@ export interface DockDeckProps {
   isRecording: boolean;
   onStartRecording: () => Promise<void>;
   onStopRecording: () => Promise<unknown>;
+  onReset: () => void;
 
   /** The mode launcher's menu, owned by `useDockNavigation`. */
   launcherOpen: boolean;
@@ -120,6 +121,7 @@ export default function DockDeck({
   isRecording,
   onStartRecording,
   onStopRecording,
+  onReset,
   launcherOpen,
   onLauncherOpenChange,
   clock,
@@ -221,7 +223,7 @@ export default function DockDeck({
               isRecording={isRecording}
               onStartRecording={onStartRecording}
               onStopRecording={onStopRecording}
-              guardRequest={guard.request}
+              onReset={onReset}
               disabled={!connected}
               showRun={showRun}
               showRecord={showRecord}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { CloseIcon, Play } from "@/components/Icons";
@@ -67,13 +68,13 @@ export default function StartHint({ running, ready, onStart, className }: StartH
       className={cn(
         // Placed by the shell grid's middle-centre track, which already starts
         // below the search band (see `ShellGrid`).
-        "relative flex max-w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border py-2 pl-3 pr-11",
+        "relative flex max-w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border py-2 pl-3 pr-11 @max-[30rem]/shell:pr-3",
         "surface-glass glass-frost shadow-elevated",
         presenceClass(state),
         className
       )}
     >
-      <div className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 flex-col @max-[30rem]/shell:pr-8">
         <span className="text-xs font-medium text-foreground">Simulation is paused</span>
         <span className="text-meta text-muted-foreground">
           Start it to put vehicles on the road.
@@ -83,21 +84,22 @@ export default function StartHint({ running, ready, onStart, className }: StartH
         <Play />
         {starting ? "Starting…" : "Start simulation"}
       </Button>
-      <button
-        type="button"
-        onClick={() => setDismissed(true)}
-        aria-label="Dismiss"
-        title="Hide"
-        className={cn(
-          "absolute right-2.5 top-3 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground",
-          "transition-[color,background-color] duration-fast ease-standard",
-          "hover:bg-foreground/[0.035] hover:text-foreground",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          "[&_svg]:size-3.5"
-        )}
-      >
-        <CloseIcon />
-      </button>
+      <Tip label="Hide" side="bottom">
+        <button
+          type="button"
+          onClick={() => setDismissed(true)}
+          aria-label="Dismiss"
+          className={cn(
+            "absolute right-2.5 top-3 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground",
+            "transition-[color,background-color] duration-fast ease-standard",
+            "hover:bg-foreground/[0.035] hover:text-foreground",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "[&_svg]:size-3.5"
+          )}
+        >
+          <CloseIcon />
+        </button>
+      </Tip>
     </div>
   );
 }

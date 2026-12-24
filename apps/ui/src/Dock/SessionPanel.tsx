@@ -25,9 +25,7 @@ export interface SessionPanelProps {
  */
 export default function SessionPanel({ tab, recordings, startPoints }: SessionPanelProps) {
   return (
-    // The console gives this panel its full height. A scenario with its result,
-    // or two runs side by side, is longer than the kit's floating-panel cap.
-    <PanelScroll className="max-h-none min-h-0 flex-1">
+    <PanelScroll>
       <SuppressPanelHeader>
         {tab === "recordings" && <RecordReplay {...recordings} />}
         {tab === "scenarios" && (

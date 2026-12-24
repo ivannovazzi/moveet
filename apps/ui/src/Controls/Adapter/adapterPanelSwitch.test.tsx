@@ -114,7 +114,7 @@ describe("adapter panel <-> other panel switching", () => {
     expect(screen.getByRole("region", { name: "Monitor" })).toBeInTheDocument();
   });
 
-  it("switches from the adapter panel to Tempo details in a single click", async () => {
+  it("opens Tempo details beside the adapter panel in a single click", async () => {
     const user = userEvent.setup();
     render(<DockHarness {...createDockProps()} />);
 
@@ -122,8 +122,10 @@ describe("adapter panel <-> other panel switching", () => {
 
     await user.click(screen.getByRole("button", { name: /Tempo/ }));
 
+    // Tempo floats over the map, the panel stands beside it: neither closes
+    // the other.
     expect(await screen.findByRole("region", { name: "Tempo" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Settings" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Settings" })).toBeInTheDocument();
   });
 
   it("switches back into the adapter panel from another panel in a single click", async () => {

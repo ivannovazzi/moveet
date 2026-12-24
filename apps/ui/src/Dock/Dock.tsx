@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import type { ReplayStatus, SimulationStatus, StartOptions } from "@/types";
 import type { DockNavigation } from "@/hooks/useDockNavigation";
@@ -10,6 +10,8 @@ import DockSurface from "./DockSurface";
 import DockDeck, { dockActivity } from "./DockDeck";
 import TempoPanel from "./TempoPanel";
 import SectionRail from "./SectionRail";
+import { stepPreset } from "./tempoScale";
+import { setTempoStep } from "./tempoStep";
 import { useStackedRow } from "./useStackedRow";
 import { PanelHeaderRow } from "./DockPanelKit";
 import type { DockBadges } from "./dockSections";
@@ -57,6 +59,8 @@ export interface DockProps {
   isRecording: boolean;
   onStartRecording: () => Promise<void>;
   onStopRecording: () => Promise<unknown>;
+  /** Resets the run, asking first when there is one to lose. */
+  onReset: () => void;
 
   /**
    * The active map mode as words, tone and actions (null while browsing), plus
@@ -108,6 +112,7 @@ export default function Dock({
   isRecording,
   onStartRecording,
   onStopRecording,
+  onReset,
   modeDescriptor,
   guard,
   onStartMode,
@@ -120,9 +125,23 @@ export default function Dock({
   badges,
   className,
 }: DockProps) {
-  const { tempoOpen, toggleTempo, close } = navigation;
+  const { tempoOpen, toggleTempo, closeTempo } = navigation;
   const { launcherOpen, setLauncherOpen } = navigation;
   const { clock, setSpeedMultiplier } = useClock();
+
+  // The `[` and `]` keys. Through a ref: the clock ticks every second, and the
+  // registration should not follow it.
+  const speedRef = useRef(clock.speedMultiplier);
+  speedRef.current = clock.speedMultiplier;
+  const setSpeedRef = useRef(setSpeedMultiplier);
+  setSpeedRef.current = setSpeedMultiplier;
+  useEffect(() => {
+    setTempoStep((direction) => {
+      const next = stepPreset(speedRef.current, direction);
+      if (next !== speedRef.current) void setSpeedRef.current(next);
+    });
+    return () => setTempoStep(null);
+  }, []);
 
   // The deck is the tempo panel's positioning origin.
   const mainRef = useRef<HTMLDivElement>(null);
@@ -172,6 +191,7 @@ export default function Dock({
             isRecording={isRecording}
             onStartRecording={onStartRecording}
             onStopRecording={onStopRecording}
+            onReset={onReset}
             launcherOpen={launcherOpen}
             onLauncherOpenChange={setLauncherOpen}
             clock={clock}
@@ -194,12 +214,12 @@ export default function Dock({
           open={tempoOpen}
           id="dock-tempo-panel"
           aria-label="Tempo"
-          header={<PanelHeaderRow title="Tempo" onClose={close} closeLabel="Close Tempo" />}
+          header={<PanelHeaderRow title="Tempo" onClose={closeTempo} closeLabel="Close Tempo" />}
           anchorRef={tempoBtnRef}
           originRef={mainRef}
           width="w-[340px]"
           positionKey="tempo"
-          onClose={close}
+          onClose={closeTempo}
         >
           <TempoPanel clock={clock} onSetMultiplier={setSpeedMultiplier} />
         </AnchoredPanel>

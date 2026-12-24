@@ -307,7 +307,7 @@ describe("dock section row", () => {
     }
   });
 
-  it("opens one floating surface at a time: launcher, tempo, or a section", async () => {
+  it("opens one floating surface at a time, beside whichever section is open", async () => {
     const user = userEvent.setup();
     renderDock();
 
@@ -323,16 +323,18 @@ describe("dock section row", () => {
     expect(isOpen(tempo())).toBe(true);
     expect(isOpen(launcher())).toBe(false);
 
-    // …a section takes tempo away…
+    // …a section opens beside it, and tempo stays: changing the speed while
+    // reading a panel is what both are for…
     await user.click(pill("Fleet"));
     expect(expanded("Fleet")).toBe(true);
-    expect(isOpen(tempo())).toBe(false);
+    expect(isOpen(tempo())).toBe(true);
     expect(isOpen(launcher())).toBe(false);
 
-    // …and the launcher collapses the section.
+    // …and the launcher takes tempo away again, not the section.
     await user.click(launcher());
     expect(isOpen(launcher())).toBe(true);
-    expect(expanded("Fleet")).toBe(false);
+    expect(isOpen(tempo())).toBe(false);
+    expect(expanded("Fleet")).toBe(true);
   });
 
   it("badges the tab that owns the count, and rolls it up onto the collapsed pill", async () => {

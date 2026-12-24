@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import type { ReplayStatus } from "@/types";
 import { Pause, Play, Stop } from "@/components/Icons";
@@ -102,14 +103,15 @@ export default function ReplayRail({
         {fileName}
       </span>
 
-      <IconButton
-        onClick={handlePlayPause}
-        className="w-7"
-        aria-label={replayStatus.paused ? "Resume replay" : "Pause replay"}
-        title={replayStatus.paused ? "Resume replay" : "Pause replay"}
-      >
-        {replayStatus.paused ? <Play /> : <Pause />}
-      </IconButton>
+      <Tip label={replayStatus.paused ? "Resume replay" : "Pause replay"} keys="Space">
+        <IconButton
+          onClick={handlePlayPause}
+          className="w-7"
+          aria-label={replayStatus.paused ? "Resume replay" : "Pause replay"}
+        >
+          {replayStatus.paused ? <Play /> : <Pause />}
+        </IconButton>
+      </Tip>
 
       <Slider
         min={0}
@@ -149,14 +151,15 @@ export default function ReplayRail({
         ))}
       </div>
 
-      <IconButton
-        onClick={() => void onStopReplay()}
-        className="w-7 text-status-error hover:bg-status-error/10 hover:text-status-error"
-        aria-label="Stop replay"
-        title="Stop replay and return to the live simulation"
-      >
-        <Stop />
-      </IconButton>
+      <Tip label="Stop the replay and return to the live simulation">
+        <IconButton
+          onClick={() => void onStopReplay()}
+          className="w-7 text-status-error hover:bg-status-error/10 hover:text-status-error"
+          aria-label="Stop replay"
+        >
+          <Stop />
+        </IconButton>
+      </Tip>
     </div>
   );
 }

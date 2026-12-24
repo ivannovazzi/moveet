@@ -40,6 +40,8 @@ export interface CommandPaletteProps {
   pois: POI[];
   /** Runnable actions, built by `buildCommands` from the app's own handlers. */
   actions: PaletteAction[];
+  /** Further actions that have to be fetched. Asked for each time it opens. */
+  loadActions?: () => Promise<PaletteAction[]>;
   /** Same handler the vehicle list / map click uses — selection flies the camera. */
   onSelectVehicle: (id: string) => void;
   /** Same handler `SearchBar` uses for a road or POI result. */
@@ -68,7 +70,8 @@ export default function CommandPalette({
   vehicles,
   roads,
   pois,
-  actions,
+  actions: ownActions,
+  loadActions,
   onSelectVehicle,
   onSelectItem,
 }: CommandPaletteProps) {
@@ -80,6 +83,23 @@ export default function CommandPalette({
   const restoreFocusRef = useRef<HTMLElement | null>(null);
 
   const close = useCallback(() => setOpen(false), []);
+
+  const [loadedActions, setLoadedActions] = useState<PaletteAction[]>([]);
+  const loadActionsRef = useRef(loadActions);
+  loadActionsRef.current = loadActions;
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    loadActionsRef.current?.().then(
+      (loaded) => current && setLoadedActions(loaded),
+      // The rest of the palette works without them.
+      () => {}
+    );
+    return () => {
+      current = false;
+    };
+  }, [open]);
+  const actions = useMemo(() => [...ownActions, ...loadedActions], [ownActions, loadedActions]);
 
   // ── Result rows ──────────────────────────────────────────────────
   // One memo per source so a vehicle tick (which replaces the `vehicles`

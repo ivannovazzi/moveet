@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import type { VehicleType } from "@/types";
 import {
@@ -98,39 +99,43 @@ export default function VehicleTypeKey({ hiddenVehicleTypes, onToggle }: Vehicle
 
   return (
     <div ref={wrapperRef} className="relative flex flex-col items-center" onBlur={onBlur}>
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-label="Vehicle types"
-        title={filtering ? `Vehicle types — ${hiddenCount} hidden` : "Vehicle types — all shown"}
-        onClick={() => setOpen((wasOpen) => !wasOpen)}
-        className={cn(
-          "relative flex size-[2.125rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
-          "transition-[background-color,color] duration-fast ease-standard",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          "[&_svg]:relative [&_svg]:size-4",
-          filtering || open
-            ? "bg-accent/[0.10] text-accent"
-            : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
-        )}
+      <Tip
+        label={filtering ? `Vehicle types — ${hiddenCount} hidden` : "Vehicle types — all shown"}
+        side="right"
       >
-        {(filtering || open) && (
-          <span aria-hidden className="absolute inset-1.5 rounded-full bg-accent/25 blur-[8px]" />
-        )}
-        <FilterIcon />
-        {filtering && (
-          <span
-            className={cn(
-              "absolute -right-0.5 -top-0.5 flex h-[14px] min-w-[14px] items-center justify-center",
-              "rounded-full border-[1.5px] border-glass-bot bg-accent-solid px-[3px]",
-              "font-mono text-micro font-bold leading-none tabular-nums text-white"
-            )}
-          >
-            {hiddenCount}
-            <span className="sr-only">{hiddenCount} vehicle types hidden</span>
-          </span>
-        )}
-      </button>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label="Vehicle types"
+          onClick={() => setOpen((wasOpen) => !wasOpen)}
+          className={cn(
+            "relative flex size-[2.125rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
+            "transition-[background-color,color] duration-fast ease-standard",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "[&_svg]:relative [&_svg]:size-4",
+            filtering || open
+              ? "bg-accent/[0.10] text-accent"
+              : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
+          )}
+        >
+          {(filtering || open) && (
+            <span aria-hidden className="absolute inset-1.5 rounded-full bg-accent/25 blur-[8px]" />
+          )}
+          <FilterIcon />
+          {filtering && (
+            <span
+              className={cn(
+                "absolute -right-0.5 -top-0.5 flex h-[14px] min-w-[14px] items-center justify-center",
+                "rounded-full border-[1.5px] border-glass-bot bg-accent-solid px-[3px]",
+                "font-mono text-micro font-bold leading-none tabular-nums text-white"
+              )}
+            >
+              {hiddenCount}
+              <span className="sr-only">{hiddenCount} vehicle types hidden</span>
+            </span>
+          )}
+        </button>
+      </Tip>
 
       {open && (
         // `pl-2` rather than `ml-2`: the gap belongs to the flyout, so a press
@@ -144,26 +149,26 @@ export default function VehicleTypeKey({ hiddenVehicleTypes, onToggle }: Vehicle
             {VEHICLE_TYPES.map(({ type, label, icon, color }) => {
               const hidden = hiddenVehicleTypes.has(type);
               return (
-                <button
-                  key={type}
-                  type="button"
-                  aria-pressed={!hidden}
-                  aria-label={label}
-                  title={hidden ? `Show ${label}` : `Hide ${label}`}
-                  onClick={() => onToggle(type)}
-                  style={hidden ? undefined : { color }}
-                  className={cn(
-                    "flex size-[1.875rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
-                    "transition-[background-color,color,opacity] duration-fast ease-standard",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    "[&_svg]:size-4",
-                    hidden
-                      ? "text-muted-foreground hover:bg-foreground/[0.05] hover:text-muted-foreground"
-                      : "bg-foreground/[0.04] hover:bg-foreground/[0.08]"
-                  )}
-                >
-                  {icon}
-                </button>
+                <Tip key={type} label={hidden ? `Show ${label}` : `Hide ${label}`}>
+                  <button
+                    type="button"
+                    aria-pressed={!hidden}
+                    aria-label={label}
+                    onClick={() => onToggle(type)}
+                    style={hidden ? undefined : { color }}
+                    className={cn(
+                      "flex size-[1.875rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
+                      "transition-[background-color,color,opacity] duration-fast ease-standard",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "[&_svg]:size-4",
+                      hidden
+                        ? "text-muted-foreground hover:bg-foreground/[0.05] hover:text-muted-foreground"
+                        : "bg-foreground/[0.04] hover:bg-foreground/[0.08]"
+                    )}
+                  >
+                    {icon}
+                  </button>
+                </Tip>
               );
             })}
           </div>

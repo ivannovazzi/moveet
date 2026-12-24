@@ -1,5 +1,10 @@
+import { onTabListKeyDown, tabStop } from "@/lib/rovingTabs";
 import { cn } from "@/lib/utils";
 import type { DockBadges, DockSection, DockTabId } from "./dockSections";
+
+/** The console's body: the panel every section tab controls. */
+export const CONSOLE_VIEW_ID = "console-view";
+export const sectionTabId = (tab: DockTabId) => `console-tab-${tab}`;
 
 export interface SectionTabsProps {
   section: DockSection;
@@ -20,9 +25,9 @@ export interface SectionTabsProps {
  * four keys is the one thing in the dock that must never change shape, so the
  * views moved up into the surface they actually switch.
  *
- * The strip scrolls rather than wraps — a section with five views stays one
- * line tall, so the panel's header height is the same for Fleet and Monitor.
- * Counts ride on fixed buttons rather than adding or removing them, so the
+ * The strip wraps rather than scrolls: Monitor has seven views, and a strip
+ * that scrolled with its scrollbar hidden kept the last two off-screen with
+ * nothing to say they were there. Counts ride on fixed buttons rather than adding or removing them, so the
  * strip's shape never depends on live data either.
  *
  * Labels are sentence case. Micro-caps are reserved for the things that report
@@ -43,13 +48,10 @@ export default function SectionTabs({
 
   return (
     <div
-      className={cn(
-        "flex min-w-0 flex-1 items-center gap-px overflow-x-auto",
-        "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-        className
-      )}
+      className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-px", className)}
       role="tablist"
       aria-label={`${section.label} views`}
+      onKeyDown={onTabListKeyDown}
     >
       {section.tabs.map((tab) => {
         const selected = tab.id === activeTab;
@@ -59,11 +61,14 @@ export default function SectionTabs({
             key={tab.id}
             type="button"
             role="tab"
+            id={sectionTabId(tab.id)}
             aria-selected={selected}
+            aria-controls={selected ? CONSOLE_VIEW_ID : undefined}
+            tabIndex={tabStop(selected)}
             onClick={() => onSelectTab(tab.id)}
             title={badge && badge.count > 0 ? `${tab.label} — ${badge.label}` : tab.label}
             className={cn(
-              "relative flex h-[24px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5",
+              "relative flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5",
               "text-meta font-medium",
               "transition-[color,background-color,box-shadow] duration-fast ease-standard",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent",

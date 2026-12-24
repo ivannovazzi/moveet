@@ -1,5 +1,5 @@
 import client from "@/utils/client";
-import { toast, toErrorMessage } from "@/lib/toast";
+import { pauseSimulation, runWithToast, startSimulation } from "@/lib/transport";
 import type { HeatzoneEditor } from "@/hooks/useHeatzoneEditor";
 import { DispatchState } from "@/hooks/useDispatchState";
 import type { InteractionModeKind } from "@/hooks/useInteractionMode";
@@ -20,37 +20,17 @@ import {
   Reset,
   SeedIcon,
   Stop,
+  TiltIcon,
   TrashIcon,
   WarningTriangle,
   ZoomIn,
   ZoomOut,
 } from "@/components/Icons";
+import { Keyboard } from "lucide-react";
 import { controlsRef } from "@/components/Map/providers/controls";
 import { fitNetwork } from "@/Zoom/fitNetwork";
 import type { DockNavigation } from "@/hooks/useDockNavigation";
 import type { PaletteAction } from "./types";
-
-/**
- * Await an `ApiResponse`-returning client call and surface the outcome as a
- * toast — the same contract `Dock/TransportCluster.tsx` uses for its transport
- * buttons (its helper is module-private, so the palette keeps its own copy
- * rather than reaching into the dock).
- */
-async function runWithToast(
-  action: () => Promise<{ error?: string } | unknown>,
-  { success, failure }: { success?: string; failure: string }
-): Promise<void> {
-  try {
-    const res = (await action()) as { error?: string } | undefined;
-    if (res && typeof res === "object" && "error" in res && res.error) {
-      toast.error(`${failure}: ${res.error}`);
-      return;
-    }
-    if (success) toast.success(success);
-  } catch (err) {
-    toast.error(toErrorMessage(err, failure));
-  }
-}
 
 /** Replay speeds offered by the dock's replay rail. */
 const REPLAY_SPEEDS = [1, 2, 4] as const;
@@ -66,6 +46,8 @@ export interface CommandDeps {
   /** Simulation transport (dock Playback cluster). */
   running: boolean;
   options: StartOptions;
+  /** Asks first when there is a run to lose, like the dock's Reset. */
+  onReset: () => void;
 
   isRecording: boolean;
   onStartRecording: () => Promise<void>;
@@ -117,6 +99,9 @@ export interface CommandDeps {
 
   /** Clears the current vehicle/POI/road selection (map Escape equivalent). */
   onClearSelection: () => void;
+
+  /** Opens the list of keyboard shortcuts. */
+  onShowShortcuts: () => void;
 }
 
 /**
@@ -133,6 +118,7 @@ export function buildCommands(deps: CommandDeps): PaletteAction[] {
     dock,
     running,
     options,
+    onReset,
     isRecording,
     onStartRecording,
     onStopRecording,
@@ -156,6 +142,7 @@ export function buildCommands(deps: CommandDeps): PaletteAction[] {
     modifiers,
     onChangeModifiers,
     onClearSelection,
+    onShowShortcuts,
   } = deps;
 
   const replaying = replayStatus.mode === "replay";
@@ -170,11 +157,7 @@ export function buildCommands(deps: CommandDeps): PaletteAction[] {
           keywords: "stop halt playback transport",
           hint: "Simulation",
           icon: <Pause />,
-          run: () =>
-            void runWithToast(() => client.stop(), {
-              success: "Simulation paused",
-              failure: "Failed to pause simulation",
-            }),
+          run: () => void pauseSimulation(),
         }
       : {
           id: "sim-start",
@@ -182,11 +165,7 @@ export function buildCommands(deps: CommandDeps): PaletteAction[] {
           keywords: "play run resume playback transport",
           hint: "Simulation",
           icon: <Play />,
-          run: () =>
-            void runWithToast(() => client.start(options), {
-              success: "Simulation started",
-              failure: "Failed to start simulation",
-            }),
+          run: () => void startSimulation(options),
         },
     {
       id: "sim-reset",
@@ -194,11 +173,7 @@ export function buildCommands(deps: CommandDeps): PaletteAction[] {
       keywords: "restart clear",
       hint: "Simulation",
       icon: <Reset />,
-      run: () =>
-        void runWithToast(() => client.reset(), {
-          success: "Simulation reset",
-          failure: "Failed to reset simulation",
-        }),
+      run: onReset,
     },
     isRecording
       ? {
@@ -408,6 +383,14 @@ export function buildCommands(deps: CommandDeps): PaletteAction[] {
       hint: "Camera",
       icon: <ZoomOut />,
       run: () => controlsRef.zoomOut(),
+    },
+    {
+      id: "camera-tilt",
+      label: "Tilt map",
+      keywords: "pitch 3d perspective buildings flat camera view",
+      hint: "Camera",
+      icon: <TiltIcon />,
+      run: () => controlsRef.toggleTilt(),
     }
   );
 
@@ -460,6 +443,16 @@ export function buildCommands(deps: CommandDeps): PaletteAction[] {
     hint: "Selection",
     icon: <CloseIcon />,
     run: onClearSelection,
+  });
+
+  // ── Help ───────────────────────────────────────────────────────────
+  actions.push({
+    id: "help-shortcuts",
+    label: "Keyboard shortcuts",
+    keywords: "help keys hotkeys list",
+    hint: "?",
+    icon: <Keyboard />,
+    run: onShowShortcuts,
   });
 
   return actions;

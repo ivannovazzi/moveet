@@ -177,6 +177,25 @@ describe("the console without a connection", () => {
   });
 });
 
+describe("the console's body as a tab panel", () => {
+  it("is labelled by the selected tab", () => {
+    renderConsole({
+      tabs: (
+        <button type="button" role="tab" id="console-tab-events">
+          Events
+        </button>
+      ),
+      tabId: "console-tab-events",
+    });
+    expect(screen.getByRole("tabpanel", { name: "Events" })).toHaveTextContent("panel body");
+  });
+
+  it("is a plain container for a section with one view", () => {
+    renderConsole();
+    expect(screen.queryByRole("tabpanel")).not.toBeInTheDocument();
+  });
+});
+
 describe("the console as a surface", () => {
   it("takes layout space rather than floating over the map", () => {
     renderConsole();
