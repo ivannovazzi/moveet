@@ -1142,9 +1142,9 @@ export default function App() {
                     interactive={false}
                     // Too narrow for a column of legends and the hint side by
                     // side, the legends go back above the keys.
-                    className="flex gap-2 map-narrow:flex-col-reverse map-narrow:justify-between"
+                    className="flex gap-2 map-narrow:flex-col map-narrow:justify-between"
                   >
-                    <div className="pointer-events-auto relative z-10 flex shrink-0 flex-col items-start gap-2 self-end map-narrow:self-start map-squat:flex-row map-squat:items-end">
+                    <div className="pointer-events-auto relative z-10 flex shrink-0 flex-col items-start gap-2 self-end map-narrow:z-auto map-narrow:order-last map-narrow:self-start map-squat:flex-row map-squat:items-end">
                       {/* Layer visibility and the vehicle-type filters — see
                           VisibilityRail. Between them they replaced the
                           Settings › Visibility tab and the bottom-left type

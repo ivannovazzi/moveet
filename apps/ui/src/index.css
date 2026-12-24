@@ -13,7 +13,7 @@
    open console, a two-line dock and enlarged text all count, not only the
    window (see `shell/ShellGrid`). */
 @custom-variant map-short {
-  @container shellmid (height < 42rem) {
+  @container shellmid (height < 42rem) or ((width < 40rem) and (height < 48rem)) {
     @slot;
   }
 }
