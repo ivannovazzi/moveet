@@ -8,6 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Button } from "@/components/ui/button";
 import { usePlaceName } from "@/hooks/usePlaceName";
 import { showOnMap } from "@/lib/mapFocus";
 import { count } from "@/lib/plural";
@@ -135,14 +136,10 @@ export default function Incidents({
           </label>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <SquaredButton
-                icon={<span aria-hidden="true">+</span>}
-                variant="ghost"
-                tone="active"
-                active
-                aria-label="Create incident"
-                title="Create incident"
-              />
+              <Button variant="outline" size="sm">
+                <span aria-hidden="true">+</span>
+                Create incident
+              </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {TYPES.map((type) => (
@@ -160,7 +157,7 @@ export default function Incidents({
         {error ? <PanelErrorState onRetry={onRetry}>{error}</PanelErrorState> : null}
         {incidents.length === 0 && !error ? (
           <PanelEmptyState icon={<AlertIcon />}>
-            No active incidents. Press + to create one, or turn on Auto.
+            No active incidents. Create one, or turn on Auto.
           </PanelEmptyState>
         ) : null}
 

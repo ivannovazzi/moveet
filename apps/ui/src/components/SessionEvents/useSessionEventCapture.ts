@@ -106,7 +106,7 @@ export function useSessionEventCapture({
         category: entered ? "geofence-enter" : "geofence-exit",
         at: Number.isNaN(parsed) ? simulatedNow() : parsed,
         replayTime: replayTime(),
-        label: `${event.vehicleName || event.vehicleId} ${entered ? "entered" : "exited"} ${
+        label: `${event.vehicleName || event.vehicleId} ${entered ? "entered" : "left"} ${
           event.fenceName
         }`,
         vehicleId: event.vehicleId,

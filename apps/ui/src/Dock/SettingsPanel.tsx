@@ -99,9 +99,11 @@ function AdapterTab({
               publishes their positions. Start one at{" "}
               <span className={cn(mono, "break-all")}>{appConfig.adapterUrl}</span>, then check
               again.
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => void retry()}>
-                Check again
-              </Button>
+              <span className="mt-3 block">
+                <Button variant="outline" size="sm" onClick={() => void retry()}>
+                  Check again
+                </Button>
+              </span>
             </PanelEmptyState>
           ) : (loading && !config) || (!health && !error) ? (
             <div className="flex flex-col gap-2 p-3">

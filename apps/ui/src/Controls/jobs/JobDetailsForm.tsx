@@ -32,7 +32,7 @@ const FIELDS: {
     key: "serviceMinutes",
     label: "Service time",
     name: (stop) => `Service time at the ${stop}, in minutes`,
-    placeholder: { pickup: "default", dropoff: "0" },
+    placeholder: { pickup: "auto", dropoff: "0" },
   },
 ];
 

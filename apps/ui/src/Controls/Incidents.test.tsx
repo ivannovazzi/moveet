@@ -30,7 +30,7 @@ describe("Incidents", () => {
   it("shows empty state when no incidents", () => {
     render(<Incidents incidents={[]} createRandom={noop} remove={noop} onPlace={noop} />);
     expect(
-      screen.getByText("No active incidents. Press + to create one, or turn on Auto.")
+      screen.getByText("No active incidents. Create one, or turn on Auto.")
     ).toBeInTheDocument();
   });
 

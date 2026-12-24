@@ -78,7 +78,7 @@ describe("useSessionEventCapture", () => {
     expect(events[0].vehicleId).toBe("v1");
     expect(events[0].detail).toBeUndefined();
     expect(events[0].at).toBe(Date.parse("2026-01-01T08:00:00.000Z"));
-    expect(events[1].label).toBe("Van 1 exited CBD cordon");
+    expect(events[1].label).toBe("Van 1 left CBD cordon");
   });
 
   it("records one dispatch tick per vehicle in a batch", () => {
