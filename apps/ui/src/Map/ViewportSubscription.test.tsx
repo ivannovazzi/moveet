@@ -4,7 +4,9 @@ import client from "@/utils/client";
 import type { VehicleType } from "@/types";
 import ViewportSubscription, { setViewport } from "./ViewportSubscription";
 
-vi.mock("@/utils/client", () => ({ default: { subscribe: vi.fn() } }));
+vi.mock("@/utils/client", () => ({
+  default: { subscribe: vi.fn(), onConnectionStateChange: vi.fn(() => () => {}) },
+}));
 
 const FLEETS = [
   { id: "f1", name: "One", color: "#fff", source: "local" as const, vehicleIds: [] },

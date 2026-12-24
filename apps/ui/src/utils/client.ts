@@ -3,7 +3,6 @@
 // composes them and re-exposes their (constructor-bound) methods so the public
 // API — names, signatures, return types, and destructure-safe binding — is
 // unchanged from when everything lived in one class.
-import type { SubscribeFilter } from "@moveet/shared-types";
 import { HttpClient } from "./httpClient";
 import { WebSocketClient } from "./wsClient";
 import { config as appConfig } from "./config";
@@ -392,14 +391,9 @@ class SimulationService {
     this.onGeofenceEvent = geofences.onGeofenceEvent;
     this.offGeofenceEvent = geofences.offGeofenceEvent;
     // Routes are read one by one (see `useDirections`), so their edges are
-    // declined, whatever else is filtered. The simulator forgets a filter with
-    // its connection, hence the repeat on every new one.
-    let filter: SubscribeFilter = { routeEdges: false };
-    this.subscribe = (next) => {
-      filter = { ...next, routeEdges: false };
-      geofences.subscribe(filter);
-    };
-    ws.on("connect", () => geofences.subscribe(filter));
+    // declined, whatever else is filtered. `useSubscribeFilter` repeats the
+    // filter on every new connection.
+    this.subscribe = (filter) => geofences.subscribe({ ...filter, routeEdges: false });
 
     this.getScenarios = scenarios.getScenarios;
     this.loadScenarioByName = scenarios.loadScenarioByName;
