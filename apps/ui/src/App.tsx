@@ -1,31 +1,31 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import client from "./utils/client";
-import Dock from "./Dock/Dock";
+import DockView from "./Dock/Dock";
 import useTracking from "./Controls/useTracking";
-import MapView from "./Map/Map";
+import MapTree from "./Map/Map";
 import { useAutoDensity } from "./Map/Vehicle/densityGate";
-import VisibilityRail from "./Map/VisibilityRail";
-import SearchBar from "./SearchBar";
+import VisibilityRailView from "./Map/VisibilityRail";
+import SearchBarView from "./SearchBar";
 import ShellGrid from "./shell/ShellGrid";
-import ConsoleSections from "./shell/Console/ConsoleSections";
+import ConsoleSectionsView from "./shell/Console/ConsoleSections";
 import { buildDockBadges } from "./Dock/dockBadges";
 import type { DockTabId } from "./Dock/dockSections";
 import Region from "./shell/Region";
-import LegendStack from "./Map/LegendStack";
+import LegendStackView from "./Map/LegendStack";
+import ViewportSubscription, { setViewport } from "./Map/ViewportSubscription";
 import Attribution from "./Map/Attribution";
-import Zoom from "./Zoom/";
+import ZoomView from "./Zoom/";
 import CreateZoneDialog from "./Map/Geofence/CreateZoneDialog";
 import { useHeatzoneEditorContext } from "./data/HeatzoneEditorContext";
 import { useHeatzones } from "./hooks/useHeatzones";
 import { useHeatzoneAutoReveal } from "./hooks/useHeatzoneAutoReveal";
 import type { Fleet, Modifiers, Position } from "./types";
-import type { BoundingBox } from "@moveet/shared-types";
 import type { POI, Road } from "./types";
 import { isRoad } from "./utils/typeGuards";
 import { useVehicles } from "./hooks/useVehicles";
+import { clearHoveredVehicle, setHoveredVehicle } from "./hooks/hoveredVehicle";
 import { useFleets } from "./hooks/useFleets";
 import { useVehicleTypeFilter } from "./hooks/useVehicleTypeFilter";
-import { useSubscribeFilter } from "./hooks/useSubscribeFilter";
 import { useIncidents } from "./hooks/useIncidents";
 import { useJobs } from "./hooks/useJobs";
 import { useJobDraft } from "./hooks/useJobDraft";
@@ -63,9 +63,9 @@ import { useNetwork } from "./hooks/useNetwork";
 import { useMapsSync } from "./Maps/mapsStore";
 import { useRoads } from "./hooks/useRoads";
 import { useDataReady, useOptionsContext, usePOIContext } from "./data/useData";
-import CommandPalette, { buildCommands } from "./components/CommandPalette";
+import CommandPaletteView, { buildCommands } from "./components/CommandPalette";
 import { Pause, Play, Rss, Wifi, WifiOff } from "lucide-react";
-import StatusLeds from "./Dock/StatusLeds";
+import StatusLedsView from "./Dock/StatusLeds";
 import { useAdapterConfig } from "./Controls/Adapter/useAdapterConfig";
 import { FEED_HEALTH_TONE, feedHealth } from "./Dock/FeedsSection";
 import { useWeather } from "./hooks/useWeather";
@@ -79,7 +79,21 @@ import LoadingOverlay from "./components/LoadingOverlay";
 import StartHint from "./components/StartHint";
 import { useVersionCheck } from "./hooks/useVersionCheck";
 import { toast } from "./lib/toast";
-import { Toaster } from "./components/ui/sonner";
+import { Toaster as ToasterView } from "./components/ui/sonner";
+import { memoProps } from "./utils/memoProps";
+
+// App holds nearly all of the state, so it renders at least once a second while
+// vehicles move. What it renders does so only when its own props changed.
+const Dock = memoProps(DockView);
+const MapView = memoProps(MapTree);
+const VisibilityRail = memoProps(VisibilityRailView);
+const SearchBar = memoProps(SearchBarView);
+const ConsoleSections = memoProps(ConsoleSectionsView);
+const LegendStack = memoProps(LegendStackView);
+const Zoom = memoProps(ZoomView);
+const CommandPalette = memoProps(CommandPaletteView);
+const StatusLeds = memoProps(StatusLedsView, { arrays: true });
+const Toaster = memoProps(ToasterView);
 
 export default function App() {
   const connectionInfo = useConnectionState();
@@ -203,8 +217,6 @@ export default function App() {
     setVehicles,
     onSelectVehicle,
     onUnselectVehicle,
-    onHoverVehicle,
-    onUnhoverVehicle,
     setModifiers,
     onFilterChange,
   } = useVehicles();
@@ -220,11 +232,6 @@ export default function App() {
     error: fleetsError,
   } = useFleets();
   const { hiddenVehicleTypes, toggleVehicleType } = useVehicleTypeFilter();
-  const [viewportBbox, setViewportBbox] = useState<BoundingBox | null>(null);
-
-  useSubscribeFilter(fleets, hiddenFleetIds, hiddenVehicleTypes, viewportBbox);
-
-  const onBboxChange = useCallback((bbox: BoundingBox | null) => setViewportBbox(bbox), []);
 
   const { network, loading: networkLoading } = useNetwork();
   const { roads, loading: roadsLoading } = useRoads();
@@ -337,6 +344,7 @@ export default function App() {
     },
     [onSelectVehicle, revealInspectorIfOpen]
   );
+  const unselectItem = useCallback(() => setSelectedItem(null), [setSelectedItem]);
   const onSelectItemFromList = useCallback(
     (item: Road | POI | null) => {
       setSelectedItem(item);
@@ -353,12 +361,6 @@ export default function App() {
       revealInspectorIfOpen();
     },
     [setSelectedItem, revealInspectorIfOpen]
-  );
-
-  // Canvas hover on a vehicle mirrors the sidebar list's onMouseEnter/Leave pair.
-  const onHoverMapVehicle = useCallback(
-    (id: string | undefined) => (id ? onHoverVehicle(id) : onUnhoverVehicle()),
-    [onHoverVehicle, onUnhoverVehicle]
   );
 
   // ─── WebSocket connection / simulation status ───────────────────
@@ -930,7 +932,7 @@ export default function App() {
                 onMapClick={onMapClick}
                 onMapContextClick={onMapContextClick}
                 onPOIClick={onPOIClick}
-                onHoverVehicle={onHoverMapVehicle}
+                onHoverVehicle={setHoveredVehicle}
                 vehicleFleetMap={vehicleFleetMap}
                 hiddenFleetIds={hiddenFleetIds}
                 fleets={fleets}
@@ -953,7 +955,7 @@ export default function App() {
                 onDrawVertexCountChange={geofences.setDrawingVertexCount}
                 drawConfirmId={geofences.drawConfirmId}
                 drawUndoId={geofences.drawUndoId}
-                onBboxChange={onBboxChange}
+                onBboxChange={setViewport}
                 panLocked={heatzoneEditor.mode !== "idle"}
                 pointPickActive={mapPick.active}
                 conditionMarks={conditionMarks}
@@ -970,7 +972,7 @@ export default function App() {
                       selectedItem={selectedItem}
                       onDestinationClick={onDestinationClick}
                       onItemSelect={onSelectItemFromList}
-                      onItemUnselect={() => setSelectedItem(null)}
+                      onItemUnselect={unselectItem}
                       vehicles={vehicles}
                       onSelectVehicle={onSelectVehicleFromList}
                     />
@@ -1131,8 +1133,8 @@ export default function App() {
               onFilterChange={onFilterChange}
               selectedId={filters.selected}
               onSelectVehicle={onSelectVehicleFromList}
-              onHoverVehicle={onHoverVehicle}
-              onUnhoverVehicle={onUnhoverVehicle}
+              onHoverVehicle={setHoveredVehicle}
+              onUnhoverVehicle={clearHoveredVehicle}
               maxSpeed={maxSpeedRef.current}
               vehicleFleetMap={vehicleFleetMap}
               fleets={fleets}
@@ -1203,6 +1205,11 @@ export default function App() {
             />
           </ErrorBoundary>
         </div>
+        <ViewportSubscription
+          fleets={fleets}
+          hiddenFleetIds={hiddenFleetIds}
+          hiddenVehicleTypes={hiddenVehicleTypes}
+        />
         {/* Keyboard-first surface over the same entities and dock actions.
           These are the very handlers the SearchBar and the fleet list use, so
           selecting from here flies the camera and opens the console's Inspect
