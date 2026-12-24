@@ -117,6 +117,16 @@ describe("gradeReport", () => {
     expect(report.failures).toEqual(["3 of 12 route searches failed: worker <1> exited"]);
   });
 
+  it("passes on the runner's warning about a fleet without routes", () => {
+    const { routing } = runReport();
+    const warned = runReport({ routing: { ...routing, warning: "2 of 4 vehicles had no route" } });
+    const report = gradeReport(warned, { map: "demo" });
+    expect(report.passed).toBe(true);
+    expect(toText(report)).toContain("WARNING: 2 of 4 vehicles had no route");
+    expect(toMarkdown(report)).toContain("| Warning | 2 of 4 vehicles had no route |");
+    expect(toText(gradeReport(runReport(), { map: "demo" }))).not.toContain("WARNING");
+  });
+
   it("fails a run that lost telemetry", () => {
     const telemetry = { url: "http://a", pushes: 9, failedPushes: 2, samples: 7, lastError: "502" };
     const report = gradeReport(runReport(), { map: "m", telemetry });

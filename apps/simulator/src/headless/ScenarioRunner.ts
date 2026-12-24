@@ -22,6 +22,9 @@ const DEFAULT_STEP_MS = 1000;
 /** Unrouted vehicles named in the report; the count is always complete. */
 const MAX_UNROUTED_IDS = 20;
 
+/** Share of the fleet without a route above which the report warns. */
+const MANY_UNROUTED_SHARE = 0.1;
+
 /** The live modules of a run, as handed to its observers. */
 export interface ScenarioRunModules {
   roadNetwork: RoadNetwork;
@@ -92,6 +95,8 @@ export interface ScenarioRoutingReport extends RoutingStats {
   unroutedVehicles: number;
   /** The first few of them. */
   unroutedVehicleIds: string[];
+  /** Set when so many vehicles had no route that the run says little about the fleet. */
+  warning?: string;
 }
 
 /** How the run's jobs were dispatched. */
@@ -301,10 +306,18 @@ export class ScenarioRunner {
     if (unrouted.length > 0) {
       log.warn(`${unrouted.length} vehicles had no route when the run ended`);
     }
+    const fleetSize = vehicles.registry.getAll().size;
     return {
       ...stats,
       unroutedVehicles: unrouted.length,
       unroutedVehicleIds: unrouted.slice(0, MAX_UNROUTED_IDS),
+      ...(unrouted.length > fleetSize * MANY_UNROUTED_SHARE
+        ? {
+            warning:
+              `${unrouted.length} of ${fleetSize} vehicles had no route when the run ended; ` +
+              "check that the map's roads connect and that vehicles are not placed on cut-off ones",
+          }
+        : {}),
     };
   }
 

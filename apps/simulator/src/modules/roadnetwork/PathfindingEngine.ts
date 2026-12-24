@@ -140,8 +140,9 @@ export class PathfindingEngine {
     // Hot path (called every tick per vehicle): return the cached list computed
     // at graph-build time. Fall back to on-demand computation for synthetic
     // edges that are not part of the built graph (e.g. fallback U-turn edges).
+    // Those share their original's id but end at its other end.
     const cached = this.connectedEdges.get(edge.id);
-    if (cached) return cached;
+    if (cached && this.fallbackEdges.get(edge.id) !== edge) return cached;
     return edge.end.connections.filter((e) => e.end.id !== edge.start.id);
   }
 
