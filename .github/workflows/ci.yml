@@ -166,6 +166,7 @@ jobs:
           docker run --rm moveet-scenario:ci dispatch-regression --vehicles 3 --max-seconds 5 || code=$?
           # 1 = it ran and was graded (five seconds is too short for the jobs to finish).
           test "$code" -eq 1
+          docker run --rm --entrypoint node moveet-scenario:ci /opt/moveet/bin/moveet.mjs benchmark delivery-day --max-seconds 600
 
   # ─── docker-compose smoke E2E ────────────────────────────────────────
   # Opt-in, SEPARATE job: boots the whole stack with docker compose and
