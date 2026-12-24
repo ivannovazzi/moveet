@@ -621,7 +621,8 @@ when it is stopped, reset or completes.
 ### Start Points and Relocation
 
 By default vehicles spawn at random. A start point places them instead, snapped to the
-nearest road node:
+nearest road node. The first one stands there and the others line up at the kerb along the
+roads from there on, so that no two stand in the same place:
 
 ```json
 [
@@ -640,6 +641,8 @@ nearest road node:
   (`{ "startPoints": [...] }`), which applies to vehicles placed from then on (the next
   reset, a scenario spawn). A position outside the road network is refused: `START_POINTS`
   aborts startup, the REST calls answer 400, a `relocate_vehicle` action fails.
+- Vehicles with the same destination do not stand on top of each other either: the later ones
+  are drawn up to 40 m short of it (`laneOffset`). Their `position` is the destination.
 - `POST /vehicles/:id/relocate` (`{ position, heading?, destination? }`) moves a vehicle that
   is already on the map. It drops the vehicle's route and any position fault the device had
   latched (a frozen fix, a teleport), and answers 409 while the vehicle is on a job; the

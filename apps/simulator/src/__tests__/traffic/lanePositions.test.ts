@@ -146,6 +146,35 @@ describe("where vehicles are drawn", () => {
     expect(Math.abs(turned)).toBeLessThan(expected + 15);
   });
 
+  it("stops short of those that stand at the same destination", () => {
+    const world = new LaneWorld(STREET);
+    const cars = ["1", "2", "3", "4"];
+    cars.forEach((id, i) => world.add(id, ["a", "b"], 400 - 20 * i));
+    const last = new Map<string, number>();
+    const arrived = new Set<string>();
+    let least = Infinity;
+    let waiting = 0;
+    world.drive(60, (drawn) => {
+      const standing = cars.filter((id) => world.vehicles.registry.get(id)?.dwellUntil);
+      waiting = Math.max(waiting, standing.length);
+      for (const id of standing) {
+        for (const other of standing) {
+          if (id < other) least = Math.min(least, Math.abs(drawn(id).x - drawn(other).x));
+        }
+      }
+      for (const id of cars) {
+        if (standing.includes(id)) arrived.add(id);
+        // It turns round to leave.
+        else if (arrived.has(id)) continue;
+        // Nobody backs into a space.
+        expect(drawn(id).x).toBeGreaterThanOrEqual((last.get(id) ?? 0) - 0.1);
+        last.set(id, drawn(id).x);
+      }
+    });
+    expect(waiting).toBeGreaterThan(1);
+    expect(least).toBeGreaterThan(4.5);
+  });
+
   it("waits before the road it is to cross, not in the middle of it", () => {
     const world = new LaneWorld({ ...CORNER, tags: { b: { highway: "stop" } } });
     const car = world.add("car", ["a", "b", "e"], 100);

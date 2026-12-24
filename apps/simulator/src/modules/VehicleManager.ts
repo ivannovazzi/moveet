@@ -418,6 +418,7 @@ export class VehicleManager extends EventEmitter {
   ): void {
     const placement = this.placementFor(id, vehicleType);
     this.conditions.vehiclesChanged();
+    this.registry.refreshKerb();
     if (!placement) {
       this.registry.addVehicle(id, name, undefined, vehicleType, (vehicleId) => {
         const vehicle = this.registry.get(vehicleId);
@@ -482,9 +483,9 @@ export class VehicleManager extends EventEmitter {
     if (outsideNetwork(this.network, placement.position)) throw new OutsideNetworkError();
     const edge = this.registry.pickStartEdge(placement.position, placement.heading);
     this.routeManager.dropRoute(vehicleId);
-    const previous = this.registry.relocate(vehicleId, edge);
+    const previous = this.registry.relocate(vehicleId, edge, placement.heading);
     if (previous) this.traffic.leave(previous.id);
-    this.traffic.enter(edge.id);
+    this.traffic.enter(vehicle.currentEdge.id);
     // A frozen fix or a teleport offset latched before the move describes the
     // old position; the device reports from the new one.
     this.faults.forgetPosition(vehicleId);

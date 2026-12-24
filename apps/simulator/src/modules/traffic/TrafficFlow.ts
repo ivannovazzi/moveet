@@ -141,6 +141,9 @@ export function lanesAlong(edge: Edge): number {
   return edge.oneway ? lanes : Math.max(1, Math.floor(lanes / 2));
 }
 
+/** How far the middle of a vehicle at the kerb is off the edge of the road, m. */
+export const KERB_M = 0.3;
+
 /** The road as the map draws it. Edges that were not built from a map's data get their class's. */
 export function roadShapeOf(edge: Edge): { widthMeters: number; lanes: number } {
   const tags = { highway: edge.highway, oneway: edge.oneway ? "yes" : undefined };
