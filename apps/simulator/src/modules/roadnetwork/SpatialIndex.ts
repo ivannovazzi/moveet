@@ -15,6 +15,7 @@ import { SPATIAL_GRID } from "../../constants";
 import { getAmbientRng, type Rng } from "../../utils/rng";
 import { config } from "../../utils/config";
 import { runSliced, runToEnd, SLICE_MASK } from "../../utils/sliced";
+import { findFragmentNodes } from "./mainComponent";
 
 const SECTORS_N = config.sectorsN;
 
@@ -32,6 +33,9 @@ export class SpatialIndex {
     minLon: Infinity,
     maxLon: -Infinity,
   };
+
+  /** Nodes cut off from the main part of the map (see `mainComponent.ts`). */
+  private fragments: ReadonlySet<Node> = new Set();
 
   private sectorEdges: Edge[][] = [];
   private sectorNodes: Node[][] = [];
@@ -77,10 +81,11 @@ export class SpatialIndex {
     this.poiNodes ??= poiNodes;
   }
 
-  /** Bbox, nearest-node grid and sector buckets; yields every few thousand items. */
+  /** Bbox, nearest-node grid, main part and sector buckets; yields every few thousand items. */
   private *buildSteps(): Generator<void, void> {
     yield* this.computeBbox();
     yield* this.buildSpatialIndex();
+    this.fragments = yield* findFragmentNodes(this.nodes);
     yield* this.buildSectorIndex();
   }
 
@@ -121,6 +126,8 @@ export class SpatialIndex {
     // Assign edges AND nodes to sectors by position.
     // Each occupied sector gets equal weight regardless of road density,
     // so both spawning and destination selection are geographically uniform.
+    // Only the main part of the map is offered: a vehicle spawned in or sent to
+    // a fragment could have no route from then on.
     const { minLat, maxLat, minLon, maxLon } = this.bbox;
     const latStep = (maxLat - minLat) / SECTORS_N;
     const lonStep = (maxLon - minLon) / SECTORS_N;
@@ -132,6 +139,7 @@ export class SpatialIndex {
     for (const edge of this.edges.values()) {
       if ((++i & SLICE_MASK) === 0) yield;
       if (edge.start.connections.length === 0) continue;
+      if (this.fragments.has(edge.start) || this.fragments.has(edge.end)) continue;
       const [lat, lon] = edge.start.coordinates;
       const row = Math.min(Math.floor((lat - minLat) / latStep), SECTORS_N - 1);
       const col = Math.min(Math.floor((lon - minLon) / lonStep), SECTORS_N - 1);
@@ -145,6 +153,8 @@ export class SpatialIndex {
     }
 
     for (const node of this.nodes.values()) {
+      if ((++i & SLICE_MASK) === 0) yield;
+      if (this.fragments.has(node)) continue;
       const [lat, lon] = node.coordinates;
       const row = Math.min(Math.floor((lat - minLat) / latStep), SECTORS_N - 1);
       const col = Math.min(Math.floor((lon - minLon) / lonStep), SECTORS_N - 1);
@@ -155,7 +165,6 @@ export class SpatialIndex {
         nodeSectorMap.set(key, bucket);
       }
       bucket.push(node);
-      if ((++i & SLICE_MASK) === 0) yield;
     }
 
     this.sectorEdges = Array.from(edgeSectorMap.values());
@@ -164,6 +173,23 @@ export class SpatialIndex {
 
   public getBoundingBox(): BoundingBox {
     return { ...this.bbox };
+  }
+
+  /** Whether the node is in the main part of the map, where every node reaches every other. */
+  public isInMainPart(node: Node): boolean {
+    return !this.fragments.has(node);
+  }
+
+  /**
+   * Those of `edges` that end in the main part of the map; all of them when
+   * that leaves none, or when the map has no fragments.
+   */
+  public preferMainPart(edges: Edge[]): Edge[] {
+    if (this.fragments.size === 0 || !edges.some((edge) => this.fragments.has(edge.end))) {
+      return edges;
+    }
+    const main = edges.filter((edge) => !this.fragments.has(edge.end));
+    return main.length > 0 ? main : edges;
   }
 
   public getRandomEdge(rng: Rng = getAmbientRng()): Edge {
@@ -197,7 +223,8 @@ export class SpatialIndex {
   }
 
   /**
-   * POI nodes bucketed by geographic sector, computed once and memoized.
+   * POI nodes in the main part of the map, bucketed by geographic sector,
+   * computed once and memoized.
    */
   private getPOISectorBuckets(): Node[][] {
     if (this.poiSectorBuckets) return this.poiSectorBuckets;
@@ -208,6 +235,7 @@ export class SpatialIndex {
     const lonStep = (maxLon - minLon) / SECTORS_N;
     const poiSectors = new Map<number, Node[]>();
     for (const node of poiNodes) {
+      if (this.fragments.has(node)) continue;
       const [lat, lon] = node.coordinates;
       const row = Math.min(Math.floor((lat - minLat) / latStep), SECTORS_N - 1);
       const col = Math.min(Math.floor((lon - minLon) / lonStep), SECTORS_N - 1);

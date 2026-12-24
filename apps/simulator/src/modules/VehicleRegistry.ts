@@ -82,14 +82,15 @@ export class VehicleRegistry {
   /**
    * The edge a vehicle starts on. With a position, the vehicle is snapped to
    * the nearest road node and takes one of the roads leaving it: the one whose
-   * bearing is closest to `heading` when given, else the first. Without a
-   * position (or at an isolated node) it is a random edge.
+   * bearing is closest to `heading` when given, else the first the
+   * vehicle can come back from. Without a position (or at an isolated node) it
+   * is a random edge.
    */
   pickStartEdge(position?: [number, number], heading?: number): Edge {
     if (!position) return this.network.getRandomEdge(this.options.random);
     const node = this.network.findNearestNode(position);
     if (node.connections.length === 0) return this.network.getRandomEdge(this.options.random);
-    if (heading === undefined) return node.connections[0];
+    if (heading === undefined) return this.network.getRoadsToStartOn(node)[0];
     let best = node.connections[0];
     let bestDiff = Infinity;
     for (const edge of node.connections) {
