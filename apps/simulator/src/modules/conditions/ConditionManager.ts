@@ -221,6 +221,15 @@ export class ConditionManager extends EventEmitter {
     return count;
   }
 
+  /** Removes the conditions that park vehicles. Returns how many there were. */
+  clearParking(): number {
+    const count = this.records.length;
+    this.records = this.records.filter((r) => !r.spec.park);
+    const removed = count - this.records.length;
+    if (removed > 0) this.publish();
+    return removed;
+  }
+
   // ─── Internals ────────────────────────────────────────────────────
 
   private insert(spec: ConditionSpec, anchorNow: boolean): ConditionRecord {

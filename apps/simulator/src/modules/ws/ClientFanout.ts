@@ -3,6 +3,7 @@ import type { VehicleDTO, SubscribeFilter } from "../../types";
 import {
   BINARY_VEHICLES_PROTOCOL,
   encodeVehicleFrame,
+  isSilentDevice,
   type VehicleDefinition,
   type WsDataMessageType,
   type WsMessageMap,
@@ -530,6 +531,7 @@ export class ClientFanout {
       sent.lat[handle] = batch.lat[i];
       sent.lng[handle] = batch.lng[i];
       sent.speed[handle] = batch.vehicles[i].speed;
+      sent.silent[handle] = isSilentDevice(batch.vehicles[i].faults) ? 1 : 0;
       if (binary) sent.revision[handle] = this.handles.revision(handle);
     }
     if (binary) {
@@ -542,9 +544,10 @@ export class ClientFanout {
   }
 
   /**
-   * The vehicles that pass the filter and moved, or changed speed, since they
-   * were last sent. One that is not sent is therefore one that stands still, and
-   * clients draw it as such: the thresholds must stay too small to see.
+   * The vehicles that pass the filter and moved, changed speed, or whose device
+   * went silent or came back, since they were last sent. One that is not sent is
+   * therefore one that stands still, and clients draw it as such: the thresholds
+   * must stay too small to see.
    *
    * Vehicles outside the bbox take turns when the client asked for them. One
    * that stops or sets off does not wait for its turn, as it may be the last
@@ -563,7 +566,7 @@ export class ClientFanout {
     const outside: number[] = [];
     for (let i = 0; i < vehicles.length; i++) {
       const handle = handles[i];
-      const { fleetId, type, speed } = vehicles[i];
+      const { fleetId, type, speed, faults } = vehicles[i];
       const isWanted =
         (!fleetIds || (fleetId !== undefined && fleetIds.includes(fleetId))) &&
         (!vehicleTypes || vehicleTypes.includes(type));
@@ -576,7 +579,9 @@ export class ClientFanout {
       const isFollowed = sent.following[handle] === Following.Yes;
       const dLat = Math.abs(lat[i] - sent.lat[handle]);
       const dLng = Math.abs(lng[i] - sent.lng[handle]);
+      const isSilenceNew = isSilentDevice(faults) !== (sent.silent[handle] === 1);
       const isUnchanged =
+        !isSilenceNew &&
         dLat < threshold &&
         dLng < threshold &&
         Math.abs(speed - sent.speed[handle]) < WS_BROADCASTER.SPEED_DELTA_THRESHOLD;
@@ -588,7 +593,8 @@ export class ClientFanout {
         }
         const isTurn =
           handle % WS_BROADCASTER.OUTSIDE_TURNS === this.turn % WS_BROADCASTER.OUTSIDE_TURNS ||
-          (speed === 0) !== (sent.speed[handle] === 0);
+          (speed === 0) !== (sent.speed[handle] === 0) ||
+          isSilenceNew;
         if (isWanted && filter?.outside && isTurn && !isUnchanged) outside.push(i);
         continue;
       }

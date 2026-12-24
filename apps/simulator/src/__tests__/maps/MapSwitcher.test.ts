@@ -242,6 +242,38 @@ describe("POST /maps/:id/activate", () => {
     expect(h.vehicleManager.isRunning()).toBe(true);
   });
 
+  const oldMapSetup = () => {
+    const { startPoints, conditions } = h.vehicleManager;
+    startPoints.set([{ all: true, position: [0, 0], spreadMeters: 0 }]);
+    conditions.add({ target: { all: true }, park: {} });
+    conditions.add({ target: { all: true }, faults: { clockSkew: { offsetMs: 1 } } });
+    return { startPoints, conditions };
+  };
+
+  it("drops start points and parking, and spreads the fleet over the new map", async () => {
+    const { startPoints, conditions } = oldMapSetup();
+    let placedAtOldPoints = true;
+    const reset = h.simulationController.reset.bind(h.simulationController);
+    vi.spyOn(h.simulationController, "reset").mockImplementationOnce(async () => {
+      placedAtOldPoints = startPoints.get().length > 0;
+      await reset();
+    });
+    await request(h.app).post("/maps/grid/activate").expect(200);
+    expect(placedAtOldPoints).toBe(false);
+    expect(startPoints.get()).toEqual([]);
+    // Device faults are not tied to a place.
+    expect(conditions.list().map((c) => Boolean(c.park))).toEqual([false]);
+  });
+
+  it("keeps start points and parking when the switch fails", async () => {
+    const { startPoints, conditions } = oldMapSetup();
+    const points = startPoints.get();
+    vi.spyOn(h.simulationController, "reset").mockRejectedValueOnce(new Error("no"));
+    await request(h.app).post("/maps/grid/activate").expect(422);
+    expect(startPoints.get()).toEqual(points);
+    expect(conditions.list()).toHaveLength(2);
+  });
+
   it("is a no-op for the already active map", async () => {
     const res = await request(h.app).post("/maps/small/activate");
     expect(res.status).toBe(200);

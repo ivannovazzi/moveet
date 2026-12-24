@@ -219,8 +219,13 @@ export class MapSwitcher extends EventEmitter<{ map: [MapStatusPayload] }> {
     network.swapGraphWith(incoming);
     // `incoming` now holds the previous graph (and its worker pool).
     const previous = incoming;
+    const { startPoints, conditions } = vehicleManager;
+    const previousStartPoints = startPoints.get();
     try {
       geoFenceManager.clear();
+      // Before the reset, which would place the whole fleet at the old map's
+      // points: far off this map they all snap to the same edge of it.
+      startPoints.set([]);
       speedProfiles?.rebindNetwork();
       if (speedProfiles && stateStore) speedProfiles.loadFrom(stateStore);
       this.relocateWeather();
@@ -230,6 +235,7 @@ export class MapSwitcher extends EventEmitter<{ map: [MapStatusPayload] }> {
       library.setActiveId(id);
     } catch (err) {
       network.swapGraphWith(previous);
+      startPoints.set(previousStartPoints);
       speedProfiles?.rebindNetwork();
       if (speedProfiles && stateStore) speedProfiles.loadFrom(stateStore);
       this.relocateWeather();
@@ -240,6 +246,8 @@ export class MapSwitcher extends EventEmitter<{ map: [MapStatusPayload] }> {
       throw err;
     }
 
+    // Vehicles were parked where they stood on the old map.
+    conditions.clearParking();
     this.activeId = id;
     this.recordGraphStats(id, network);
     if (wasRunning) await simulationController.start({});

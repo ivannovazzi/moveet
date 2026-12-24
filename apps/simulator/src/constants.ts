@@ -10,6 +10,11 @@ export const HEAT_ZONE_DEFAULTS = {
   MIN_RADIUS: 0.2,
   /** Maximum radius for heat zones (in km) */
   MAX_RADIUS: 0.5,
+  /**
+   * Largest radius as a share of the map's shorter side. On a map of a few
+   * streets both radii shrink with it, or ten zones would cover all of it.
+   */
+  MAX_RADIUS_SHARE: 0.05,
   /** Minimum intensity for heat zones (0-1) */
   MIN_INTENSITY: 0.3,
   /** Maximum intensity for heat zones (1-1) */

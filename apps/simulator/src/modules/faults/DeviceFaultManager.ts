@@ -54,6 +54,12 @@ const MAX_TELEMETRY_QUEUE = 10_000;
 /** Default cap on samples buffered by store-and-forward, per device. */
 const DEFAULT_MAX_BUFFERED = 500;
 
+/**
+ * A device reports on every tick while a profile governs it. One not asked for
+ * this long had none in between, so what it sent before is not its last fix.
+ */
+const FORGET_FIX_AFTER_MS = 60_000;
+
 const NO_LAYERS: readonly DeviceFaultProfile[] = [];
 
 /**
@@ -119,6 +125,10 @@ interface DeviceState {
   outageFix: VehicleDTO | null;
   /** Earliest time the device reports again under a `reporting` cadence. */
   nextReportAt: number;
+  /** When the device was last asked for a report under a profile. */
+  askedAt: number;
+  /** Whether nothing gets out any more, and whether {@link DeviceFaultManager.takeSilence} has said so. */
+  silence: "none" | "due" | "told";
 }
 
 export interface DeviceFaultManagerOptions {
@@ -207,10 +217,10 @@ export class DeviceFaultManager extends EventEmitter {
   private droppedFromQueue = 0;
   private layers: FaultLayerSource | undefined;
   /**
-   * Devices whose uplink is down: the last report was lost, or samples are
-   * buffered for store-and-forward. While any exist the layer stays armed, so
-   * the next report of each delivers what it owes even after the condition
-   * that took the uplink down has ended.
+   * Devices that are out of touch: the last report was lost, samples are
+   * buffered for store-and-forward, or the battery is dead. While any exist the
+   * layer stays armed, so the next report of each delivers what it owes even
+   * after the condition that silenced it has ended.
    */
   private uplinkDown = new Set<string>();
   private readonly stampTime: (now: number) => number;
@@ -429,6 +439,10 @@ export class DeviceFaultManager extends EventEmitter {
       if (stale) {
         stale.lost = false;
         stale.outageFix = null;
+        stale.silence = "none";
+        // What it sends from here on is not recorded.
+        stale.lastDelivered = null;
+        stale.lastSample = null;
         this.uplinkDown.delete(dto.id);
         if (stale.backlog.length > 0) {
           const out = [...stale.backlog, dto];
@@ -441,6 +455,8 @@ export class DeviceFaultManager extends EventEmitter {
     }
 
     const device = this.device(dto.id, now);
+    if (now - device.askedAt > FORGET_FIX_AFTER_MS) device.lastDelivered = null;
+    device.askedAt = now;
 
     // ── Reporting cadence: the device only reports when its period is up ──
     if (profile.reporting) {
@@ -452,7 +468,16 @@ export class DeviceFaultManager extends EventEmitter {
 
     const base = this.baseProfileFor(dto.id);
     const sample = this.shape(dto, device, profile, now, true, base?.battery);
-    if (sample === null) return [];
+    if (sample === null) {
+      // A battery that is flat from the start has no last report: the fix the
+      // device held then stands in for it.
+      if (!device.lastSample || device.batteryOrigin === now) {
+        device.lastSample = { ...dto, timestamp: this.stampTime(now), faults: { active: [] } };
+      }
+      this.uplinkDown.add(dto.id);
+      if (device.silence === "none") device.silence = "due";
+      return [];
+    }
     device.lastSample = sample;
 
     // ── Signal: the sample may not get through the uplink ──
@@ -461,6 +486,8 @@ export class DeviceFaultManager extends EventEmitter {
       if (!device.lost) device.outageFix = sample;
       device.lost = true;
       this.uplinkDown.add(dto.id);
+      // A weak uplink lets the next sample through; this one lets none.
+      if (profile.signal.lossProbability >= 1 && device.silence === "none") device.silence = "due";
       if (profile.signal.storeAndForward) {
         device.backlog.push(withFault(sample, "signal_loss"));
         const overflow =
@@ -471,6 +498,7 @@ export class DeviceFaultManager extends EventEmitter {
     }
     device.lost = false;
     device.outageFix = null;
+    device.silence = "none";
     this.uplinkDown.delete(dto.id);
     // Back-dated samples from the outage go out first, oldest first.
     const out: VehicleDTO[] = device.backlog;
@@ -553,6 +581,19 @@ export class DeviceFaultManager extends EventEmitter {
     );
   }
 
+  /**
+   * What watchers are told, once, when a device stops reporting altogether: its
+   * last fix, marked as such. Nobody can tell a silent device from a vehicle
+   * that stands still otherwise. This is not a report of the device, so it is
+   * not queued for the adapter, whose consumers have to notice the silence.
+   */
+  takeSilence(dto: VehicleDTO, now: number): VehicleDTO | undefined {
+    const device = this.devices.get(dto.id);
+    if (device?.silence !== "due") return undefined;
+    device.silence = "told";
+    return this.view(dto, now);
+  }
+
   /** Takes every queued faulted sample, in emission order, and clears the queue. */
   drainTelemetry(): VehicleDTO[] {
     if (this.queue.length === 0) return [];
@@ -599,6 +640,8 @@ export class DeviceFaultManager extends EventEmitter {
       lastDelivered: null,
       outageFix: null,
       nextReportAt: 0,
+      askedAt: now,
+      silence: "none",
     };
     this.devices.set(vehicleId, device);
     return device;

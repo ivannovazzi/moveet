@@ -24,6 +24,19 @@ describe("RoadNetwork", () => {
     });
   });
 
+  describe("seedHeatZones", () => {
+    it("keeps the zones to the scale of a small map", () => {
+      const { minLat, maxLat, minLon, maxLon } = network.getBoundingBox();
+      const mapKm2 =
+        utils.calculateDistance([minLat, minLon], [maxLat, minLon]) *
+        utils.calculateDistance([minLat, minLon], [minLat, maxLon]);
+      const zones = network.seedHeatZones(10);
+      expect(zones).toHaveLength(10);
+      const zonesKm2 = zones.reduce((sum, zone) => sum + Math.PI * zone.properties.radius ** 2, 0);
+      expect(zonesKm2).toBeLessThan(mapKm2);
+    });
+  });
+
   describe("findNearestNode", () => {
     it("should find nearest node to a given position", () => {
       const position: [number, number] = [45.502, -73.567];
