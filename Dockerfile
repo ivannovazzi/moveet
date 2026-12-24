@@ -18,7 +18,8 @@
 # also bundles its pathfinding worker into dist/workers (PathfindingPool resolves
 # the bundled path).
 #
-# Targets: `simulator`, `adapter`, `ui`. See docker-compose.yml.
+# Targets: `simulator`, `adapter`, `ui`. See docker-compose.yml. `scenario` is
+# the headless scenario runner for CI (packages/cli); no compose service uses it.
 
 # ── deps: install the whole workspace (cached on manifest changes) ──────────
 FROM node:26-alpine AS deps
@@ -29,6 +30,7 @@ COPY apps/simulator/package.json apps/simulator/
 COPY apps/adapter/package.json apps/adapter/
 COPY apps/ui/package.json apps/ui/
 COPY apps/network/package.json apps/network/
+COPY packages/cli/package.json packages/cli/
 # Install scripts are skipped, and the one that matters is run on its own.
 #
 # better-sqlite3 13.x ships a binding.gyp with no install script, so plain
@@ -111,6 +113,20 @@ ENV NODE_ENV=production \
 EXPOSE 5011
 WORKDIR /repo/apps/adapter
 CMD ["node", "dist/index.js"]
+
+# ── scenario: the headless scenario runner, one run per container ───────────
+#   docker build --target scenario -t moveet-scenario .
+#   docker run --rm -v "$PWD:/work" moveet-scenario my-scenario.json --junit junit.xml
+FROM source AS scenario-build
+RUN node packages/cli/build.mjs
+
+FROM node:26-alpine AS scenario
+COPY --from=scenario-build /repo/packages/cli/package.json /opt/moveet/
+COPY --from=scenario-build /repo/packages/cli/bin /opt/moveet/bin
+COPY --from=scenario-build /repo/packages/cli/dist /opt/moveet/dist
+WORKDIR /work
+ENTRYPOINT ["node", "/opt/moveet/bin/moveet.mjs", "run"]
+CMD ["--help"]
 
 # ── ui: static SPA built by vite, served by Caddy ───────────────────────────
 # VITE_* vars are baked at build with localhost defaults; the browser reaches

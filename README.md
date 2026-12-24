@@ -61,6 +61,41 @@ The images do not bundle a road network, so mount your own GeoJSON or edit the v
 
 **Somewhere to send it all.** The optional adapter pushes telemetry to an external system through hot-swappable sink plugins — GraphQL, REST, Kafka/Redpanda, Redis, webhook, or stdout — configured by env var or at runtime over its REST API.
 
+## Use it in CI
+
+Write a scenario with assertions, commit it, and let the build fail when they stop holding. This repo does the same with [`dispatch-regression`](apps/simulator/data/scenarios/dispatch-regression.json).
+
+```yaml
+- uses: actions/checkout@v7
+- uses: ivannovazzi/moveet@main # pin a release tag or a commit
+  with:
+    scenario: tests/fleet/morning-dispatch.json
+    seed: 7
+    vehicles: 30
+    map: tests/fleet/network.geojson # leave out to use the bundled demo map
+- uses: actions/upload-artifact@v7
+  if: always()
+  with:
+    name: fleet-report
+    path: moveet-report/ # JSON, JUnit and Markdown, plus a recording if the run failed
+```
+
+The Markdown report also goes to the job summary. A scenario without assertions fails unless you set `require-assertions: false`, because it graded nothing. The other inputs are in [`action.yml`](action.yml).
+
+Outside GitHub Actions, use the `moveet` command. It is not on npm yet, so build it from a checkout, as a package or as an image:
+
+```bash
+npm ci && npm pack --workspace @moveet/cli   # then: npm install -D ./moveet-cli-<version>.tgz
+npx moveet run my-scenario.json --seed 7 --vehicles 30 --junit junit.xml
+
+docker build --target scenario -t moveet-scenario .
+docker run --rm -v "$PWD:/work" moveet-scenario my-scenario.json --junit junit.xml
+```
+
+To test the system behind the adapter, add `--adapter http://localhost:5011`. The run then keeps to real time and pushes the fleet's telemetry through the adapter's sinks. The assertions still grade the simulation; what your system did with the telemetry is for your own checks.
+
+[`apps/simulator/README.md`](apps/simulator/README.md#scenario-harness-scenario-as-code-with-assertions) lists every option, exit code and assertion.
+
 ## Architecture
 
 ```mermaid
@@ -88,7 +123,7 @@ The **UI** renders that feed on a WebGL canvas. The **adapter** bridges to an ex
 | **adapter** | [`apps/adapter/`](apps/adapter/) | Express 4 | 5011 |
 | **ui** | [`apps/ui/`](apps/ui/) | React 19 · deck.gl 9 · Vite · Tailwind v4 | 5012 |
 
-Two workspace packages carry cross-app code. [`@moveet/shared-types`](packages/shared-types/) owns the contracts — the WebSocket message union and the REST DTOs — so a payload change fails to compile on the other side. [`@moveet/server-kit`](packages/server-kit/) holds the shared server runtime: correlation-id and error middleware, a pino logger with secret redaction, and a retrying HTTP client.
+[`packages/cli`](packages/cli/) bundles the simulator's scenario runner into the `moveet` command. Two workspace packages carry cross-app code. [`@moveet/shared-types`](packages/shared-types/) owns the contracts — the WebSocket message union and the REST DTOs — so a payload change fails to compile on the other side. [`@moveet/server-kit`](packages/server-kit/) holds the shared server runtime: correlation-id and error middleware, a pino logger with secret redaction, and a retrying HTTP client.
 
 Each package has its own README with deeper notes.
 

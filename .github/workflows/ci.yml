@@ -111,6 +111,58 @@ jobs:
       - name: Audit (root + all workspaces)
         run: npm run audit
 
+  # The product tested with itself: this repo's own action runs a graded scenario
+  # on the bundled demo map (the city maps are gitignored) and fails the build when
+  # an assertion stops holding.
+  scenario-gate:
+    name: Scenario gate (dispatch-regression)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+        with:
+          scenario: dispatch-regression
+          vehicles: "30"
+      - name: Upload the scenario report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: scenario-report
+          path: moveet-report/
+          retention-days: 14
+
+  # Images are otherwise first built by release.yml, after the release is cut.
+  docker-build:
+    name: Docker build (${{ matrix.target }})
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [simulator, adapter, ui, ws-gateway, scenario]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          push: false
+          load: ${{ matrix.target == 'scenario' }}
+          tags: moveet-${{ matrix.target }}:ci
+          cache-from: type=gha,scope=ci-${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=ci-${{ matrix.target }}
+      # Proves the image is self-contained; the gate above does the grading.
+      - name: Run the scenario image
+        if: matrix.target == 'scenario'
+        run: |
+          code=0
+          docker run --rm moveet-scenario:ci dispatch-regression --vehicles 3 --max-seconds 5 || code=$?
+          # 1 = it ran and was graded (five seconds is too short for the jobs to finish).
+          test "$code" -eq 1
+
   # ─── docker-compose smoke E2E ────────────────────────────────────────
   # Opt-in, SEPARATE job: boots the whole stack with docker compose and
   # exercises it black-box (start a sim, poll /vehicles, assert a WS frame
