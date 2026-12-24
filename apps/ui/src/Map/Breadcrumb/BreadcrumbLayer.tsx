@@ -34,6 +34,11 @@ function hexToRgb(hex: string): [number, number, number] {
 const TRAIL_ALPHA_NEWEST = 200;
 const TRAIL_ALPHA_OLDEST = 40;
 
+/** Trails don't need 60fps updates, and thousands of them even fewer, ms. */
+const STATE_UPDATE_INTERVAL = 100;
+const MAX_STATE_UPDATE_INTERVAL = 500;
+const MS_PER_TRAIL = 0.25;
+
 // The fade ramp depends only on a trail's length (position-in-trail), not on
 // its color, so it's identical across every vehicle that currently has that
 // length — cached here instead of re-deriving it with Math.round() per point
@@ -84,9 +89,10 @@ export default function BreadcrumbLayer({
   useEffect(() => {
     let rafId: number;
     let lastVersion = -1;
+    let lastShownAt = Number.NaN;
     let lastSelectedId: string | undefined;
     let lastSetStateTime = 0;
-    const STATE_UPDATE_INTERVAL = 100; // trails don't need 60fps updates
+    let interval = STATE_UPDATE_INTERVAL;
 
     const render = () => {
       rafId = requestAnimationFrame(render);
@@ -94,34 +100,36 @@ export default function BreadcrumbLayer({
       const currentVersion = vehicleStore.getVersion();
       const currentSelectedId = selectedRef.current;
 
-      const positionsChanged = currentVersion !== lastVersion;
+      const { shownAt } = vehicleStore.motion;
+      const positionsChanged = currentVersion !== lastVersion || shownAt !== lastShownAt;
       const selectionChanged = currentSelectedId !== lastSelectedId;
 
       if (!positionsChanged && !selectionChanged) return;
 
       const now = performance.now();
-      if (!selectionChanged && now - lastSetStateTime < STATE_UPDATE_INTERVAL) return;
+      if (!selectionChanged && now - lastSetStateTime < interval) return;
       lastSetStateTime = now;
 
       lastVersion = currentVersion;
+      lastShownAt = shownAt;
       lastSelectedId = currentSelectedId;
 
       const fleetMap = fleetMapRef.current;
       const hiddenFleets = hiddenFleetsRef.current;
-      const allTrails = vehicleStore.getAllTrails();
       const showAllNow = showAllRef.current;
 
       const trails: TrailData[] = [];
 
-      for (const [vehicleId, trail] of allTrails) {
-        if (trail.length < 2) continue;
-
+      for (const vehicleId of vehicleStore.getTrailIds()) {
         // Only render for selected vehicle unless showAll
         if (!showAllNow && vehicleId !== currentSelectedId) continue;
 
         // Respect hidden fleets
         const fleet = fleetMap.get(vehicleId);
         if (fleet && hiddenFleets.has(fleet.id)) continue;
+
+        const trail = vehicleStore.getDrawnTrail(vehicleId);
+        if (trail.length < 2) continue;
 
         const [r, g, b] = fleet?.color
           ? hexToRgb(fleet.color)
@@ -137,11 +145,14 @@ export default function BreadcrumbLayer({
           path.push([pos[1], pos[0]]);
           color.push([r, g, b, alphaRamp[i]]);
         }
-        if (path.length < 2) continue;
 
         trails.push({ vehicleId, path, color });
       }
 
+      interval = Math.min(
+        MAX_STATE_UPDATE_INTERVAL,
+        Math.max(STATE_UPDATE_INTERVAL, trails.length * MS_PER_TRAIL)
+      );
       setTrailData(trails);
     };
 

@@ -232,14 +232,15 @@ function useRouteProgress(
       return;
     }
     const update = () => {
-      const vehicle = vehicleStore.get(vehicleId);
-      if (!vehicle) {
+      // Where it is drawn: its last report is a little ahead of that.
+      const drawn = vehicleStore.getDrawnPosition(vehicleId);
+      if (!drawn) {
         setProgress(null);
         return;
       }
       // Store and edge coordinates are both [lat, lng].
-      const edgeIndex = findActiveEdgeIndex(direction.route.edges, vehicle.position);
-      const position = invertLatLng(vehicle.position) as LngLat;
+      const edgeIndex = findActiveEdgeIndex(direction.route.edges, drawn);
+      const position = invertLatLng(drawn) as LngLat;
       setProgress((prev) =>
         prev &&
         prev.edgeIndex === edgeIndex &&

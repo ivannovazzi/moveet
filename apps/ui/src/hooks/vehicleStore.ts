@@ -23,6 +23,12 @@ import { VehicleMotion } from "../Map/Vehicle/vehicleMotion";
 
 type Listener = () => void;
 
+/** Where a vehicle was reported, oldest first, and the times the reports are for. */
+interface Trail {
+  points: Position[];
+  times: number[];
+}
+
 /** What a vehicle is, as opposed to where it is. Replaced on change, never mutated. */
 export type VehicleInfo = Pick<VehicleDTO, "id" | "name" | "type" | "fleetId">;
 
@@ -70,7 +76,7 @@ class VehicleStore {
 
   private listeners = new Set<Listener>();
   private version = 0;
-  private trails = new Map<string, Position[]>();
+  private trails = new Map<string, Trail>();
   private trailCapacity = 60;
   private trailUsers = 0;
   private pending: VehicleDTO[] = [];
@@ -425,36 +431,64 @@ class VehicleStore {
     if (this.trailUsers === 0) return;
     let trail = this.trails.get(id);
     if (!trail) {
-      trail = [];
+      trail = { points: [], times: [] };
       this.trails.set(id, trail);
     }
-    trail.push([lat, lng]);
-    if (trail.length > this.trailCapacity) {
-      trail.splice(0, trail.length - this.trailCapacity);
-    }
+    trail.points.push([lat, lng]);
+    trail.times.push(this.motion.reportedAt);
+    this.trimTrail(trail);
+  }
+
+  private trimTrail({ points, times }: Trail): void {
+    const excess = points.length - this.trailCapacity;
+    if (excess <= 0) return;
+    points.splice(0, excess);
+    times.splice(0, excess);
+  }
+
+  /** Where the vehicle is drawn now, which is a little behind its last report. */
+  getDrawnPosition(vehicleId: string): Position | undefined {
+    const slot = this.slotOf(vehicleId);
+    if (slot === undefined) return undefined;
+    if (!this.motion.locate(slot)) return [this.lat[slot], this.lng[slot]];
+    return [this.motion.at[0], this.motion.at[1]];
   }
 
   /** Get trail positions for a specific vehicle. */
   getTrail(vehicleId: string): Position[] {
     this.flushPending();
-    return this.trails.get(vehicleId) ?? [];
+    return this.trails.get(vehicleId)?.points ?? [];
   }
 
-  /** Get all trails (direct access for rendering). */
-  getAllTrails(): Map<string, Position[]> {
+  /** The vehicles that have a trail. */
+  getTrailIds(): Iterable<string> {
     this.flushPending();
-    return this.trails;
+    return this.trails.keys();
+  }
+
+  /**
+   * The trail up to where the vehicle is drawn. Vehicles are drawn a little
+   * behind their last report, and the trail would run ahead of them.
+   */
+  getDrawnTrail(vehicleId: string): Position[] {
+    this.flushPending();
+    const trail = this.trails.get(vehicleId);
+    const slot = this.slotOf(vehicleId);
+    if (!trail || slot === undefined) return [];
+    if (!this.motion.locate(slot)) return trail.points;
+    const { shownAt, at } = this.motion;
+    let count = trail.points.length;
+    while (count > 0 && trail.times[count - 1] > shownAt) count--;
+    const drawn = trail.points.slice(0, count);
+    drawn.push([at[0], at[1]]);
+    return drawn;
   }
 
   /** Set the maximum trail length (number of positions kept). */
   setTrailCapacity(n: number): void {
     this.trailCapacity = n;
     // Trim existing trails that exceed the new capacity
-    for (const [, trail] of this.trails) {
-      if (trail.length > n) {
-        trail.splice(0, trail.length - n);
-      }
-    }
+    for (const trail of this.trails.values()) this.trimTrail(trail);
   }
 
   /** Remove all trail data. */
