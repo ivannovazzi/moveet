@@ -48,7 +48,11 @@ jobs:
       - name: Lint (Biome)
         run: npm run lint
       - name: Type-check, test, build
-        run: npx turbo type-check test:ci build
+        run: npx turbo type-check test:ci build --filter='!@moveet/cli'
+      # On its own, after the app suites: these tests bundle, pack, install and
+      # run the CLI, which takes CPU from the timing-sensitive UI tests.
+      - name: CLI build and package test
+        run: npx turbo test:ci build --filter=@moveet/cli
       # Repo-policy checks (ESM config, workspace layout) run as their own root
       # step, outside the per-app turbo suites, so an infra/CI refactor reddens
       # this dedicated check rather than an app's unit tests.
