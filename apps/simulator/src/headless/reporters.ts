@@ -121,6 +121,7 @@ export function toText(report: ScenarioCliReport): string {
       `${metrics.jobs.unfinished} unfinished`
   );
   lines.push(`  Routing: ${routingLine(report)}`);
+  if (report.routing.warning) lines.push(`  WARNING: ${report.routing.warning}`);
   if (report.telemetry) lines.push(`  Telemetry: ${telemetryLine(report.telemetry)}`);
   if (report.recording) lines.push(`  Recording: ${report.recording}`);
 
@@ -269,6 +270,7 @@ export function toMarkdown(report: ScenarioCliReport): string {
     `| Vehicles | ${metrics.vehicles.count}, average ${metrics.vehicles.avgSpeedKph.toFixed(1)} km/h |`,
     `| Jobs | ${metrics.jobs.complete} of ${metrics.jobs.total} complete, ${metrics.jobs.failed} failed |`,
     `| Routing | ${md(routingLine(report))} |`,
+    ...(report.routing.warning ? [`| Warning | ${md(report.routing.warning)} |`] : []),
     `| Timeline | ${report.eventsExecuted} of ${report.scenario.eventCount} events |`,
     `| Time | ${report.simSeconds}s simulated in ${(report.wallMs / 1000).toFixed(1)}s |`
   );
