@@ -324,7 +324,14 @@ export interface WsMessageMap {
   map: MapStatusPayload;
   /** Map build job state change or progress (`POST /maps`). */
   mapjob: MapJob;
+  /**
+   * Signals that changed colour, as `[signal id, state]` (see `SignalDTO`).
+   * Sent only to clients whose subscribe filter has `signals: true`.
+   */
+  signals: SignalUpdate[];
 }
+
+export type SignalUpdate = [id: string, state: string];
 
 /** Every data-carrying WS message type. */
 export type WsDataMessageType = keyof WsMessageMap;
@@ -388,6 +395,7 @@ const DATA_MESSAGE_TYPES: ReadonlySet<string> = new Set<WsDataMessageType>([
   "eta",
   "map",
   "mapjob",
+  "signals",
 ]);
 
 /**
@@ -494,6 +502,11 @@ export function parseSubscribeFilter(input: unknown): SubscribeFilter | null {
   if (raw.bbox !== undefined) {
     if (!isBoundingBox(raw.bbox)) return null;
     filter.bbox = raw.bbox;
+  }
+
+  if (raw.signals !== undefined) {
+    if (typeof raw.signals !== "boolean") return null;
+    filter.signals = raw.signals;
   }
 
   return filter;

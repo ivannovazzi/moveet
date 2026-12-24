@@ -377,6 +377,7 @@ async function main() {
   mapBuildManager.on("mapjob", (job) => broadcaster.broadcast("mapjob", job));
   const {
     trafficBroadcastInterval,
+    signalBroadcastInterval,
     analyticsBroadcastInterval,
     recordingBatchInterval,
     flushRecordingBatch,
@@ -400,6 +401,7 @@ async function main() {
     vehicleManager,
     network,
     trafficBroadcastInterval,
+    signalBroadcastInterval,
     analyticsBroadcastInterval,
     recordingBatchInterval,
     flushRecordingBatch,

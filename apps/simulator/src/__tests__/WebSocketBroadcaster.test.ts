@@ -8,6 +8,7 @@ import {
   DEFAULT_PING_INTERVAL_MS,
   DEFAULT_PONG_TIMEOUT_MS,
 } from "../modules/WebSocketBroadcaster";
+import { parseSubscribeFilter } from "@moveet/shared-types";
 import type { VehicleDTO } from "../types";
 
 // Mock logger to suppress output
@@ -1096,6 +1097,35 @@ describe("WebSocketBroadcaster", () => {
       expect(client.ping).toHaveBeenCalledTimes(1);
 
       broadcaster.stop();
+    });
+  });
+
+  describe("signals", () => {
+    it("reach only clients that asked for them, whatever else they filter", () => {
+      const [plain, filtered, asking] = [0, 1, 2].map(() => createMockClient());
+      const wss = createMockWSS([plain, filtered, asking]);
+      const broadcaster = new WebSocketBroadcaster(wss as unknown as WebSocketServer);
+      const filter = (client: MockWebSocket, value: object) =>
+        broadcaster.setClientFilter(client as unknown as WebSocket, value);
+      filter(filtered, { fleetIds: ["a"] });
+      filter(asking, { signals: true });
+      broadcaster.broadcast("signals", [["s1", "GR"]]);
+      expect(plain.send).not.toHaveBeenCalled();
+      expect(filtered.send).not.toHaveBeenCalled();
+      expect(JSON.parse(asking.send.mock.calls[0][0] as string)).toEqual({
+        type: "signals",
+        data: [["s1", "GR"]],
+      });
+      broadcaster.broadcast("clock", {} as never);
+      expect(plain.send).toHaveBeenCalledTimes(1);
+      filter(asking, { signals: false });
+      broadcaster.broadcast("signals", [["s1", "RG"]]);
+      expect(asking.send).toHaveBeenCalledTimes(2);
+    });
+
+    it("are asked for with a boolean", () => {
+      expect(parseSubscribeFilter({ signals: true })).toEqual({ signals: true });
+      expect(parseSubscribeFilter({ signals: "yes" })).toBeNull();
     });
   });
 
