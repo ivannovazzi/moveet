@@ -20,7 +20,7 @@ import type { InteractionModeKind } from "@/hooks/useInteractionMode";
 import type { WaypointRef } from "@/hooks/useDispatchFlow";
 import type { StartPointDraft } from "@/hooks/useStartPoints";
 import type { VehicleMark } from "@/lib/conditions";
-import { cursorForMode } from "./modeCursor";
+import { cursorForMode, placesPointOnClick } from "./modeCursor";
 import FleetLegend from "./FleetLegend";
 
 // Lazily load the WebGL canvas so the app shell + control panels can paint
@@ -182,7 +182,8 @@ export default function Map({
 }: MapProps) {
   const autoDensity = useAutoDensity();
   // Any one-click placement owns the next click, sprites and POIs included.
-  const placing = jobPlacementActive || pointPickActive;
+  const placing =
+    jobPlacementActive || pointPickActive || placesPointOnClick(modeKind, dispatchState);
   // One cursor table, keyed by the interaction mode (see modeCursor.ts).
   const cursor = cursorForMode(modeKind, dispatchState);
 

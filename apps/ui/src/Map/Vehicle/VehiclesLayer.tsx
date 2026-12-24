@@ -3,6 +3,7 @@ import type { Fleet, VehicleType } from "@/types";
 import { vehicleStore } from "../../hooks/vehicleStore";
 import { useLayerPublisher } from "../../components/Map/hooks/useDeckLayers";
 import { useMapContext } from "../../components/Map/hooks";
+import { isPlainClick } from "../../components/Map/pointerPress";
 import type { VehicleMark } from "../../lib/conditions";
 import { measureCrowding, type Crowding } from "./crowding";
 import { densityGate } from "./densityGate";
@@ -139,8 +140,9 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
     const spriteAt = pickFrom(sprites);
     const meshAt = meshes.map(pickFrom);
     const handlers: VehicleHandlers = {
-      onClick: ({ object }) => {
+      onClick: ({ object }, event) => {
         const { selectable = true, onClick } = propsRef.current;
+        if (!isPlainClick(event)) return false;
         // Not handled: the click falls through to DeckGL's map-level onClick, so
         // a modal point-picking mode still receives a point that lands on a sprite.
         if (!selectable || !object) return false;
@@ -149,7 +151,11 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
       },
       // Mirrors sidebar list hover so mousing over a vehicle on the canvas
       // highlights it the same way as in the list.
-      onHover: ({ object }) => propsRef.current.onHover?.(object?.id),
+      // While a click would place a point instead, nothing is offered for picking.
+      onHover: ({ object }) => {
+        const { selectable = true, onHover } = propsRef.current;
+        onHover?.(selectable ? object?.id : undefined);
+      },
     };
 
     let rafId: number;

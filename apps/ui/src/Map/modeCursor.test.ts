@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { DispatchState } from "@/hooks/useDispatchState";
 import type { InteractionModeKind } from "@/hooks/useInteractionMode";
-import { cursorForMode } from "./modeCursor";
+import { cursorForMode, placesPointOnClick } from "./modeCursor";
 
 describe("cursorForMode", () => {
   const table: [InteractionModeKind, string][] = [
@@ -32,5 +32,24 @@ describe("cursorForMode", () => {
   it("ignores the dispatch state outside dispatch mode", () => {
     expect(cursorForMode("browse", DispatchState.DISPATCH)).toBe("grab");
     expect(cursorForMode("draw-heatzone", DispatchState.DISPATCH)).toBe("crosshair");
+  });
+});
+
+describe("placesPointOnClick", () => {
+  it("is true while dispatch is placing stops, so a vehicle under the pointer is not picked", () => {
+    expect(placesPointOnClick("dispatch", DispatchState.ROUTE)).toBe(true);
+  });
+
+  it("is true for every tool that places points", () => {
+    for (const kind of ["place-job", "pick-point", "draw-geofence", "draw-heatzone"] as const) {
+      expect(placesPointOnClick(kind)).toBe(true);
+    }
+  });
+
+  it("is false while vehicles are there to be picked", () => {
+    expect(placesPointOnClick("browse")).toBe(false);
+    expect(placesPointOnClick("edit-heatzone")).toBe(false);
+    expect(placesPointOnClick("dispatch", DispatchState.SELECT)).toBe(false);
+    expect(placesPointOnClick("dispatch", DispatchState.RESULTS)).toBe(false);
   });
 });

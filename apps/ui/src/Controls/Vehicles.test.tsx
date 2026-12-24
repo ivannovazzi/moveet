@@ -52,6 +52,18 @@ describe("VehicleList", () => {
     expect(onUnhoverVehicle).toHaveBeenCalled();
   });
 
+  it("ends the hover when the list goes away under the pointer", async () => {
+    const onUnhoverVehicle = vi.fn();
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <VehicleList {...defaultProps} onUnhoverVehicle={onUnhoverVehicle} />
+    );
+    await user.hover(screen.getByText("Truck Alpha"));
+    expect(onUnhoverVehicle).not.toHaveBeenCalled();
+    unmount();
+    expect(onUnhoverVehicle).toHaveBeenCalledOnce();
+  });
+
   it("filters out non-visible vehicles", () => {
     const vehicles = [
       createVehicle({ id: "v1", name: "Visible", visible: true }),

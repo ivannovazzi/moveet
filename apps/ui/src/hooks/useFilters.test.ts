@@ -61,6 +61,13 @@ describe("useFilters", () => {
     expect(result.current.filters.filter).toBe("truck");
   });
 
+  it("drops the hover of the vehicle being selected, so its route leaves with the selection", () => {
+    const { result } = renderHook(() => useFilters());
+    act(() => result.current.onHoverVehicle("v1"));
+    act(() => result.current.onSelectVehicle("v1"));
+    expect(result.current.filters.hovered).toBeUndefined();
+  });
+
   it("preserves other state when selecting", () => {
     const { result } = renderHook(() => useFilters());
     act(() => result.current.onFilterChange("truck"));
