@@ -536,6 +536,14 @@ describe("ScenarioSegment", () => {
     ]);
   });
 
+  it("lists, reads and deletes scenario runs", async () => {
+    await seg.getScenarioRuns();
+    await seg.getScenarioRun("a/b");
+    await seg.deleteScenarioRun("a/b");
+    expect(h.http.get.mock.calls).toEqual([["/scenarios/runs"], ["/scenarios/runs/a%2Fb"]]);
+    expect(h.http.delete).toHaveBeenCalledWith("/scenarios/runs/a%2Fb");
+  });
+
   it("subscribes/unsubscribes the full consolidated scenario event set", () => {
     const fn = vi.fn();
     seg.onScenarioEvent(fn);

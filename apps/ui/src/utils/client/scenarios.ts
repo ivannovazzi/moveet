@@ -4,6 +4,8 @@ import type {
   ScenarioDocument,
   ScenarioFile,
   ScenarioLoadResponse,
+  ScenarioRunList,
+  ScenarioRunRecord,
   ScenarioStatus,
   ScenarioEventPayload,
 } from "@/types";
@@ -39,6 +41,9 @@ export class ScenarioSegment {
     this.getScenarioFile = this.getScenarioFile.bind(this);
     this.saveScenarioFile = this.saveScenarioFile.bind(this);
     this.convertRecording = this.convertRecording.bind(this);
+    this.getScenarioRuns = this.getScenarioRuns.bind(this);
+    this.getScenarioRun = this.getScenarioRun.bind(this);
+    this.deleteScenarioRun = this.deleteScenarioRun.bind(this);
     this.startScenario = this.startScenario.bind(this);
     this.pauseScenario = this.pauseScenario.bind(this);
     this.resumeScenario = this.resumeScenario.bind(this);
@@ -77,6 +82,18 @@ export class ScenarioSegment {
 
   async convertRecording(body: ConvertRecordingBody): Promise<ApiResponse<ScenarioDocument>> {
     return this.deps.http.post<ConvertRecordingBody, ScenarioDocument>("/scenarios/convert", body);
+  }
+
+  async getScenarioRuns(): Promise<ApiResponse<ScenarioRunList>> {
+    return this.deps.http.get<ScenarioRunList>("/scenarios/runs");
+  }
+
+  async getScenarioRun(id: string): Promise<ApiResponse<ScenarioRunRecord>> {
+    return this.deps.http.get<ScenarioRunRecord>(`/scenarios/runs/${encodeURIComponent(id)}`);
+  }
+
+  async deleteScenarioRun(id: string): Promise<ApiResponse<void>> {
+    return this.deps.http.delete<void>(`/scenarios/runs/${encodeURIComponent(id)}`);
   }
 
   async startScenario(): Promise<ApiResponse<ScenarioStatus>> {
