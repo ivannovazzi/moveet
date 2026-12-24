@@ -1,6 +1,7 @@
 import { useNetworkContext } from "@/data/useData";
 import { handleMapStatus, useMapRevision } from "@/data/mapRevision";
 import { resetBuildingsData } from "@/Map/Buildings/buildingsData";
+import { setMapHasBuildings } from "@/Map/Buildings/buildingsStatus";
 import client from "@/utils/client";
 import { fetchUntil } from "@/utils/fetchWithRetry";
 import type { MapStatusPayload } from "@/utils/wsTypes";
@@ -17,6 +18,7 @@ export function useNetwork() {
   useEffect(() => {
     const onMap = (payload: MapStatusPayload) => {
       if (handleMapStatus(payload)) resetBuildingsData();
+      if (payload.status === "active") setMapHasBuildings(payload.map.hasBuildings);
     };
     client.onMap(onMap);
     return () => client.offMap(onMap);

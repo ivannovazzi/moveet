@@ -11,6 +11,7 @@ import {
   LayersIcon,
   POI,
   Road,
+  SignalIcon,
   TrafficIcon,
   TrailIcon,
 } from "@/components/Icons";
@@ -32,12 +33,20 @@ export interface VisibilityLayer {
   /** Accessible name of the key, and the noun in the palette entry. */
   label: string;
   icon: ReactNode;
+  /** Drawn while its modifier is absent. */
+  onByDefault?: true;
+}
+
+/** Whether a layer is switched on. */
+export function isLayerOn({ key, onByDefault }: VisibilityLayer, modifiers: Modifiers): boolean {
+  return modifiers[key] ?? onByDefault ?? false;
 }
 
 export const VISIBILITY_LAYERS: VisibilityLayer[] = [
   { key: "showDirections", label: "Network", icon: <Road /> },
   { key: "showBuildings", label: "Buildings", icon: <BuildingIcon /> },
   { key: "showTrafficOverlay", label: "Traffic Colours", icon: <TrafficIcon /> },
+  { key: "showSignals", label: "Signals", icon: <SignalIcon />, onByDefault: true },
   { key: "showVehicles", label: "Vehicles", icon: <CarIcon /> },
   { key: "showDensity", label: "Density", icon: <LayersIcon /> },
   { key: "showJobs", label: "Jobs", icon: <JobIcon /> },

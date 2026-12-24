@@ -1,13 +1,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { useSubscribeFilter } from "./useSubscribeFilter";
 import client from "@/utils/client";
+import {
+  resetSignalsStore,
+  setSignalsWanted,
+  useSignalsSubscribed,
+} from "@/Map/Signals/signalsStore";
 import type { VehicleType } from "@/types";
 import type { BoundingBox } from "@moveet/shared-types";
 
 vi.mock("@/utils/client", () => ({
   default: {
     subscribe: vi.fn(),
+    onConnect: vi.fn(),
+    offConnect: vi.fn(),
   },
 }));
 
@@ -17,6 +24,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  act(() => resetSignalsStore());
   vi.useRealTimers();
 });
 
@@ -28,6 +36,36 @@ describe("useSubscribeFilter", () => {
 
     vi.advanceTimersByTime(200);
     expect(client.subscribe).toHaveBeenCalledWith(null);
+  });
+
+  it("asks for signal changes only while the signals are shown", () => {
+    renderHook(() => useSubscribeFilter(fleets, new Set(), new Set()));
+    const answered = renderHook(() => useSignalsSubscribed());
+    act(() => void vi.advanceTimersByTime(200));
+    expect(client.subscribe).toHaveBeenLastCalledWith(null);
+    expect(answered.result.current).toBe(0);
+
+    act(() => setSignalsWanted(true));
+    act(() => void vi.advanceTimersByTime(200));
+    expect(client.subscribe).toHaveBeenLastCalledWith({ signals: true });
+    // The layer reads the current states once its changes are on the way.
+    expect(answered.result.current).toBe(1);
+
+    act(() => setSignalsWanted(false));
+    act(() => void vi.advanceTimersByTime(200));
+    expect(client.subscribe).toHaveBeenLastCalledWith(null);
+  });
+
+  it("sends the filter again after a reconnect, which the server starts without one", () => {
+    const hidden = new Set(["fleet-b"]);
+    renderHook(() => useSubscribeFilter(fleets, hidden, new Set()));
+    act(() => void vi.advanceTimersByTime(200));
+    vi.mocked(client.subscribe).mockClear();
+
+    const onConnect = vi.mocked(client.onConnect).mock.lastCall?.[0];
+    act(() => onConnect?.());
+    act(() => void vi.advanceTimersByTime(200));
+    expect(client.subscribe).toHaveBeenCalledExactlyOnceWith({ fleetIds: ["fleet-a", "fleet-c"] });
   });
 
   it("sends fleetIds filter when fleets are hidden", () => {

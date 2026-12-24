@@ -1,11 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { signalsSubscribed, useSignalsWanted } from "@/Map/Signals/signalsStore";
 import client from "@/utils/client";
 import type { VehicleType } from "@/types";
 import type { BoundingBox, SubscribeFilter } from "@moveet/shared-types";
 
 /**
- * Centralizes all subscribe filter dimensions (fleet, type, bbox) into a
- * single WebSocket subscribe call. Debounces to coalesce rapid changes.
+ * Centralizes all subscribe filter dimensions (fleet, type, bbox, and the
+ * opt-in signal channel) into a single WebSocket subscribe call. Debounces to
+ * coalesce rapid changes, and sends the filter again on every reconnect, which
+ * the server starts without one.
  */
 export function useSubscribeFilter(
   fleets: { id: string }[],
@@ -14,19 +17,29 @@ export function useSubscribeFilter(
   bbox?: BoundingBox | null
 ): void {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const signals = useSignalsWanted();
+  const [connects, setConnects] = useState(0);
 
+  useEffect(() => {
+    const onConnect = () => setConnects((count) => count + 1);
+    client.onConnect(onConnect);
+    return () => client.offConnect(onConnect);
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `connects` is a trigger, not an input.
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
     debounceRef.current = setTimeout(() => {
       const filter = buildFilter(fleets, hiddenFleetIds, hiddenVehicleTypes, bbox ?? null);
-      client.subscribe(filter);
+      client.subscribe(signals ? { ...filter, signals } : filter);
+      if (signals) signalsSubscribed();
     }, 150);
 
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [hiddenFleetIds, hiddenVehicleTypes, fleets, bbox]);
+  }, [hiddenFleetIds, hiddenVehicleTypes, fleets, bbox, signals, connects]);
 }
 
 const ALL_VEHICLE_TYPES: VehicleType[] = ["car", "truck", "motorcycle", "ambulance", "bus"];
