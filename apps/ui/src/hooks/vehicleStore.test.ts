@@ -28,7 +28,7 @@ function frameOf(vehicles: VehicleDTO[], { epoch = 1, first = 0, define = true }
   ) as VehicleFrame;
 }
 
-describe("vehicleStore — binary frames", () => {
+describe("vehicleStore: binary frames", () => {
   it("applies a frame so that it reads like the same vehicles sent as JSON", () => {
     const vehicles = [
       createVehicleDTO({ id: "v1", position: [-1.29, 36.82], speed: 12.5, heading: 45 }),
@@ -92,7 +92,7 @@ describe("vehicleStore — binary frames", () => {
   });
 });
 
-describe("vehicleStore — slots", () => {
+describe("vehicleStore: slots", () => {
   it("keeps a vehicle's slot across updates and replacements", () => {
     vehicleStore.replace(["a", "b"].map((id) => createVehicleDTO({ id })));
     const slot = vehicleStore.slotOf("b") as number;
@@ -144,7 +144,7 @@ describe("vehicleStore — slots", () => {
   });
 });
 
-describe("vehicleStore — trails on demand", () => {
+describe("vehicleStore: trails on demand", () => {
   it("records nothing until somebody wants trails", () => {
     vehicleStore.set(createVehicleDTO({ id: "v1", position: [1, 1] }));
     vehicleStore.set(createVehicleDTO({ id: "v1", position: [2, 2] }));
