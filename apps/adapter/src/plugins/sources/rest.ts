@@ -2,6 +2,8 @@ import type { ConfigField, DataSource, HealthCheckResult, PluginConfig } from ".
 import type { ExportVehicle } from "../../types";
 import { getNestedValue } from "../utils";
 import { httpFetch } from "../../utils/httpClient";
+import { coerceJsonObject, parseJsonValue } from "../coerce";
+import { probeHttp } from "../httpHealth";
 import { createLogger } from "../../utils/logger";
 
 const logger = createLogger("RestSource");
@@ -138,16 +140,20 @@ export class RestSource implements DataSource {
     if (!url) throw new Error("REST source requires url");
     // Validate before mutating any state so a bad filter leaves the source as it was.
     const filter = parseFilter(config.filter);
+    const headers = coerceJsonObject(config.headers, "REST source headers");
+    const body = parseJsonValue(config.body, "REST source body");
+    const fieldMap = coerceJsonObject<Partial<FieldMap>>(config.fieldMap, "REST source fieldMap");
+    const metadataMap = coerceJsonObject(config.metadataMap, "REST source metadataMap");
     this.url = url;
-    this.headers = (config.headers as Record<string, string>) || {};
+    this.headers = headers;
     this.method = ((config.method as string) || "GET").toUpperCase() as "GET" | "POST";
-    this.body = config.body;
+    this.body = body;
     this.vehiclePath = (config.vehiclePath as string) || "vehicles";
     this.fieldMap = {
       ...DEFAULT_FIELD_MAP,
-      ...((config.fieldMap as Partial<FieldMap>) || {}),
+      ...fieldMap,
     };
-    this.metadataMap = (config.metadataMap as Record<string, string>) || {};
+    this.metadataMap = metadataMap;
     const groupBy = config.groupBy;
     this.groupBy = typeof groupBy === "string" && groupBy.trim() !== "" ? groupBy : null;
     // Coerce to a non-negative integer; anything invalid/unset means no limit.
@@ -293,7 +299,9 @@ export class RestSource implements DataSource {
   ): [number, number] | null | undefined {
     const rawLat = getNestedValue(record, this.fieldMap.lat);
     const rawLng = getNestedValue(record, this.fieldMap.lng);
-    if (rawLat === undefined || rawLng === undefined) return undefined;
+    // A null coordinate means "no fix". Number(null) is 0, so it must not reach
+    // the conversion below or the vehicle would be placed at 0,0.
+    if (rawLat == null || rawLng == null) return undefined;
 
     const lat = Number(rawLat);
     const lng = Number(rawLng);
@@ -321,12 +329,6 @@ export class RestSource implements DataSource {
 
   async healthCheck(): Promise<HealthCheckResult> {
     if (!this.url) return { healthy: false, message: "not connected" };
-    try {
-      await httpFetch(this.url, { method: "HEAD" }, { timeoutMs: 3000, maxRetries: 1 });
-      return { healthy: true };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return { healthy: false, message };
-    }
+    return probeHttp(this.url);
   }
 }

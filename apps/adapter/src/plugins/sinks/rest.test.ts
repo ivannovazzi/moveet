@@ -9,7 +9,7 @@ vi.mock("../../utils/httpClient", async (importOriginal) => {
   };
 });
 
-import { httpFetch } from "../../utils/httpClient";
+import { httpFetch, HttpClientError } from "../../utils/httpClient";
 const mockHttpFetch = vi.mocked(httpFetch);
 
 const vehicle1 = { id: "v1", latitude: -1.28, longitude: 36.8 };
@@ -232,5 +232,37 @@ describe("RestSink", () => {
       expect(result.healthy).toBe(false);
       expect(result.message).toBe("raw-string-error");
     });
+  });
+});
+
+describe("RestSink string config and health", () => {
+  beforeEach(() => {
+    mockHttpFetch.mockReset();
+    mockHttpFetch.mockResolvedValue(new Response("", { status: 200 }));
+  });
+
+  it("honours batchMode and headers supplied as strings", async () => {
+    const sink = new RestSink();
+    await sink.connect({
+      url: "http://example.com/api",
+      batchMode: "false",
+      headers: '{"X-Key":"k"}',
+    });
+    await sink.publishUpdates([
+      { id: "v1", latitude: 1, longitude: 2 },
+      { id: "v2", latitude: 1, longitude: 2 },
+    ]);
+    expect(mockHttpFetch).toHaveBeenCalledTimes(2);
+    expect(mockHttpFetch).toHaveBeenCalledWith(
+      "http://example.com/api",
+      expect.objectContaining({ headers: { "Content-Type": "application/json", "X-Key": "k" } })
+    );
+  });
+
+  it("is healthy when the endpoint answers that HEAD is not supported", async () => {
+    mockHttpFetch.mockRejectedValue(new HttpClientError("HTTP 405 Method Not Allowed", 405));
+    const sink = new RestSink();
+    await sink.connect({ url: "http://example.com/api" });
+    expect((await sink.healthCheck()).healthy).toBe(true);
   });
 });

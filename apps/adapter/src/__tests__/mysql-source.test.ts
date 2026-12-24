@@ -346,3 +346,27 @@ describe("MySQLSource", () => {
     });
   });
 });
+
+describe("MySQLSource config and null handling", () => {
+  const base = { host: "localhost", user: "root", password: "pass", database: "fleet" };
+
+  it("skips rows with NULL coordinates or id instead of placing them at 0,0", async () => {
+    mockExecute.mockResolvedValue([
+      [
+        { id: "v1", name: "No fix", latitude: null, longitude: null },
+        { id: null, name: "No id", latitude: -1.3, longitude: 36.8 },
+        { id: "v2", name: "Good", latitude: -1.3, longitude: 36.8 },
+      ],
+    ]);
+    const source = new MySQLSource();
+    await source.connect(base);
+    expect((await source.getVehicles()).map((v) => v.id)).toEqual(["v2"]);
+  });
+
+  it("accepts fieldMap as a JSON string", async () => {
+    mockExecute.mockResolvedValue([[{ vid: "p1", name: "Car", latitude: 1, longitude: 2 }]]);
+    const source = new MySQLSource();
+    await source.connect({ ...base, fieldMap: '{"id":"vid"}' });
+    expect((await source.getVehicles())[0].id).toBe("p1");
+  });
+});
