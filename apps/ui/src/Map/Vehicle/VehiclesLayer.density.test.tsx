@@ -80,7 +80,6 @@ interface Props {
 function renderLayer({ densityMode }: Props = {}) {
   return render(
     <VehiclesLayer
-      scale={1.5}
       vehicleFleetMap={new Map<string, Fleet>()}
       hiddenFleetIds={new Set<string>()}
       hiddenVehicleTypes={new Set<VehicleType>()}

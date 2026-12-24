@@ -46,11 +46,11 @@ const LAYER_ORDER: Record<string, number> = {
   // Heat zones are areas: a wash under the roads, so that however many overlap
   // they never hide what drives there.
   "traffic-zones": 3,
-  // Optional 3D buildings: just over the road network (so they read as the
-  // city the roads run through) and under every overlay, route and vehicle.
-  buildings: 6,
   geofences: 10,
   "traffic-overlay": 20,
+  // Optional 3D buildings: over what lies on the ground, which they stand on,
+  // and under every label, route and vehicle.
+  buildings: 21,
   "road-names": 22,
   breadcrumbs: 30,
   heatmap: 40,

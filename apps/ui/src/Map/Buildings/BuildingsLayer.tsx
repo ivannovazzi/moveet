@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { SolidPolygonLayer } from "@deck.gl/layers";
 import { useMapContext } from "@/components/Map/hooks";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
 import { useMapRevision } from "@/data/mapRevision";
+import { useMapLight } from "@/components/Map/light";
 import { resolveMapColor } from "@/lib/mapColor";
+import { BuildingsMeshLayer } from "./BuildingsMeshLayer";
 import {
   type Building,
   type BuildingsIndex,
@@ -20,11 +21,13 @@ import {
  * on, so the off state costs nothing. Below {@link BUILDINGS_MIN_ZOOM} nothing
  * is fetched or drawn: a city's worth of footprints at that scale is noise and
  * hundreds of thousands of polygons. At street zoom only the tiles in view are
- * fetched, each its own `SolidPolygonLayer` so a tile is tessellated once and
- * kept while it stays on screen.
+ * fetched, each its own layer so a tile is tessellated once and kept while it
+ * stays on screen.
  *
- * Neutral and slightly translucent so it reads as context under the vehicles,
- * routes and overlays, which all draw on top (see LAYER_ORDER). Not pickable.
+ * Neutral, so that it reads as context for the vehicles, routes and overlays.
+ * Solid: a see-through city shows the inside of every wall, in whatever order
+ * they were drawn. What drives behind a building still shows as an outline
+ * (see `VehicleMeshLayer`). Not pickable.
  */
 
 export const BUILDINGS_MIN_ZOOM = 14;
@@ -32,14 +35,20 @@ export const BUILDINGS_MIN_ZOOM = 14;
 export const MAX_VISIBLE_TILES = 24;
 
 const BUILDING_TOKEN = "var(--color-map-building)";
-const BUILDING_ALPHA = 200;
 
-const MATERIAL = {
-  ambient: 0.32,
-  diffuse: 0.55,
-  shininess: 8,
-  specularColor: [36, 38, 44] as [number, number, number],
-};
+/** What the map's data gives a building whose height nobody has recorded, metres. */
+const DEFAULT_HEIGHT_M = 7;
+
+/**
+ * The height to draw. Most buildings have none on record and carry the same
+ * default, which makes a city look like a sheet with holes. They vary around it
+ * here, always the same for the same building; a recorded height is kept.
+ */
+export function drawnHeight({ height, polygon }: Building): number {
+  if (height !== DEFAULT_HEIGHT_M) return height;
+  const seed = Math.sin(polygon[0] * 91_283.7 + polygon[1] * 47_111.3) * 43_758.5;
+  return DEFAULT_HEIGHT_M * (0.7 + 0.7 * (seed - Math.floor(seed)));
+}
 
 const EMPTY: string[] = [];
 
@@ -102,7 +111,8 @@ export default function BuildingsLayer() {
     };
   }, [index, keys]);
 
-  const fillColor = useMemo(() => resolveMapColor(BUILDING_TOKEN, BUILDING_ALPHA), []);
+  const fillColor = useMemo(() => resolveMapColor(BUILDING_TOKEN), []);
+  const light = useMapLight();
 
   const layers = useMemo(
     () =>
@@ -110,7 +120,7 @@ export default function BuildingsLayer() {
         const data = tiles.get(key);
         if (!data || data.length === 0) return [];
         return [
-          new SolidPolygonLayer<Building>({
+          new BuildingsMeshLayer({
             id: `buildings-${key}`,
             data,
             extruded: true,
@@ -118,14 +128,14 @@ export default function BuildingsLayer() {
             wireframe: false,
             positionFormat: "XY",
             getPolygon: (d) => d.polygon,
-            getElevation: (d) => d.height,
+            getElevation: drawnHeight,
             getFillColor: fillColor,
-            material: MATERIAL,
+            light,
             pickable: false,
           }),
         ];
       }),
-    [keys, tiles, fillColor]
+    [keys, tiles, fillColor, light]
   );
 
   useRegisterLayers("buildings", layers);

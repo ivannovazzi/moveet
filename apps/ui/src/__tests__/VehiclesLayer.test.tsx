@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import React from "react";
+import type React from "react";
 import { render, act } from "@testing-library/react";
 import type { Fleet } from "@/types";
 import { vehicleStore } from "@/hooks/vehicleStore";
@@ -44,19 +44,41 @@ function makeFleetMap(...entries: Array<[string, Partial<Fleet>]>): Map<string, 
 }
 
 const defaultProps = {
-  scale: 1.5,
   vehicleFleetMap: new Map<string, Fleet>(),
   hiddenFleetIds: new Set<string>(),
   hiddenVehicleTypes: new Set<string>(),
   onClick: vi.fn(),
 };
 
+/** A camera at street level, where vehicles are sprites, with no view to cull by. */
+const STREET = {
+  viewport: null,
+  viewState: null,
+  getZoom: () => 15,
+  getPitch: () => 0,
+  project: () => null,
+  getBoundingBox: (): [[number, number], [number, number]] => [
+    [0, 0],
+    [0, 0],
+  ],
+};
+const onStreet = (layer: React.ReactElement) => (
+  <DeckMapContext.Provider value={STREET}>{layer}</DeckMapContext.Provider>
+);
+
+/** A camera over the city, where vehicles are dots on the very position they report. */
+const CITY = { ...STREET, getZoom: () => 11 };
+
 /**
  * Render VehiclesLayer then run one animation frame to trigger the render loop.
  */
-function renderAndTick(props: Partial<typeof defaultProps> = {}) {
+function renderAndTick(props: Partial<typeof defaultProps> = {}, camera = STREET) {
   const merged = { ...defaultProps, ...props };
-  const result = render(<VehiclesLayer {...merged} />);
+  const result = render(
+    <DeckMapContext.Provider value={camera}>
+      <VehiclesLayer {...merged} />
+    </DeckMapContext.Provider>
+  );
 
   // Run pending effects and advance past the STATE_UPDATE_INTERVAL (16ms) throttle
   act(() => {
@@ -95,7 +117,7 @@ beforeEach(() => {
 
   // Stub requestAnimationFrame/cancelAnimationFrame with timer-based versions
   vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
-    return setTimeout(cb, 16) as unknown as number;
+    return setTimeout(() => cb(performance.now()), 16) as unknown as number;
   });
   vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
     clearTimeout(id);
@@ -339,15 +361,15 @@ describe("VehiclesLayer (deck.gl)", () => {
   });
 });
 
-describe("VehiclesLayer teleport detection", () => {
-  const at = (lat: number, speed = 30) => ({
-    id: "v1",
-    name: "V1",
-    position: [lat, -1.29] as [number, number],
-    speed,
-    heading: 0,
-  });
+const at = (lat: number, speed = 30) => ({
+  id: "v1",
+  name: "V1",
+  position: [lat, -1.29] as [number, number],
+  speed,
+  heading: 0,
+});
 
+describe("VehiclesLayer teleport detection", () => {
   /** The latitudes drawn while the last update is played back. */
   function played(): number[] {
     return Array.from({ length: 90 }, () => {
@@ -360,7 +382,7 @@ describe("VehiclesLayer teleport detection", () => {
 
   it("drives through small, plausible position changes", () => {
     vehicleStore.replace([at(36.8205)]);
-    renderAndTick();
+    renderAndTick({}, CITY);
     act(() => {
       vi.advanceTimersByTime(450);
     });
@@ -379,7 +401,7 @@ describe("VehiclesLayer teleport detection", () => {
    */
   it("snaps on large position jumps (teleport)", () => {
     vehicleStore.replace([at(36.82)]);
-    renderAndTick();
+    renderAndTick({}, CITY);
     vehicleStore.set(at(37.82)); // ~111 km
     const seen = played();
     expect(seen.filter((lat) => lat > 36.821 && lat < 37.819)).toEqual([]);
@@ -393,7 +415,7 @@ describe("VehiclesLayer teleport detection", () => {
    */
   it("treats small moves as continuous even at speed=0 (floor)", () => {
     vehicleStore.replace([at(36.8201, 0)]);
-    renderAndTick();
+    renderAndTick({}, CITY);
     act(() => {
       vi.advanceTimersByTime(450);
     });
@@ -409,11 +431,38 @@ describe("VehiclesLayer teleport detection", () => {
    */
   it("snaps surviving vehicles on bulk replace with large deltas", () => {
     vehicleStore.replace([at(36.82)]);
-    renderAndTick();
+    renderAndTick({}, CITY);
     vehicleStore.replace([at(40)]);
     const seen = played();
     expect(seen.filter((lat) => lat > 36.821 && lat < 39.999)).toEqual([]);
     expect(seen.at(-1)).toBeCloseTo(40, 4);
+  });
+});
+
+describe("VehiclesLayer pacing", () => {
+  it("draws every frame of a 60 Hz display, however late the frames before were handled", () => {
+    let frame: FrameRequestCallback = () => {};
+    vi.mocked(window.requestAnimationFrame).mockImplementation((cb) => {
+      frame = cb;
+      return 1;
+    });
+    let handledAt = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => handledAt);
+    render(
+      <DeckMapContext.Provider value={CITY}>
+        <VehiclesLayer {...defaultProps} />
+      </DeckMapContext.Provider>
+    );
+    const published = [];
+    for (let i = 0; i < 20; i++) {
+      const shownAt = 1000 + i * 16.7;
+      handledAt = shownAt + (i % 2 ? 1 : 8);
+      vehicleStore.set({ ...at(36.82 + i * 1e-5) });
+      const before = registerCallCount.current;
+      frame(shownAt);
+      published.push(registerCallCount.current - before);
+    }
+    expect(published).toEqual(published.map(() => 1));
   });
 });
 
@@ -426,7 +475,7 @@ describe("VehiclesLayer viewport culling", () => {
         value={{
           viewport: null,
           viewState: null,
-          getZoom: () => 12,
+          getZoom: () => 15,
           getPitch: () => 0,
           project: () => null,
           // [[west, south], [east, north]]
@@ -502,7 +551,7 @@ describe("VehiclesLayer viewport culling", () => {
         value={{
           viewport: null,
           viewState: null,
-          getZoom: () => 12,
+          getZoom: () => 15,
           getPitch: () => 0,
           project: () => null,
           getBoundingBox: () => [
@@ -658,7 +707,7 @@ describe("VehiclesLayer binary attributes", () => {
     const [drawn] = getVehiclesLayerData();
     expect(drawn.id).toBe("v9");
     expect(drawn.icon).toMatch(/^truck\|/);
-    expect(drawn.position[1]).toBe(10);
+    expect(drawn.position[1]).toBeCloseTo(10, 3);
   });
 });
 
@@ -765,7 +814,9 @@ describe("VehiclesLayer publish-path efficiency (fleetsim-all-utrr)", () => {
     vehicleStore.replace([
       { id: "v1", name: "V1", position: [36.82, -1.29], speed: 0, heading: 0 },
     ]);
-    const { rerender } = render(<VehiclesLayer {...defaultProps} vehicleFleetMap={fleetMapA} />);
+    const { rerender } = render(
+      onStreet(<VehiclesLayer {...defaultProps} vehicleFleetMap={fleetMapA} />)
+    );
     act(() => {
       vi.advanceTimersByTime(0);
     });
@@ -774,7 +825,7 @@ describe("VehiclesLayer publish-path efficiency (fleetsim-all-utrr)", () => {
     });
     expect(getVehiclesLayerData()[0].icon).toBe("car|#111111");
 
-    rerender(<VehiclesLayer {...defaultProps} vehicleFleetMap={fleetMapB} />);
+    rerender(onStreet(<VehiclesLayer {...defaultProps} vehicleFleetMap={fleetMapB} />));
     act(() => {
       vi.advanceTimersByTime(50);
     });

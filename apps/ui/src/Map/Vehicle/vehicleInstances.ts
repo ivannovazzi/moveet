@@ -38,6 +38,8 @@ abstract class Instances {
   protected colors = new Uint8Array(0);
   private reordered = true;
   private lastCount = 0;
+  /** The `revision` of the looks the buffers were last written with. */
+  private styled = -1;
 
   /** Start over with room for `capacity` vehicles. */
   begin(capacity: number): void {
@@ -52,8 +54,11 @@ abstract class Instances {
     this.count = 0;
   }
 
-  /** Append a vehicle at its position, turned `angle` degrees counterclockwise. */
-  add(slot: number, lng: number, lat: number, angle: number): void {
+  /**
+   * Append a vehicle at its position, turned `angle` degrees counterclockwise
+   * and drawn at `size`: times life-size for a mesh, pixels for a sprite.
+   */
+  add(slot: number, lng: number, lat: number, angle: number, size: number): void {
     const i = this.count++;
     if (this.slots[i] !== slot) {
       this.slots[i] = slot;
@@ -61,7 +66,7 @@ abstract class Instances {
     }
     this.positions[i * 3] = lng;
     this.positions[i * 3 + 1] = lat;
-    this.rotate(i, angle);
+    this.place(i, angle, size);
   }
 
   /** Whether other vehicles are listed than in the last `data`, or in another order. */
@@ -69,9 +74,18 @@ abstract class Instances {
     return this.reordered || this.count !== this.lastCount;
   }
 
-  /** Whether the looks have to be written again; clears the reason to. */
-  protected takeStale(restyled: boolean): boolean {
-    const stale = restyled || this.isReordered;
+  /** Whether `data` is about to write the looks again for this `revision`. */
+  needsLooks(revision: number): boolean {
+    return revision !== this.styled || this.isReordered;
+  }
+
+  /**
+   * Whether the looks have to be written again, being of an older `revision` or
+   * for other vehicles; clears the reason to.
+   */
+  protected takeStale(revision: number): boolean {
+    const stale = this.needsLooks(revision);
+    this.styled = revision;
     this.reordered = false;
     return stale;
   }
@@ -85,25 +99,26 @@ abstract class Instances {
   }
 
   protected abstract allocate(capacity: number): void;
-  protected abstract rotate(index: number, angle: number): void;
+  protected abstract place(index: number, angle: number, size: number): void;
 }
 
 /** Instances of the sprite layer. */
 export class SpriteInstances extends Instances {
   private angles = new Float32Array(0);
+  private sizes = new Float32Array(0);
   private iconDefs = new Float32Array(0);
   private looks: Record<string, Attribute> = {};
 
   /**
-   * The finished rows. `restyled` says that vehicles changed their looks since
-   * the last call; `iconDefOf` gives a slot's row of the icon atlas.
+   * The finished rows. `revision` counts the changes of the vehicles' looks and
+   * of the atlas; `iconDefOf` gives a slot's row of the icon atlas.
    */
   data(
     styles: VehicleStyles,
-    restyled: boolean,
+    revision: number,
     iconDefOf: (slot: number) => Float32Array
   ): BinaryData {
-    if (this.takeStale(restyled)) {
+    if (this.takeStale(revision)) {
       this.colors.fill(255, 0, this.count * 4);
       for (let i = 0; i < this.count; i++) {
         const slot = this.slots[i];
@@ -121,6 +136,7 @@ export class SpriteInstances extends Instances {
       attributes: {
         instancePositions: this.rows(this.positions, 3),
         instanceAngles: this.rows(this.angles, 1),
+        instanceSizes: this.rows(this.sizes, 1),
         ...this.looks,
       },
     };
@@ -128,11 +144,13 @@ export class SpriteInstances extends Instances {
 
   protected allocate(capacity: number): void {
     this.angles = new Float32Array(capacity);
+    this.sizes = new Float32Array(capacity);
     this.iconDefs = new Float32Array(capacity * ICON_DEF_SIZE);
   }
 
-  protected rotate(index: number, angle: number): void {
+  protected place(index: number, angle: number, size: number): void {
     this.angles[index] = angle;
+    this.sizes[index] = size;
   }
 }
 
@@ -141,8 +159,8 @@ export class MeshInstances extends Instances {
   private matrices = new Float32Array(0);
   private looks: Record<string, Attribute> = {};
 
-  data(styles: VehicleStyles, restyled: boolean): BinaryData {
-    if (this.takeStale(restyled)) {
+  data(styles: VehicleStyles, revision: number): BinaryData {
+    if (this.takeStale(revision)) {
       for (let i = 0; i < this.count; i++) {
         this.colors.set(styles.meshColorOf(this.slots[i]), i * 4);
       }
@@ -162,16 +180,16 @@ export class MeshInstances extends Instances {
     this.matrices = new Float32Array(capacity * MATRIX_SIZE);
   }
 
-  /** Vehicles stay level, so the matrix is a turn about the vertical axis. */
-  protected rotate(index: number, angle: number): void {
+  /** Vehicles stay level, so the matrix is a turn about the vertical axis, times the size. */
+  protected place(index: number, angle: number, size: number): void {
     const radians = (angle * Math.PI) / 180;
-    const sin = Math.sin(radians);
-    const cos = Math.cos(radians);
+    const sin = Math.sin(radians) * size;
+    const cos = Math.cos(radians) * size;
     const at = index * MATRIX_SIZE;
     this.matrices[at] = cos;
     this.matrices[at + 1] = sin;
     this.matrices[at + 3] = -sin;
     this.matrices[at + 4] = cos;
-    this.matrices[at + 8] = 1;
+    this.matrices[at + 8] = size;
   }
 }

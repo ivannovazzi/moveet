@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   declutter,
   estimateLabelSize,
+  groundScale,
   type LabelBox,
   type LabelItem,
   LABEL_PRIORITY,
@@ -119,6 +120,15 @@ describe("declutter", () => {
   });
 });
 
+describe("groundScale", () => {
+  it("is 1 all over a flat map, and shrinks with the distance on a tilted one", () => {
+    expect(groundScale(0, 600, 0)).toBe(1);
+    expect(groundScale(300, 600, 60)).toBe(1);
+    expect(groundScale(0, 600, 60)).toBeLessThan(0.5);
+    expect(groundScale(600, 600, 60)).toBeGreaterThan(1);
+  });
+});
+
 describe("estimateLabelSize", () => {
   it("grows with both the text length and the font size", () => {
     expect(estimateLabelSize("abcd", 10)).toEqual({ w: 4 * 10 * 0.58, h: 13 });
@@ -207,5 +217,16 @@ describe("useVisibleLabels", () => {
     expect(renders).toBeLessThanOrEqual(3);
     expect(result.current).toEqual(new Set(["inline-a", "inline-b"]));
     unmount();
+  });
+
+  it("drops the labels in the distance of a tilted map, which nobody can read", () => {
+    const items = [item("far", 400, 30, 1), item("near", 400, 500, 1)];
+    const flat = renderHook(() => useVisibleLabels("tilt", items, sizedViewport as never));
+    expect([...flat.result.current].sort()).toEqual(["far", "near"]);
+    flat.unmount();
+    const tilted = renderHook(() =>
+      useVisibleLabels("tilt", items, { ...sizedViewport, pitch: 60 } as never)
+    );
+    expect([...tilted.result.current]).toEqual(["near"]);
   });
 });

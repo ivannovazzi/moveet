@@ -54,7 +54,6 @@ describe("VehiclesLayer accessibility", () => {
 
     render(
       <VehiclesLayer
-        scale={1.5}
         vehicleFleetMap={new Map<string, Fleet>()}
         hiddenFleetIds={new Set<string>()}
         hiddenVehicleTypes={new Set()}
@@ -68,7 +67,7 @@ describe("VehiclesLayer accessibility", () => {
     expect(registeredLayers.has("vehicles")).toBe(true);
     const layers = registeredLayers.get("vehicles")!;
     const vehiclesLayer = layers.find(
-      (l) => (l as { props: { id: string } }).props.id === "vehicles"
+      (l) => (l as { props: { id: string } }).props.id === "vehicles-dots"
     ) as { props: { pickable: boolean } };
     expect(vehiclesLayer.props.pickable).toBe(true);
   });

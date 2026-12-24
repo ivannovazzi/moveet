@@ -35,7 +35,7 @@ vi.mock("@/components/Map/hooks", () => ({
 
 import { WebMercatorViewport } from "@deck.gl/core";
 import { vehicleStore } from "@/hooks/vehicleStore";
-import VehiclesLayer, { MIN_MESH_PX, MESH_PAINTS } from "./VehiclesLayer";
+import VehiclesLayer, { MESH_PAINTS } from "./VehiclesLayer";
 import type { BinaryData } from "./vehicleInstances";
 import { MESH_REFERENCE_LENGTH_M } from "./vehicleMeshes";
 import {
@@ -89,7 +89,6 @@ function renderLayer(props: { selectable?: boolean; selectedId?: string } = {}) 
   const onClick = vi.fn();
   render(
     <VehiclesLayer
-      scale={1.5}
       vehicleFleetMap={new Map<string, Fleet>()}
       hiddenFleetIds={new Set<string>()}
       hiddenVehicleTypes={new Set<VehicleType>()}
@@ -235,12 +234,12 @@ describe("VehiclesLayer 3D meshes", () => {
 
   describe("selection ring", () => {
     function selectedRingRadius(): number {
-      const ring = layerById("vehicle-highlight-ring");
-      const getRadius = ring?.props.getRadius as (d: { isSelected: boolean }) => number;
-      return getRadius({ isSelected: true });
+      const { props } = layerById("vehicle-highlight-ring") as LayerLike;
+      const getRadius = props.getRadius as (d: unknown) => number;
+      return getRadius((props.data as unknown[])[0]);
     }
 
-    it("hugs the mesh in 3D rather than keeping the sprite's size", () => {
+    it("keeps its size when a sprite gives way to the mesh", () => {
       seed([{ id: "v1", type: "car" }]);
       ctx.zoom = MESH_PITCHED_MIN_ZOOM;
       renderLayer({ selectedId: "v1" });
@@ -250,10 +249,10 @@ describe("VehiclesLayer 3D meshes", () => {
       ctx.pitch = PITCHED;
       pumpFrames();
       expect(meshLayers()).toHaveLength(1);
-      expect(selectedRingRadius()).toBeLessThan(spriteRing);
+      expect(selectedRingRadius()).toBeCloseTo(spriteRing, 5);
     });
 
-    it("grows with the mesh once it is past the pixel floor", () => {
+    it("grows with the mesh once that is at its true size", () => {
       seed([{ id: "v1", type: "car" }]);
       ctx.zoom = MESH_TOP_DOWN_MIN_ZOOM;
       renderLayer({ selectedId: "v1" });
@@ -386,7 +385,8 @@ describe("VehiclesLayer 3D meshes", () => {
 
       const [moving, idle] = meshData("car");
       expect(moving.color[3]).toBe(255);
-      expect(idle.color[3]).toBe(255);
+      // One short of it tells the shader to light the brake lamps.
+      expect(idle.color[3]).toBe(254);
       expect(idle.color[0]).toBeLessThan(moving.color[0]);
     });
 
@@ -429,39 +429,64 @@ describe("VehiclesLayer 3D meshes", () => {
       new WebMercatorViewport({ width: 1, height: 1, longitude: 0, latitude: 0, zoom })
         .metersPerPixel;
 
-    function sizeScaleAt(zoom: number): number {
-      seed([{ id: "v1", type: "car" }]);
+    function scaleAt(zoom: number, vehicles: Seed[] = [{ id: "v1", type: "car" }]): number {
+      seed(vehicles);
       ctx.zoom = zoom;
       ctx.pitch = PITCHED;
       renderLayer();
       pumpFrames();
-      return layerById("vehicles-mesh-car")?.props.sizeScale as number;
+      return meshData("car")[0].size;
     }
 
     it("draws vehicles at true scale once they are big enough to see", () => {
-      // Far enough in that a real 4.4m car already covers more than MIN_MESH_PX.
-      expect(sizeScaleAt(20)).toBe(1);
+      expect(scaleAt(20)).toBeCloseTo(1, 5);
     });
 
     it("never shrinks a vehicle below true scale", () => {
       for (const zoom of [16, 18, 20, 22]) {
-        expect(sizeScaleAt(zoom)).toBeGreaterThanOrEqual(1);
+        expect(scaleAt(zoom)).toBeGreaterThanOrEqual(0.9999);
       }
     });
 
-    it("holds vehicles at the pixel floor when true scale would be a speck", () => {
+    it("draws them larger than life where true scale would be a speck", () => {
       const zoom = MESH_PITCHED_MIN_ZOOM;
-      const sizeScale = sizeScaleAt(zoom);
-      const onScreenPx = (sizeScale * MESH_REFERENCE_LENGTH_M) / metersPerPixel(zoom);
-      // To a tenth of a pixel: deck.gl's earth is 0.1% smaller than the projection's.
-      expect(onScreenPx).toBeCloseTo(MIN_MESH_PX, 1);
-      // Confirms this zoom really is in the floored regime, not at true scale.
-      expect(sizeScale).toBeGreaterThan(1);
+      const scale = scaleAt(zoom);
+      expect(scale).toBeGreaterThan(1);
+      const onScreenPx = (scale * MESH_REFERENCE_LENGTH_M) / metersPerPixel(zoom);
+      expect(onScreenPx).toBeGreaterThan(10);
+      expect(onScreenPx).toBeLessThan(24);
     });
 
     it("covers less ground the further in the camera goes", () => {
-      // Metres per pixel falls as you zoom, so the floor demands fewer metres.
-      expect(sizeScaleAt(17)).toBeLessThan(sizeScaleAt(16));
+      expect(scaleAt(17)).toBeLessThan(scaleAt(16));
+    });
+
+    it("draws the body behind the reported position, which is the front bumper", () => {
+      seed([{ id: "v1", type: "car", heading: 0 }]);
+      ctx.zoom = 20;
+      renderLayer();
+      pumpFrames();
+      const [, lat] = meshData("car")[0].position;
+      const behind = (-1.28 - lat) * 111_320;
+      expect(behind).toBeCloseTo(MESH_REFERENCE_LENGTH_M / 2, 1);
+    });
+  });
+
+  describe("the change between representations", () => {
+    it("draws both while one fades into the other, then only the new one", () => {
+      seed([{ id: "v1", type: "car" }]);
+      ctx.zoom = MESH_TOP_DOWN_MIN_ZOOM - 1;
+      renderLayer();
+      pumpFrames();
+
+      ctx.zoom = MESH_TOP_DOWN_MIN_ZOOM;
+      pumpFrames(2);
+      expect(layerById("vehicles")).toBeDefined();
+      expect(meshLayers()).toHaveLength(1);
+
+      pumpFrames(3);
+      expect(layerById("vehicles")).toBeUndefined();
+      expect(meshLayers()).toHaveLength(1);
     });
   });
 

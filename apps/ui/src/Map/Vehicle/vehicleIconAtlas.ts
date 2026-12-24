@@ -62,192 +62,147 @@ export function shade(color: string, amt: number): string {
 }
 
 // ─── Sprite drawing ─────────────────────────────────────────────────
-// All sprites are drawn pointing "up" (north) in a CELL×CELL cell whose
-// origin is passed as (ox, oy). Proportions encode relative vehicle size:
-// a bus fills more of the cell than a car, so a single IconLayer getSize
-// still yields type-appropriate on-screen sizes.
+// Every sprite points "up" (north), centred in its cell, and is as long as
+// SPRITE_CELL_SHARE of it whatever its type: the layer sizes each vehicle by its
+// true length. The widths are a little more than true, so that a bus seen at 25
+// pixels is still a bus and not a line.
 
-const OUTLINE = "rgba(10, 12, 18, 0.65)";
-/**
- * The light rim is what separates a vehicle from the near-black map and from
- * the coloured road under it, so it has to survive scaling down to 14px, where
- * this width leaves half a pixel on each side.
- */
-const HALO = "rgba(240, 245, 255, 0.85)";
-const HALO_WIDTH = 12;
-const GLASS = "rgba(15, 20, 30, 0.82)";
-const WHEEL = "#1a1d24";
+/** How much of its cell a vehicle's length takes, and a dot's width. */
+export const SPRITE_CELL_SHARE = 108 / 128;
+export const DOT_CELL_SHARE = 92 / 128;
 
-function rr(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number | number[]
-) {
+const TOP = 10;
+const BOTTOM = CELL - TOP;
+const MIDDLE = CELL / 2;
+
+/** Sets a vehicle off against whatever it stands on: road, traffic colour, building. */
+const OUTLINE = "rgba(9, 11, 16, 0.9)";
+const OUTLINE_WIDTH = 7;
+const GLASS = "rgba(22, 28, 38, 0.88)";
+const LAMP = "rgba(255, 248, 224, 0.95)";
+const TAIL = "rgba(214, 48, 44, 0.95)";
+const PALE = "#eceef1";
+
+type Corners = number | number[];
+
+function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: Corners) {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
 }
 
-/** Stroke a wide light halo, then fill + outline the current path. */
-function bodyFill(ctx: CanvasRenderingContext2D, color: string) {
-  ctx.strokeStyle = HALO;
-  ctx.lineWidth = HALO_WIDTH;
+/** The outline of a body and its paint, lit from one side. */
+function body(
+  ctx: CanvasRenderingContext2D,
+  color: string,
+  [x, y, w, h]: [number, number, number, number],
+  r: Corners
+) {
+  rr(ctx, x, y, w, h, r);
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = OUTLINE_WIDTH;
+  ctx.stroke();
+  const sheen = ctx.createLinearGradient(x, 0, x + w, 0);
+  sheen.addColorStop(0, shade(color, 0.16));
+  sheen.addColorStop(0.55, color);
+  sheen.addColorStop(1, shade(color, -0.2));
+  ctx.fillStyle = sheen;
+  ctx.fill();
+}
+
+function patch(
+  ctx: CanvasRenderingContext2D,
+  color: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: Corners = 3
+) {
+  rr(ctx, x, y, w, h, r);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+/** The same patch on both sides of the middle line. */
+function pair(
+  ctx: CanvasRenderingContext2D,
+  color: string,
+  fromMiddle: number,
+  y: number,
+  w: number,
+  h: number,
+  r: Corners = 2
+) {
+  patch(ctx, color, MIDDLE - fromMiddle - w, y, w, h, r);
+  patch(ctx, color, MIDDLE + fromMiddle, y, w, h, r);
+}
+
+function drawCar(ctx: CanvasRenderingContext2D, color: string) {
+  body(ctx, color, [40, TOP, 48, BOTTOM - TOP], [18, 18, 13, 13]);
+  pair(ctx, LAMP, 11, TOP + 3, 10, 6);
+  pair(ctx, TAIL, 11, BOTTOM - 7, 10, 5);
+  // Windscreen, roof, rear window.
+  patch(ctx, GLASS, 45, 38, 38, 18, [11, 11, 4, 4]);
+  patch(ctx, shade(color, 0.22), 47, 57, 34, 29, 5);
+  patch(ctx, GLASS, 47, 88, 34, 12, [4, 4, 9, 9]);
+}
+
+function drawTruck(ctx: CanvasRenderingContext2D, color: string) {
+  // The cab in its colour, and a pale load behind it that says "truck".
+  body(ctx, color, [43, TOP, 42, 30], [9, 9, 3, 3]);
+  patch(ctx, GLASS, 47, TOP + 6, 34, 9, [5, 5, 2, 2]);
+  pair(ctx, LAMP, 11, TOP + 1, 8, 4);
+  body(ctx, shade(color, 0.72), [41, 43, 46, BOTTOM - 43], 4);
+  ctx.fillStyle = "rgba(9, 11, 16, 0.16)";
+  for (const y of [61, 79, 97]) ctx.fillRect(43, y, 42, 2.5);
+}
+
+function drawBus(ctx: CanvasRenderingContext2D, color: string) {
+  body(ctx, color, [47, TOP, 34, BOTTOM - TOP], [8, 8, 5, 5]);
+  patch(ctx, GLASS, 50, TOP + 4, 28, 9, [5, 5, 2, 2]);
+  patch(ctx, shade(color, 0.3), 54, 32, 20, 70, 4);
+  patch(ctx, "rgba(9, 11, 16, 0.28)", 57, 42, 14, 13, 2);
+  patch(ctx, "rgba(9, 11, 16, 0.28)", 57, 78, 14, 13, 2);
+  pair(ctx, TAIL, 8, BOTTOM - 5, 7, 4);
+}
+
+function drawMotorcycle(ctx: CanvasRenderingContext2D, color: string) {
+  // Longer than wide by a lot: the wheels in line, the rider across them.
+  body(ctx, "#2b2f37", [56, TOP, 16, BOTTOM - TOP], 8);
+  body(ctx, color, [51, 34, 26, 52], 13);
+  patch(ctx, "#2b2f37", 37, 32, 54, 8, 4);
+  body(ctx, "#333842", [43, 56, 42, 24], 12);
+  ctx.beginPath();
+  ctx.arc(MIDDLE, 63, 13, 0, Math.PI * 2);
+  ctx.fillStyle = shade(color, 0.25);
+  ctx.fill();
+}
+
+function drawAmbulance(ctx: CanvasRenderingContext2D, color: string) {
+  body(ctx, PALE, [41, TOP, 46, BOTTOM - TOP], [13, 13, 5, 5]);
+  // The bonnet and a band along both sides carry the colour.
+  patch(ctx, color, 43, TOP + 2, 42, 14, [11, 11, 2, 2]);
+  pair(ctx, color, 17, 46, 6, BOTTOM - 50, 2);
+  patch(ctx, GLASS, 46, 27, 36, 12, [6, 6, 3, 3]);
+  patch(ctx, "#4c8dff", 48, 41, 14, 6, 2);
+  patch(ctx, "#ff4d47", 66, 41, 14, 6, 2);
+  // The cross, large enough to survive at 16 pixels.
+  patch(ctx, "#dd2f35", 59, 60, 10, 42, 1);
+  patch(ctx, "#dd2f35", 49, 75, 30, 12, 1);
+}
+
+function drawDot(ctx: CanvasRenderingContext2D, color: string) {
+  ctx.beginPath();
+  ctx.arc(MIDDLE, MIDDLE, (CELL * DOT_CELL_SHARE) / 2, 0, Math.PI * 2);
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 30;
   ctx.stroke();
   ctx.fillStyle = color;
   ctx.fill();
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
 }
 
-function wheel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
-  rr(ctx, x, y, w, h, 4);
-  ctx.fillStyle = WHEEL;
-  ctx.fill();
-}
-
-function drawCar(ctx: CanvasRenderingContext2D, ox: number, oy: number, color: string) {
-  // Wheels peek out from under the body
-  wheel(ctx, ox + 37, oy + 28, 10, 22);
-  wheel(ctx, ox + 81, oy + 28, 10, 22);
-  wheel(ctx, ox + 37, oy + 80, 10, 22);
-  wheel(ctx, ox + 81, oy + 80, 10, 22);
-  // Body
-  rr(ctx, ox + 41, oy + 15, 46, 98, [22, 22, 16, 16]);
-  bodyFill(ctx, color);
-  // Headlights
-  ctx.fillStyle = "rgba(255, 250, 215, 0.9)";
-  rr(ctx, ox + 47, oy + 17, 12, 5, 2.5);
-  ctx.fill();
-  rr(ctx, ox + 69, oy + 17, 12, 5, 2.5);
-  ctx.fill();
-  // Windshield
-  ctx.fillStyle = GLASS;
-  rr(ctx, ox + 47, oy + 38, 34, 16, 6);
-  ctx.fill();
-  // Roof (slightly lighter than the body)
-  ctx.fillStyle = shade(color, 0.14);
-  rr(ctx, ox + 47, oy + 58, 34, 28, 8);
-  ctx.fill();
-  // Rear window
-  ctx.fillStyle = "rgba(15, 20, 30, 0.7)";
-  rr(ctx, ox + 49, oy + 90, 30, 11, 5);
-  ctx.fill();
-}
-
-function drawTruck(ctx: CanvasRenderingContext2D, ox: number, oy: number, color: string) {
-  wheel(ctx, ox + 36, oy + 22, 10, 20);
-  wheel(ctx, ox + 82, oy + 22, 10, 20);
-  wheel(ctx, ox + 34, oy + 82, 10, 20);
-  wheel(ctx, ox + 84, oy + 82, 10, 20);
-  wheel(ctx, ox + 34, oy + 96, 10, 20);
-  wheel(ctx, ox + 84, oy + 96, 10, 20);
-  // Cab (fleet color)
-  rr(ctx, ox + 40, oy + 12, 48, 32, [14, 14, 5, 5]);
-  bodyFill(ctx, color);
-  // Cab windshield
-  ctx.fillStyle = GLASS;
-  rr(ctx, ox + 45, oy + 20, 38, 11, 5);
-  ctx.fill();
-  // Cargo box — pale tint of the fleet color so the fleet stays identifiable
-  rr(ctx, ox + 38, oy + 48, 52, 68, 6);
-  bodyFill(ctx, shade(color, 0.62));
-  // Container seams
-  ctx.strokeStyle = "rgba(10, 12, 18, 0.18)";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(ox + 38, oy + 71);
-  ctx.lineTo(ox + 90, oy + 71);
-  ctx.moveTo(ox + 38, oy + 94);
-  ctx.lineTo(ox + 90, oy + 94);
-  ctx.stroke();
-}
-
-function drawBus(ctx: CanvasRenderingContext2D, ox: number, oy: number, color: string) {
-  wheel(ctx, ox + 36, oy + 20, 10, 22);
-  wheel(ctx, ox + 82, oy + 20, 10, 22);
-  wheel(ctx, ox + 36, oy + 90, 10, 22);
-  wheel(ctx, ox + 82, oy + 90, 10, 22);
-  // Body — longest silhouette in the set
-  rr(ctx, ox + 40, oy + 8, 48, 112, [16, 16, 12, 12]);
-  bodyFill(ctx, color);
-  // Windshield
-  ctx.fillStyle = GLASS;
-  rr(ctx, ox + 45, oy + 13, 38, 12, 5);
-  ctx.fill();
-  // Roof channel
-  ctx.fillStyle = shade(color, 0.16);
-  rr(ctx, ox + 48, oy + 32, 32, 74, 10);
-  ctx.fill();
-  // Roof hatches
-  ctx.fillStyle = "rgba(10, 12, 18, 0.16)";
-  for (const y of [40, 62, 84]) {
-    rr(ctx, ox + 54, oy + y, 20, 12, 3);
-    ctx.fill();
-  }
-  // Rear engine vent
-  ctx.fillStyle = "rgba(15, 20, 30, 0.55)";
-  rr(ctx, ox + 48, oy + 110, 32, 6, 3);
-  ctx.fill();
-}
-
-function drawMotorcycle(ctx: CanvasRenderingContext2D, ox: number, oy: number, color: string) {
-  // Front and rear wheels
-  wheel(ctx, ox + 60, oy + 14, 8, 22);
-  wheel(ctx, ox + 59, oy + 94, 10, 22);
-  // Handlebar
-  ctx.fillStyle = "#2a2f3a";
-  rr(ctx, ox + 44, oy + 36, 40, 6, 3);
-  ctx.fill();
-  // Tank/body
-  rr(ctx, ox + 54, oy + 40, 20, 40, 10);
-  bodyFill(ctx, color);
-  // Rider shoulders + helmet
-  ctx.fillStyle = "rgba(28, 33, 44, 0.95)";
-  rr(ctx, ox + 50, oy + 64, 28, 20, 10);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(ox + 64, oy + 64, 11, 0, Math.PI * 2);
-  ctx.fillStyle = shade(color, -0.35);
-  ctx.fill();
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-}
-
-function drawAmbulance(ctx: CanvasRenderingContext2D, ox: number, oy: number, color: string) {
-  wheel(ctx, ox + 34, oy + 26, 10, 22);
-  wheel(ctx, ox + 84, oy + 26, 10, 22);
-  wheel(ctx, ox + 34, oy + 86, 10, 22);
-  wheel(ctx, ox + 84, oy + 86, 10, 22);
-  // Van body
-  rr(ctx, ox + 38, oy + 12, 52, 104, [18, 18, 10, 10]);
-  bodyFill(ctx, color);
-  // Light bar at the front
-  ctx.fillStyle = "#3b82f6";
-  rr(ctx, ox + 46, oy + 15, 14, 6, 2);
-  ctx.fill();
-  ctx.fillStyle = "#ef4444";
-  rr(ctx, ox + 68, oy + 15, 14, 6, 2);
-  ctx.fill();
-  // Windshield
-  ctx.fillStyle = GLASS;
-  rr(ctx, ox + 44, oy + 26, 40, 13, 5);
-  ctx.fill();
-  // White roof with red cross
-  ctx.fillStyle = "#f1f5f9";
-  rr(ctx, ox + 44, oy + 44, 40, 64, 8);
-  ctx.fill();
-  ctx.fillStyle = "#ef4444";
-  rr(ctx, ox + 59, oy + 59, 10, 34, 2);
-  ctx.fill();
-  rr(ctx, ox + 47, oy + 71, 34, 10, 2);
-  ctx.fill();
-}
-
-type SpriteDrawFn = (ctx: CanvasRenderingContext2D, ox: number, oy: number, color: string) => void;
+type SpriteDrawFn = (ctx: CanvasRenderingContext2D, color: string) => void;
 
 const SPRITES: Record<string, SpriteDrawFn> = {
   car: drawCar,
@@ -255,6 +210,7 @@ const SPRITES: Record<string, SpriteDrawFn> = {
   motorcycle: drawMotorcycle,
   ambulance: drawAmbulance,
   bus: drawBus,
+  dot: drawDot,
 };
 
 // ─── Dynamic atlas ──────────────────────────────────────────────────
@@ -307,7 +263,10 @@ export class VehicleIconAtlasManager {
       iconMapping[key] = { x, y, width: CELL, height: CELL, mask: false };
       if (ctx) {
         const { type, color } = this.combos.get(key)!;
-        SPRITES[type](ctx, x, y, color);
+        ctx.save();
+        ctx.translate(x, y);
+        SPRITES[type](ctx, color);
+        ctx.restore();
       }
     });
 

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { measureCrowding, type CrowdingSource } from "./crowding";
-import { iconSizeForZoom } from "./vehicleAppearance";
+import { carPxForZoom, metersPerPixelAt } from "./vehicleAppearance";
 
 const ZOOM = 14;
-/** Degrees of longitude one sprite covers at ZOOM on the equator. */
-const SPOT = (iconSizeForZoom(ZOOM) * 360) / (512 * 2 ** ZOOM);
+/** Degrees of longitude a car and the room around it cover at ZOOM on the equator. */
+const SPOT = (1.3 * carPxForZoom(ZOOM, metersPerPixelAt(ZOOM, 0)) * 360) / (512 * 2 ** ZOOM);
 const EVERYWHERE = { west: 0, south: 0, east: 0, north: 0 };
 
 function source(points: [lng: number, lat: number][]): CrowdingSource {

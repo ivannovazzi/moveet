@@ -23,6 +23,7 @@ import { vehicleStore } from "@/hooks/vehicleStore";
 import { setBuildingsStatus } from "./Buildings/buildingsStatus";
 import { resetSignalsStore, setSignalsStatus } from "./Signals/signalsStore";
 import { densityGate } from "./Vehicle/densityGate";
+import { getInsets } from "@/components/Map/mapInsets";
 
 beforeEach(() => {
   // The Node test runtime's localStorage global throws on access.
@@ -60,6 +61,34 @@ function renderRail(
 const key = (label: string) => screen.getByRole("button", { name: label });
 
 describe("VisibilityRail", () => {
+  it.each([
+    ["a column on the left claims the strip it covers", 1200, 44, 68],
+    ["a panel across a phone claims nothing", 390, 366, 0],
+  ])("%s, for fitting the network", (_, mapWidth, railWidth, claimed) => {
+    const rect = (left: number, width: number) =>
+      ({ left, width, right: left + width, top: 0, bottom: 0, height: 100 }) as DOMRect;
+    const measured = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        return this.hasAttribute("data-shell-grid") ? rect(100, mapWidth) : rect(112, railWidth);
+      });
+    const { unmount } = render(
+      <div data-shell-grid>
+        <VisibilityRail
+          modifiers={createModifiers()}
+          onChangeModifiers={() => vi.fn()}
+          hiddenVehicleTypes={new Set()}
+          onToggleVehicleType={vi.fn()}
+          vehicleCount={0}
+        />
+      </div>
+    );
+    expect(getInsets().left).toBe(claimed);
+    unmount();
+    expect(getInsets().left).toBe(0);
+    measured.mockRestore();
+  });
+
   it("renders one key per layer with its name beside it, and no switches", () => {
     renderRail({ showDensity: false }); // on Auto its key carries an "A"
 

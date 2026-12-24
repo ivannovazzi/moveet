@@ -28,6 +28,14 @@ export interface RoadFeature {
     highway?: string;
     streetId?: string;
     "@id"?: string;
+    /** OSM tags as they are in the map's data, which has them for some roads only. */
+    lanes?: string;
+    width?: string;
+    oneway?: string;
+    junction?: string;
+    bridge?: string;
+    tunnel?: string;
+    surface?: string;
   };
 }
 
