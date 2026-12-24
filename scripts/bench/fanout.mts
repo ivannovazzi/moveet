@@ -124,9 +124,16 @@ async function main(): Promise<void> {
       if (flush >= 5) times.push(elapsed); // the first few warm up the JIT
       while ([...wss.clients].some((c) => c.bufferedAmount > 0)) await sleep(1);
     }
-    await sleep(50);
-    worker.postMessage("bytes");
-    const [bytes] = (await once(worker, "message")) as [number];
+    // What has left the server can still be waiting in the kernel, so read the
+    // count until it has settled.
+    let bytes = -1;
+    for (let steady = 0; steady < 3; ) {
+      await sleep(100);
+      worker.postMessage("bytes");
+      const [now] = (await once(worker, "message")) as [number];
+      steady = now === bytes ? steady + 1 : 0;
+      bytes = now;
+    }
     await worker.terminate();
     fanout.stop();
     for (const client of wss.clients) client.terminate();
