@@ -105,7 +105,8 @@ export function createIncidentRoutes(ctx: RouteContext): Router {
         type,
         // Null is an answer: until removed.
         duration === undefined ? randomDuration() : duration,
-        severity ?? randomSeverity(),
+        // A closed road is closed, not more or less so.
+        severity ?? (type === "closure" ? 1 : randomSeverity()),
         nearest.position
       );
       res.status(201).json(incidentManager.toDTO(incident));

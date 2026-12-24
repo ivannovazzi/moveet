@@ -24,7 +24,9 @@ import type { IncidentType } from "@/types";
 const ICONS = { accident: TriangleAlert, closure: Ban, construction: Construction };
 
 const USUAL = "usual";
-const HINT = "ml-0 flex-1 pl-4 text-right tracking-normal";
+// Grey does not read on the highlighted row, so the hint takes its colour there.
+const HINT =
+  "ml-0 flex-1 pl-4 text-right tracking-normal [[role=menuitem]:focus_&]:text-inherit [[role=menuitem][data-state=open]_&]:text-inherit";
 
 export interface IncidentMenuItemsProps {
   settings: IncidentSettings;

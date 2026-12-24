@@ -49,9 +49,11 @@ describe("vehicleStatus", () => {
     expect(vehicleStatus({ id: "v1", speed: 0 }, running, false)).toBe("idle");
   });
 
-  it("calls nothing moving while time stands still", () => {
+  it("calls nothing moving or idle while time stands still", () => {
     expect(vehicleStatus(van, { ...running, paused: true }, false)).toBe("paused");
-    expect(vehicleStatus({ id: "v1", speed: 0 }, { ...running, paused: true }, false)).toBe("idle");
+    expect(vehicleStatus({ id: "v1", speed: 0 }, { ...running, paused: true }, false)).toBe(
+      "paused"
+    );
   });
 
   it("says parked before anything about motion, and nothing at all about old data", () => {

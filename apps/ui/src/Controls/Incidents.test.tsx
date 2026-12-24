@@ -150,13 +150,22 @@ describe("Incidents", () => {
       />
     );
     await user.click(screen.getByRole("button", { name: "Create incident" }));
-    await user.click(screen.getByRole("menuitem", { name: /^Duration/ }));
-    await user.click(await screen.findByRole("menuitemradio", { name: "Until removed" }));
+    // By keyboard: the menu closes a submenu when the pointer jumps into it
+    // without the moves in between, which is all a simulated pointer does.
+    const choose = async (submenu: RegExp, name: string) => {
+      act(() => screen.getByRole("menuitem", { name: submenu }).focus());
+      await user.keyboard("{ArrowRight}");
+      const option = await screen.findByRole("menuitemradio", { name });
+      act(() => option.focus());
+      await user.keyboard("{Enter}");
+      expect(option).toBeInTheDocument();
+      await user.keyboard("{ArrowLeft}");
+    };
+    await choose(/^Duration/, "Until removed");
     expect(onSettingsChange).toHaveBeenLastCalledWith({ severity: 0.5, duration: null });
-    await user.click(screen.getByRole("menuitemradio", { name: "15 min" }));
+    await choose(/^Duration/, "15 min");
     expect(onSettingsChange).toHaveBeenLastCalledWith({ severity: 0.5, duration: 900_000 });
-    await user.click(screen.getByRole("menuitem", { name: /^Severity/ }));
-    await user.click(await screen.findByRole("menuitemradio", { name: "Severe" }));
+    await choose(/^Severity/, "Severe");
     expect(onSettingsChange).toHaveBeenLastCalledWith({ severity: 0.8 });
     expect(screen.getByRole("menuitem", { name: /^Accident/ })).toBeInTheDocument();
   });
