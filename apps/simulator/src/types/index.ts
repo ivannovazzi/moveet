@@ -71,6 +71,8 @@ export interface VehicleProfile {
   restrictedHighways: HighwayType[];
   ignoreHeatZones: boolean;
   size: VehicleSize;
+  /** Job demand the vehicle can carry at once. */
+  capacity: number;
 }
 
 export interface Vehicle {
@@ -86,6 +88,8 @@ export interface Vehicle {
   dwellUntil?: number; // timestamp (ms) when vehicle should resume moving
   targetSpeed?: number; // desired speed, changes every few seconds
   fleetId?: string;
+  /** Job demand this vehicle can carry; unset means its type's capacity. */
+  capacity?: number;
   waypoints?: Waypoint[]; // ordered waypoint sequence for multi-stop routing
   currentWaypointIndex?: number; // index of current target waypoint in waypoints[]
   /**
