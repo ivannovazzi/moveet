@@ -40,6 +40,14 @@ describe("repo policy: releases wait for CI", () => {
     expect(build.with.push).toBe(false);
   });
 
+  it("CI runs both commands of the scenario image", () => {
+    const step = ci.jobs["docker-build"].steps.find((s: { name?: string }) =>
+      s.name?.includes("scenario image")
+    );
+    expect(step.run).toMatch(/moveet-scenario:ci dispatch-regression /);
+    expect(step.run).toMatch(/moveet-scenario:ci \/opt\/moveet\/bin\/moveet\.mjs benchmark /);
+  });
+
   it("CI gates on a scenario run through this repo's own action", () => {
     const uses = ci.jobs["scenario-gate"].steps.map((s: { uses?: string }) => s.uses);
     expect(uses).toContain("./");

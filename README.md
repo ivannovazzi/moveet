@@ -29,10 +29,10 @@ Open [http://localhost:5012](http://localhost:5012). The simulator runs standalo
 No road network yet? Build one for any city with the [network CLI](apps/network/):
 
 ```bash
-cd apps/network && npm run dev -- prepare nairobi
+npx tsx apps/network/src/cli.ts prepare nairobi
 ```
 
-This downloads OSM data from Geofabrik, clips a bounding box, keeps the drivable road classes, and writes GeoJSON straight into `apps/simulator/data/`. It needs [osmium-tool](https://osmcode.org/osmium-tool/) ≥ 1.14 installed locally, and runs offline after the first download.
+This downloads OSM data from Geofabrik, clips a bounding box, keeps the drivable road classes, and writes GeoJSON straight into `apps/simulator/data/`. It needs [osmium-tool](https://osmcode.org/osmium-tool/) ≥ 1.14 installed locally, and runs offline after the first download. The simulator picks the file up on its first start; the [network README](apps/network/#quick-start) says how to add it to a library already in use.
 
 Prefer Docker? Skip the build entirely:
 

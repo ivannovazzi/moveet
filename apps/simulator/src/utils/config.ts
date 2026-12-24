@@ -10,6 +10,7 @@ import {
 } from "../modules/pathfinding/routeKernel";
 import { parseFreeFlowFactors } from "../modules/roadnetwork/types";
 import logger from "./logger";
+import { vehicleCountsSchema } from "./vehicleTypes";
 
 dotenv.config();
 
@@ -156,16 +157,16 @@ const envObjectSchema = z.object({
   VEHICLE_TYPES: z
     .string()
     .default("")
-    .transform((v) => {
+    .transform((v, ctx) => {
       if (!v) return undefined;
       try {
-        const parsed = JSON.parse(v);
-        if (typeof parsed !== "object" || parsed === null) return undefined;
-        return parsed as Partial<Record<string, number>>;
+        return JSON.parse(v) as unknown;
       } catch {
-        return undefined;
+        ctx.addIssue({ code: "custom", message: "VEHICLE_TYPES is not valid JSON" });
+        return z.NEVER;
       }
-    }),
+    })
+    .pipe(vehicleCountsSchema.optional()),
 
   /**
    * Root of the map library: one `<id>/` directory per road network

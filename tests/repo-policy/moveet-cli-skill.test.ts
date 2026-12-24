@@ -126,7 +126,7 @@ describe("repo policy: the moveet-cli skill", () => {
     expect(names.filter((name) => !new RegExp(`\\b${name}\\b`).test(report))).toEqual([]);
 
     const config = read("apps/simulator/src/utils/config.ts");
-    const variables = all(skill, /\b([A-Z]+(?:_[A-Z]+)*_TOKEN)\b/g);
+    const variables = all(skill, /\b([A-Z]+(?:_[A-Z]+)+)\b/g);
     expect(variables.length).toBeGreaterThan(0);
     expect(variables.filter((name) => !config.includes(`${name}:`))).toEqual([]);
   });

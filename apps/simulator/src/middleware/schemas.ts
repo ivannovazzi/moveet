@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HEAT_ZONE_DEFAULTS } from "../constants";
+import { vehicleCountsSchema } from "../utils/vehicleTypes";
 
 // ─── Shared primitives ──────────────────────────────────────────────
 
@@ -45,7 +46,7 @@ export const startSchema = z
     updateInterval: z.number().positive().optional(),
     adapterSyncInterval: z.number().positive().optional(),
     trafficModel: trafficModelEnum.optional(),
-    vehicleTypes: z.record(z.string(), z.number().int().nonnegative()).optional(),
+    vehicleTypes: vehicleCountsSchema.optional(),
   })
   .strict()
   .optional()

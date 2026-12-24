@@ -479,8 +479,8 @@ the UI Realism tab polls.
 
 ```bash
 npm run dev      # Start dev server with hot-reload (tsx watch)
-npm run build    # Compile TypeScript to dist/
-npm start        # Run production build (NODE_ENV=production)
+npm run build    # Compile with tsc, to check that it builds; the Docker image bundles its own
+npm start        # Run without reloading (NODE_ENV=production)
 npm run type-check # Type-check without emitting
 npm test         # Run tests (vitest)
 # Lint + format run repo-wide via Biome from the root: `npm run lint` / `npm run format`
@@ -488,10 +488,10 @@ npm test         # Run tests (vitest)
 
 ## Docker
 
-Build and run:
+Build from the monorepo root, then run:
 
 ```bash
-docker build -t moveet-adapter .
+docker build --target adapter -t moveet-adapter .
 docker run -p 127.0.0.1:5011:5011 moveet-adapter
 ```
 
@@ -505,10 +505,10 @@ docker run -p 127.0.0.1:5011:5011 \
   moveet-adapter
 ```
 
-Or run the full Moveet stack via Docker Compose from the `apps/simulator/` directory:
+Or run the full Moveet stack with Docker Compose, also from the monorepo root:
 
 ```bash
-cd ../simulator && docker compose up
+docker compose up --build
 ```
 
 ## Project Structure

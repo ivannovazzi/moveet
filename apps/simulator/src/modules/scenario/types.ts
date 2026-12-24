@@ -11,6 +11,7 @@ import {
   waypointRequestSchema,
   weatherConditionEnum,
 } from "../../middleware/schemas";
+import { vehicleCountsSchema } from "../../utils/vehicleTypes";
 import { conditionSpecSchema, latLonSchema } from "../conditions/schema";
 
 // ─── Timeline event actions ─────────────────────────────────────────
@@ -18,7 +19,7 @@ import { conditionSpecSchema, latLonSchema } from "../conditions/schema";
 export const spawnVehiclesActionSchema = z.object({
   type: z.literal("spawn_vehicles"),
   count: z.number().int().positive("count must be a positive integer"),
-  vehicleTypes: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  vehicleTypes: vehicleCountsSchema.optional(),
   /** Job demand each of them can carry. Default: their type's capacity. */
   capacity: z.number().int().nonnegative().optional(),
 });

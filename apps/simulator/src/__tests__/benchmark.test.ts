@@ -136,6 +136,45 @@ describe("benchmark", () => {
     expect(insertion.problems).toEqual([]);
   }, 120_000);
 
+  /** A dispatcher that gives every waiting job to the first vehicle, as `stops` says. */
+  const planning = (stops: (jobId: string) => object[]) =>
+    http.createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      const { jobs, vehicles } = JSON.parse(body) as DispatchSnapshot;
+      const waiting = jobs.filter((job) => job.assignable && !job.vehicleId);
+      const plan = { vehicleId: vehicles[0].id, stops: waiting.flatMap(({ id }) => stops(id)) };
+      res.end(JSON.stringify({ version: 1, plans: waiting.length > 0 ? [plan] : [] }));
+    });
+
+  it("exits 1 when refused plans left jobs undone without a fallback", async () => {
+    const url = await serve(planning((jobId) => [{ jobId, kind: "pickup" }]));
+    const args = ["delivery-day", ...SHORT, "--strategies", "external,insertion"];
+    const { code, text } = await benchmark(
+      ...[...args, "--dispatch-url", url, "--fallback", "none", "--json"]
+    );
+    expect(code).toBe(EXIT_ASSERTION_FAILURE);
+    const [external, insertion] = (JSON.parse(text) as BenchmarkReport).results;
+    expect(external.jobs.done).toBe(0);
+    expect(external.problems).toHaveLength(1);
+    expect(external.problems[0]).toMatch(
+      /^\d+ jobs left undone because the external dispatcher's plans for them were refused: .*missing_dropoff/
+    );
+    // Out of time is not a problem of the strategy.
+    expect(insertion.jobs.unfinished).toBeGreaterThan(0);
+    expect(insertion.problems).toEqual([]);
+  }, 120_000);
+
+  it("takes a dispatcher that leaves jobs waiting at its word", async () => {
+    const url = await serve(planning(() => []));
+    const { code, text } = await benchmark(
+      ...["delivery-day", ...SHORT, "--strategies", "external", "--dispatch-url", url, "--json"],
+      ...["--fallback", "none"]
+    );
+    expect(code).toBe(EXIT_PASS);
+    expect((JSON.parse(text) as BenchmarkReport).results[0].problems).toEqual([]);
+  }, 120_000);
+
   it("explains what cannot be run and exits 2", async () => {
     const usage = async (...args: string[]) => {
       const { code, text } = await benchmark(...args);

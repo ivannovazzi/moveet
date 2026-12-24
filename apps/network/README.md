@@ -28,12 +28,10 @@ osmium version   # should print 1.x.x
 ## Quick start
 
 ```bash
-# From the monorepo root:
 npx tsx apps/network/src/cli.ts prepare cairo
-
-# Or from apps/network/:
-npx tsx src/cli.ts prepare cairo
 ```
+
+Run this and every command below from the monorepo root: output paths are relative to the current directory.
 
 This runs the full pipeline and writes the result to `apps/simulator/data/network.geojson`. The simulator imports that file into its map library on first start (when the library is empty); to add it to an existing library, copy it to `apps/simulator/data/maps/<id>/network.geojson` and activate it with `POST /maps/<id>/activate`.
 
@@ -53,14 +51,14 @@ This runs the full pipeline and writes the result to `apps/simulator/data/networ
 | `new-york`    | New York, USA       |
 
 ```bash
-npx tsx src/cli.ts prepare nairobi
-npx tsx src/cli.ts prepare new-york
+npx tsx apps/network/src/cli.ts prepare nairobi
+npx tsx apps/network/src/cli.ts prepare new-york
 ```
 
 ## Custom bounding box
 
 ```bash
-npx tsx src/cli.ts prepare \
+npx tsx apps/network/src/cli.ts prepare \
   --geofabrik africa/kenya \
   --bbox 36.70,-1.35,36.95,-1.20 \
   --output apps/simulator/data/network.geojson
@@ -72,7 +70,7 @@ npx tsx src/cli.ts prepare \
 ## Custom output path
 
 ```bash
-npx tsx src/cli.ts prepare cairo --output /tmp/cairo.geojson
+npx tsx apps/network/src/cli.ts prepare cairo --output /tmp/cairo.geojson
 ```
 
 ## Pipeline steps
@@ -81,30 +79,30 @@ The `prepare` command chains six steps. You can also run them individually:
 
 ```bash
 # 1. Download country PBF (cached by ETag, MD5-verified)
-npx tsx src/cli.ts download --region cairo
+npx tsx apps/network/src/cli.ts download --region cairo
 
 # 2. Extract city bounding box
-npx tsx src/cli.ts extract \
-  --input .cache/africa-egypt-latest.osm.pbf \
-  --output .cache/cairo.osm.pbf \
+npx tsx apps/network/src/cli.ts extract \
+  --input apps/network/.cache/africa-egypt-latest.osm.pbf \
+  --output apps/network/.cache/cairo.osm.pbf \
   --bbox 31.1,29.9,31.7,30.2
 
 # 3. Filter to driveable road classes
-npx tsx src/cli.ts filter \
-  --input .cache/cairo.osm.pbf \
-  --output .cache/cairo-roads.osm.pbf
+npx tsx apps/network/src/cli.ts filter \
+  --input apps/network/.cache/cairo.osm.pbf \
+  --output apps/network/.cache/cairo-roads.osm.pbf
 
 # 4. Export to GeoJSON
-npx tsx src/cli.ts export \
-  --input .cache/cairo-roads.osm.pbf \
+npx tsx apps/network/src/cli.ts export \
+  --input apps/network/.cache/cairo-roads.osm.pbf \
   --output apps/simulator/data/network.geojson \
   --region cairo
 
 # 5. Prune disconnected components (keeps largest)
-npx tsx src/cli.ts prune --input apps/simulator/data/network.geojson
+npx tsx apps/network/src/cli.ts prune --input apps/simulator/data/network.geojson
 
 # 6. Validate topology
-npx tsx src/cli.ts validate --input apps/simulator/data/network.geojson
+npx tsx apps/network/src/cli.ts validate --input apps/simulator/data/network.geojson
 ```
 
 ## As a library
@@ -116,7 +114,7 @@ The same steps are exported for programs that build maps themselves: `buildMap()
 The UI can draw OSM building footprints as extruded 3D blocks (the Buildings key in the map's layer rail, off by default). The data is not produced by `prepare`; generate it separately when you want it:
 
 ```bash
-# From the monorepo root (reuses the cached country download and bbox extract):
+# Reuses the cached country download and bbox extract
 npx tsx apps/network/src/cli.ts buildings nairobi
 ```
 
@@ -147,8 +145,8 @@ After each download the file is verified against the MD5 checksum Geofabrik publ
 The `prune` step removes all features not connected to the largest component. Real-world city exports always include small disconnected fragments at bounding-box boundaries (e.g. Cairo had 1,130 components before pruning). Pruning runs automatically in the `prepare` pipeline before validation.
 
 ```bash
-npx tsx src/cli.ts prune --input network.geojson
-npx tsx src/cli.ts prune --input network.geojson --output pruned.geojson
+npx tsx apps/network/src/cli.ts prune --input network.geojson
+npx tsx apps/network/src/cli.ts prune --input network.geojson --output pruned.geojson
 ```
 
 ## Validation thresholds

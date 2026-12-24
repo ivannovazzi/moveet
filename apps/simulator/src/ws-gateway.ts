@@ -11,7 +11,7 @@
  * broadcaster uses - so the fan-out logic is not duplicated. The only gateway-
  * specific code is the Redis subscription loop and its own WS server lifecycle.
  *
- * Run with: `npm run start:gateway` (after `npm run build`). Requires
+ * Run with: `npm run start:gateway` or, reloading on change, `npm run dev:gateway`. Requires
  * WS_TRANSPORT context only via REDIS_URL / WS_PUBSUB_CHANNEL / WS_GATEWAY_PORT.
  */
 import http from "http";
@@ -145,7 +145,7 @@ export async function startGateway(): Promise<GatewayHandle> {
 
 // ─── Bootstrap (only when run as the main module) ───────────────────────────
 // Guarded so importing this file in tests does not start a server.
-const isMain = process.argv[1]?.endsWith("ws-gateway.js") ?? false;
+const isMain = /ws-gateway\.[jt]s$/.test(process.argv[1] ?? "");
 if (isMain) {
   startGateway()
     .then((gateway) => {

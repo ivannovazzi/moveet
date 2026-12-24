@@ -6,7 +6,7 @@
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "start": "NODE_ENV=production node ./dist/index.js",
+    "start": "NODE_ENV=production tsx src/index.ts",
     "build": "tsc",
     "type-check": "tsc --noEmit",
     "test": "vitest run",

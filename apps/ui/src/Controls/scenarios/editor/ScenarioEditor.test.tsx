@@ -320,6 +320,26 @@ describe("ScenarioEditor", () => {
     expect(screen.getByLabelText("Vehicle id")).toHaveAccessibleDescription("no such vehicle");
   });
 
+  it("says what is wrong with an unknown vehicle type and lets it be cleared", async () => {
+    const message = 'Unknown vehicle type "van". Use car, truck, motorcycle, ambulance or bus';
+    openDraft({
+      ...doc,
+      events: [{ at: 0, action: { type: "spawn_vehicles", count: 2, vehicleTypes: { van: 2 } } }],
+    });
+    validateScenario.mockResolvedValue({
+      data: {
+        valid: false,
+        issues: [{ path: ["events", 0, "action", "vehicleTypes"], message }],
+        warnings: [],
+      },
+    });
+    const user = await open();
+    await user.click(screen.getByRole("button", { name: /Edit event: Spawn/ }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Van"));
+    expect(current().events[0].action).not.toHaveProperty("vehicleTypes");
+  });
+
   it("shows what the simulator will ignore, without holding back, and can remove it", async () => {
     openDraft({ ...doc, variables: { fleetSize: 10 } });
     validateScenario.mockImplementation(async (sent: ScenarioDocument) => ({

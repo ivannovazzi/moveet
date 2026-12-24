@@ -59,6 +59,18 @@ describe("envSchema / parseEnv", () => {
     expect(cfg.ADAPTER_API_TOKEN).toBe("");
   });
 
+  it("reads VEHICLE_TYPES and refuses what is not a count per vehicle type", () => {
+    expect(parseEnv(validEnv({ VEHICLE_TYPES: "" })).VEHICLE_TYPES).toBeUndefined();
+    expect(parseEnv(validEnv({ VEHICLE_TYPES: '{"car":5,"bus":1}' })).VEHICLE_TYPES).toEqual({
+      car: 5,
+      bus: 1,
+    });
+    expect(() => parseEnv(validEnv({ VEHICLE_TYPES: '{"van":5}' }))).toThrow(
+      'Unknown vehicle type "van". Use car, truck, motorcycle, ambulance or bus'
+    );
+    expect(() => parseEnv(validEnv({ VEHICLE_TYPES: "car=5" }))).toThrow(/VEHICLE_TYPES.*JSON/s);
+  });
+
   it("does not turn a blank HOST into every interface", () => {
     expect(parseEnv(validEnv({ HOST: "" })).HOST).toBe("127.0.0.1");
     expect(parseEnv(validEnv({ HOST: "0.0.0.0" })).HOST).toBe("0.0.0.0");

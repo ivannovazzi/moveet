@@ -51,6 +51,7 @@ function decide({ version, jobs, vehicles }) {
 }
 
 http.createServer(async (req, res) => {
+  if (req.method !== "POST") return res.writeHead(405).end();
   let body = "";
   for await (const chunk of req) body += chunk;
   res.setHeader("content-type", "application/json");
@@ -68,5 +69,5 @@ A richer one that combines trips is `apps/simulator/examples/dispatcher.mjs` in 
 
 - Decide from the request alone. With a clock or a random number the same seed stops giving the same result.
 - If it wants a token, put it in `EXTERNAL_DISPATCH_TOKEN`; it arrives as `Authorization: Bearer ...`.
-- When it is unreachable, slower than `--dispatch-timeout-ms` (10000) or answers something invalid, `--fallback` (default `nearest`) assigns the jobs and the benchmark exits 1. `--fallback none` leaves them waiting instead; then a benchmark can exit 0 with hardly any job done, so read `Jobs done`.
-- To see what was refused and why, use `moveet run <scenario> --strategy external --dispatch-url ... --report out.json` and read `dispatch.external`. Codes such as `over_capacity`, `missing_dropoff` and `incomplete_plan` say what is wrong with the plan.
+- When it is unreachable, slower than `--dispatch-timeout-ms` (10000) or answers something invalid, `--fallback` (default `nearest`) assigns the jobs and the benchmark exits 1. `--fallback none` leaves them waiting instead, and the benchmark exits 1 as well. It also exits 1 when refused plans left jobs undone.
+- To see what was refused and why, read the benchmark's warning, or `dispatch.external` in the report of `moveet run <scenario> --strategy external --dispatch-url ... --report out.json`. Codes such as `over_capacity`, `missing_dropoff` and `incomplete_plan` say what is wrong with the plan.

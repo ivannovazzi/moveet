@@ -784,6 +784,8 @@ export interface DispatchStatus {
     /** Parts of answers that were refused, by reason. */
     rejections: Record<string, number>;
     fallbackJobs: number;
+    /** Jobs without a vehicle because the last plan for them was refused; left out when there are none. */
+    refusedJobs?: number;
     lastError?: string;
   } | null;
   /** Running totals over the whole fleet. */

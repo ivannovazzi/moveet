@@ -1,12 +1,14 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import {
   buildChecksumUrl,
   buildDownloadUrl,
   computeMd5,
   fetchText,
   getCachePath,
+  getEtag,
   parseChecksumFile,
   shouldSkipDownload,
+  streamDownload,
 } from "./download.js";
 import crypto from "crypto";
 import fs from "fs";
@@ -168,6 +170,45 @@ describe("fetchText", () => {
       }
     );
   });
+});
+
+// A response nobody reads keeps its socket, and the process, open until the
+// server gives up on it: two minutes after "Network ready" on Geofabrik.
+describe("connections", () => {
+  /** Sockets of requests that are not over. */
+  const busy = () => Object.keys(http.globalAgent.sockets).length;
+  const handler: http.RequestListener = (req, res) => {
+    if (req.url === "/moved") {
+      res.writeHead(302, { location: `http://${req.headers.host}/file` }).end("Moved here");
+    } else if (req.url === "/file") res.writeHead(200, { etag: '"abc"' }).end("contents");
+    else res.writeHead(404).end("Not found");
+  };
+  let dir: string;
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "download-"));
+  });
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  it("are let go after an ETag lookup, redirected or not", () =>
+    withServer(handler, async (base) => {
+      expect(await getEtag(`${base}/file`)).toBe('"abc"');
+      expect(await getEtag(`${base}/moved`)).toBe('"abc"');
+      await vi.waitFor(() => expect(busy()).toBe(0));
+    }));
+
+  it("are let go after a redirected download", () =>
+    withServer(handler, async (base) => {
+      const dest = path.join(dir, "file");
+      await streamDownload(`${base}/moved`, dest);
+      expect(fs.readFileSync(dest, "utf8")).toBe("contents");
+      await vi.waitFor(() => expect(busy()).toBe(0));
+    }));
+
+  it("are let go after a failed download", () =>
+    withServer(handler, async (base) => {
+      await expect(streamDownload(`${base}/gone`, path.join(dir, "file"))).rejects.toThrow("404");
+      await vi.waitFor(() => expect(busy()).toBe(0));
+    }));
 });
 
 describe("getCachePath", () => {

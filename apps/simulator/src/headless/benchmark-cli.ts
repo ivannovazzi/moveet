@@ -25,8 +25,8 @@ const USAGE = `Usage: moveet benchmark <scenario.json|name> [options]
 
 Runs the same seeded scenario once per dispatch strategy and prints how they
 compare. Exits ${EXIT_PASS} when every run can be compared, ${EXIT_ASSERTION_FAILURE} when one had problems
-(a scenario action or route search failed, or a fallback did part of the
-external dispatcher's work), ${EXIT_USAGE} when it could not be run. The scenario's own
+(a scenario action or route search failed, a fallback did part of the external
+dispatcher's work, or its plans were refused and left jobs undone), ${EXIT_USAGE} when it could not be run. The scenario's own
 assertions do not affect it; each result says whether they held.
 
   --strategies <a,b>  Of nearest, best_eta, insertion, external

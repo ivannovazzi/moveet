@@ -119,6 +119,12 @@ function toResult(strategy: RunStrategy, report: ScenarioRunReport): BenchmarkRe
     ...(external && (external.fallbackJobs > 0 || countOf(external.failures) > 0)
       ? [`not all of this is the external dispatcher's work: ${dispatchLine(external)}`]
       : []),
+    ...(external?.refusedJobs
+      ? [
+          `${external.refusedJobs} jobs left undone because the external dispatcher's plans for them ` +
+            `were refused: ${dispatchLine(external)}`,
+        ]
+      : []),
   ];
   return {
     strategy,
