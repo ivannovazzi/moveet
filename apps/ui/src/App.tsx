@@ -41,6 +41,7 @@ import { useRecording } from "./hooks/useRecording";
 import { useReplay } from "./hooks/useReplay";
 import { useDispatchFlow } from "./hooks/useDispatchFlow";
 import { useDockNavigation } from "./hooks/useDockNavigation";
+import { useEmptyInspectorClose } from "./hooks/useEmptyInspectorClose";
 import { useGeofenceManager } from "./hooks/useGeofenceManager";
 import {
   useInteractionMode,
@@ -55,6 +56,7 @@ import { useSimulationConnection } from "./hooks/useSimulationConnection";
 import { useMapInteractions } from "./hooks/useMapInteractions";
 import ContextMenu from "./components/ContextMenu";
 import MapContextMenu from "./components/MapContextMenu";
+import SendAllDialog from "./components/SendAllDialog";
 import ConnectionStatus from "./components/ConnectionStatus";
 import { useConnectionState } from "./hooks/useConnectionState";
 import { useLoadProblem } from "./hooks/useLoadProblem";
@@ -309,8 +311,12 @@ export default function App() {
     onContextMenuAddWaypoint,
     onCreateIncident,
     onDestinationClick,
-    onPointDestinationClick,
     onPointDestinationSingleClick,
+    onSendAllClick,
+    confirmSendAll,
+    cancelSendAll,
+    sendAllCount,
+    sending,
     onFindRoadClick,
   } = useMapInteractions({
     dispatch,
@@ -428,6 +434,8 @@ export default function App() {
     return vehicle ? { ...vehicle } : undefined;
   }, [filters.selected, vehicles]);
   const selectedPoi = selectedItem && !isRoad(selectedItem) ? selectedItem : undefined;
+  const selectedRoad = selectedItem && isRoad(selectedItem) ? selectedItem : undefined;
+  useEmptyInspectorClose(filters.selected != null || selectedItem !== null, dockNavigation);
 
   // ─── First-run start affordance ─────────────────────────────────
   // The sim boots paused; StartHint owns its own (one-shot) visibility, this
@@ -676,6 +684,7 @@ export default function App() {
     () => ({
       vehicle: selectedVehicle,
       poi: selectedPoi ?? undefined,
+      road: selectedRoad,
       fleet: selectedVehicle ? vehicleFleetMap.get(selectedVehicle.id) : undefined,
       job: selectedVehicle ? jobs.jobByVehicleId.get(selectedVehicle.id) : undefined,
       conditions: selectedVehicle
@@ -711,6 +720,7 @@ export default function App() {
     [
       selectedVehicle,
       selectedPoi,
+      selectedRoad,
       vehicleFleetMap,
       jobs.jobByVehicleId,
       selectedVehicleConditions,
@@ -757,6 +767,7 @@ export default function App() {
         contextMenuXY !== null ||
         geofences.pendingPolygon !== null ||
         guard.pending !== null ||
+        sendAllCount !== null ||
         shortcutsOpen,
       replaying: replayActive,
     },
@@ -1043,6 +1054,8 @@ export default function App() {
                   >
                     <SearchBar
                       selectedItem={selectedItem}
+                      selectedVehicleName={selectedVehicle?.name}
+                      sending={sending}
                       onDestinationClick={onDestinationClick}
                       onItemSelect={onSelectItemFromList}
                       onItemUnselect={() => setSelectedItem(null)}
@@ -1313,15 +1326,22 @@ export default function App() {
         <ContextMenu position={contextMenuXY} onClose={closeContextMenu}>
           <MapContextMenu
             state={dispatch.dispatchState}
-            onFindDirections={onPointDestinationClick}
             onFindRoad={onFindRoadClick}
             onSendVehicle={onPointDestinationSingleClick}
+            onSendAll={onSendAllClick}
             onAddWaypoint={onContextMenuAddWaypoint}
             onCreateIncident={onCreateIncident}
-            hasSelectedVehicle={!!filters.selected}
+            selectedVehicleName={selectedVehicle?.name}
+            vehicleCount={vehicles.length}
             hasDispatchSelection={dispatch.selectedForDispatch.length > 0}
           />
         </ContextMenu>
+        <SendAllDialog
+          count={sendAllCount}
+          sending={sending}
+          onConfirm={confirmSendAll}
+          onClose={cancelSendAll}
+        />
         <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
         {/* Position lives in the component: one place decides where the app
             talks, so it can't drift per call site. */}

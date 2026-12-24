@@ -24,7 +24,7 @@ import type AnalyticsPanel from "@/Controls/AnalyticsPanel";
 import type RecordReplay from "@/Controls/RecordReplay";
 import type { useAdapterConfig } from "@/Controls/Adapter/useAdapterConfig";
 import Inspector, { inspectorTitle } from "@/Inspector/Inspector";
-import type { Fleet as FleetType, JobDTO, POI } from "@/types";
+import type { Fleet as FleetType, JobDTO, POI, Road } from "@/types";
 import ErrorBoundary, { SectionErrorFallback } from "@/components/ErrorBoundary";
 import Console from "./Console";
 
@@ -90,6 +90,7 @@ export interface ConsoleSectionsProps {
   inspector: {
     vehicle?: Vehicle;
     poi?: POI;
+    road?: Road;
     fleet?: FleetType;
     job?: JobDTO;
     conditions?: ComponentProps<typeof Inspector>["conditions"];
@@ -225,7 +226,7 @@ export default function ConsoleSections({
   // label is only the fallback for an empty selection.
   const title =
     section?.id === "inspect"
-      ? inspectorTitle(inspector.vehicle, inspector.poi)
+      ? inspectorTitle(inspector.vehicle, inspector.poi, inspector.road)
       : (section?.label ?? "");
   const bodyKey = `${expanded ?? "none"}:${tab ?? "none"}`;
   // The view that would be named if it broke: "Incidents", or for a section

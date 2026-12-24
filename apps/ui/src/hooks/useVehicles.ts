@@ -32,6 +32,9 @@ export function useFilters(): {
     setFilters((prev) => ({
       ...prev,
       selected: prev.selected === id ? undefined : id,
+      // Picking from the list replaces the list with the Inspector, so the row
+      // never sees the pointer leave and its route would stay drawn for good.
+      hovered: prev.hovered === id ? undefined : prev.hovered,
     }));
   }, []);
 

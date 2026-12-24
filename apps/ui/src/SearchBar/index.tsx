@@ -6,6 +6,7 @@ import { Button } from "@/components/Inputs";
 import { useRoads } from "@/hooks/useRoads";
 import { usePois } from "@/hooks/usePois";
 import { isRoad } from "@/utils/typeGuards";
+import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import { Highlight, score } from "./fuzzy";
 import { MAP_SEARCH_ID } from "./searchId";
@@ -117,6 +118,11 @@ function buildRows(vehicles: Vehicle[], roads: Road[], pois: POI[], query: strin
 
 interface SearchBarProps {
   selectedItem: Road | POI | null;
+  /** The vehicle the send button would move, if one is selected. */
+  selectedVehicleName?: string;
+  /** A send is on its way; the button waits for it. */
+  sending?: boolean;
+  /** Sends the selected vehicle to the selected item. */
   onDestinationClick: () => void;
   onItemSelect: (item: Road | POI) => void;
   onItemUnselect: () => void;
@@ -126,6 +132,8 @@ interface SearchBarProps {
 
 export default function SearchBar({
   selectedItem,
+  selectedVehicleName,
+  sending = false,
   onDestinationClick,
   onItemSelect,
   onItemUnselect,
@@ -211,6 +219,14 @@ export default function SearchBar({
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
   }, []);
+
+  // Said on the button itself, so a disabled one explains what it is missing.
+  const place = selectedItem ? selectedItem.name || "this place" : null;
+  const sendLabel = !selectedVehicleName
+    ? `Select a vehicle to send it ${place ? `to ${place}` : "to a road or place"}`
+    : place
+      ? `Send ${selectedVehicleName} to ${place}`
+      : `Pick a road or place to send ${selectedVehicleName} there`;
 
   let rowIndex = -1;
 
@@ -302,17 +318,22 @@ export default function SearchBar({
           )}
         </div>
 
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={onDestinationClick}
-          isDisabled={!selectedItem}
-          className="h-full w-14 shrink-0 rounded-none border-0 border-l border-border text-muted-foreground hover:text-foreground [&_svg]:size-[18px]"
-          aria-label="Get directions"
-          title="Get directions to the selected place"
-        >
-          <Directions />
-        </Button>
+        <Tip label={sendLabel} side="bottom">
+          {/* On a wrapper: a disabled button takes no pointer events, and this
+              one is disabled exactly when it has something to explain. */}
+          <span className="flex shrink-0">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={onDestinationClick}
+              isDisabled={!selectedItem || !selectedVehicleName || sending}
+              className="h-full w-14 shrink-0 rounded-none border-0 border-l border-border text-muted-foreground hover:text-foreground disabled:cursor-not-allowed [&_svg]:size-[18px]"
+              aria-label={sendLabel}
+            >
+              <Directions />
+            </Button>
+          </span>
+        </Tip>
       </div>
 
       {/* ── Results ── */}

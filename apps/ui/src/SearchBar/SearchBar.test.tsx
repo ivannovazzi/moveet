@@ -157,3 +157,32 @@ describe("SearchBar clear", () => {
     expect(input).toHaveValue("");
   });
 });
+
+describe("SearchBar send button", () => {
+  const road = createRoad({ name: "Simba Road" });
+
+  it("names the vehicle and the place it will send it to", () => {
+    const { onDestinationClick } = setup({ selectedItem: road, selectedVehicleName: "Sim Van" });
+    fireEvent.click(screen.getByRole("button", { name: "Send Sim Van to Simba Road" }));
+    expect(onDestinationClick).toHaveBeenCalledOnce();
+  });
+
+  it("is off, and says why, until a vehicle is selected", () => {
+    setup({ selectedItem: road });
+    expect(
+      screen.getByRole("button", { name: "Select a vehicle to send it to Simba Road" })
+    ).toBeDisabled();
+  });
+
+  it("is off, and says why, until a place is picked", () => {
+    setup({ selectedVehicleName: "Sim Van" });
+    expect(
+      screen.getByRole("button", { name: "Pick a road or place to send Sim Van there" })
+    ).toBeDisabled();
+  });
+
+  it("is off while a request is out", () => {
+    setup({ selectedItem: road, selectedVehicleName: "Sim Van", sending: true });
+    expect(screen.getByRole("button", { name: "Send Sim Van to Simba Road" })).toBeDisabled();
+  });
+});

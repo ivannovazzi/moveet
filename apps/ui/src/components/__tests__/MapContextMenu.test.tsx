@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import MapContextMenu from "../MapContextMenu";
 import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
 import { DispatchState } from "@/hooks/useDispatchState";
@@ -9,11 +10,11 @@ function defaultProps(
 ): React.ComponentProps<typeof MapContextMenu> {
   return {
     state: DispatchState.BROWSE,
-    onFindDirections: vi.fn(),
     onFindRoad: vi.fn(),
     onSendVehicle: vi.fn(),
+    onSendAll: vi.fn(),
     onAddWaypoint: vi.fn(),
-    hasSelectedVehicle: false,
+    vehicleCount: 20,
     hasDispatchSelection: false,
     ...overrides,
   };
@@ -35,28 +36,49 @@ function itemFor(text: string) {
 }
 
 describe("MapContextMenu", () => {
-  it("BROWSE: shows directions, nearest-road, send-vehicle and a create-incident submenu", () => {
-    renderMenu();
-    expect(screen.getByText("Directions to here")).toBeInTheDocument();
+  it("BROWSE: shows nearest-road, send-vehicle, send-all and a create-incident submenu", () => {
+    renderMenu({ selectedVehicleName: "Truck-1" });
     expect(screen.getByText("Nearest road")).toBeInTheDocument();
-    expect(screen.getByText("Send selected vehicle here")).toBeInTheDocument();
+    expect(screen.getByText("Send Truck-1 here")).toBeInTheDocument();
+    expect(screen.getByText("Send all 20 vehicles here…")).toBeInTheDocument();
     expect(screen.getByText("Create incident")).toBeInTheDocument();
   });
 
-  it("BROWSE: send-vehicle is disabled without a selected vehicle, enabled with one", () => {
-    const { unmount } = renderMenu({ hasSelectedVehicle: false });
-    expect(itemFor("Send selected vehicle here")).toHaveAttribute("data-disabled");
+  it("BROWSE: send-vehicle is disabled and says why without a selected vehicle", () => {
+    const { unmount } = renderMenu();
+    expect(itemFor("Select a vehicle to send it here")).toHaveAttribute("data-disabled");
     unmount();
 
-    renderMenu({ hasSelectedVehicle: true });
-    expect(itemFor("Send selected vehicle here")).not.toHaveAttribute("data-disabled");
+    renderMenu({ selectedVehicleName: "Truck-1" });
+    expect(itemFor("Send Truck-1 here")).not.toHaveAttribute("data-disabled");
+  });
+
+  it("BROWSE: sending one vehicle and sending the fleet are separate actions", async () => {
+    const user = userEvent.setup();
+    const onSendVehicle = vi.fn();
+    const onSendAll = vi.fn();
+    const { unmount } = renderMenu({ selectedVehicleName: "Truck-1", onSendVehicle, onSendAll });
+    await user.click(screen.getByText("Send Truck-1 here"));
+    expect(onSendVehicle).toHaveBeenCalledOnce();
+    expect(onSendAll).not.toHaveBeenCalled();
+    unmount();
+
+    renderMenu({ onSendVehicle, onSendAll });
+    await user.click(screen.getByText("Send all 20 vehicles here…"));
+    expect(onSendAll).toHaveBeenCalledOnce();
+    expect(onSendVehicle).toHaveBeenCalledOnce();
+  });
+
+  it("BROWSE: offers no send-all for a fleet of one", () => {
+    renderMenu({ vehicleCount: 1 });
+    expect(screen.queryByText(/^Send all/)).not.toBeInTheDocument();
   });
 
   it("SELECT: shows only nearest-road", () => {
     renderMenu({ state: DispatchState.SELECT });
     expect(screen.getByText("Nearest road")).toBeInTheDocument();
-    expect(screen.queryByText("Directions to here")).not.toBeInTheDocument();
-    expect(screen.queryByText("Send selected vehicle here")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Send all/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Select a vehicle to send it here")).not.toBeInTheDocument();
     expect(screen.queryByText("Add waypoint here")).not.toBeInTheDocument();
   });
 
@@ -75,14 +97,14 @@ describe("MapContextMenu", () => {
   it("DISPATCH: shows only nearest-road", () => {
     renderMenu({ state: DispatchState.DISPATCH });
     expect(screen.getByText("Nearest road")).toBeInTheDocument();
-    expect(screen.queryByText("Directions to here")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Send all/)).not.toBeInTheDocument();
     expect(screen.queryByText("Add waypoint here")).not.toBeInTheDocument();
   });
 
   it("RESULTS: shows only nearest-road", () => {
     renderMenu({ state: DispatchState.RESULTS });
     expect(screen.getByText("Nearest road")).toBeInTheDocument();
-    expect(screen.queryByText("Directions to here")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Send all/)).not.toBeInTheDocument();
     expect(screen.queryByText("Add waypoint here")).not.toBeInTheDocument();
   });
 });

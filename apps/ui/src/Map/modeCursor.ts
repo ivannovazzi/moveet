@@ -38,3 +38,15 @@ export function cursorForMode(kind: InteractionModeKind, dispatchState?: Dispatc
       return "grab";
   }
 }
+
+/**
+ * Whether the next click places a point, wherever it lands. That is exactly what
+ * the crosshair promises, so a vehicle or a place under it must not take the
+ * click for itself.
+ */
+export function placesPointOnClick(
+  kind: InteractionModeKind,
+  dispatchState?: DispatchState
+): boolean {
+  return cursorForMode(kind, dispatchState) === "crosshair";
+}

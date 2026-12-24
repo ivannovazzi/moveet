@@ -164,6 +164,7 @@ const CAMERA_SHORTCUTS: Record<string, GlobalKeyAction> = {
   "+": "zoom-in",
   "=": "zoom-in",
   "-": "zoom-out",
+  _: "zoom-out",
   "0": "fit-network",
   t: "toggle-tilt",
   T: "toggle-tilt",
@@ -214,7 +215,7 @@ export interface GlobalKeyContext {
  * action (close the polygon, submit the pending dispatch) when it is available.
  * A bare letter in `MODE_SHORTCUTS` starts that mode, but only from browse —
  * mid-mode, a stray keypress must never swap the tool under the operator. The
- * camera keys (`+`/`=`, `-`, `0`) are the exception: they move the view without
+ * camera keys (`+`/`=`, `-`, `0`, `t`) are the exception: they move the view without
  * touching the tool, so they work in every mode, and so does `?`.
  */
 export function keyActionFor(key: string, ctx: GlobalKeyContext): GlobalKeyAction {

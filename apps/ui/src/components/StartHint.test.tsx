@@ -12,6 +12,11 @@ describe("StartHint", () => {
     expect(screen.getByRole("button", { name: "Start simulation" })).toBeInTheDocument();
   });
 
+  it("does not promise vehicles that are already on the map", () => {
+    render(<StartHint running={false} ready onStart={noop} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Start it to get the vehicles moving.");
+  });
+
   it("renders nothing while the simulation is running", () => {
     const { container } = render(<StartHint running ready onStart={noop} />);
     expect(container).toBeEmptyDOMElement();

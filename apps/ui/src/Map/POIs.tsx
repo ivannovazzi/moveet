@@ -3,6 +3,7 @@ import { IconLayer, TextLayer } from "@deck.gl/layers";
 import { CollisionFilterExtension, type CollisionFilterExtensionProps } from "@deck.gl/extensions";
 import { useMapContext } from "@/components/Map/hooks";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
+import { isPlainClick } from "@/components/Map/pointerPress";
 import { usePois } from "@/hooks/usePois";
 import { createPOIIconAtlas } from "./POI/iconAtlas";
 import { GROUP_META, mappableGroup, markerSizeForGroup, type PoiGroup } from "./POI/categories";
@@ -199,8 +200,8 @@ export default function POIs({ visible, onClick, selectable = true }: POIMarkerP
         pickable: selectable,
         autoHighlight: selectable,
         highlightColor: [255, 255, 255, 80],
-        onClick: (info) => {
-          if (selectable && info.object) {
+        onClick: (info, event) => {
+          if (selectable && info.object && isPlainClick(event)) {
             onClick(info.object.poi);
             return true; // stop event propagation
           }
