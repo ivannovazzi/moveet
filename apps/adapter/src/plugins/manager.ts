@@ -62,6 +62,8 @@ export class PluginManager {
   private sinkReconnectTimer: ReturnType<typeof setInterval> | null = null;
   /** Guards against overlapping reconnect sweeps if one runs long. */
   private reconnecting = false;
+  /** The same guard for {@link reconnectSource}, which a slow sink must not hold up. */
+  private reconnectingSource = false;
 
   constructor(realismConfig: Record<string, unknown> = {}) {
     this.realism = new RealismEngine({
@@ -94,6 +96,18 @@ export class PluginManager {
   }
 
   async setSource(type: string, pluginConfig: PluginConfig = {}): Promise<void> {
+    await this.installSource(type, pluginConfig);
+  }
+
+  /**
+   * Connect a fresh source and swap it in for the active one. With `replaces`,
+   * only while that instance is still the active one; see {@link installSink}.
+   */
+  private async installSource(
+    type: string,
+    pluginConfig: PluginConfig,
+    replaces?: DataSource
+  ): Promise<boolean> {
     const factory = this.registry.getSourceFactory(type);
     if (!factory) {
       throw new Error(
@@ -110,15 +124,17 @@ export class PluginManager {
     );
     await source.connect(resolved);
 
-    if (this.activeSource) {
-      try {
-        await this.activeSource.disconnect();
-      } catch {
-        // Best-effort disconnect — new source is already connected
-      }
+    const previous = this.activeSource;
+    if (replaces && previous !== replaces) {
+      await this.disconnectSource(source);
+      return false;
     }
 
     this.activateSource(type, source, resolved);
+
+    // Best-effort disconnect — new source is already connected
+    await this.disconnectSource(previous);
+    return true;
   }
 
   private activateSource(type: string, source: DataSource, pluginConfig: PluginConfig): void {
@@ -130,8 +146,9 @@ export class PluginManager {
   /**
    * Set the configured source at startup. Unlike {@link setSource}, a source that
    * cannot connect still becomes the active one, so it is reported as unhealthy
-   * and reading vehicles fails instead of returning an empty roster. Returns the
-   * connect error, or null when the source is connected.
+   * and reading vehicles fails instead of returning an empty roster, and the
+   * reconnect loop retries it. Returns the connect error, or null when the source
+   * is connected.
    */
   async startSource(type: string, pluginConfig: PluginConfig = {}): Promise<Error | null> {
     try {
@@ -269,7 +286,8 @@ export class PluginManager {
   }
 
   /**
-   * Start a periodic, health-driven reconnect loop for sinks.
+   * Start a periodic, health-driven reconnect loop for sinks. It also retries a
+   * source that could not connect at startup (see {@link reconnectSource}).
    *
    * A sink whose backend is down at startup (see {@link startSink}), or dies
    * later, would otherwise stay broken forever (publishes report
@@ -284,6 +302,7 @@ export class PluginManager {
     if (this.sinkReconnectTimer) return;
     this.sinkReconnectTimer = setInterval(() => {
       void this.reconnectUnhealthySinks();
+      void this.reconnectSource();
     }, intervalMs);
     this.sinkReconnectTimer.unref?.();
   }
@@ -361,6 +380,37 @@ export class PluginManager {
       this.reconnecting = false;
     }
     return reconnected;
+  }
+
+  /**
+   * Retry the source when it could not connect at startup. A source that did
+   * connect is left alone even when unhealthy: sources open their connections per
+   * read, so they recover by themselves. Errors are logged, never thrown. Returns
+   * whether the source was connected.
+   */
+  async reconnectSource(): Promise<boolean> {
+    const source = this.activeSource;
+    if (this.reconnectingSource || !(source instanceof NotConnectedSource)) return false;
+    this.reconnectingSource = true;
+    const { type } = source;
+    try {
+      const connected = await this.installSource(
+        type,
+        this.config.sourceConfig[type] ?? {},
+        source
+      );
+      if (connected) logger.info({ source: type }, "Connected the source that was down at startup");
+      return connected;
+    } catch (err) {
+      source.reason = err instanceof Error ? err.message : String(err);
+      logger.warn(
+        { source: type, err: source.reason },
+        "Source connect attempt failed: will retry on the next sweep"
+      );
+      return false;
+    } finally {
+      this.reconnectingSource = false;
+    }
   }
 
   /**

@@ -83,13 +83,13 @@ async function startup(): Promise<void> {
 
   // Wire the source resiliently: a source whose backend is unreachable at
   // startup (e.g. the fleet connector or a DB being down) must NOT take the
-  // adapter down. It is logged and reported as unhealthy; it can be
-  // (re)configured via the API/UI once its backend is reachable.
+  // adapter down. It is logged, reported as unhealthy, and retried by the
+  // reconnect loop started below.
   const sourceError = await pluginManager.startSource(config.source.type, config.source.config);
   if (sourceError) {
     logger.error(
       { source: config.source.type, err: sourceError.message },
-      "Source failed to connect at startup: continuing without it; configure it via the API/UI once its backend is reachable"
+      "Source failed to connect at startup: it stays unhealthy until a reconnect attempt succeeds"
     );
   } else {
     logger.info({ source: config.source.type }, "Source configured");

@@ -648,6 +648,87 @@ describe("PluginManager", () => {
     });
   });
 
+  describe("a source that is down at startup", () => {
+    /** A source type whose backend is down until `up` is set. */
+    function registerFlakySource() {
+      const backend = { up: false, error: "db down", instances: [] as DataSource[] };
+      manager.registerSource("db", () => {
+        const source = createMockSource({
+          type: "db",
+          connect: vi.fn(async () => {
+            if (!backend.up) throw new Error(backend.error);
+          }),
+        });
+        backend.instances.push(source);
+        return source;
+      });
+      return backend;
+    }
+
+    it("is retried with its config until it connects, then left alone", async () => {
+      const backend = registerFlakySource();
+      await manager.startSource("db", { password: "db-secret" });
+      backend.error = "still down";
+      expect(await manager.reconnectSource()).toBe(false);
+      expect((await manager.getStatus()).source).toEqual({
+        type: "db",
+        healthy: false,
+        message: "not connected: still down",
+      });
+
+      backend.up = true;
+      expect(await manager.reconnectSource()).toBe(true);
+      expect(backend.instances.at(-1)?.connect).toHaveBeenCalledWith({ password: "db-secret" });
+      expect((await manager.getStatus()).source).toEqual({ type: "db", healthy: true });
+      expect(await manager.getVehicles()).toHaveLength(1);
+
+      const created = backend.instances.length;
+      expect(await manager.reconnectSource()).toBe(false);
+      expect(backend.instances).toHaveLength(created);
+    });
+
+    it("is retried by the periodic loop, along with the sinks", async () => {
+      vi.useFakeTimers();
+      try {
+        const backend = registerFlakySource();
+        await manager.startSource("db", {});
+        manager.startSinkReconnectLoop(1_000);
+        backend.up = true;
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect((await manager.getStatus()).source?.healthy).toBe(true);
+      } finally {
+        await manager.shutdown();
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not replace a source the user set while it was connecting", async () => {
+      let connect = () => {};
+      let attempts = 0;
+      const late = createMockSource({
+        type: "db",
+        connect: vi.fn(() => new Promise<void>((resolve) => (connect = resolve))),
+      });
+      manager.registerSource("db", () =>
+        attempts++ === 0
+          ? createMockSource({ connect: vi.fn().mockRejectedValue(new Error("down")) })
+          : late
+      );
+      manager.registerSource("other", () => createMockSource({ type: "other" }));
+      await manager.startSource("db", {});
+
+      const attempt = manager.reconnectSource();
+      await vi.waitFor(() => expect(late.connect).toHaveBeenCalled());
+      expect(await manager.reconnectSource()).toBe(false); // no overlapping attempt
+      await manager.setSource("other", {});
+      connect();
+
+      expect(await attempt).toBe(false);
+      expect(late.disconnect).toHaveBeenCalled();
+      expect(manager.getConfig().activeSource).toBe("other");
+    });
+  });
+
   describe("runtime sink reconnect", () => {
     it("leaves a healthy sink alone (no reconnect)", async () => {
       let created = 0;
