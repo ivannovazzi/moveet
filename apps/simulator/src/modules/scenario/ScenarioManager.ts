@@ -519,8 +519,7 @@ export class ScenarioManager extends EventEmitter {
 
     if (vehicleTypes && Object.keys(vehicleTypes).length > 0) {
       // Spawn vehicles by type distribution
-      const existingCount = this.vehicleManager.getVehicles().length;
-      let idx = existingCount;
+      let idx = this.nextSpawnIndex();
       for (const [type, count] of Object.entries(vehicleTypes)) {
         for (let i = 0; i < (count as number); i++) {
           this.spawnOne(idx, type as VehicleType);
@@ -529,9 +528,9 @@ export class ScenarioManager extends EventEmitter {
       }
     } else {
       // Spawn count vehicles of default type
-      const existingCount = this.vehicleManager.getVehicles().length;
+      const first = this.nextSpawnIndex();
       for (let i = 0; i < action.count; i++) {
-        this.spawnOne(existingCount + i, "car");
+        this.spawnOne(first + i, "car");
       }
     }
   }
@@ -606,6 +605,18 @@ export class ScenarioManager extends EventEmitter {
     }
     this.weatherManager.setOverride({ condition: action.condition, factor: action.factor });
     this.weatherOverridden = true;
+  }
+
+  /**
+   * Scenario vehicles are numbered on their own, not after the rest of the
+   * fleet: a file that spawns five and dispatches `scenario-4` must mean the
+   * same on an empty map and next to vehicles that were already there.
+   */
+  private nextSpawnIndex(): number {
+    return this.vehicleManager.getVehicles().reduce((next, { id }) => {
+      const match = /^scenario-(\d+)$/.exec(id);
+      return match ? Math.max(next, Number(match[1]) + 1) : next;
+    }, 0);
   }
 
   /**

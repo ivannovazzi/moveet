@@ -14,14 +14,17 @@ describe("live scenario grading", () => {
   let manager: ScenarioManager;
   let jobs: EventEmitter & { createJob: ReturnType<typeof vi.fn> };
   let setDirections: ReturnType<typeof vi.fn>;
+  let onMap: VehicleDTO[];
   const events: Array<[string, Record<string, unknown>]> = [];
 
   beforeEach(() => {
     vi.useFakeTimers();
     events.length = 0;
+    onMap = [];
     const vehicles = {
       isRunning: () => true,
-      getVehicles: () => [],
+      getVehicles: () => onMap,
+      spawnVehicle: (id: string) => onMap.push({ id } as VehicleDTO),
       getTrueVehicles: () => [{ id: "a", position: [0, 0] } as unknown as VehicleDTO],
       analytics: { getAllStats: () => new Map() },
     } as unknown as VehicleManager;
@@ -109,6 +112,19 @@ describe("live scenario grading", () => {
       { index: 0, at: 0, action: "dispatch", error: "unknown vehicle" },
     ]);
     expect(manager.getStatus().run?.verdict).toBe("failed");
+  });
+
+  it("numbers the vehicles it spawns from 0, whatever else is on the map", async () => {
+    onMap = [{ id: "0" }, { id: "1" }] as VehicleDTO[];
+    load({
+      events: [
+        { at: 0, action: { type: "spawn_vehicles", count: 2 } },
+        { at: 1, action: { type: "spawn_vehicles", count: 1, vehicleTypes: { truck: 1 } } },
+      ],
+    });
+    manager.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(onMap.map((v) => v.id)).toEqual(["0", "1", "scenario-0", "scenario-1", "scenario-2"]);
   });
 
   it("counts a dispatch the simulator refused as a failed event", async () => {
