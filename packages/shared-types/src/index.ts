@@ -847,6 +847,12 @@ export interface SubscribeFilter {
   bbox?: BoundingBox;
   /** Also send `signals` messages. Not a vehicle filter; off unless asked for. */
   signals?: boolean;
+  /**
+   * `false` leaves every route's `edges` empty in `direction` and `reset` messages, and
+   * `newRoute` out of `vehicle:rerouted`: most of what those messages weigh. Read the
+   * routes you need from `GET /directions/:vehicleId`. Not a vehicle filter; on by default.
+   */
+  routeEdges?: boolean;
 }
 
 // ─── Recording & Replay ────────────────────────────────────────────

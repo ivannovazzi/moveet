@@ -1391,3 +1391,7 @@ components:
         signals:
           type: boolean
           description: Also send `signals` messages. Not a vehicle filter; off unless asked for.
+        routeEdges:
+          type: boolean
+          default: true
+          description: Pass `false` to leave every route's `edges` empty in `direction` and `reset` messages, and `newRoute` out of `vehicle:rerouted`. Read the routes you need from `GET /directions/{vehicleId}`. Not a vehicle filter.

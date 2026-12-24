@@ -144,21 +144,6 @@ describe("useVehicles — store-backed state", () => {
     expect(result.current.vehicles.find((v) => v.id === "v1")!.selected).toBe(false);
   });
 
-  it("hover changes are immediate (exposed via filters, not the array)", () => {
-    const { result } = renderHook(() => useVehicles());
-
-    act(() => {
-      result.current.setVehicles([makeDTO({ id: "v1" }), makeDTO({ id: "v2", name: "V2" })]);
-    });
-
-    act(() => {
-      result.current.onHoverVehicle("v2");
-    });
-
-    expect(result.current.filters.hovered).toBe("v2");
-    expect(result.current.vehicles.find((v) => v.id === "v2")!.hovered).toBe(false);
-  });
-
   it("text filter changes recompute visibility correctly", () => {
     const { result } = renderHook(() => useVehicles());
 

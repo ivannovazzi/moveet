@@ -9,8 +9,8 @@ const pois = [
   createPOI({ id: "p2", name: "Java House" }),
 ];
 
-vi.mock("@/hooks/useRoads", () => ({
-  useRoads: () => ({ roads, loading: false }),
+vi.mock("@/data/useData", () => ({
+  useRoadsContext: () => ({ roads }),
 }));
 vi.mock("@/hooks/usePois", () => ({
   usePois: () => ({ pois }),

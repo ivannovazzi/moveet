@@ -371,6 +371,41 @@ describe("SimulationController lifecycle", () => {
 
   // ─── Event forwarding from ReplayManager ─────────────────────────
 
+  describe("getReplayDirections", () => {
+    const direction = (vehicleId: string, distance: number) => ({
+      vehicleId,
+      route: { edges: [], distance },
+    });
+    const event = (timestamp: number, type: string, data: object) =>
+      ({ timestamp, type, data }) as RecordingEvent;
+
+    it("holds what the replay last announced, and nothing outside a replay", async () => {
+      expect(controller.getReplayDirections()).toBeUndefined();
+      const file = tmpFile("directions.ndjson");
+      writeTestRecording(file, [
+        event(0, "direction", direction("v1", 1)),
+        event(0, "direction", direction("v2", 1)),
+        event(0, "waypoint", { vehicleId: "v2", waypointIndex: 0 }),
+        event(1_000, "direction", direction("v1", 2)),
+        event(2_000, "route:completed", { vehicleId: "v2" }),
+        event(60_000, "vehicle", { vehicles: [] }),
+      ]);
+      await controller.startReplay(file);
+      expect(controller.getReplayDirections()?.size).toBe(0);
+
+      controller.seekReplay(3_000);
+      expect([...controller.getReplayDirections()!.keys()]).toEqual(["v1"]);
+      expect(controller.getReplayDirections()!.get("v1")!.route.distance).toBe(2);
+
+      controller.seekReplay(500);
+      expect([...controller.getReplayDirections()!.keys()]).toEqual(["v1", "v2"]);
+      expect(controller.getReplayDirections()!.get("v1")!.route.distance).toBe(1);
+
+      controller.stopReplay();
+      expect(controller.getReplayDirections()).toBeUndefined();
+    });
+  });
+
   describe("replay event forwarding", () => {
     it("forwards replay:status events to listeners", async () => {
       const filePath = tmpFile("test7.ndjson");

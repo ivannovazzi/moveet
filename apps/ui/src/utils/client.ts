@@ -64,6 +64,7 @@ class SimulationService {
   getOptions: SimulationSegment["getOptions"];
   updateOptions: SimulationSegment["updateOptions"];
   getDirections: SimulationSegment["getDirections"];
+  getDirection: SimulationSegment["getDirection"];
   getHeatzones: SimulationSegment["getHeatzones"];
   createHeatzone: SimulationSegment["createHeatzone"];
   updateHeatzone: SimulationSegment["updateHeatzone"];
@@ -274,6 +275,7 @@ class SimulationService {
     this.getOptions = simulation.getOptions;
     this.updateOptions = simulation.updateOptions;
     this.getDirections = simulation.getDirections;
+    this.getDirection = simulation.getDirection;
     this.getHeatzones = simulation.getHeatzones;
     this.createHeatzone = simulation.createHeatzone;
     this.updateHeatzone = simulation.updateHeatzone;
@@ -390,7 +392,10 @@ class SimulationService {
     this.toggleGeofence = geofences.toggleGeofence;
     this.onGeofenceEvent = geofences.onGeofenceEvent;
     this.offGeofenceEvent = geofences.offGeofenceEvent;
-    this.subscribe = geofences.subscribe;
+    // Routes are read one by one (see `useDirections`), so their edges are
+    // declined, whatever else is filtered. `useSubscribeFilter` repeats the
+    // filter on every new connection.
+    this.subscribe = (filter) => geofences.subscribe({ ...filter, routeEdges: false });
 
     this.getScenarios = scenarios.getScenarios;
     this.loadScenarioByName = scenarios.loadScenarioByName;

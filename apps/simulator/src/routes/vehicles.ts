@@ -1,8 +1,14 @@
 import { Router } from "express";
 import type { RouteContext } from "./types";
 import { asyncHandler } from "./helpers";
-import { validateBody } from "../middleware/validate";
-import { directionSchema, coordinatesSchema, searchSchema } from "../middleware/schemas";
+import { validateBody, validateQuery } from "../middleware/validate";
+import {
+  directionSchema,
+  directionsQuerySchema,
+  coordinatesSchema,
+  searchSchema,
+} from "../middleware/schemas";
+import { withoutEdges } from "../utils/serializer";
 import { VEHICLE_PROFILES } from "../utils/vehicleProfiles";
 
 /**
@@ -24,8 +30,26 @@ export function createVehicleRoutes(ctx: RouteContext): Router {
     })
   );
 
-  router.get("/directions", (_req, res) => {
-    res.json(vehicleManager.getDirections());
+  router.get("/directions", validateQuery(directionsQuerySchema), (req, res) => {
+    const edges = req.query.edges !== "false";
+    const replayed = simulationController.getReplayDirections();
+    if (!replayed) {
+      res.json(vehicleManager.getDirections({ edges }));
+      return;
+    }
+    const directions = [...replayed.values()];
+    res.json(edges ? directions : directions.map(withoutEdges));
+  });
+
+  router.get("/directions/:vehicleId", (req, res) => {
+    const { vehicleId } = req.params;
+    const replayed = simulationController.getReplayDirections();
+    const direction = replayed ? replayed.get(vehicleId) : vehicleManager.getDirection(vehicleId);
+    if (!direction) {
+      res.status(404).json({ error: `Vehicle '${vehicleId}' has no route` });
+      return;
+    }
+    res.json(direction);
   });
 
   router.post(

@@ -3,7 +3,7 @@ import type { POI, Road, Vehicle } from "@/types";
 import { Directions, POI as POIIcon, Road as RoadIcon } from "@/components/Icons";
 import { isMappablePoi } from "@/Map/POI/categories";
 import { Button } from "@/components/Inputs";
-import { useRoads } from "@/hooks/useRoads";
+import { useRoadsContext } from "@/data/useData";
 import { usePois } from "@/hooks/usePois";
 import { isRoad } from "@/utils/typeGuards";
 import { Tip } from "@/components/ui/tip";
@@ -140,7 +140,8 @@ export default function SearchBar({
   vehicles,
   onSelectVehicle,
 }: SearchBarProps) {
-  const { roads } = useRoads();
+  // App loads them; a second `useRoads` here would fetch them again.
+  const { roads } = useRoadsContext();
   const { pois } = usePois();
 
   const [query, setQuery] = useState("");

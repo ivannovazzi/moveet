@@ -37,12 +37,14 @@ function createMockContext(): RouteContext {
         },
       ]),
       getDirections: vi.fn().mockReturnValue([]),
+      getDirection: vi.fn(),
       hasVehicle: vi.fn().mockReturnValue(true),
     } as unknown as RouteContext["vehicleManager"],
     fleetManager: {} as RouteContext["fleetManager"],
     incidentManager: {} as RouteContext["incidentManager"],
     recordingManager: {} as RouteContext["recordingManager"],
     simulationController: {
+      getReplayDirections: vi.fn().mockReturnValue(undefined),
       setDirections: vi.fn().mockResolvedValue([
         {
           vehicleId: "v1",
@@ -109,6 +111,59 @@ describe("Vehicle routes", () => {
       });
       const res = await request(app).get("/directions");
       expect(res.status).toBe(500);
+    });
+
+    const direction = (vehicleId: string) => ({
+      vehicleId,
+      route: { edges: [{ id: "e1" }, { id: "e2" }], distance: 1.5 },
+      eta: 60,
+      reason: "random",
+    });
+    const replaying = (...ids: string[]) =>
+      (
+        ctx.simulationController as unknown as { getReplayDirections: ReturnType<typeof vi.fn> }
+      ).getReplayDirections.mockReturnValue(new Map(ids.map((id) => [id, direction(id)])));
+
+    it("asks for routes without edges only when the client does", async () => {
+      await request(app).get("/directions");
+      expect(ctx.vehicleManager.getDirections).toHaveBeenLastCalledWith({ edges: true });
+      await request(app).get("/directions?edges=true");
+      expect(ctx.vehicleManager.getDirections).toHaveBeenLastCalledWith({ edges: true });
+      await request(app).get("/directions?edges=false");
+      expect(ctx.vehicleManager.getDirections).toHaveBeenLastCalledWith({ edges: false });
+    });
+
+    it("rejects an edges value that is not a boolean", async () => {
+      const res = await request(app).get("/directions?edges=no");
+      expect(res.status).toBe(400);
+    });
+
+    it("returns the replayed routes while a recording plays", async () => {
+      replaying("r1");
+      const full = await request(app).get("/directions");
+      expect(full.body).toEqual([direction("r1")]);
+      const lean = await request(app).get("/directions?edges=false");
+      expect(lean.body).toEqual([{ ...direction("r1"), route: { edges: [], distance: 1.5 } }]);
+      expect(ctx.vehicleManager.getDirections).not.toHaveBeenCalled();
+    });
+
+    it("returns one vehicle's route, or 404 when it has none", async () => {
+      const getDirection = ctx.vehicleManager.getDirection as ReturnType<typeof vi.fn>;
+      getDirection.mockReturnValueOnce(direction("v1"));
+      const found = await request(app).get("/directions/v1");
+      expect(found.status).toBe(200);
+      expect(found.body).toEqual(direction("v1"));
+      expect(getDirection).toHaveBeenCalledWith("v1");
+
+      const none = await request(app).get("/directions/v2");
+      expect(none.status).toBe(404);
+      expect(none.body.error).toContain("v2");
+    });
+
+    it("returns one vehicle's replayed route", async () => {
+      replaying("r1");
+      expect((await request(app).get("/directions/r1")).body).toEqual(direction("r1"));
+      expect((await request(app).get("/directions/v1")).status).toBe(404);
     });
   });
 

@@ -42,6 +42,8 @@ vi.mock("@/utils/client", () => ({
     offDirection: vi.fn(),
     offWaypointReached: vi.fn(),
     offRouteCompleted: vi.fn(),
+    onReplayStatus: vi.fn(),
+    offReplayStatus: vi.fn(),
     offReset: vi.fn(),
     getVehicles: vi.fn().mockResolvedValue({ data: [] }),
     getDirections: vi.fn().mockResolvedValue({ data: [] }),

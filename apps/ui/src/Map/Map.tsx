@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo } from "react";
+import { lazy, Suspense, useCallback, useMemo, type ComponentProps } from "react";
 import type { PickingInfo } from "@deck.gl/core";
 import type {
   DispatchAssignment,
@@ -15,6 +15,7 @@ import type {
 } from "@/types";
 import type { BoundingBox, GeoFence } from "@moveet/shared-types";
 import type { Filters } from "@/hooks/useVehicles";
+import { useHoveredVehicle } from "@/hooks/hoveredVehicle";
 import { DispatchState } from "@/hooks/useDispatchState";
 import type { InteractionModeKind } from "@/hooks/useInteractionMode";
 import type { WaypointRef } from "@/hooks/useDispatchFlow";
@@ -45,6 +46,15 @@ import POIMarker from "./POI/POI";
 import GeofenceLayer from "./Geofence/GeofenceLayer";
 import GeofenceDrawTool from "./Geofence/GeofenceDrawTool";
 import { ViewportBboxReporter } from "./ViewportBboxReporter";
+
+// The two layers that show the hovered vehicle read it themselves, so that moving
+// the pointer over the map re-renders them and nothing else.
+function HoverDirection(props: { selected?: string }) {
+  return <Direction {...props} hovered={useHoveredVehicle()} />;
+}
+function HoverVehiclesLayer(props: ComponentProps<typeof VehiclesLayer>) {
+  return <VehiclesLayer {...props} hoveredId={useHoveredVehicle()} />;
+}
 
 // Stable fallback for optional callbacks — inline `() => {}` literals would
 // hand child layers a new prop identity on every render.
@@ -310,7 +320,7 @@ export default function Map({
           {fleets.length > 0 && onToggleFleet && (
             <FleetLegend fleets={fleets} hiddenFleetIds={hiddenFleetIds} onToggle={onToggleFleet} />
           )}
-          <Direction selected={filters.selected} hovered={filters.hovered} />
+          <HoverDirection selected={filters.selected} />
           {modifiers.showBreadcrumbs && (
             <Suspense fallback={null}>
               <BreadcrumbLayer
@@ -327,13 +337,12 @@ export default function Map({
             </Suspense>
           )}
           {modifiers.showVehicles && (
-            <VehiclesLayer
+            <HoverVehiclesLayer
               scale={1.5}
               vehicleFleetMap={vehicleFleetMap}
               hiddenFleetIds={hiddenFleetIds}
               hiddenVehicleTypes={hiddenVehicleTypes}
               selectedId={filters.selected}
-              hoveredId={filters.hovered}
               onClick={onClick}
               onHover={onHoverVehicle}
               densityMode={modifiers.showDensity}

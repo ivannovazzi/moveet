@@ -1,18 +1,25 @@
 import { useHeatZoneContext } from "@/data/useData";
 import type { Heatzone } from "@/types";
 import client from "@/utils/client";
+import { loadAndResync } from "@/utils/loadAndResync";
 import { useEffect } from "react";
 
 export function useHeatzones() {
   const { heatzones, setHeatzones } = useHeatZoneContext();
 
   useEffect(() => {
-    client
-      .getHeatzones()
-      .then((heatzonesData) => {
-        if (heatzonesData.data) setHeatzones(heatzonesData.data);
-      })
-      .catch((err) => console.error("Failed to load heatzones:", err));
+    const stopResync = loadAndResync(() =>
+      client
+        .getHeatzones()
+        .then(({ data }) => {
+          if (data) setHeatzones(data);
+          return data !== undefined;
+        })
+        .catch((err) => {
+          console.error("Failed to load heatzones:", err);
+          return false;
+        })
+    );
 
     const handler = (heatzones: Heatzone[]) => {
       setHeatzones(heatzones);
@@ -20,6 +27,7 @@ export function useHeatzones() {
     client.onHeatzones(handler);
 
     return () => {
+      stopResync();
       client.offHeatzones(handler);
     };
   }, [setHeatzones]);

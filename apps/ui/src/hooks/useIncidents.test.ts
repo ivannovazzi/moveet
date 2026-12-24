@@ -11,10 +11,11 @@ vi.mock("@/utils/client", () => ({
     onIncidentCleared: vi.fn(),
     offIncidentCreated: vi.fn(),
     offIncidentCleared: vi.fn(),
+    onConnect: vi.fn(),
+    offConnect: vi.fn(),
     createRandomIncident: vi.fn(),
     removeIncident: vi.fn(),
     createIncidentAtPosition: vi.fn(),
-    onConnectionStateChange: vi.fn(() => () => {}),
   },
 }));
 
@@ -68,21 +69,13 @@ describe("useIncidents", () => {
   });
 
   it("reads the list again on reconnect, and drops the error", async () => {
-    let state: (info: { state: string }) => void = () => {};
-    vi.mocked(client.onConnectionStateChange).mockImplementation((handler) => {
-      state = handler as typeof state;
-      return () => {};
-    });
     vi.mocked(client.getIncidents).mockResolvedValueOnce({ error: "Failed to fetch" });
     const { result } = renderHook(() => useIncidents());
     await vi.waitFor(() => expect(result.current.error).toBe("Failed to fetch"));
 
     const incident = createIncident();
     vi.mocked(client.getIncidents).mockResolvedValue({ data: [incident] });
-    await act(async () => {
-      state({ state: "reconnecting" });
-      state({ state: "connected" });
-    });
+    await act(async () => vi.mocked(client.onConnect).mock.lastCall![0]());
     expect(result.current.error).toBeNull();
     expect(result.current.incidents).toEqual([incident]);
   });
@@ -263,5 +256,21 @@ describe("useIncidents error handling", () => {
       await result.current.createRandom();
     });
     expect(result.current.error).toBeNull();
+  });
+});
+
+describe("useIncidents after a simulator restart", () => {
+  it("drops what the restarted simulator no longer has", async () => {
+    vi.mocked(client.getIncidents).mockResolvedValue({ data: [createIncident()] });
+    const { result } = renderHook(() => useIncidents());
+    await vi.waitFor(() => expect(result.current.incidents).toHaveLength(1));
+
+    const connect = vi.mocked(client.onConnect).mock.calls[0][0];
+    act(() => connect()); // the page's first connection
+    expect(client.getIncidents).toHaveBeenCalledTimes(1);
+
+    vi.mocked(client.getIncidents).mockResolvedValue({ data: [] });
+    await act(async () => connect());
+    expect(result.current.incidents).toEqual([]);
   });
 });

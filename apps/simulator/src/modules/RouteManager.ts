@@ -530,12 +530,13 @@ export class RouteManager extends EventEmitter {
     return serialized;
   }
 
-  getDirections(): Direction[] {
+  /** Every active route. Without `edges`, each route's list of them is empty. */
+  getDirections({ edges = true }: { edges?: boolean } = {}): Direction[] {
     return Array.from(this.routes.entries()).map(([id, route]) => {
       const vehicle = this.registry.get(id)!;
       const direction: Direction = {
         vehicleId: id,
-        route: this.getSerializedRoute(id, route),
+        route: edges ? this.getSerializedRoute(id, route) : { edges: [], distance: route.distance },
         // Remaining, not whole-route: this snapshot describes routes already in
         // flight, so the useful number is the time still to run.
         eta: this.etaSecondsFor(vehicle),
@@ -547,6 +548,42 @@ export class RouteManager extends EventEmitter {
       }
       return direction;
     });
+  }
+
+  /**
+   * One vehicle's route as its `direction` event announced it: the whole trip,
+   * where {@link getDirections} has the leg being driven, and the ETA of all of it.
+   */
+  getDirection(vehicleId: string): Direction | undefined {
+    const route = this.routes.get(vehicleId);
+    const pricing = this.pricingFor(vehicleId);
+    if (!route || !pricing) return undefined;
+    const { waypoints, currentWaypointIndex } = this.registry.get(vehicleId) ?? {};
+    const trip = this.waypointRoutes.get(vehicleId);
+    if (!trip || !waypoints || currentWaypointIndex === undefined) {
+      return {
+        vehicleId,
+        route: this.getSerializedRoute(vehicleId, route),
+        eta: pricing.totalSeconds,
+        etaBreakdown: pricing.breakdown,
+      };
+    }
+
+    // A reroute replaces the active route, not the leg it was planned as.
+    const legs = trip.legs.map((leg, i) => (i === currentWaypointIndex ? route : leg));
+    const whole: Route = {
+      edges: legs.flatMap((leg) => leg.edges),
+      distance: legs.reduce((sum, leg) => sum + leg.distance, 0),
+    };
+    const { totalSeconds, breakdown } = this.price(vehicleId, whole);
+    return {
+      vehicleId,
+      route: utils.nonCircularRouteEdges(whole),
+      eta: totalSeconds,
+      etaBreakdown: breakdown,
+      waypoints,
+      currentWaypointIndex,
+    };
   }
 
   /**

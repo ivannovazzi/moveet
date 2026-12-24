@@ -73,9 +73,9 @@ describe("SectionTabs", () => {
   it("points every view at the console's body", () => {
     render(<SectionTabs section={monitor} activeTab="events" badges={{}} onSelectTab={vi.fn()} />);
     expect(tab("Events")).toHaveAttribute("tabindex", "0");
-    expect(tab("Faults")).toHaveAttribute("tabindex", "-1");
+    expect(tab("Conditions")).toHaveAttribute("tabindex", "-1");
     // Only the shown view's panel exists, so only its tab can control one.
     expect(tab("Events")).toHaveAttribute("aria-controls", "console-view");
-    expect(tab("Faults")).not.toHaveAttribute("aria-controls");
+    expect(tab("Conditions")).not.toHaveAttribute("aria-controls");
   });
 });

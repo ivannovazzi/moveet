@@ -1,3 +1,4 @@
+import type { VehicleDirection } from "@moveet/shared-types";
 import type { Vehicle, VehicleDTO, Route, Edge, Node } from "../types";
 
 /**
@@ -76,4 +77,9 @@ export function serializeRoute(route: Route): Route {
     edges[i] = dto;
   }
   return { edges, distance: route.distance };
+}
+
+/** The same direction without its route's edges, which are nearly all of its size. */
+export function withoutEdges(direction: VehicleDirection): VehicleDirection {
+  return { ...direction, route: { ...direction.route, edges: [] } };
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import client from "@/utils/client";
+import { loadAndResync } from "@/utils/loadAndResync";
 import type { ClockState, SimulationStatus, VehicleDTO } from "@/types";
 import type { ResetPayload } from "@/utils/wsTypes";
 import { anchorSimulatedTime } from "@/lib/simulatedTime";
@@ -30,18 +31,19 @@ export function useSimulationConnection({ setVehicles, onReset }: UseSimulationC
     ready: false,
   });
 
-  // Initial vehicle load
-  useEffect(() => {
-    client.getVehicles().then((response) => {
-      if (response.error) {
-        console.error("Failed to fetch vehicles:", response.error);
-        return;
-      }
-      if (response.data) {
-        setVehicles(response.data);
-      }
-    });
-  }, [setVehicles]);
+  useEffect(
+    () =>
+      loadAndResync(async () => {
+        const response = await client.getVehicles();
+        if (response.error) {
+          console.error("Failed to fetch vehicles:", response.error);
+          return false;
+        }
+        if (response.data) setVehicles(response.data);
+        return true;
+      }),
+    [setVehicles]
+  );
 
   useEffect(() => {
     // Register named handlers so cleanup can remove exactly these — passing no
@@ -51,10 +53,6 @@ export function useSimulationConnection({ setVehicles, onReset }: UseSimulationC
     const handleConnect = () => {
       setConnected(true);
       analyticsStore.clear();
-      // Re-fetch full state on reconnect
-      client.getVehicles().then((response) => {
-        if (response.data) setVehicles(response.data);
-      });
     };
     const handleDisconnect = () => setConnected(false);
     const handleAnalytics = (snapshot: AnalyticsSnapshot) => analyticsStore.push(snapshot);
@@ -76,14 +74,15 @@ export function useSimulationConnection({ setVehicles, onReset }: UseSimulationC
     client.onStatus(handleStatus);
     client.onClock(handleClock);
     client.onReset(handleReset);
-    client.getStatus().then((response) => {
-      if (response.data) {
-        handleStatus(response.data);
-      }
+    const stopResync = loadAndResync(async () => {
+      const { data } = await client.getStatus();
+      if (data) handleStatus(data);
+      return data !== undefined;
     });
 
     client.connectWebSocket();
     return () => {
+      stopResync();
       client.offConnect(handleConnect);
       client.offDisconnect(handleDisconnect);
       client.offAnalytics(handleAnalytics);

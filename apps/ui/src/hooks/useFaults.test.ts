@@ -15,6 +15,8 @@ vi.mock("@/utils/client", () => ({
     clearVehicleFaultProfile: vi.fn(),
     onFaultsConfig: vi.fn(),
     offFaultsConfig: vi.fn(),
+    onConnect: vi.fn(),
+    offConnect: vi.fn(),
     onReset: vi.fn(),
     offReset: vi.fn(),
   },
@@ -200,5 +202,19 @@ describe("useFaults", () => {
     });
 
     await waitFor(() => expect(client.getFaults).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("useFaults after a simulator restart", () => {
+  it("reads the configuration of the restarted simulator", async () => {
+    vi.mocked(client.getFaults).mockResolvedValue({ data: state({ enabled: true }) });
+    const { result } = renderHook(() => useFaults(false));
+    await waitFor(() => expect(result.current.config?.enabled).toBe(true));
+
+    const connect = vi.mocked(client.onConnect).mock.calls[0][0];
+    act(() => connect()); // the page's first connection
+    vi.mocked(client.getFaults).mockResolvedValue({ data: state({ enabled: false }) });
+    await act(async () => connect());
+    expect(result.current.config?.enabled).toBe(false);
   });
 });
