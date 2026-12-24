@@ -22,7 +22,7 @@ import { getProfile } from "../utils/vehicleProfiles";
 import { config } from "../utils/config";
 import logger from "../utils/logger";
 import { wallTimers, type TimerHandle, type Timers } from "../utils/timers";
-import { STALE_ROUTE_ERROR, SUPERSEDED_ROUTE_ERROR } from "./RouteManager";
+import { CUT_OFF_STOP, STALE_ROUTE_ERROR, SUPERSEDED_ROUTE_ERROR } from "./RouteManager";
 import { cheapestInsertion } from "./dispatch/insertion";
 import { demandOf, isOnBoard, sameStop, stopsOf } from "./dispatch/plan";
 
@@ -44,6 +44,8 @@ export interface JobVehicleGateway {
    * would hold the job without moving.
    */
   isParked?(vehicleId: string): boolean;
+  /** Whether vehicles can get to a stop there. Without it, every stop is accepted. */
+  canServe?(position: Position): boolean;
   /** Job demand the vehicle can carry. Default: its type's capacity. */
   capacityOf?(vehicleId: string): number;
   findAndSetWaypointRoutes(vehicleId: string, waypoints: Waypoint[]): Promise<DirectionResult>;
@@ -54,6 +56,14 @@ export interface JobVehicleGateway {
   on(event: "waypoint:reached", listener: (payload: WaypointReachedPayload) => void): unknown;
   on(event: "route:completed", listener: (payload: RouteCompletedPayload) => void): unknown;
   on(event: "direction", listener: (payload: VehicleDirection) => void): unknown;
+}
+
+/** A job refused at creation because no vehicle could ever get to its stops. */
+export class UnreachableStopError extends Error {
+  constructor(readonly reasons: string[]) {
+    super(reasons.join("; "));
+    this.name = "UnreachableStopError";
+  }
 }
 
 /**
@@ -314,6 +324,12 @@ export class JobManager extends EventEmitter {
       ? "manual"
       : (this.strategy.force ?? request.strategy ?? this.strategy.default);
     this.assertStrategy(strategy);
+    const unreachable = (["pickup", "dropoff"] as const).filter(
+      (kind) => this.vehicles.canServe?.([request[kind].lat, request[kind].lng]) === false
+    );
+    if (unreachable.length > 0) {
+      throw new UnreachableStopError(unreachable.map((kind) => `${kind} ${CUT_OFF_STOP}`));
+    }
 
     const id = this.newId();
     const createdAt = this.timers.now();

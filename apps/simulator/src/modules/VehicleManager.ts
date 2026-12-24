@@ -660,6 +660,11 @@ export class VehicleManager extends EventEmitter {
     return this.routeManager.findAndSetWaypointRoutes(vehicleId, waypoints);
   }
 
+  /** Whether a stop at `position` is on, or close to, roads the fleet can reach. */
+  public canServe(position: [number, number]): boolean {
+    return this.network.findStopNode(position) !== null;
+  }
+
   /** Non-mutating routing probe used for job-assignment scoring. */
   public async estimateTo(
     vehicleId: string,

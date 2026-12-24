@@ -90,6 +90,13 @@ export const SPATIAL_GRID = {
   MAX_ZONE_CELLS: 250_000,
 } as const;
 
+/**
+ * How far a job or dispatch stop on a road cut off from the main part of the map
+ * may be moved to a road vehicles can reach. A short walk: further away it would
+ * be another place, so the stop is refused instead.
+ */
+export const MAX_STOP_SNAP_KM = 0.5;
+
 // Fleet color palette (10 distinct colors for fleet grouping)
 export const FLEET_COLORS = [
   "#ef4444", // red

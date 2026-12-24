@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import express from "express";
 import request from "supertest";
 import { createJobRoutes } from "../../routes/jobs";
+import { UnreachableStopError } from "../../modules/JobManager";
 import type { RouteContext } from "../../routes/types";
 import type { JobDTO } from "@moveet/shared-types";
 
@@ -155,6 +156,18 @@ describe("Job routes", () => {
 
       expect(res.status).toBe(400);
       expect(res.body.error).toBe("Validation failed");
+    });
+
+    it("names the stop no vehicle could ever reach", async () => {
+      const reasons = ["dropoff is cut off"];
+      vi.mocked(ctx.jobManager.createJob).mockRejectedValue(new UnreachableStopError(reasons));
+
+      const res = await request(app)
+        .post("/jobs")
+        .send({ pickup: IN_BOUNDS, dropoff: { lat: -1.31, lng: 36.9 } });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: "Validation failed", details: reasons });
     });
 
     it("404s a manual job naming a vehicle that does not exist", async () => {

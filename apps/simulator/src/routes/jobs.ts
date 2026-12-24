@@ -1,4 +1,5 @@
 import { Router, type Response } from "express";
+import { UnreachableStopError } from "../modules/JobManager";
 import type { RouteContext } from "./types";
 import { asyncHandler } from "./helpers";
 import { validateBody } from "../middleware/validate";
@@ -87,8 +88,12 @@ export function createJobRoutes(ctx: RouteContext): Router {
       }
       if (req.body.vehicleId && rejectUnassignableVehicle(req.body.vehicleId, res)) return;
 
-      const job = await jobManager.createJob(req.body);
-      res.status(201).json(job);
+      try {
+        res.status(201).json(await jobManager.createJob(req.body));
+      } catch (error) {
+        if (!(error instanceof UnreachableStopError)) throw error;
+        res.status(400).json({ error: "Validation failed", details: error.reasons });
+      }
     })
   );
 

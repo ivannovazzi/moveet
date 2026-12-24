@@ -323,6 +323,10 @@ fields:
   that arrives late still serves the stop, and the delay is recorded in `lateSeconds`.
 - `serviceSeconds` is how long the stop takes: `JOB_PICKUP_DWELL_SECONDS` at the pickup and 0 at the
   dropoff unless given.
+- A stop goes to the nearest road node. If that road is cut off from the main part of the map, the
+  stop moves to the nearest node of the main part within 500 m of it. With none that close, the job
+  is refused when it is created. The destinations of `POST /direction` and the `dispatch` action
+  work the same way.
 
 | Strategy | Who gets the job |
 |---|---|

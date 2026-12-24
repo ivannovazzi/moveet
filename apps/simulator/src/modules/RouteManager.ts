@@ -22,7 +22,7 @@ import { createThrottledLog } from "../utils/throttledLog";
 import logger from "../utils/logger";
 import { setUnroutedVehicles } from "../metrics";
 import { config } from "../utils/config";
-import { HEAT_ZONE_DEFAULTS } from "../constants";
+import { HEAT_ZONE_DEFAULTS, MAX_STOP_SNAP_KM } from "../constants";
 import {
   RouteRequestCancelledError,
   type RoutePriority,
@@ -89,6 +89,9 @@ export function heatZoneSpeedFactorFor(baseFactor: number, intensity: number | n
   const clamped = Math.min(1, Math.max(0, intensity));
   return Math.min(1, baseFactor ** (clamped / HEAT_ZONE_NEUTRAL_INTENSITY));
 }
+
+/** What is wrong with a stop {@link RoadNetwork.findStopNode} has no node for. */
+export const CUT_OFF_STOP = `is cut off from the main road network: no connected road within ${MAX_STOP_SNAP_KM * 1000} m`;
 
 /** Error of a route search whose vehicle was relocated or replaced before it landed. */
 export const STALE_ROUTE_ERROR = "Vehicle was relocated or replaced while its route was found";
@@ -1274,7 +1277,8 @@ export class RouteManager extends EventEmitter {
     if (!vehicle) return null;
 
     const startNode = this.network.findNearestNode(vehicle.position);
-    const endNode = this.network.findNearestNode(destination);
+    const endNode = this.network.findStopNode(destination);
+    if (!endNode) return null;
     if (startNode.connections.length === 0 || endNode.connections.length === 0) return null;
 
     const profile = getProfile(vehicle.type);
@@ -1346,7 +1350,8 @@ export class RouteManager extends EventEmitter {
       };
     }
 
-    const endNode = this.network.findNearestNode(destination);
+    const endNode = this.network.findStopNode(destination);
+    if (!endNode) return { vehicleId, status: "error", error: `Destination ${CUT_OFF_STOP}` };
     const startNode = this.startNode(vehicle);
 
     if (startNode.connections.length === 0 || endNode.connections.length === 0) {
@@ -1428,7 +1433,15 @@ export class RouteManager extends EventEmitter {
       return { vehicleId, status: "error", error: "No waypoints provided" };
     }
 
-    const nodes = waypoints.map((waypoint) => this.network.findNearestNode(waypoint.position));
+    const nodes: Node[] = [];
+    for (const [failedWaypoint, { position }] of waypoints.entries()) {
+      const node = this.network.findStopNode(position);
+      if (!node) {
+        const error = `Waypoint ${failedWaypoint} ${CUT_OFF_STOP}`;
+        return { vehicleId, status: "error", error, failedWaypoint };
+      }
+      nodes.push(node);
+    }
     const startNode = this.startNode(vehicle);
     const unreachable = [startNode, ...nodes].findIndex((node) => node.connections.length === 0);
     if (unreachable !== -1) {

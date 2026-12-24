@@ -272,9 +272,9 @@ describe("POST /direction (SimulationController.setDirections)", () => {
       internalVehicle.position = startEdge.start.coordinates;
       internalVehicle.progress = 0;
 
-      // First dispatch to First Avenue endpoint
+      // First dispatch to the far end of the main part of this network
       const firstResults = await controller.setDirections([
-        { id: vehicleId, lat: 45.5029, lng: -73.5661 },
+        { id: vehicleId, lat: 45.5032, lng: -73.5682 },
       ]);
 
       expect(firstResults).toHaveLength(1);
@@ -282,11 +282,10 @@ describe("POST /direction (SimulationController.setDirections)", () => {
       const firstRoute = firstResults[0].route;
       expect(firstRoute).toBeDefined();
 
-      // Second dispatch to First Avenue midpoint (different destination on same
-      // bidirectional road, guaranteed reachable after first dispatch repositioned
-      // the vehicle onto First Avenue)
+      // Second dispatch to the end of Second Avenue. Both are in the main part:
+      // First Avenue has no way out, so stops there move to the same junction.
       const secondResults = await controller.setDirections([
-        { id: vehicleId, lat: 45.5026, lng: -73.5664 },
+        { id: vehicleId, lat: 45.5026, lng: -73.5676 },
       ]);
 
       expect(secondResults).toHaveLength(1);

@@ -1627,8 +1627,10 @@ paths:
                 $ref: "#/components/schemas/Job"
         "400":
           description: >
-            Validation error, a stop outside the road network bounds, or the
-            `external` strategy without a configured dispatcher
+            Validation error, a stop outside the road network bounds, a stop on
+            a road cut off from the main part of the map with no connected road
+            within 500 m, or the `external` strategy without a configured
+            dispatcher
           content:
             application/json:
               schema:
@@ -4011,7 +4013,12 @@ components:
         eta:
           type: number
         snappedTo:
-          $ref: "#/components/schemas/LatLngPair"
+          description: >
+            Road node the destination was moved to: the nearest one or, when
+            that is cut off from the main part of the map, the nearest in the
+            main part within 500 m of it. Without one, the result is an error.
+          allOf:
+            - $ref: "#/components/schemas/LatLngPair"
         failedWaypoint:
           type: integer
           description: Index of the waypoint no route was found to
@@ -5216,7 +5223,7 @@ components:
           type: number
         totalDistanceTraveled:
           type: number
-          description: Total distance traveled in km
+          description: Total distance really driven, in km
         avgSpeed:
           type: number
           description: Average speed in km/h across all vehicles
@@ -5235,7 +5242,7 @@ components:
       properties:
         distanceTraveled:
           type: number
-          description: Distance traveled in km
+          description: Distance really driven, in km. Standing at a stop adds none.
         idleTime:
           type: number
           description: Seconds spent idle
