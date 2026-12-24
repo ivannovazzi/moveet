@@ -1,6 +1,6 @@
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import DeckGL from "@deck.gl/react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import DeckGL, { type DeckGLRef } from "@deck.gl/react";
 import {
   AmbientLight,
   DirectionalLight,
@@ -229,7 +229,13 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
     width: size.width,
     height: size.height,
   });
-  const { registeredLayers, contextValue: layerContextValue } = useDeckLayerManager();
+  const {
+    registeredLayers,
+    readLayers,
+    pushRef,
+    contextValue: layerContextValue,
+  } = useDeckLayerManager();
+  const deckRef = useRef<DeckGLRef>(null);
 
   // Build a WebMercatorViewport for context consumers
   const viewport = useMemo(() => {
@@ -256,10 +262,19 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
     cullInputs.box,
     cullInputs.zoom
   );
-  const allLayers = useMemo(
-    () => [...registeredLayers.under, ...roadLayers, ...registeredLayers.over],
-    [roadLayers, registeredLayers]
-  );
+  // Not memoized: layers published between renders are only in the registry.
+  const allLayers = [...registeredLayers.under, ...roadLayers, ...registeredLayers.over];
+
+  // The way past React for layers that change every frame (`useLayerPublisher`).
+  useLayoutEffect(() => {
+    pushRef.current = () => {
+      const deck = deckRef.current?.deck;
+      if (!deck) return false;
+      const { under, over } = readLayers();
+      deck.setProps({ layers: [...under, ...roadLayers, ...over] });
+      return true;
+    };
+  }, [pushRef, readLayers, roadLayers]);
 
   /**
    * Lighting for the 3D vehicle meshes (`SimpleMeshLayer` in VehiclesLayer).
@@ -455,6 +470,7 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
               >
                 {size.width > 0 && size.height > 0 && (
                   <DeckGL
+                    ref={deckRef}
                     views={MAP_VIEW}
                     viewState={viewState as MapViewState}
                     onViewStateChange={

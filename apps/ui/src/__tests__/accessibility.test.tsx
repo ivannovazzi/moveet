@@ -17,15 +17,10 @@ const { registeredLayers } = vi.hoisted(() => {
   return { registeredLayers };
 });
 
-vi.mock("@/components/Map/hooks/useDeckLayers", () => ({
-  useRegisterLayers: (id: string, layers: unknown[]) => {
-    registeredLayers.set(id, layers);
-  },
-  useDeckLayersContext: () => ({
-    registerLayers: () => {},
-    unregisterLayers: () => {},
-  }),
-}));
+vi.mock("@/components/Map/hooks/useDeckLayers", () => {
+  const publish = (layers: unknown[]) => registeredLayers.set("vehicles", layers);
+  return { useLayerPublisher: () => publish };
+});
 
 // Import AFTER mocks
 import VehiclesLayer from "@/Map/Vehicle/VehiclesLayer";

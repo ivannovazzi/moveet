@@ -33,6 +33,8 @@ const DeckGLMap = lazy(() =>
   }))
 );
 import VehiclesLayer from "./Vehicle/VehiclesLayer";
+import { useAutoDensity } from "./Vehicle/densityGate";
+import { isVehicleLayer } from "./Vehicle/vehicleLayers";
 import Direction from "./Direction";
 import RoadRenderer from "./Road";
 import PendingDispatch from "./PendingDispatch";
@@ -176,6 +178,7 @@ export default function Map({
   conditionMarks,
   startPoints,
 }: MapProps) {
+  const autoDensity = useAutoDensity();
   // Any one-click placement owns the next click, sprites and POIs included.
   const placing = jobPlacementActive || pointPickActive;
   // One cursor table, keyed by the interaction mode (see modeCursor.ts).
@@ -193,7 +196,7 @@ export default function Map({
   // memoized id index.
   const getTooltip = useCallback(
     (info: PickingInfo) => {
-      if (info.layer?.id !== "vehicles" || !info.object) return null;
+      if (!isVehicleLayer(info.layer?.id) || !info.object) return null;
       const vehicle = vehicles.find((v) => v.id === (info.object as { id: string }).id);
       if (!vehicle) return null;
       const fleet = vehicleFleetMap.get(vehicle.id);
@@ -274,12 +277,13 @@ export default function Map({
           {/* The three legend-producing overlays, in the order their legends
             stack in `LegendStack` (portal insertion follows tree order). Their
             draw order is unaffected — that comes from LAYER_ORDER. */}
-          {modifiers.showDensity && (
+          {(modifiers.showDensity ?? autoDensity) && (
             <Suspense fallback={null}>
               <VehicleDensityLayer
                 vehicleFleetMap={vehicleFleetMap}
                 hiddenFleetIds={hiddenFleetIds}
                 hiddenVehicleTypes={hiddenVehicleTypes}
+                auto={modifiers.showDensity === undefined}
               />
             </Suspense>
           )}

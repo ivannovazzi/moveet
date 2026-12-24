@@ -3,7 +3,7 @@
  *
  * This is the scale-out half of the Redis transport: it subscribes to the
  * simulator's broadcast channel and runs the EXPENSIVE per-client fan-out
- * (delta/bbox/backpressure/spatial-index + heartbeat) against its OWN set of
+ * (delta/bbox/backpressure/encoding + heartbeat) against its OWN set of
  * WebSocket clients. Because it is a separate process, the number of connected
  * clients scales independently of the simulation thread.
  *
@@ -19,6 +19,7 @@ import { WebSocketServer } from "ws";
 import { parseSubscribeFilter } from "@moveet/shared-types";
 import { createUpgradeVerifier } from "@moveet/server-kit";
 import { ClientFanout } from "./modules/ws/ClientFanout";
+import { selectSubprotocol } from "./modules/ws/subprotocol";
 import { decodeEnvelope } from "./modules/ws/wireEnvelope";
 import { DEFAULT_PING_INTERVAL_MS, DEFAULT_PONG_TIMEOUT_MS } from "./modules/WebSocketBroadcaster";
 import { config } from "./utils/config";
@@ -49,6 +50,7 @@ export async function startGateway(): Promise<GatewayHandle> {
   });
   const wss = new WebSocketServer({
     server,
+    handleProtocols: selectSubprotocol,
     verifyClient: createUpgradeVerifier({
       allowedOrigins: config.corsOrigins,
       token: config.apiToken,
@@ -103,13 +105,13 @@ export async function startGateway(): Promise<GatewayHandle> {
     const envelope = decodeEnvelope(raw);
     if (!envelope) return;
     if (envelope.kind === "vehicles") {
-      // Keep the gateway's spatial index current before fanning out so bbox
-      // filters work exactly as they do in-process.
       for (const v of envelope.vehicles) {
         fanout.indexVehicle(v.id, v.position[0], v.position[1]);
       }
       fanout.fanoutVehicles(envelope.vehicles);
     } else {
+      // The roster is replaced, exactly as `clearVehicles` does in-process.
+      if (envelope.type === "reset") fanout.clearIndex();
       fanout.broadcast(envelope.type, envelope.data);
     }
   });

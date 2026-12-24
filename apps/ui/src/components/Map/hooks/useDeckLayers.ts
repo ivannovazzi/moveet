@@ -13,11 +13,14 @@ import type { Layer } from "@deck.gl/core";
 
 export interface DeckLayersContextValue {
   registerLayers: (id: string, layers: Layer[], order?: number) => void;
+  /** Like `registerLayers`, but straight to deck.gl without a React render. */
+  publishLayers: (id: string, layers: Layer[], order?: number) => void;
   unregisterLayers: (id: string) => void;
 }
 
 export const DeckLayersContext = createContext<DeckLayersContextValue>({
   registerLayers: () => {},
+  publishLayers: () => {},
   unregisterLayers: () => {},
 });
 
@@ -79,12 +82,30 @@ export interface RegisteredBands {
   over: Layer[];
 }
 
-const EMPTY_BANDS: RegisteredBands = { under: [], over: [] };
-
 export function useDeckLayerManager() {
   const registryRef = useRef<Map<string, { layers: Layer[]; order: number }>>(new Map());
-  const [registeredLayers, setRegisteredLayers] = useState<RegisteredBands>(EMPTY_BANDS);
+  const [, setRevision] = useState(0);
   const rebuildScheduled = useRef(false);
+  /**
+   * Hands the current layers to deck.gl, set by the component that owns the
+   * deck. Returns false while there is no deck to hand them to.
+   */
+  const pushRef = useRef<() => boolean>(() => false);
+
+  /**
+   * The layers as they are now. Always read from the registry and never from
+   * state: a layer published between two React renders would otherwise be
+   * replaced by its predecessor on the next one.
+   */
+  const readLayers = useCallback((): RegisteredBands => {
+    const entries = Array.from(registryRef.current.values());
+    entries.sort((a, b) => a.order - b.order);
+    const bands: RegisteredBands = { under: [], over: [] };
+    for (const { layers, order } of entries) {
+      (order < ROADS_ORDER ? bands.under : bands.over).push(...layers);
+    }
+    return bands;
+  }, []);
 
   // Batched rebuild: multiple register/unregister calls in the same microtask
   // (e.g. effect cleanup + setup) produce only ONE state update, preventing
@@ -94,14 +115,7 @@ export function useDeckLayerManager() {
     rebuildScheduled.current = true;
     queueMicrotask(() => {
       rebuildScheduled.current = false;
-      const entries = Array.from(registryRef.current.entries());
-      entries.sort((a, b) => a[1].order - b[1].order);
-      const under: Layer[] = [];
-      const over: Layer[] = [];
-      for (const [, { layers, order }] of entries) {
-        (order < ROADS_ORDER ? under : over).push(...layers);
-      }
-      setRegisteredLayers({ under, over });
+      setRevision((revision) => revision + 1);
     });
   }, []);
 
@@ -112,6 +126,17 @@ export function useDeckLayerManager() {
         order: order ?? LAYER_ORDER[id] ?? 100,
       });
       scheduleRebuild();
+    },
+    [scheduleRebuild]
+  );
+
+  const publishLayers = useCallback(
+    (id: string, layers: Layer[], order?: number) => {
+      registryRef.current.set(id, {
+        layers,
+        order: order ?? LAYER_ORDER[id] ?? 100,
+      });
+      if (!pushRef.current()) scheduleRebuild();
     },
     [scheduleRebuild]
   );
@@ -127,11 +152,11 @@ export function useDeckLayerManager() {
   // Stable identity — a fresh object every render would re-render every
   // context consumer (each registered layer component) on every map render.
   const contextValue: DeckLayersContextValue = useMemo(
-    () => ({ registerLayers, unregisterLayers }),
-    [registerLayers, unregisterLayers]
+    () => ({ registerLayers, publishLayers, unregisterLayers }),
+    [registerLayers, publishLayers, unregisterLayers]
   );
 
-  return { registeredLayers, contextValue };
+  return { registeredLayers: readLayers(), readLayers, pushRef, contextValue };
 }
 
 // ─── Hook for child components to register their layers ────────────
@@ -145,4 +170,20 @@ export function useRegisterLayers(id: string, layers: Layer[], order?: number) {
     // We intentionally depend on the layers array reference so re-registration
     // happens when the caller provides new layer instances.
   }, [id, layers, order, registerLayers, unregisterLayers]);
+}
+
+/**
+ * For layers that change every animation frame: returns a function that puts
+ * them on the map without rendering anything in React. It is stable, and the
+ * layers are taken off again on unmount.
+ */
+export function useLayerPublisher(id: string, order?: number): (layers: Layer[]) => void {
+  const { publishLayers, unregisterLayers } = useDeckLayersContext();
+
+  useEffect(() => () => unregisterLayers(id), [id, unregisterLayers]);
+
+  return useCallback(
+    (layers: Layer[]) => publishLayers(id, layers, order),
+    [id, order, publishLayers]
+  );
 }

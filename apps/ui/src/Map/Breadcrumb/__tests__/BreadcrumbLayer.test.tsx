@@ -5,7 +5,16 @@ import type { Fleet, Position } from "@/types";
 // ---------------------------------------------------------------------------
 // Hoisted mocks
 // ---------------------------------------------------------------------------
-const { mockGetTrail, mockGetAllTrails, mockGetVersion, registeredLayers } = vi.hoisted(() => ({
+const {
+  mockGetTrail,
+  mockGetAllTrails,
+  mockGetVersion,
+  mockRetainTrails,
+  mockReleaseTrails,
+  registeredLayers,
+} = vi.hoisted(() => ({
+  mockRetainTrails: vi.fn(),
+  mockReleaseTrails: vi.fn(),
   mockGetTrail: vi.fn((_id: string) => [] as Position[]),
   mockGetAllTrails: vi.fn(() => new Map<string, Position[]>()),
   mockGetVersion: vi.fn(() => 1),
@@ -20,7 +29,7 @@ vi.mock("@/hooks/vehicleStore", () => ({
     getTrail: mockGetTrail,
     getAllTrails: mockGetAllTrails,
     getVersion: mockGetVersion,
-    getAll: vi.fn(() => new Map()),
+    retainTrails: mockRetainTrails,
   },
 }));
 
@@ -102,6 +111,9 @@ beforeEach(() => {
   mockGetAllTrails.mockReset();
   mockGetAllTrails.mockReturnValue(new Map());
   mockGetVersion.mockReturnValue(1);
+  mockReleaseTrails.mockReset();
+  mockRetainTrails.mockReset();
+  mockRetainTrails.mockReturnValue(mockReleaseTrails);
   registeredLayers.clear();
 
   // Mock RAF with timer-based version so vi.advanceTimersByTime triggers it

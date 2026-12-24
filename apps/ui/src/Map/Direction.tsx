@@ -231,7 +231,7 @@ function useRouteProgress(
       return;
     }
     const update = () => {
-      const vehicle = vehicleStore.getAll().get(vehicleId);
+      const vehicle = vehicleStore.get(vehicleId);
       if (!vehicle) {
         setProgress(null);
         return;

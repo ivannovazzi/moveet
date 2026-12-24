@@ -1,9 +1,13 @@
+import { BINARY_VEHICLES_PROTOCOL, decodeVehicleFrame } from "@moveet/shared-types";
 import { isValidMessage } from "./wsTypes";
 import { calculateBackoffDelay } from "./backoff";
 
 type HandlerFn<T = unknown> = (data: T) => void;
 
 const MAX_RECONNECT_ATTEMPTS = 10;
+
+/** Channel binary vehicle frames are dispatched on, as `VehicleFrame`. */
+export const VEHICLE_FRAME_CHANNEL = "vehicles:binary";
 
 export type ConnectionState = "connecting" | "connected" | "reconnecting" | "disconnected";
 
@@ -80,7 +84,11 @@ export class WebSocketClient {
     if (!this.hasEverConnected) {
       this.setConnectionState("connecting");
     }
-    this.ws = new WebSocket(this.wsUrl);
+    // Offering the protocol asks for vehicle batches as binary frames. A server
+    // that does not know it answers the offer and carries on sending JSON,
+    // which is why both kinds of message are accepted below.
+    this.ws = new WebSocket(this.wsUrl, [BINARY_VEHICLES_PROTOCOL]);
+    this.ws.binaryType = "arraybuffer";
 
     // Capture reference so closures can detect stale sockets.
     // In React StrictMode, disconnect() + connect() run synchronously,
@@ -92,6 +100,12 @@ export class WebSocketClient {
     ws.onmessage = (evt) => {
       if (this.ws !== ws) return;
       try {
+        if (typeof evt.data !== "string") {
+          const frame = decodeVehicleFrame(evt.data as ArrayBuffer);
+          if (frame) this.dispatch(VEHICLE_FRAME_CHANNEL, frame);
+          else console.error("Invalid binary WebSocket frame");
+          return;
+        }
         const msg = JSON.parse(evt.data);
 
         // Validate message structure

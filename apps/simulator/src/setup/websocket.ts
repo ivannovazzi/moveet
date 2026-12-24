@@ -6,6 +6,7 @@ import {
   DEFAULT_PONG_TIMEOUT_MS,
 } from "../modules/WebSocketBroadcaster";
 import { selectBroadcastTransport } from "../modules/ws/selectTransport";
+import { selectSubprotocol } from "../modules/ws/subprotocol";
 import { parseSubscribeFilter } from "@moveet/shared-types";
 import { createUpgradeVerifier, type AccessOptions } from "@moveet/server-kit";
 import { recordWsConnection, recordWsDisconnection } from "../metrics";
@@ -42,6 +43,7 @@ export function setupWebSocket(
   const access = options.access ?? { allowedOrigins: config.corsOrigins, token: config.apiToken };
   const wss = new WebSocketServer({
     server,
+    handleProtocols: selectSubprotocol,
     verifyClient: createUpgradeVerifier({ ...access, logger }),
   });
   const transport = selectBroadcastTransport(wss, {

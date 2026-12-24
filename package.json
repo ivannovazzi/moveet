@@ -33,6 +33,9 @@
     "test:repo": "vitest run --config vitest.repo-policy.config.mts",
     "check:api-specs": "node scripts/check-api-specs.mjs",
     "test:e2e": "vitest run --config vitest.e2e.config.mts",
+    "bench:map": "tsx scripts/bench/map.mts",
+    "bench:fanout": "tsx scripts/bench/fanout.mts",
+    "bench:codec": "tsx scripts/bench/codec.mts",
     "prepare": "husky"
   },
   "devDependencies": {

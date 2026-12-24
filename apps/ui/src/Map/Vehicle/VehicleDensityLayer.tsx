@@ -8,6 +8,7 @@ import { useMapContext } from "@/components/Map/hooks";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
 import ScaleLegend from "../ScaleLegend";
 import { renderInSlot, useLegendSlot, type LegendSlot } from "../LegendStack";
+import { densityGate } from "./densityGate";
 import { densityColorRange, hexRadiusMetersForZoom, shouldAggregate } from "./densityView";
 
 export const DENSITY_LAYER_ID = "vehicle-density";
@@ -33,6 +34,8 @@ interface VehicleDensityLayerProps {
   vehicleFleetMap: Map<string, Fleet>;
   hiddenFleetIds: Set<string>;
   hiddenVehicleTypes: Set<VehicleType>;
+  /** On by itself (see `densityGate`), so the gate has already made the decision. */
+  auto?: boolean;
   /** Where the legend is portalled; inline when absent (tests, no stack yet). */
   legendSlot?: LegendSlot;
 }
@@ -70,6 +73,7 @@ export default function VehicleDensityLayer({
   vehicleFleetMap,
   hiddenFleetIds,
   hiddenVehicleTypes,
+  auto = false,
   legendSlot,
 }: VehicleDensityLayerProps) {
   const slot = useLegendSlot();
@@ -90,19 +94,19 @@ export default function VehicleDensityLayer({
 
   useEffect(() => {
     const read = () => {
-      const store = vehicleStore.getAll();
       const points: DensityPoint[] = [];
-      for (const v of store.values()) {
+      for (const [id, slot] of vehicleStore.entries()) {
+        const lat = vehicleStore.lat[slot];
+        const lng = vehicleStore.lng[slot];
         // Same skips as the sprite path: unplaced vehicles and anything the
         // fleet / vehicle-type filters have hidden.
-        if (v.position[0] === 0 && v.position[1] === 0) continue;
-        const fleet = vehicleFleetMap.get(v.id);
+        if (lat === 0 && lng === 0) continue;
+        const fleet = vehicleFleetMap.get(id);
         if (fleet && hiddenFleetIds.has(fleet.id)) continue;
-        if (hiddenVehicleTypes.size > 0 && hiddenVehicleTypes.has((v.type as VehicleType) || "car"))
-          continue;
-        points.push([v.position[1], v.position[0]]); // store is [lat, lng]
+        if (hiddenVehicleTypes.has(vehicleStore.infoAt(slot)?.type || "car")) continue;
+        points.push([lng, lat]);
       }
-      setSample({ points, total: store.size });
+      setSample({ points, total: vehicleStore.size });
     };
 
     read();
@@ -110,7 +114,7 @@ export default function VehicleDensityLayer({
     return () => clearInterval(timer);
   }, [vehicleFleetMap, hiddenFleetIds, hiddenVehicleTypes]);
 
-  const active = shouldAggregate({ enabled: true, zoom, vehicleCount: sample.total });
+  const active = auto || shouldAggregate({ enabled: true, zoom, vehicleCount: sample.total });
   // Bucketed to half-zoom steps inside the helper, so this is a stable number
   // across small zoom changes and doesn't bust the memo on every wheel tick.
   const radius = hexRadiusMetersForZoom(zoom);
@@ -160,6 +164,13 @@ export default function VehicleDensityLayer({
   }, [drawing, sample.points, radius, colorRange, onSetColorDomain]);
 
   useRegisterLayers(DENSITY_LAYER_ID, layers);
+
+  // Only now may the sprites go. After the registration above, so that there is
+  // no frame with neither.
+  useEffect(() => {
+    densityGate.setCovered(drawing);
+    return () => densityGate.setCovered(false);
+  }, [drawing]);
 
   if (!drawing) return null;
 

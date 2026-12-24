@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render, screen } from "@testing-library/react";
-import type { VehicleDTO } from "@moveet/shared-types";
 import type { Fleet, VehicleType } from "@/types";
 
 // ── Capture registered layers by id ────────────────────────────────
@@ -20,30 +19,25 @@ vi.mock("@/components/Map/hooks", () => ({
   useMapContext: () => ({ viewState: { zoom: ctx.zoom } }),
 }));
 
-// ── Mock the vehicle store ─────────────────────────────────────────
-const { store } = vi.hoisted(() => ({ store: new Map<string, VehicleDTO>() }));
-vi.mock("@/hooks/vehicleStore", () => ({
-  vehicleStore: { getAll: () => store },
-}));
-
+import { vehicleStore } from "@/hooks/vehicleStore";
 import VehicleDensityLayer, { DENSITY_LAYER_ID } from "./VehicleDensityLayer";
+import { densityGate } from "./densityGate";
 import { DENSITY_MIN_VEHICLES, DENSITY_ZOOM_THRESHOLD, densityColorRange } from "./densityView";
 
 // ── Helpers ────────────────────────────────────────────────────────
 
 function seedVehicles(count: number, type: VehicleType = "car") {
-  store.clear();
-  for (let i = 0; i < count; i++) {
-    store.set(`v${i}`, {
+  vehicleStore.replace(
+    Array.from({ length: count }, (_, i) => ({
       id: `v${i}`,
       name: `V${i}`,
       type,
-      // [lat, lng] in store order — spread over a small Nairobi-ish box.
+      // [lat, lng] in store order, spread over a small Nairobi-ish box.
       position: [-1.28 + (i % 20) * 0.001, 36.82 + Math.floor(i / 20) * 0.001],
       speed: 30,
       heading: 90,
-    } as unknown as VehicleDTO);
-  }
+    }))
+  );
 }
 
 interface Overrides {
@@ -74,7 +68,7 @@ function densityPoints(): [number, number][] {
 
 beforeEach(() => {
   registeredLayers.clear();
-  store.clear();
+  vehicleStore.replace([]);
   ctx.zoom = 11;
 });
 
@@ -83,6 +77,31 @@ afterEach(() => {
 });
 
 // ── Tests ──────────────────────────────────────────────────────────
+
+describe("VehicleDensityLayer on by itself", () => {
+  // The gate has decided already, on thresholds of its own.
+  const auto = () =>
+    render(
+      <VehicleDensityLayer
+        vehicleFleetMap={new Map()}
+        hiddenFleetIds={new Set()}
+        hiddenVehicleTypes={new Set()}
+        auto
+      />
+    );
+
+  it("draws without asking its own thresholds, and tells the gate once it does", () => {
+    seedVehicles(5);
+    densityGate.update(undefined, 10, 10_000);
+    expect(densityGate.update(undefined, 10, 10_000)).toBe(false); // engaged, not covered
+    const { unmount } = auto();
+    expect(densityPoints()).toHaveLength(5);
+    expect(densityGate.update(undefined, 10, 10_000)).toBe(true);
+    unmount();
+    expect(densityGate.update(undefined, 10, 10_000)).toBe(false);
+    densityGate.reset();
+  });
+});
 
 describe("VehicleDensityLayer", () => {
   it("constructs a HexagonLayer with the expected aggregation props", () => {

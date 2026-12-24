@@ -1,0 +1,170 @@
+import { describe, expect, it } from "vitest";
+import type { VehicleDTO } from "../index";
+import {
+  decodeVehicleFrame,
+  encodeVehicleFrame,
+  VEHICLE_FRAME_HEADER_BYTES,
+  VEHICLE_FRAME_RECORD_BYTES,
+  VehicleFrameReader,
+  type VehicleDefinition,
+} from "../vehicleFrame";
+
+function vehicle(id: string, overrides: Partial<VehicleDTO> = {}): VehicleDTO {
+  return {
+    id,
+    name: `Vehicle ${id}`,
+    type: "car",
+    position: [-1.2863891, 36.8172239],
+    speed: 42.42,
+    heading: 271.5,
+    ...overrides,
+  };
+}
+
+function define(v: VehicleDTO, handle: number): VehicleDefinition {
+  return { handle, id: v.id, name: v.name, type: v.type, fleetId: v.fleetId };
+}
+
+/** Encode with every vehicle defined, which is what a new client receives. */
+function encodeAll(vehicles: VehicleDTO[], epoch = 7): Uint8Array {
+  return encodeVehicleFrame(
+    epoch,
+    vehicles,
+    vehicles.map((_, i) => i),
+    vehicles.map(define)
+  );
+}
+
+describe("vehicle frame codec", () => {
+  it("round-trips every VehicleDTO field through a reader", () => {
+    const vehicles = [
+      vehicle("a", { fleetId: "fleet-1", etaSeconds: 93.5 }),
+      vehicle("b", { type: "bus", position: [51.5, -0.1278], speed: 0, heading: 0 }),
+      vehicle("ünit-ß", {
+        timestamp: 1_790_000_000_123,
+        faults: { active: ["clock_skew"], battery: 42.5, skewMs: -1200 },
+      }),
+    ];
+
+    const decoded = new VehicleFrameReader().read(encodeAll(vehicles));
+
+    expect(decoded).toHaveLength(3);
+    decoded?.forEach((actual, i) => {
+      const { position, ...rest } = vehicles[i];
+      expect(actual).toEqual({ ...rest, position: expect.anything() });
+      expect(actual.position[0]).toBeCloseTo(position[0], 7);
+      expect(actual.position[1]).toBeCloseTo(position[1], 7);
+    });
+  });
+
+  it("omits the optional fields a vehicle does not carry", () => {
+    const [decoded] = new VehicleFrameReader().read(encodeAll([vehicle("a")])) ?? [];
+    expect(Object.keys(decoded).sort()).toEqual([
+      "heading",
+      "id",
+      "name",
+      "position",
+      "speed",
+      "type",
+    ]);
+  });
+
+  it("holds position to a centimetre anywhere on the globe", () => {
+    const corners: [number, number][] = [
+      [90, 180],
+      [-90, -180],
+      [-33.8567844, 151.2152967],
+    ];
+    const frame = decodeVehicleFrame(
+      encodeAll(corners.map((position, i) => vehicle(`v${i}`, { position })))
+    );
+    corners.forEach(([lat, lng], i) => {
+      expect((frame?.lat[i] ?? 0) / 1e7).toBeCloseTo(lat, 7);
+      expect((frame?.lng[i] ?? 0) / 1e7).toBeCloseTo(lng, 7);
+    });
+  });
+
+  it("wraps headings into [0, 360) and clamps speeds to what the field holds", () => {
+    const decoded = new VehicleFrameReader().read(
+      encodeAll([
+        vehicle("a", { heading: -90, speed: -3 }),
+        vehicle("b", { heading: 360, speed: 5000 }),
+        vehicle("c", { heading: 359.999 }),
+      ])
+    );
+    expect(decoded?.map((v) => v.heading)).toEqual([270, 0, 0]);
+    expect(decoded?.slice(0, 2).map((v) => v.speed)).toEqual([0, 655.35]);
+  });
+
+  it("costs 20 bytes a vehicle once the roster is known", () => {
+    const vehicles = Array.from({ length: 50 }, (_, i) => vehicle(`v${i}`));
+    const frame = encodeVehicleFrame(
+      1,
+      vehicles,
+      vehicles.map((_, i) => i),
+      []
+    );
+    expect(VEHICLE_FRAME_RECORD_BYTES).toBe(20);
+    expect(frame.byteLength).toBe(VEHICLE_FRAME_HEADER_BYTES + 50 * VEHICLE_FRAME_RECORD_BYTES);
+  });
+
+  it("drops vehicles whose numbers are not finite and keeps the rest aligned", () => {
+    const vehicles = [
+      vehicle("a", { position: [Number.NaN, 36] }),
+      vehicle("b", { speed: 10 }),
+      vehicle("c", { heading: Number.POSITIVE_INFINITY }),
+      vehicle("d", { speed: 20, timestamp: 5 }),
+    ];
+    const decoded = new VehicleFrameReader().read(encodeAll(vehicles));
+    expect(decoded?.map((v) => [v.id, v.speed, v.timestamp])).toEqual([
+      ["b", 10, undefined],
+      ["d", 20, 5],
+    ]);
+  });
+
+  it("remembers definitions between frames and takes updated ones", () => {
+    const reader = new VehicleFrameReader();
+    const v = vehicle("a");
+    reader.read(encodeVehicleFrame(1, [v], [3], [define(v, 3)]));
+    expect(reader.read(encodeVehicleFrame(1, [v], [3], []))?.[0].name).toBe("Vehicle a");
+
+    const renamed = { ...v, name: "Renamed", fleetId: "f1" };
+    reader.read(encodeVehicleFrame(1, [renamed], [3], [define(renamed, 3)]));
+    expect(reader.read(encodeVehicleFrame(1, [renamed], [3], []))?.[0]).toMatchObject({
+      name: "Renamed",
+      fleetId: "f1",
+    });
+  });
+
+  it("forgets its roster when the epoch changes, so a reused handle cannot be misread", () => {
+    const reader = new VehicleFrameReader();
+    const v = vehicle("a");
+    reader.read(encodeVehicleFrame(1, [v], [0], [define(v, 0)]));
+    expect(reader.read(encodeVehicleFrame(2, [v], [0], []))).toEqual([]);
+  });
+
+  it("reads a frame that starts at an unaligned offset of a larger buffer", () => {
+    const frame = encodeAll([vehicle("a"), vehicle("b")]);
+    const padded = new Uint8Array(frame.byteLength + 3);
+    padded.set(frame, 3);
+    expect(new VehicleFrameReader().read(padded.subarray(3))?.map((v) => v.id)).toEqual(["a", "b"]);
+  });
+
+  it("rejects anything that is not a complete frame", () => {
+    const frame = encodeAll([vehicle("a")]);
+    const wrongMagic = frame.slice();
+    wrongMagic[0] ^= 0xff;
+    const brokenTail = frame.slice();
+    brokenTail[brokenTail.length - 1] = 0;
+    for (const bad of [
+      new Uint8Array(0),
+      new Uint8Array(8),
+      frame.slice(0, frame.length - 1),
+      wrongMagic,
+      brokenTail,
+    ]) {
+      expect(decodeVehicleFrame(bad)).toBeNull();
+      expect(new VehicleFrameReader().read(bad)).toBeNull();
+    }
+  });
+});

@@ -1,7 +1,12 @@
 import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Layer } from "@deck.gl/core";
-import { ROADS_ORDER, useDeckLayerManager } from "./useDeckLayers";
+import {
+  DeckLayersContext,
+  ROADS_ORDER,
+  useDeckLayerManager,
+  useLayerPublisher,
+} from "./useDeckLayers";
 
 /** A stand-in for a deck.gl layer — the manager only ever moves references. */
 const layer = (id: string) => ({ id }) as unknown as Layer;
@@ -81,5 +86,61 @@ describe("useDeckLayerManager", () => {
     await flush();
 
     expect(result.current.registeredLayers.under).toEqual([]);
+  });
+});
+
+describe("useLayerPublisher", () => {
+  function setup(push: () => boolean) {
+    let renders = 0;
+    const manager = renderHook(() => {
+      renders++;
+      return useDeckLayerManager();
+    });
+    manager.result.current.pushRef.current = push;
+    const publisher = renderHook(() => useLayerPublisher("vehicles"), {
+      wrapper: ({ children }) => (
+        <DeckLayersContext.Provider value={manager.result.current.contextValue}>
+          {children}
+        </DeckLayersContext.Provider>
+      ),
+    });
+    return { manager, publisher, renders: () => renders };
+  }
+
+  it("hands layers to deck.gl without a React render", async () => {
+    const push = vi.fn(() => true);
+    const { manager, publisher, renders } = setup(push);
+    const before = renders();
+    act(() => publisher.result.current([layer("a")]));
+    act(() => publisher.result.current([layer("b")]));
+    await flush();
+    expect(push).toHaveBeenCalledTimes(2);
+    expect(renders()).toBe(before);
+    expect(ids(manager.result.current.readLayers().over)).toEqual(["b"]);
+  });
+
+  it("is what the next React render shows, not the layers of the last one", async () => {
+    const { manager, publisher } = setup(() => true);
+    act(() => publisher.result.current([layer("fresh")]));
+    act(() => {
+      manager.result.current.contextValue.registerLayers("heatmap", [layer("heatmap")]);
+    });
+    await flush();
+    expect(ids(manager.result.current.registeredLayers.over)).toEqual(["heatmap", "fresh"]);
+  });
+
+  it("falls back to a render while there is no deck yet", async () => {
+    const { manager, publisher } = setup(() => false);
+    act(() => publisher.result.current([layer("early")]));
+    await flush();
+    expect(ids(manager.result.current.registeredLayers.over)).toEqual(["early"]);
+  });
+
+  it("takes its layers off the map on unmount", async () => {
+    const { manager, publisher } = setup(() => true);
+    act(() => publisher.result.current([layer("a")]));
+    publisher.unmount();
+    await flush();
+    expect(manager.result.current.registeredLayers.over).toEqual([]);
   });
 });

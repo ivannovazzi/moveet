@@ -47,18 +47,18 @@ export interface BroadcastTransport {
   /** Set/clear a client's subscribe filter (in-process only; no-op for Redis). */
   setClientFilter(client: WebSocket, filter: SubscribeFilter | null): void;
 
-  /** Note a vehicle position so bbox pre-filtering stays current. */
+  /** Note that a vehicle exists, and where it is. */
   indexVehicle(id: string, lat: number, lng: number): void;
 
-  /** Remove a vehicle from any spatial index the transport keeps. */
+  /** Note that a vehicle is gone. */
   removeVehicle(id: string): void;
 
-  /** Drop all index state (e.g. on simulation reset). */
+  /** Forget every vehicle (e.g. on simulation reset). */
   clearIndex(): void;
 
   /** Number of currently connected clients (0 for transports that don't own sockets). */
   readonly clientCount: number;
 
-  /** Number of vehicles tracked in the transport's spatial index (0 if none). */
+  /** Number of vehicles the transport knows of (0 if it keeps no track). */
   readonly indexedVehicleCount: number;
 }
