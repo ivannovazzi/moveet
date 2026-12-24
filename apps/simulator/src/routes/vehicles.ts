@@ -1,6 +1,6 @@
 import { Router } from "express";
 import type { RouteContext } from "./types";
-import { asyncHandler } from "./helpers";
+import { asyncHandler, streamJsonArray } from "./helpers";
 import { validateBody, validateQuery } from "../middleware/validate";
 import {
   directionSchema,
@@ -30,15 +30,19 @@ export function createVehicleRoutes(ctx: RouteContext): Router {
     })
   );
 
-  router.get("/directions", validateQuery(directionsQuerySchema), (req, res) => {
+  router.get("/directions", validateQuery(directionsQuerySchema), (req, res, next) => {
     const edges = req.query.edges !== "false";
     const replayed = simulationController.getReplayDirections();
-    if (!replayed) {
-      res.json(vehicleManager.getDirections({ edges }));
+    if (edges) {
+      const directions = replayed ? [...replayed.values()] : vehicleManager.eachDirection();
+      streamJsonArray(res, directions, next);
       return;
     }
-    const directions = [...replayed.values()];
-    res.json(edges ? directions : directions.map(withoutEdges));
+    res.json(
+      replayed
+        ? [...replayed.values()].map(withoutEdges)
+        : vehicleManager.getDirections({ edges: false })
+    );
   });
 
   router.get("/directions/:vehicleId", (req, res) => {

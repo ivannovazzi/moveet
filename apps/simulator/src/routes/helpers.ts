@@ -1,5 +1,32 @@
+import { Readable } from "node:stream";
+import { setImmediate } from "node:timers/promises";
 import type { Request, Response, NextFunction } from "express";
 import logger from "../utils/logger";
+
+async function* jsonArrayParts(items: Iterable<unknown>): AsyncGenerator<string, void> {
+  let separator = "[";
+  for (const item of items) {
+    yield separator + JSON.stringify(item);
+    separator = ",";
+    // Lets the simulation and other requests have their turn.
+    await setImmediate();
+  }
+  yield separator === "[" ? "[]" : "]";
+}
+
+/**
+ * Answers with a JSON array item by item, no faster than the client reads it.
+ * For lists that can be too large for one string or for the memory; `items`
+ * should make each item when it is asked for. An error after the first item
+ * cuts the answer short, since its status is sent by then.
+ */
+export function streamJsonArray(res: Response, items: Iterable<unknown>, next: NextFunction): void {
+  const body = Readable.from(jsonArrayParts(items), { highWaterMark: 1 });
+  body.on("error", next);
+  res.on("close", () => body.destroy());
+  res.type("json");
+  body.pipe(res);
+}
 
 /** Sentinel error used internally to detect a handler timeout in the race. */
 class HandlerTimeoutError extends Error {

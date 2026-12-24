@@ -286,6 +286,33 @@ describe("RouteManager", () => {
       expect(directions[0].vehicleId).toBe(vehicle.id);
       expect(directions[0].route).toBeDefined();
     });
+
+    // With a copy of every edge per route, 10,000 vehicles on a large map need
+    // more memory than a process gets.
+    it("holds one form of an edge for the whole fleet", () => {
+      const { edges } = network.findRoute(
+        network.findNearestNode([45.502, -73.567]),
+        network.findNearestNode([45.505, -73.57])
+      )!;
+      expect(edges.length).toBeGreaterThan(1);
+      const vehicles = [...registry.getAll().values()];
+      for (const { id } of vehicles) routeManager.setRoute(id, { edges: [...edges], distance: 1 });
+
+      const sent = routeManager.getDirections().flatMap(({ route }) => route.edges);
+      expect(sent).toHaveLength(vehicles.length * edges.length);
+      expect(new Set(sent).size).toBe(edges.length);
+    });
+
+    it("leaves out a trip that ended while the list was being read", () => {
+      const [first, second] = registry.getAll().values();
+      for (const { id, currentEdge } of [first, second]) {
+        routeManager.setRoute(id, { edges: [currentEdge], distance: 1 });
+      }
+      const directions = routeManager.eachDirection();
+      expect(directions.next().value?.vehicleId).toBe(first.id);
+      routeManager.deleteRoute(second.id);
+      expect(directions.next().done).toBe(true);
+    });
   });
 
   // ─── findAndSetRoutes ─────────────────────────────────────────────

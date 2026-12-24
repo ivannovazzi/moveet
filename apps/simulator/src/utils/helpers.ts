@@ -1,5 +1,3 @@
-import type { Route } from "../types";
-import { serializeRoute } from "./serializer";
 import { bearingDegrees } from "../modules/pathfinding/turns";
 
 /**
@@ -50,13 +48,4 @@ export function projectOntoSegment(
   const dx = px - t * bx;
   const dy = py - t * by;
   return { t, km: Math.sqrt(dx * dx + dy * dy) };
-}
-
-/**
- * Returns a non-circular, wire-safe copy of a route (endpoint-node
- * `connections` stripped). Thin alias over {@link serializeRoute}, kept for the
- * existing call sites and tests.
- */
-export function nonCircularRouteEdges(route: Route): Route {
-  return serializeRoute(route);
 }
