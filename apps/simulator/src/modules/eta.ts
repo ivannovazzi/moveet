@@ -60,6 +60,19 @@ export interface EtaPricingInputs {
   incidentFactor?(edge: Edge): number;
   /** Version of the incident set behind {@link incidentFactor}. */
   incidentVersion?: number;
+  /**
+   * What the realistic traffic model really costs, in place of the averages the
+   * route search uses: seconds lost at the end of an edge and turning onto the
+   * next one at a given speed, and the slowdown by unsimulated traffic (not
+   * applied to a learned speed, which has it built in).
+   */
+  traffic?: {
+    nodeDelaySeconds(edge: Edge, speedKmh: number): number;
+    turnDelaySeconds(from: Edge, to: Edge, speedKmh: number): number;
+    backgroundFactor(edge: Edge): number;
+  };
+  /** Version of the traffic model behind {@link traffic}. */
+  trafficVersion?: number;
 }
 
 /** A priced route: per-edge seconds plus the suffix sums that make a live ETA O(1). */
@@ -96,6 +109,8 @@ export interface RoutePricing {
   pricedAtWeatherFactor: number;
   /** Like {@link pricedAtWeatherFactor}, for the incident set. */
   pricedAtIncidentVersion: number;
+  /** Like {@link pricedAtWeatherFactor}, for the traffic model. */
+  pricedAtTrafficVersion: number;
 }
 
 /** An empty pricing, for a vehicle with no route. Shared, so it allocates nothing. */
@@ -115,6 +130,7 @@ const EMPTY_PRICING: RoutePricing = Object.freeze({
   }),
   pricedAtWeatherFactor: 1,
   pricedAtIncidentVersion: 0,
+  pricedAtTrafficVersion: 0,
 }) as RoutePricing;
 
 /**
@@ -133,7 +149,7 @@ export function priceRoute(
 ): RoutePricing {
   if (edges.length === 0) return EMPTY_PRICING;
 
-  const weatherFactor = inputs.weatherFactor;
+  const { weatherFactor, traffic } = inputs;
   const perEdgeSeconds = new Array<number>(edges.length);
   const perEdgeDrivingSeconds = new Array<number>(edges.length);
   const perEdgeKm = new Array<number>(edges.length);
@@ -150,14 +166,23 @@ export function priceRoute(
     const baseSpeed = learned ?? edge.freeFlowSpeed ?? edge.maxSpeed;
     const speed = Math.max(
       Math.min(inputs.profileMaxSpeed, baseSpeed) *
+        (traffic && learned === undefined ? traffic.backgroundFactor(edge) : 1) *
         weatherFactor *
         (inputs.incidentFactor?.(edge) ?? 1),
       MIN_PRICED_SPEED_KMH
     );
 
     const driving = (edge.distance / speed) * 3600;
-    const nodeDelay = (edge.nodeDelayH ?? 0) * 3600;
-    const turn = previous ? inputs.turnCostHours(previous, edge) * 3600 : 0;
+    let nodeDelay: number;
+    let turn = 0;
+    if (traffic) {
+      // The last edge ends at the destination, where nobody waits for a signal.
+      nodeDelay = i < edges.length - 1 ? traffic.nodeDelaySeconds(edge, speed) : 0;
+      if (previous) turn = traffic.turnDelaySeconds(previous, edge, speed);
+    } else {
+      nodeDelay = (edge.nodeDelayH ?? 0) * 3600;
+      if (previous) turn = inputs.turnCostHours(previous, edge) * 3600;
+    }
 
     perEdgeSeconds[i] = driving + nodeDelay + turn;
     perEdgeDrivingSeconds[i] = driving;
@@ -197,6 +222,7 @@ export function priceRoute(
     },
     pricedAtWeatherFactor: weatherFactor,
     pricedAtIncidentVersion: inputs.incidentVersion ?? 0,
+    pricedAtTrafficVersion: inputs.trafficVersion ?? 0,
   };
 }
 

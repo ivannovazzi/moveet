@@ -143,6 +143,7 @@ export class ScenarioManager extends EventEmitter {
     this.state = "running";
     this.clockMode = "wall";
     this.startTime = this.timers.now();
+    this.applyTrafficModel(this.scenario);
     this.recorder?.begin(this.scenario, () => this.elapsed());
 
     this.emit("scenario:started", {
@@ -177,11 +178,17 @@ export class ScenarioManager extends EventEmitter {
     this.resetState();
     this.state = "running";
     this.clockMode = "manual";
+    this.applyTrafficModel(this.scenario);
 
     this.emit("scenario:started", {
       name: this.scenario.name,
       eventCount: this.scenario.events.length,
     });
+  }
+
+  /** Like a `set_options` event, the choice stays in force after the run. */
+  private applyTrafficModel({ trafficModel }: Scenario): void {
+    if (trafficModel) this.vehicleManager.setOptions({ trafficModel });
   }
 
   /**

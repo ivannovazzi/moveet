@@ -6,10 +6,12 @@ import type {
   ScenarioRunRecord,
   ScenarioRunResult,
   ScenarioVerdict,
+  TrafficStatsDTO,
   VehicleDTO,
   VehicleStats,
 } from "@moveet/shared-types";
 import { wallTimers, type TimerHandle, type Timers } from "../../utils/timers";
+import type { TrafficFlow, TrafficTally } from "../traffic/TrafficFlow";
 import { averageKmh } from "../Odometer";
 import { evaluateAssertions, type ScenarioMetrics } from "./assertions";
 import type { FleetUse } from "../dispatch";
@@ -28,6 +30,9 @@ export interface RunVehicleSource {
     getAllStats(): ReadonlyMap<string, Pick<VehicleStats, "distanceTraveled" | "activeTime">>;
   };
   routeManager: { getRoutingStats(): ScenarioRunResult["routing"] };
+  /** Absent: the run has no traffic figures. */
+  trafficFlow?: Pick<TrafficFlow, "startTally" | "stopTally">;
+  getTrafficStats?(tally?: TrafficTally): TrafficStatsDTO;
 }
 
 /** The slice of `JobManager` a run is measured on. */
@@ -78,6 +83,8 @@ interface ActiveRun {
   routing: ScenarioRunResult["routing"];
   /** Cumulative count of those at the last sample. */
   lastRoutingFailed: number;
+  /** Counts the traffic of this run alone; paused with it. */
+  traffic: TrafficTally | undefined;
   /** How the fleet was used during the run, and the running totals at the last sample. */
   fleetUse: FleetUse | null;
   lastFleetUse: FleetUse | null;
@@ -125,6 +132,7 @@ export class ScenarioRunRecorder {
       errors: [],
       routing: { failed: 0 },
       lastRoutingFailed: this.options.vehicles.routeManager.getRoutingStats().failed,
+      traffic: this.options.vehicles.trafficFlow?.startTally(),
       fleetUse: this.options.fleetUse ? noUse() : null,
       lastFleetUse: this.options.fleetUse?.() ?? null,
       simTime: this.timers.now(),
@@ -146,6 +154,7 @@ export class ScenarioRunRecorder {
   suspend(): void {
     if (!this.active?.timer) return;
     this.sample();
+    this.pauseTraffic(this.active);
     this.timers.clear(this.active.timer);
     this.active.timer = null;
   }
@@ -160,7 +169,12 @@ export class ScenarioRunRecorder {
       track.lastDistance = stats.get(id)?.distanceTraveled ?? 0;
       track.lastActive = stats.get(id)?.activeTime ?? 0;
     }
+    if (this.active.traffic) this.options.vehicles.trafficFlow?.startTally(this.active.traffic);
     this.startSampling(this.active);
+  }
+
+  private pauseTraffic(run: ActiveRun): void {
+    if (run.traffic) this.options.vehicles.trafficFlow?.stopTally(run.traffic);
   }
 
   private startSampling(run: ActiveRun): void {
@@ -208,6 +222,7 @@ export class ScenarioRunRecorder {
       this.timers.clear(run.timer);
     }
     this.options.jobs?.off("job:updated", this.onJobUpdated);
+    this.pauseTraffic(run);
     this.active = null;
 
     const metrics = this.collect(run);
@@ -319,6 +334,7 @@ export class ScenarioRunRecorder {
           [...run.tracks].map(([id, track]) => [id, track.maxIdleSeconds])
         ),
       },
+      traffic: this.options.vehicles.getTrafficStats?.(run.traffic),
       ...(run.fleetUse ? { fleetUse: fleetUse(run.fleetUse) } : {}),
     };
   }

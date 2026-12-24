@@ -12,7 +12,7 @@
  */
 
 import type { Feature, FeatureCollection, LineString } from "geojson";
-import type { Node, Edge, POI, HighwayType } from "../../types";
+import type { Node, Edge, EdgeControl, POI, HighwayType } from "../../types";
 import * as utils from "../../utils/helpers";
 import {
   computeBaseTravelTime,
@@ -118,6 +118,12 @@ export class GraphBuilder {
   private turnBans: Map<string, Set<string>> = new Map();
   /** Merged node control (signal/stop/give-way/crossing/level-crossing/calming) by node id. */
   private nodeControls: Map<string, NodeControl> = new Map();
+  /** Nodes whose signal or sign faces one direction of its way, by node key. */
+  private readonly directedControls: Set<string> = new Set();
+  /** Edges of roundabouts: traffic entering one gives way, signed or not. */
+  private readonly roundabouts: Set<Edge> = new Set();
+  /** Edges into one of {@link directedControls} that run against their way. */
+  private readonly againstWay: Set<Edge> = new Set();
   /** Built on the first control point that misses an exact vertex match. */
   private controlSnapGrid: SnapGrid<Node> | null = null;
 
@@ -242,6 +248,16 @@ export class GraphBuilder {
   }
 
   private buildGraph(data: FeatureCollection): void {
+    // "forward" and "backward" refer to the way, which is gone once it is cut
+    // into edges, so the nodes that need it are known first.
+    for (const { geometry, properties } of data.features) {
+      if (geometry?.type !== "Point") continue;
+      if (parseNodeControls(properties ?? {}).some((c) => c.direction && c.direction !== "both")) {
+        const [lon, lat] = geometry.coordinates as [number, number];
+        this.directedControls.add(this.makeNodeKey(lat, lon));
+      }
+    }
+
     data.features.forEach((feature, index) => {
       if (feature.geometry?.type === "LineString") {
         // OSM way id when present (the network CLI exports it as `@id`), which is
@@ -348,6 +364,7 @@ export class GraphBuilder {
               capacity,
               smoothnessFactor,
             };
+            if (isRoundabout) this.roundabouts.add(forwardEdge);
             this.edges.set(forwardEdge.id, forwardEdge);
             node1.connections.push(forwardEdge);
           }
@@ -371,6 +388,7 @@ export class GraphBuilder {
               capacity,
               smoothnessFactor,
             };
+            if (this.directedControls.has(node1.id)) this.againstWay.add(reverseEdge);
             this.edges.set(reverseEdge.id, reverseEdge);
             node2.connections.push(reverseEdge);
           }
@@ -446,6 +464,8 @@ export class GraphBuilder {
    * reflects all outbound edges of the start node.
    */
   private buildEdgeBaseCosts(): void {
+    const roundaboutNodes = new Set<Node>();
+    for (const edge of this.roundabouts) roundaboutNodes.add(edge.start);
     for (const edge of this.edges.values()) {
       const flow = edge.start.connections.length;
       this.edgeBaseCost.set(edge.id, computeBaseTravelTime(edge, flow));
@@ -461,9 +481,25 @@ export class GraphBuilder {
       // out of `edgeBaseCost` (incident/weather factors must not scale it) and
       // added in the A* loop (see `applyDynamicCost`); `buildLandmarks` adds it
       // to the landmark weights, which runs after this.
-      const delay = nodeDelayHours(this.nodeControls.get(edge.end.id), edge.highway);
+      const control = this.nodeControls.get(edge.end.id);
+      const delay = nodeDelayHours(control, edge.highway);
       if (delay > 0) edge.nodeDelayH = delay;
+      const facing = control && this.edgeControl(control, edge);
+      if (facing) edge.control = facing;
+      else if (roundaboutNodes.has(edge.end) && !this.roundabouts.has(edge)) {
+        edge.control = "give_way";
+      }
     }
+  }
+
+  /** The signal or sign vehicles arriving on `edge` face, if any. */
+  private edgeControl(control: NodeControl, edge: Edge): EdgeControl | undefined {
+    const { kind, direction } = control;
+    if (kind !== "traffic_signals" && kind !== "stop" && kind !== "give_way") return undefined;
+    if (direction && direction !== "both" && this.directedControls.has(edge.end.id)) {
+      if (this.againstWay.has(edge) !== (direction === "backward")) return undefined;
+    }
+    return kind === "traffic_signals" ? "signal" : kind;
   }
 
   /**

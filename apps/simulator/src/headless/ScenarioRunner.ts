@@ -381,6 +381,7 @@ export class ScenarioRunner {
         totalDistanceKm: distanceSum,
         maxIdleSecondsById: Object.fromEntries(this.maxIdleSeconds),
       },
+      traffic: vehicleManager.getTrafficStats(),
       ...(end.use ? { fleetUse: fleetUse(end.use) } : {}),
     };
   }

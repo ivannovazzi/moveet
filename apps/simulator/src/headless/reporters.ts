@@ -96,6 +96,14 @@ function routingLine({ routing }: ScenarioCliReport): string {
   );
 }
 
+function trafficLine({ metrics: { traffic } }: ScenarioCliReport): string | undefined {
+  if (!traffic || traffic.model === "simple") return undefined;
+  return (
+    `${traffic.stops} stops, ${traffic.signalDelaySeconds.toFixed(0)}s lost at signals, ` +
+    `longest queue ${traffic.maxQueue}, ${traffic.gridlocksResolved} gridlocks resolved`
+  );
+}
+
 /** What came of asking the external dispatcher. */
 export function dispatchLine(stats: ExternalDispatchStats): string {
   const tally = (counts: Record<string, number>) => {
@@ -137,6 +145,8 @@ export function toText(report: ScenarioCliReport): string {
   );
   lines.push(`  Routing: ${routingLine(report)}`);
   if (report.routing.warning) lines.push(`  WARNING: ${report.routing.warning}`);
+  const traffic = trafficLine(report);
+  if (traffic) lines.push(`  Traffic: ${traffic}`);
   const { external } = report.dispatch;
   if (external) lines.push(`  External dispatcher: ${dispatchLine(external)}`);
   if (report.telemetry) lines.push(`  Telemetry: ${telemetryLine(report.telemetry)}`);
@@ -291,6 +301,8 @@ export function toMarkdown(report: ScenarioCliReport): string {
     `| Timeline | ${report.eventsExecuted} of ${report.scenario.eventCount} events |`,
     `| Time | ${report.simSeconds}s simulated in ${(report.wallMs / 1000).toFixed(1)}s |`
   );
+  const traffic = trafficLine(report);
+  if (traffic) lines.push(`| Traffic | ${traffic} |`);
   const { external } = report.dispatch;
   if (external) lines.push(`| External dispatcher | ${md(dispatchLine(external))} |`);
   if (report.telemetry) lines.push(`| Telemetry | ${md(telemetryLine(report.telemetry))} |`);

@@ -3,7 +3,14 @@
 // The UI's client.ts imports these so a changed payload shape fails to
 // compile on the consumer side rather than drifting silently.
 
-import type { AnalyticsSummary, DirectionResult, FleetAnalytics, Position } from "./index";
+import type {
+  AnalyticsSummary,
+  DirectionResult,
+  FleetAnalytics,
+  Position,
+  TrafficModel,
+  TrafficStatsDTO,
+} from "./index";
 
 // ─── Road network (/network, /roads) ────────────────────────────────
 
@@ -96,6 +103,8 @@ export interface ScenarioDocument {
   city?: string;
   /** Seconds. */
   duration: number;
+  /** Default: the simulator's own setting. */
+  trafficModel?: TrafficModel;
   version?: 1;
   variables?: Record<string, string | number>;
   events: ScenarioDocumentEvent[];
@@ -194,6 +203,8 @@ export interface ScenarioRunMetrics {
     totalDistanceKm: number;
     maxIdleSecondsById: Record<string, number>;
   };
+  /** Stops, signal delays and queues. Absent from runs of an older simulator. */
+  traffic?: TrafficStatsDTO;
   /** What the fleet drove for its jobs. Absent in older runs. */
   fleetUse?: {
     jobKm: number;

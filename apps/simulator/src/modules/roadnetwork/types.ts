@@ -332,8 +332,12 @@ export function parseNodeControls(props: Record<string, unknown>): NodeControl[]
       rawDirection === "forward" || rawDirection === "backward" ? rawDirection : "both";
     controls.push({ kind: "traffic_signals", direction });
   }
-  if (highwayValues.includes("stop")) controls.push({ kind: "stop" });
-  if (highwayValues.includes("give_way")) controls.push({ kind: "give_way" });
+  const facing =
+    props.direction === "forward" || props.direction === "backward"
+      ? { direction: props.direction as "forward" | "backward" }
+      : {};
+  if (highwayValues.includes("stop")) controls.push({ kind: "stop", ...facing });
+  if (highwayValues.includes("give_way")) controls.push({ kind: "give_way", ...facing });
   if (highwayValues.includes("crossing")) {
     const crossing = props.crossing;
     controls.push({ kind: "crossing", subtype: crossing ? String(crossing) : undefined });

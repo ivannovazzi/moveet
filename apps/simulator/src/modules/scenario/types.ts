@@ -6,6 +6,7 @@ import {
   jobStopSchema,
   jobStrategyEnum,
   optionsSchema,
+  trafficModelEnum,
   trafficProfileSchema,
   waypointRequestSchema,
   weatherConditionEnum,
@@ -165,6 +166,8 @@ export const scenarioMetadataSchema = z.object({
   description: z.string().optional(),
   city: z.string().optional(),
   duration: z.number().positive("duration must be a positive number (seconds)"),
+  /** Traffic model to run on. Default: the simulator's own setting (`TRAFFIC_MODEL`). */
+  trafficModel: trafficModelEnum.optional(),
 });
 
 // ─── Variables ──────────────────────────────────────────────────────
