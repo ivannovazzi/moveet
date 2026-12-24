@@ -75,8 +75,8 @@ export interface RouteRequestOptions {
 
 /** The caller withdrew the request (a newer one for the same vehicle replaced it). */
 export class RouteRequestCancelledError extends Error {
-  constructor() {
-    super("Route request cancelled");
+  constructor(message = "Route request cancelled") {
+    super(message);
     this.name = "RouteRequestCancelledError";
   }
 }
@@ -592,7 +592,9 @@ export class PathfindingPool {
     for (const request of [...this.open.values()]) {
       clearTimeout(request.timer);
       if (!request.outcome) this.unfinished--;
-      this.deliver(request, { error: new Error("PathfindingPool shutting down") });
+      this.deliver(request, {
+        error: new RouteRequestCancelledError("PathfindingPool shutting down"),
+      });
     }
     this.notifyFinished();
 

@@ -335,6 +335,14 @@ export interface ClockState {
   speedMultiplier: number;
   hour: number;
   timeOfDay: TimeOfDay;
+  /**
+   * Simulated timestamp (epoch ms) that only moves forward and stands still
+   * while the simulation is stopped. Incident, job and condition times are
+   * measured on it; compare them with this, not with the wall clock.
+   */
+  timeline?: number;
+  /** Speed the simulation really runs at: below `speedMultiplier` when the machine cannot keep up. */
+  achievedMultiplier?: number;
 }
 
 export interface SimulationStatus {

@@ -16,6 +16,7 @@ import type {
   VehicleDTO,
 } from "../types";
 import { config, type AppConfig } from "../utils/config";
+import { wallTimers, type TimerHandle } from "../utils/timers";
 import EventEmitter from "events";
 
 type EventEmitterMap = {
@@ -43,6 +44,12 @@ type EventEmitterMap = {
  */
 const INCIDENT_CLEANUP_INTERVAL_MS = 1_000;
 
+/**
+ * Real ms between `clock` broadcasts while running, so clients can count down
+ * simulated deadlines. Between two of them they extrapolate.
+ */
+const CLOCK_BROADCAST_INTERVAL_MS = 2_000;
+
 export class SimulationController extends EventEmitter<EventEmitterMap> {
   private _ready = false;
   private incidentManager?: IncidentManager;
@@ -54,6 +61,7 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
   private _onIncidentCreated?: (incident: Incident) => void;
   private _onIncidentCleared?: (cleared: { id: string }) => void;
   private _onClockHourChanged?: (hour: number, timeOfDay: string) => void;
+  private clockBroadcast?: TimerHandle;
 
   constructor(
     private vehicleManager: VehicleManager,
@@ -106,6 +114,8 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
         speedMultiplier: clockState.speedMultiplier,
         hour: clockState.hour,
         timeOfDay: clockState.timeOfDay,
+        timeline: clockState.timeline,
+        achievedMultiplier: this.vehicleManager.getAchievedMultiplier(),
       },
     };
   }
@@ -163,10 +173,7 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
     this.vehicleManager.setOptions(options);
 
     // Clean up any listener from a previous start() to prevent accumulation
-    if (this._onClockHourChanged) {
-      this.vehicleManager.clock.removeListener("hour:changed", this._onClockHourChanged);
-      this._onClockHourChanged = undefined;
-    }
+    this.stopClockBroadcast();
 
     const intervalMs = this.vehicleManager.getOptions().updateInterval;
 
@@ -197,8 +204,21 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
       if (clock) this.emit("clock", clock);
     };
     this.vehicleManager.clock.on("hour:changed", this._onClockHourChanged);
+    this.clockBroadcast = wallTimers.setInterval(() => {
+      const { clock } = this.getStatus();
+      if (clock) this.emit("clock", clock);
+    }, CLOCK_BROADCAST_INTERVAL_MS);
 
     this.emit("updateStatus", this.getStatus());
+  }
+
+  private stopClockBroadcast(): void {
+    if (this._onClockHourChanged) {
+      this.vehicleManager.clock.removeListener("hour:changed", this._onClockHourChanged);
+      this._onClockHourChanged = undefined;
+    }
+    if (this.clockBroadcast) wallTimers.clear(this.clockBroadcast);
+    this.clockBroadcast = undefined;
   }
 
   /**
@@ -314,11 +334,7 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
     // Remove event listeners registered by start() to prevent accumulation
     this.disconnectIncidents();
 
-    // Remove clock listener registered by start()
-    if (this._onClockHourChanged) {
-      this.vehicleManager.clock.removeListener("hour:changed", this._onClockHourChanged);
-      this._onClockHourChanged = undefined;
-    }
+    this.stopClockBroadcast();
 
     // Stop all vehicle updates
     for (const v of this.vehicleManager.getVehicles()) {

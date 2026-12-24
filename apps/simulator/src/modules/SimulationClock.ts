@@ -7,6 +7,8 @@ export interface ClockState {
   speedMultiplier: number;
   hour: number;
   timeOfDay: TimeOfDay;
+  /** See {@link SimulationClock.timeline}. */
+  timeline: number;
 }
 
 export interface SimulationClockOptions {
@@ -129,6 +131,7 @@ export class SimulationClock extends EventEmitter {
       speedMultiplier: this._speedMultiplier,
       hour: this.getHour(),
       timeOfDay: this.getTimeOfDay(),
+      timeline: this.timeline(),
     };
   }
 

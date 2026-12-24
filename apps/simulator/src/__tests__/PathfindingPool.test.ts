@@ -317,9 +317,12 @@ describe("PathfindingPool - worker crash handling", () => {
     const pool = createPool({ requestTimeoutMs: 5000 });
     const routePromise = pool.findRoute("a", "b");
     const rejected = expect(routePromise).rejects.toThrow("PathfindingPool shutting down");
+    // Withdrawn, not failed: a map switch or shutdown must not log a failure per vehicle.
+    const withdrawn = expect(routePromise).rejects.toBeInstanceOf(RouteRequestCancelledError);
 
     await pool.shutdown();
     await rejected;
+    await withdrawn;
 
     expect(vi.getTimerCount()).toBe(0);
   });

@@ -441,6 +441,11 @@ export class VehicleManager extends EventEmitter {
     return this.gameLoop.isRunning();
   }
 
+  /** Speed the live loop really runs at; see {@link GameLoop.getAchievedMultiplier}. */
+  public getAchievedMultiplier(): number {
+    return this.gameLoop.getAchievedMultiplier();
+  }
+
   /**
    * Keeps simulated time running at the given interval even with no vehicle to
    * move, so timers and a scenario that spawns its own fleet still work.
