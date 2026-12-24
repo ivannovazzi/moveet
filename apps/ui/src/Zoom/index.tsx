@@ -68,7 +68,8 @@ export default function Zoom() {
         // As wide as the layer keys above it, whichever way they are drawn.
         named
           ? "w-40 justify-between map-low:w-auto map-low:flex-col map-low:justify-start map-low:map-short:grid map-low:map-short:grid-cols-2"
-          : "flex-col map-short:grid map-short:grid-cols-2"
+          : "flex-col map-short:grid map-short:grid-cols-2",
+        "phone:flex phone:w-auto phone:flex-col phone:justify-start"
       )}
     >
       <Tip label="Fit network" keys="0" side={named ? "top" : "right"}>

@@ -1,12 +1,13 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { useReportInset } from "@/components/Map/mapInsets";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ExpandIcon, ShrinkIcon } from "@/components/Icons";
+import { subscribeMapTarget, useReportInset } from "@/components/Map/mapInsets";
 import { claimConsoleFocus } from "@/lib/focusReturn";
 import { cn } from "@/lib/utils";
-import { PanelHeaderRow } from "@/Dock/DockPanelKit";
+import { PanelHeaderKey, PanelHeaderRow } from "@/Dock/DockPanelKit";
 import { CONSOLE_VIEW_ID } from "@/Dock/SectionTabs";
 import { formatStaleSince, useStaleSince } from "@/hooks/staleData";
 import { presenceClass, usePresence } from "../usePresence";
-import { CONSOLE_MIN_WIDTH, useConsoleSize } from "./useConsoleSize";
+import { CONSOLE_MIN_WIDTH, SHEET_TOP, useConsoleSize } from "./useConsoleSize";
 
 /**
  * The console: everything that is read or configured rather than pointed at.
@@ -50,6 +51,27 @@ export interface ConsoleProps {
   children: React.ReactNode;
 }
 
+/** How far a finger goes before it counts as a swipe and not as a press. */
+const SWIPE_PX = 30;
+
+/** Up on the sheet's header makes it tall, down makes it low again. */
+function useSwipe(setTall: (tall: boolean) => void) {
+  const from = useRef<number | null>(null);
+  return {
+    onPointerDown: (event: React.PointerEvent) => {
+      from.current = event.clientY;
+    },
+    onPointerUp: (event: React.PointerEvent) => {
+      const moved = from.current === null ? 0 : event.clientY - from.current;
+      from.current = null;
+      if (Math.abs(moved) >= SWIPE_PX) setTall(moved < 0);
+    },
+    onPointerCancel: () => {
+      from.current = null;
+    },
+  };
+}
+
 export default function Console({
   open,
   title,
@@ -61,7 +83,8 @@ export default function Console({
   onClose,
   children,
 }: ConsoleProps) {
-  const { width, maxWidth, sheet, dragging, startDrag, resizeByKey, resetWidth } = useConsoleSize();
+  const { width, maxWidth, sheet, sheetCover, dragging, startDrag, resizeByKey, resetWidth } =
+    useConsoleSize();
   // Held on screen while it fades, like every other shell surface (see
   // `usePresence`). It keeps its width for those 150ms rather than animating it
   // away: a width transition would resize the deck.gl drawing buffer on every
@@ -71,22 +94,20 @@ export default function Console({
   const staleSince = useStaleSince();
   // Docked, it takes space beside the canvas and covers nothing. As a sheet it
   // covers the map's lower part, and a camera aiming at a vehicle has to know.
-  const sheetRef = useRef<HTMLElement>(null);
-  const [covered, setCovered] = useState(0);
+  // It is told of the low sheet even while the sheet is tall, because the sheet
+  // comes down for whatever the camera goes to.
   const sheetUp = sheet && state !== "closed";
-  useLayoutEffect(() => {
-    if (!sheetUp) return;
-    const measure = () => {
-      const top = sheetRef.current?.getBoundingClientRect().top;
-      // No layout yet: the sheet's own rule, 28% from the top.
-      setCovered(Math.round(window.innerHeight - (top || window.innerHeight * 0.28)));
-    };
-    measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    if (sheetRef.current) observer?.observe(sheetRef.current);
-    return () => observer?.disconnect();
+  useReportInset("console-sheet", sheetUp ? { bottom: sheetCover } : null);
+
+  const [tall, setTall] = useState(false);
+  useEffect(() => {
+    if (!sheetUp) {
+      setTall(false);
+      return;
+    }
+    return subscribeMapTarget(() => setTall(false));
   }, [sheetUp]);
-  useReportInset("console-sheet", sheetUp ? { bottom: covered } : null);
+  const swipe = useSwipe(setTall);
 
   // Drawn a moment after it was asked to open, so whoever wants the focus in
   // here leaves word (see `requestConsoleFocus`).
@@ -96,9 +117,9 @@ export default function Console({
 
   return (
     <aside
-      ref={sheetRef}
       data-console=""
       data-layout={sheet ? "sheet" : "docked"}
+      data-tall={sheet && tall ? "" : undefined}
       // The section keys own `aria-controls` against this id.
       id="console-panel"
       // Named for what it is showing, not for the furniture: "Monitor" is what
@@ -108,10 +129,11 @@ export default function Console({
       role="region"
       aria-label={title}
       data-state={state}
-      style={{ width }}
+      style={{ width, "--sheet-top": `${SHEET_TOP * 100}%` } as React.CSSProperties}
       className={cn(
         "relative flex h-full shrink-0 flex-col border-l border-border bg-card console-sheet",
-        presenceClass(state, "right")
+        presenceClass(state, "right"),
+        "phone:transition-[opacity,translate,top]"
       )}
     >
       {/* A window splitter: a separator that is focusable and has a value, so
@@ -143,17 +165,37 @@ export default function Console({
         />
       )}
 
-      <PanelHeaderRow
-        icon={icon}
-        title={title}
-        right={headerRight}
-        onClose={onClose}
-        // Named for what closing it takes away, so the control reads the same
-        // whether you reach it by eye or by screen reader.
-        closeLabel={`Close ${title}`}
-      >
-        {tabs}
-      </PanelHeaderRow>
+      <div className="shrink-0 phone:touch-pan-x" {...(sheet ? swipe : undefined)}>
+        {sheet && (
+          <div
+            aria-hidden
+            className="absolute left-1/2 top-1.5 h-1 w-9 -translate-x-1/2 rounded-full bg-foreground/20"
+          />
+        )}
+        <PanelHeaderRow
+          icon={icon}
+          title={title}
+          right={
+            <>
+              {headerRight}
+              {sheet && (
+                <PanelHeaderKey
+                  label={tall ? "Show more of the map" : "Expand panel"}
+                  onClick={() => setTall(!tall)}
+                >
+                  {tall ? <ShrinkIcon className="size-4" /> : <ExpandIcon className="size-4" />}
+                </PanelHeaderKey>
+              )}
+            </>
+          }
+          onClose={onClose}
+          // Named for what closing it takes away, so the control reads the same
+          // whether you reach it by eye or by screen reader.
+          closeLabel={`Close ${title}`}
+        >
+          {tabs}
+        </PanelHeaderRow>
+      </div>
 
       {/* Grey rather than faded: the numbers stay readable, and they are worth
           reading, but nothing in them looks live any more. */}

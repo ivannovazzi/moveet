@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { getInsets, resetInsets } from "@/components/Map/mapInsets";
+import { announceMapTarget, getInsets, resetInsets } from "@/components/Map/mapInsets";
 import { setStaleSince } from "@/hooks/staleData";
 import Console from "./Console";
 import {
@@ -128,12 +128,52 @@ describe("the console on a narrow window", () => {
     expect(surface().className).toContain("console-sheet");
     // Nothing to resize on a full-width surface.
     expect(screen.queryByRole("separator")).not.toBeInTheDocument();
-    expect(getInsets().bottom).toBeGreaterThan(400);
+    // More than half of the window, and never so much that the map is a strip.
+    expect(getInsets().bottom).toBe(464);
+  });
+
+  const phone = () => {
+    window.innerWidth = 390;
+    window.innerHeight = 844;
+    renderConsole();
+  };
+
+  it("opens low, and grows on request", async () => {
+    phone();
+    expect(surface()).not.toHaveAttribute("data-tall");
+    await userEvent.click(screen.getByRole("button", { name: "Expand panel" }));
+    expect(surface()).toHaveAttribute("data-tall");
+    await userEvent.click(screen.getByRole("button", { name: "Show more of the map" }));
+    expect(surface()).not.toHaveAttribute("data-tall");
+  });
+
+  it("follows a swipe on its header", () => {
+    phone();
+    const title = screen.getByRole("heading", { name: "Monitor" });
+    const swipe = (from: number, to: number) => {
+      fireEvent(title, new MouseEvent("pointerdown", { bubbles: true, clientY: from }));
+      fireEvent(title, new MouseEvent("pointerup", { bubbles: true, clientY: to }));
+    };
+    swipe(400, 390);
+    expect(surface()).not.toHaveAttribute("data-tall");
+    swipe(400, 300);
+    expect(surface()).toHaveAttribute("data-tall");
+    swipe(120, 300);
+    expect(surface()).not.toHaveAttribute("data-tall");
+  });
+
+  it("comes down for what the camera goes to, which aims as if it had", async () => {
+    phone();
+    await userEvent.click(screen.getByRole("button", { name: "Expand panel" }));
+    expect(getInsets().bottom).toBe(464);
+    act(() => announceMapTarget());
+    expect(surface()).not.toHaveAttribute("data-tall");
   });
 
   it("stays beside the map from 640px up", () => {
     window.innerWidth = SHEET_BELOW;
     renderConsole();
+    expect(screen.queryByRole("button", { name: "Expand panel" })).not.toBeInTheDocument();
     expect(surface()).toHaveAttribute("data-layout", "docked");
     expect(getInsets().bottom).toBe(0);
   });

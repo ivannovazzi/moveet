@@ -142,11 +142,11 @@ export default function VehicleTypeKey({
       {open && (
         // `pl-2` rather than `ml-2`: the gap belongs to the flyout, so a press
         // in it counts as inside the cluster.
-        <div className="absolute left-full top-0 z-10 pl-2">
+        <div className="absolute left-full top-0 z-10 pl-2 phone:left-auto phone:right-0 phone:top-full phone:pl-0 phone:pt-1">
           <div
             role="group"
             aria-label="Vehicle type filters"
-            className="flex animate-fade-in-fast gap-0.5 rounded-surface border border-border surface-glass glass-frost p-1 shadow-elevated"
+            className="flex animate-fade-in-fast gap-0.5 rounded-surface phone:bg-card phone:bg-none border border-border surface-glass glass-frost p-1 shadow-elevated"
           >
             {VEHICLE_TYPES.map(({ type, label, icon, color }) => {
               const hidden = hiddenVehicleTypes.has(type);

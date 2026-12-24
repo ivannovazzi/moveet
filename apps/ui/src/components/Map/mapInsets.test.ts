@@ -60,8 +60,15 @@ describe("visibleCentre", () => {
   });
 
   it("gives up when the chrome leaves too thin a strip to aim into", () => {
-    expect(visibleCentre(1440, 900, insets({ right: 1441 - MIN_VISIBLE }))).toBeNull();
     expect(visibleCentre(1440, 900, insets({ top: 400, bottom: 400 }))).toBeNull();
+  });
+
+  it("aims into a thin strip when the viewport's own centre is covered", () => {
+    // A phone with a panel up: 126px of map left, all of it above the middle.
+    expect(visibleCentre(390, 844, insets({ top: 110, bottom: 608 }))).toEqual([195, 173]);
+    expect(visibleCentre(1440, 900, insets({ right: 1441 - MIN_VISIBLE }))).toEqual([99.5, 450]);
+    // Nothing left at all: there is no better place than the middle.
+    expect(visibleCentre(390, 844, insets({ top: 300, bottom: 600 }))).toBeNull();
   });
 
   it("gives up before the viewport has a size", () => {
@@ -79,7 +86,7 @@ describe("fitPadding", () => {
     });
   });
 
-  it("falls back to flat padding on the same guard as visibleCentre", () => {
+  it("falls back to flat padding when there is too little room", () => {
     expect(fitPadding(1440, 900, { top: 400, right: 0, bottom: 400, left: 0 }, 40)).toEqual({
       top: 40,
       right: 40,

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PHONE_BELOW } from "@/hooks/usePhone";
 
 /**
  * How wide the console is, and the drag that changes it.
@@ -31,7 +32,10 @@ export const MAP_MIN_WIDTH = 360;
  * console is a sheet over the map (the `console-sheet` utility in `index.css`
  * uses the same number).
  */
-export const SHEET_BELOW = 640;
+export const SHEET_BELOW = PHONE_BELOW;
+
+/** Where the low sheet starts, as a share of the window from the top. */
+export const SHEET_TOP = 0.45;
 
 /** One press of an arrow key on the handle, and one with Shift. */
 const KEY_STEP = 16;
@@ -77,6 +81,8 @@ export interface ConsoleSize {
   maxWidth: number;
   /** The window is too narrow for a console beside the map (see `SHEET_BELOW`). */
   sheet: boolean;
+  /** How much of the window the low sheet covers, from the bottom up. */
+  sheetCover: number;
   /** True while the edge is being dragged — the map suppresses its own cursor. */
   dragging: boolean;
   /** `onPointerDown` for the drag handle. */
@@ -92,6 +98,7 @@ export function useConsoleSize(): ConsoleSize {
   // a window that is narrow for a minute does not overwrite the preference.
   const [preferred, setPreferred] = useState<number>(readStoredWidth);
   const [viewport, setViewport] = useState(() => window.innerWidth);
+  const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
   const width = clampConsoleWidth(preferred, viewport);
   const [dragging, setDragging] = useState(false);
 
@@ -155,7 +162,10 @@ export function useConsoleSize(): ConsoleSize {
   // Without this the console keeps a width the window no longer has and the map
   // is squeezed to nothing.
   useEffect(() => {
-    const onResize = () => setViewport(window.innerWidth);
+    const onResize = () => {
+      setViewport(window.innerWidth);
+      setViewportHeight(window.innerHeight);
+    };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
@@ -190,6 +200,7 @@ export function useConsoleSize(): ConsoleSize {
     width,
     maxWidth: maxConsoleWidth(viewport),
     sheet: viewport < SHEET_BELOW,
+    sheetCover: Math.round(viewportHeight * (1 - SHEET_TOP)),
     dragging,
     startDrag,
     resizeByKey,
