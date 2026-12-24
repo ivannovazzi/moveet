@@ -9,43 +9,110 @@ export interface ClockState {
   timeOfDay: TimeOfDay;
 }
 
+export interface SimulationClockOptions {
+  /** Hour of today the clock starts at, when no `startTime` is given. Default 7. */
+  startHour?: number;
+  speedMultiplier?: number;
+  /**
+   * Absolute start. A seeded run must pass one: the default is today's date,
+   * which makes two runs on different days differ.
+   */
+  startTime?: Date;
+  /**
+   * Read hours of the day in UTC instead of the machine's time zone, so a run
+   * behaves the same on every machine.
+   */
+  utc?: boolean;
+  /**
+   * Where {@link SimulationClock.timeline} starts. Defaults to the clock's own
+   * start. The live server passes the wall time, so timestamps on the wire stay
+   * comparable with real ones while the simulation runs at 1x.
+   */
+  timelineStart?: number;
+}
+
+/**
+ * Simulated time, in two readings:
+ *
+ * - {@link now} is the CALENDAR: what the clock on the wall of the simulated
+ *   world says. An operator can move it (`POST /clock`) and a reset puts it
+ *   back to 07:00. Time of day (traffic, heat zones) reads this.
+ * - {@link timeline} is a timestamp that only ever moves forward, by exactly
+ *   the simulated time that has elapsed. Deadlines and durations (dwell, SLA,
+ *   incidents, conditions, timers) are measured on this one, so jumping the
+ *   calendar to rush hour does not expire every incident on the map.
+ */
 export class SimulationClock extends EventEmitter {
   private _currentTime: Date;
   private _speedMultiplier: number;
   private _lastHour: number;
+  private readonly startTime?: Date;
+  private readonly utc: boolean;
+  private elapsedMs = 0;
+  private timelineStart: number;
+  /** Whether the timeline follows the calendar until time first advances. */
+  private readonly timelineFollowsStart: boolean;
 
-  constructor(options: { startHour?: number; speedMultiplier?: number } = {}) {
+  constructor(options: SimulationClockOptions = {}) {
     super();
-    // Default start: 7am (morning rush)
-    const startHour = options.startHour ?? 7;
+    this.utc = options.utc ?? false;
     this._speedMultiplier = options.speedMultiplier ?? 1;
-    this._currentTime = new Date();
-    this._currentTime.setHours(startHour, 0, 0, 0);
-    this._lastHour = startHour;
+    this.startTime = options.startTime;
+    if (options.startTime) {
+      this._currentTime = new Date(options.startTime);
+    } else {
+      // Default start: 7am (morning rush)
+      this._currentTime = this.todayAt(options.startHour ?? 7);
+    }
+    this._lastHour = this.getHour();
+    this.timelineFollowsStart = options.timelineStart === undefined;
+    this.timelineStart = options.timelineStart ?? this._currentTime.getTime();
   }
 
+  private todayAt(hour: number): Date {
+    const date = new Date();
+    if (this.utc) date.setUTCHours(hour, 0, 0, 0);
+    else date.setHours(hour, 0, 0, 0);
+    return date;
+  }
+
+  /** Advances by `deltaMs` of WALL time, scaled by the speed multiplier. */
   tick(deltaMs: number): void {
-    // Advance simulation time by deltaMs * speedMultiplier
-    const simDeltaMs = deltaMs * this._speedMultiplier;
-    this._currentTime = new Date(this._currentTime.getTime() + simDeltaMs);
-    const newHour = this._currentTime.getHours();
+    this.advance(deltaMs * this._speedMultiplier);
+  }
+
+  /** Advances by exactly `simMs` of simulated time, whatever the multiplier. */
+  advance(simMs: number): void {
+    this.elapsedMs += simMs;
+    this._currentTime = new Date(this._currentTime.getTime() + simMs);
+    const newHour = this.getHour();
     if (newHour !== this._lastHour) {
       this._lastHour = newHour;
       this.emit("hour:changed", newHour, this.getTimeOfDay());
     }
   }
 
-  /**
-   * Simulated time as epoch ms. The clock-equivalent of `Date.now()`, for
-   * bookkeeping that must move with simulated time rather than wall time (e.g.
-   * dwell deadlines in a headless fast-forward).
-   */
+  /** The simulated calendar as epoch ms. Can jump; see {@link timeline}. */
   now(): number {
     return this._currentTime.getTime();
   }
 
+  /**
+   * Simulated timestamp (epoch ms) that never jumps: the start of the run plus
+   * the simulated time elapsed. The clock-equivalent of `Date.now()` for every
+   * deadline and duration. In a headless run it equals {@link now}.
+   */
+  timeline(): number {
+    return this.timelineStart + this.elapsedMs;
+  }
+
+  /** Simulated milliseconds elapsed since the clock was created. */
+  elapsed(): number {
+    return this.elapsedMs;
+  }
+
   getHour(): number {
-    return this._currentTime.getHours();
+    return this.utc ? this._currentTime.getUTCHours() : this._currentTime.getHours();
   }
 
   getTimeOfDay(): TimeOfDay {
@@ -73,17 +140,19 @@ export class SimulationClock extends EventEmitter {
   setTime(time: Date): void {
     const oldHour = this._lastHour;
     this._currentTime = new Date(time);
-    this._lastHour = this._currentTime.getHours();
+    if (this.timelineFollowsStart && this.elapsedMs === 0) {
+      this.timelineStart = this._currentTime.getTime();
+    }
+    this._lastHour = this.getHour();
     if (this._lastHour !== oldHour) {
       this.emit("hour:changed", this._lastHour, this.getTimeOfDay());
     }
   }
 
+  /** Puts the calendar back to its start and the speed to 1x. The timeline carries on. */
   reset(): void {
-    const startTime = new Date();
-    startTime.setHours(7, 0, 0, 0);
-    this._currentTime = startTime;
+    this._currentTime = this.startTime ? new Date(this.startTime) : this.todayAt(7);
     this._speedMultiplier = 1;
-    this._lastHour = 7;
+    this._lastHour = this.getHour();
   }
 }
