@@ -580,7 +580,7 @@ export interface VehicleStats {
   optimalDistance: number; // km, shortest-path distance for current route
   actualDistance: number; // km, actual distance traveled on current route
   waypointsReached: number; // count of waypoints reached
-  lastUpdated: number; // timestamp
+  lastUpdated: number; // simulated epoch ms
 }
 
 export interface AnalyticsSummary {
@@ -590,7 +590,7 @@ export interface AnalyticsSummary {
   avgSpeed: number; // km/h across all vehicles
   totalIdleTime: number; // seconds
   avgRouteEfficiency: number; // ratio optimal/actual, 1.0 = perfect
-  timestamp: number;
+  timestamp: number; // simulated epoch ms; in the stored history, real
 }
 
 export interface FleetAnalytics {

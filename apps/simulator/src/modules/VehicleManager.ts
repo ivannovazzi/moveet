@@ -160,8 +160,10 @@ export class VehicleManager extends EventEmitter {
     this.analytics = new AnalyticsAccumulator(
       this.registry,
       fleetManager,
-      (vehicle) => vehicle.speed > 0 || this.trafficFlow.isDriving(vehicle)
+      (vehicle) => vehicle.speed > 0 || this.trafficFlow.isDriving(vehicle),
+      () => this.clock.timeline()
     );
+    this.network.setHeatZoneClock(() => this.clock.timeline());
     // Throws on a malformed FAULT_PROFILES, aborting startup: a fault layer
     // that armed nothing because of a typo is worse than a boot failure.
     this.faults = new DeviceFaultManager({

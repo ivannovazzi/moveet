@@ -173,9 +173,9 @@ describe("StateStore — analytics_history", () => {
   });
 
   it("inserts and retrieves analytics snapshots", () => {
-    const summary = makeSummary();
-    const fleets = makeFleets(2);
     const ts = Date.now();
+    const summary = makeSummary({ timestamp: ts });
+    const fleets = makeFleets(2);
 
     store.insertAnalytics({ summary, fleets, timestamp: ts });
 
@@ -185,6 +185,12 @@ describe("StateStore — analytics_history", () => {
     expect(history[0].fleets).toEqual(fleets);
     expect(history[0].id).toBe(1);
     expect(typeof history[0].timestamp).toBe("string");
+  });
+
+  it("keeps the history on the real clock, whatever clock the summary was stamped with", () => {
+    const timestamp = Date.parse("2026-01-01T10:00:00Z");
+    store.insertAnalytics({ summary: makeSummary({ timestamp: 5000 }), fleets: [], timestamp });
+    expect(store.getAnalyticsHistory()[0]).toMatchObject({ summary: { timestamp } });
   });
 
   it("preserves insertion order (ASC by timestamp)", () => {

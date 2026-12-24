@@ -59,6 +59,7 @@ describe("live loop on simulated time", () => {
       updates,
       clockMs: manager.clock.now() - clockStart,
       manager,
+      network,
     };
   }
 
@@ -105,6 +106,27 @@ describe("live loop on simulated time", () => {
     expect(manager.isParked(vehicle.id)).toBe(false);
     expect(incidents.getActiveIncidents()).toHaveLength(0);
     manager.stopVehicleMovement(vehicle.id);
+  });
+
+  it("stamps analytics and heat zones on simulated time, also on the next map", async () => {
+    const { manager, network } = await drive(10, 60_000);
+    const now = manager.clock.timeline();
+    expect(now).toBeGreaterThan(Date.now());
+    const [[id]] = manager.registry.getAll();
+    expect(manager.analytics.getSummary().timestamp).toBe(now);
+    expect(manager.analytics.getStats(id)?.lastUpdated).toBe(now);
+
+    const polygon = [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 0],
+    ];
+    const stamp = () =>
+      Date.parse(network.addHeatZone({ polygon, intensity: 0.5 }).properties.timestamp);
+    expect(stamp()).toBe(now);
+    network.swapGraphWith(new RoadNetwork(FIXTURE_PATH));
+    expect(stamp()).toBe(now);
   });
 
   it("stamps faulted telemetry with real time while simulated time runs faster", async () => {

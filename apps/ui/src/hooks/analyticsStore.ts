@@ -27,8 +27,8 @@ class AnalyticsStore {
   private version = 0;
 
   /**
-   * Add a snapshot, trim to MAX_HISTORY entries. The simulator stamps them with
-   * the real time; the charts run on the simulated one, so they are stamped
+   * Add a snapshot, trim to MAX_HISTORY entries. An older simulator stamps them
+   * with the real time; the charts run on the simulated one, so they are stamped
    * again here. While that stands still a snapshot replaces the last.
    */
   push(received: AnalyticsSnapshot): void {
