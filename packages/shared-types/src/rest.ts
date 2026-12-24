@@ -183,6 +183,15 @@ export interface ScenarioRunSummary {
   eventErrorCount: number;
 }
 
+export interface ScenarioRunList {
+  /** False when runs live in memory and go with a restart (persistence is off). */
+  persistent: boolean;
+  /** Runs kept, which can be more than the list holds. */
+  total: number;
+  /** Newest first. */
+  runs: ScenarioRunSummary[];
+}
+
 /** A finished run in full. */
 export interface ScenarioRunRecord extends ScenarioRunSummary {
   eventsExecuted: number;

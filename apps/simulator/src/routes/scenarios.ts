@@ -3,11 +3,12 @@ import type { Response } from "express";
 import fs from "fs";
 import path from "path";
 import { z } from "zod";
-import type { ScenarioSummary } from "@moveet/shared-types";
+import type { ScenarioRunList, ScenarioSummary } from "@moveet/shared-types";
 import type { RouteContext } from "./types";
 import { asyncHandler } from "./helpers";
 import { validateBody } from "../middleware/validate";
 import {
+  MemoryScenarioRunStore,
   ScenarioLibrary,
   ScenarioLibraryError,
   describeIssues,
@@ -24,6 +25,10 @@ const RECORDINGS_DIR = path.resolve("recordings");
  * dispatches, which is more than express's default 100 KB.
  */
 export const SCENARIO_BODY_LIMIT = "5mb";
+
+/** Most runs one list request returns. */
+const MAX_RUNS = 500;
+const runLimitSchema = z.coerce.number().int().min(1).max(MAX_RUNS).default(100);
 
 const scenarioFileSaveSchema = z.object({
   fileName: z.string(),
@@ -56,6 +61,7 @@ export function createScenarioRoutes(
   const router = Router();
   const { scenarioManager } = ctx;
   const library = new ScenarioLibrary(dirs.scenarios);
+  const runs = ctx.scenarioRuns ?? new MemoryScenarioRunStore();
 
   // ─── List available scenario files ────────────────────────────────
   router.get(
@@ -93,6 +99,40 @@ export function createScenarioRoutes(
       } catch (error) {
         sendLibraryError(res, error);
       }
+    })
+  );
+
+  // ─── Run history ──────────────────────────────────────────────────
+  router.get(
+    "/scenarios/runs",
+    asyncHandler(async (req, res) => {
+      const limit = runLimitSchema.safeParse(req.query.limit);
+      if (!limit.success) {
+        res.status(400).json({ error: `limit must be a whole number from 1 to ${MAX_RUNS}` });
+        return;
+      }
+      res.json({
+        persistent: runs.persistent,
+        total: runs.count(),
+        runs: runs.list(limit.data),
+      } satisfies ScenarioRunList);
+    })
+  );
+
+  router.get(
+    "/scenarios/runs/:id",
+    asyncHandler(async (req, res) => {
+      const run = runs.get(req.params.id as string);
+      if (run) res.json(run);
+      else res.status(404).json({ error: "Scenario run not found" });
+    })
+  );
+
+  router.delete(
+    "/scenarios/runs/:id",
+    asyncHandler(async (req, res) => {
+      if (runs.delete(req.params.id as string)) res.status(204).end();
+      else res.status(404).json({ error: "Scenario run not found" });
     })
   );
 

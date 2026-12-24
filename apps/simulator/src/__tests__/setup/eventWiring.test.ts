@@ -34,6 +34,7 @@ describe("wireEvents", () => {
   let recordingManager: ReturnType<typeof createMockRecordingManager>;
   let geoFenceManager: GeoFenceManager;
   let scenarioManager: EventEmitter;
+  let scenarioRuns: { save: ReturnType<typeof vi.fn> };
   let weatherManager: EventEmitter;
   let getEtaUpdates: ReturnType<typeof vi.fn>;
   let result: ReturnType<typeof wireEvents>;
@@ -48,6 +49,7 @@ describe("wireEvents", () => {
     recordingManager = createMockRecordingManager();
     geoFenceManager = new GeoFenceManager();
     scenarioManager = createMockEmitter();
+    scenarioRuns = { save: vi.fn() };
     weatherManager = createMockEmitter();
     getEtaUpdates = vi.fn().mockReturnValue([]);
 
@@ -70,6 +72,7 @@ describe("wireEvents", () => {
       broadcaster,
       geoFenceManager,
       scenarioManager: scenarioManager as unknown as EventWiringContext["scenarioManager"],
+      scenarioRuns: scenarioRuns as unknown as EventWiringContext["scenarioRuns"],
       generationManager: createMockEmitter() as unknown as EventWiringContext["generationManager"],
       weatherManager: weatherManager as unknown as EventWiringContext["weatherManager"],
     };
@@ -505,6 +508,17 @@ describe("wireEvents", () => {
       const data = { name: "test", eventsExecuted: 2 };
       scenarioManager.emit("scenario:stopped", data);
       expect(broadcaster.broadcast).toHaveBeenCalledWith("scenario:stopped", data);
+    });
+
+    it("should store a finished run, and survive a store that fails", () => {
+      const run = { id: "r1" };
+      scenarioManager.emit("scenario:run", run);
+      expect(scenarioRuns.save).toHaveBeenCalledWith(run);
+
+      scenarioRuns.save.mockImplementationOnce(() => {
+        throw new Error("disk full");
+      });
+      expect(() => scenarioManager.emit("scenario:run", run)).not.toThrow();
     });
 
     it("should broadcast failed scenario actions in the shape of the other events", () => {

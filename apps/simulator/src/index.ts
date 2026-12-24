@@ -12,7 +12,12 @@ import { RecordingManager } from "./modules/RecordingManager";
 import { GenerationManager } from "./modules/GenerationManager";
 import { SimulationController } from "./modules/SimulationController";
 import { GeoFenceManager } from "./modules/GeoFenceManager";
-import { ScenarioManager, ScenarioRunRecorder } from "./modules/scenario";
+import {
+  MemoryScenarioRunStore,
+  ScenarioManager,
+  ScenarioRunRecorder,
+  SqliteScenarioRunStore,
+} from "./modules/scenario";
 import { StateStore } from "./modules/StateStore";
 import { PersistenceManager } from "./modules/PersistenceManager";
 import { config, verifyConfig, logConfig } from "./utils/config";
@@ -255,6 +260,7 @@ const ctx: RouteContext = {
   recordingManager,
   simulationController,
   scenarioManager,
+  scenarioRuns: stateStore ? new SqliteScenarioRunStore(stateStore) : new MemoryScenarioRunStore(),
   generationManager,
   stateStore,
   weatherManager,

@@ -612,6 +612,11 @@ live run shares its world with whatever came before, so it is measured from its 
 jobs the scenario created count, and speed and distance are what vehicles did during the run.
 It is not seeded, so use the harness when you need the same numbers twice.
 
+Finished live runs are listed by `GET /scenarios/runs` with their verdict, map and start time;
+`GET /scenarios/runs/:id` adds metrics and assertion results, and `DELETE` removes one. With
+`PERSISTENCE_ENABLED=true` they are kept in the state database. Without it the last 50 are kept in
+memory until the simulator restarts.
+
 The run is reproducible for a fixed `--seed`: RNG is seeded, waypoint dwell and the
 pathfind-retry cooldown are measured on the simulation clock rather than wall time, and
 in-flight pathfinding is settled at each step boundary.

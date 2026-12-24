@@ -2747,6 +2747,92 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /scenarios/runs:
+    get:
+      operationId: listScenarioRuns
+      summary: List finished scenario runs, newest first
+      description: >
+        Kept in the state database when persistence is enabled. Otherwise the
+        last 50 are kept in memory and `persistent` is false.
+      tags: [Scenarios]
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        "200":
+          description: The runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [persistent, total, runs]
+                properties:
+                  persistent:
+                    type: boolean
+                  total:
+                    type: integer
+                    description: Runs kept, which can be more than the list holds
+                  runs:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ScenarioRunSummary"
+        "400":
+          description: Invalid limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /scenarios/runs/{id}:
+    get:
+      operationId: getScenarioRun
+      summary: Read a finished run with its metrics and assertion results
+      tags: [Scenarios]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioRunRecord"
+        "404":
+          description: Scenario run not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    delete:
+      operationId: deleteScenarioRun
+      summary: Delete a finished run
+      tags: [Scenarios]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Scenario run not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /scenarios/load:
     post:
       operationId: loadScenario
@@ -5311,6 +5397,106 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ScenarioRunError"
+
+    ScenarioRunSummary:
+      type: object
+      required: [id, scenario, seed, map, startedAt, endedAt, outcome, verdict, assertionsPassed, eventErrorCount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        scenario:
+          $ref: "#/components/schemas/ScenarioSummary"
+        seed:
+          type: integer
+          nullable: true
+          description: Null for a live run, which is not seeded
+        map:
+          type: string
+          nullable: true
+          description: Id of the map the run took place on
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+        outcome:
+          type: string
+          enum: [completed, stopped]
+        verdict:
+          $ref: "#/components/schemas/ScenarioVerdict"
+        assertionsPassed:
+          type: integer
+        eventErrorCount:
+          type: integer
+
+    ScenarioRunRecord:
+      allOf:
+        - $ref: "#/components/schemas/ScenarioRunSummary"
+        - type: object
+          required: [eventsExecuted, elapsedSeconds, metrics, assertions, eventErrors]
+          properties:
+            eventsExecuted:
+              type: integer
+            elapsedSeconds:
+              type: number
+              description: Scenario time the run covered, pauses excluded
+            metrics:
+              type: object
+              description: What the run was graded on
+              required: [simSeconds, jobs, vehicles]
+              properties:
+                simSeconds:
+                  type: number
+                jobs:
+                  type: object
+                  properties:
+                    total:
+                      type: integer
+                    complete:
+                      type: integer
+                    failed:
+                      type: integer
+                    cancelled:
+                      type: integer
+                    unfinished:
+                      type: integer
+                    slaBreached:
+                      type: integer
+                    etaToPickupSeconds:
+                      type: array
+                      items:
+                        type: number
+                    etaToDropoffSeconds:
+                      type: array
+                      items:
+                        type: number
+                    errors:
+                      type: array
+                      items:
+                        type: string
+                vehicles:
+                  type: object
+                  properties:
+                    count:
+                      type: integer
+                    avgSpeedKph:
+                      type: number
+                    totalDistanceKm:
+                      type: number
+                    maxIdleSecondsById:
+                      type: object
+                      additionalProperties:
+                        type: number
+            assertions:
+              type: array
+              items:
+                $ref: "#/components/schemas/ScenarioAssertionResult"
+            eventErrors:
+              type: array
+              items:
+                $ref: "#/components/schemas/ScenarioRunError"
 
     ScenarioStatus:
       type: object
