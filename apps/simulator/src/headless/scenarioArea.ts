@@ -49,7 +49,11 @@ export function scenarioPositions(scenario: Scenario): ScenarioPosition[] {
  * on the map's edge and the run would grade trips nobody wrote.
  */
 export class ScenarioAreaCheck implements ScenarioRunObserver {
-  constructor(private readonly scenario: Scenario) {}
+  constructor(
+    private readonly scenario: Scenario,
+    /** What to do about it, for whoever started the run. */
+    private readonly remedy = "Pass the map the scenario was written for with --network, or --allow-off-map to snap them to its edge."
+  ) {}
 
   onStart({ roadNetwork }: ScenarioRunModules): void {
     const box = roadNetwork.getBoundingBox();
@@ -67,8 +71,7 @@ export class ScenarioAreaCheck implements ScenarioRunObserver {
       .map(({ at, what, lat, lng }) => `${what} at ${at}s (${lat}, ${lng})`)
       .join("; ");
     throw new Error(
-      `${outside.length} of ${positions.length} scenario positions are outside the map: ${listed}. ` +
-        "Pass the map the scenario was written for with --network, or --allow-off-map to snap them to its edge."
+      `${outside.length} of ${positions.length} scenario positions are outside the map: ${listed}. ${this.remedy}`
     );
   }
 }
