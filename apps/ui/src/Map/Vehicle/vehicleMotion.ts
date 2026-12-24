@@ -17,8 +17,9 @@ const POINTS = 32;
 
 /** Shorter than this a leg says too little about where the vehicle points, m. */
 const MIN_LEG_M = 1.5;
-/** Time in which a vehicle does most of a turn, ms. */
+/** Time in which a vehicle does most of a turn, ms, and the way it needs for it at most, m. */
 const TURN_MS = 120;
+const TURN_M = 8;
 /** Fastest a standing vehicle turns, degrees per ms, and what each m/s adds. */
 const TURN_RATE = 0.27;
 const TURN_RATE_PER_MPS = 0.02;
@@ -195,6 +196,16 @@ export class VehicleMotion {
     this.report(slot, generation, lat, lng, heading, speedKmh, false);
   }
 
+  /** The time that the reports taken in last are for. */
+  get reportedAt(): number {
+    return this.until;
+  }
+
+  /** The time being shown. Stands still once every vehicle is where it was last reported. */
+  get shownAt(): number {
+    return Math.min(this.clock.time, this.clock.busyUntil);
+  }
+
   /** Whether reports carry the time they are for. */
   get isTimed(): boolean {
     return this.timed === true;
@@ -282,9 +293,12 @@ export class VehicleMotion {
       if (Math.abs(left) <= TURN_REST_DEG) {
         heading = target;
       } else {
+        // With the clock sped up it is through the bend in no time.
+        const speed = moving ? this.legSpeed(from, next) : 0;
         let limit = TURN_RATE;
-        if (moving && Math.abs(left) > 10) limit += TURN_RATE_PER_MPS * this.legSpeed(from, next);
-        const eased = Math.abs(left) * (1 - Math.exp(-elapsed / TURN_MS));
+        if (Math.abs(left) > 10) limit += TURN_RATE_PER_MPS * speed;
+        const turnMs = Math.min(TURN_MS, (TURN_M * 1000) / Math.max(speed, 1));
+        const eased = Math.abs(left) * (1 - Math.exp(-elapsed / turnMs));
         heading += Math.sign(left) * Math.min(eased, limit * elapsed);
         this.turning = true;
       }

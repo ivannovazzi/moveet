@@ -185,6 +185,26 @@ describe("VehicleMotion", () => {
     expect(motion.at[0]).toBe(900 * M);
   });
 
+  it("does not leap when a report is late with the clock sped up", () => {
+    // 840 m/s: fifty times 60 km/h.
+    const step = 420 * M;
+    const drive = new Drive().report(0);
+    for (let i = 1; i < 30; i++) drive.report(i * step, 0, { late: i === 25 ? 200 : 0 });
+    expect(Math.max(...drive.steps(5_000))).toBeLessThan((840 / 60) * 1.3);
+  });
+
+  it("points along the road through a bend taken with the clock sped up", () => {
+    const drive = new Drive().report(0);
+    for (let i = 1; i < 12; i++) drive.report(i * 420 * M);
+    // North for half of the step, then east.
+    const corner = 11 * 420 * M + 210 * M;
+    drive.report(corner, 210 * M, { corners: [corner, 0], heading: 90 });
+    drive.report(corner, 630 * M, { heading: 90 }).drawFor(2_000);
+    const east = drive.drawn.filter((f) => f.lng > 30 * M && f.lng < 600 * M);
+    expect(east.length).toBeGreaterThan(20);
+    expect(Math.min(...east.map((f) => f.heading))).toBeGreaterThan(75);
+  });
+
   it("has a vehicle that comes into view move at once", () => {
     const drive = new Drive().report(0);
     for (let i = 1; i <= 10; i++) drive.report(i * 5 * M);
