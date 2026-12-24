@@ -106,6 +106,18 @@ export interface ScenarioDocumentEvent {
   action: { type: string } & Record<string, unknown>;
 }
 
+/** Answer of POST /scenarios/validate. */
+export interface ScenarioValidation {
+  valid: boolean;
+  issues: ScenarioIssue[];
+}
+
+export interface ScenarioIssue {
+  /** Where in the document, e.g. `["events", 2, "action", "vehicleId"]`. */
+  path: Array<string | number>;
+  message: string;
+}
+
 /**
  * Verdict of a run. `pending` while it is still going; `not_graded` when there
  * is nothing to grade (no assertions) or the run was stopped before its end.

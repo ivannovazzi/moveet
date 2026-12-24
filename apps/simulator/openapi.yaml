@@ -2747,6 +2747,59 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /scenarios/schema:
+    get:
+      operationId: getScenarioSchema
+      summary: The scenario format as JSON Schema
+      description: Generated from the schema the simulator validates with, so an editor can build its forms from it.
+      tags: [Scenarios]
+      responses:
+        "200":
+          description: A JSON Schema (draft 2020-12) document
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /scenarios/validate:
+    post:
+      operationId: validateScenario
+      summary: Check a scenario without loading or saving it
+      tags: [Scenarios]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Any JSON object
+      responses:
+        "200":
+          description: Whether it is valid, and every problem when it is not
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valid, issues]
+                properties:
+                  valid:
+                    type: boolean
+                  issues:
+                    type: array
+                    items:
+                      type: object
+                      required: [path, message]
+                      properties:
+                        path:
+                          type: array
+                          description: Keys and indexes leading to the problem
+                          items:
+                            oneOf:
+                              - type: string
+                              - type: integer
+                        message:
+                          type: string
+
   /scenarios/runs:
     get:
       operationId: listScenarioRuns

@@ -3,7 +3,7 @@ import type { Response } from "express";
 import fs from "fs";
 import path from "path";
 import { z } from "zod";
-import type { ScenarioRunList, ScenarioSummary } from "@moveet/shared-types";
+import type { ScenarioRunList, ScenarioSummary, ScenarioValidation } from "@moveet/shared-types";
 import type { RouteContext } from "./types";
 import { asyncHandler } from "./helpers";
 import { validateBody } from "../middleware/validate";
@@ -45,6 +45,8 @@ function summarize(scenario: Scenario): ScenarioSummary {
     assertionCount: scenario.assertions?.length ?? 0,
   };
 }
+
+const asKey = (key: PropertyKey) => (typeof key === "number" ? key : String(key));
 
 function sendLibraryError(res: Response, error: unknown): void {
   if (!(error instanceof ScenarioLibraryError)) throw error;
@@ -101,6 +103,22 @@ export function createScenarioRoutes(
       }
     })
   );
+
+  // ─── Scenario format, for editors ─────────────────────────────────
+  // `io: "input"` describes what a file may hold, so a field with a default is
+  // optional.
+  const jsonSchema = z.toJSONSchema(scenarioSchema, { io: "input" });
+  router.get("/scenarios/schema", (_req, res) => {
+    res.json(jsonSchema);
+  });
+
+  router.post("/scenarios/validate", (req, res) => {
+    const checked = scenarioSchema.safeParse(req.body);
+    const issues = checked.success
+      ? []
+      : checked.error.issues.map(({ path: at, message }) => ({ path: at.map(asKey), message }));
+    res.json({ valid: checked.success, issues } satisfies ScenarioValidation);
+  });
 
   // ─── Run history ──────────────────────────────────────────────────
   router.get(

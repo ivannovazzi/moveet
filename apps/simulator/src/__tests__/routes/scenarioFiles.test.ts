@@ -97,6 +97,35 @@ describe("scenario files", () => {
     expect(invalid.body.details.join()).toContain("duration");
   });
 
+  it("describes the scenario format as JSON Schema", async () => {
+    const { body } = await request(app).get("/scenarios/schema");
+    expect(body.required).toEqual(["name", "duration", "events"]);
+    const actions = body.properties.events.items.properties.action.oneOf;
+    expect(actions.map((a: any) => a.properties.type.const)).toContain("relocate_vehicle");
+    // Defaults make a field optional for whoever writes the file.
+    const failures = body.properties.assertions.items.oneOf.find(
+      (a: any) => a.properties.type.const === "job_failures"
+    );
+    expect(failures.required).toEqual(["type"]);
+  });
+
+  it("validates a scenario without loading it, saying where each problem is", async () => {
+    const good = await request(app).post("/scenarios/validate").send(scenario);
+    expect(good.status).toBe(200);
+    expect(good.body).toEqual({ valid: true, issues: [] });
+
+    const bad = await request(app)
+      .post("/scenarios/validate")
+      .send({ ...scenario, events: [{ at: -1, action: { type: "remove_condition", id: "" } }] });
+    expect(bad.status).toBe(200);
+    expect(bad.body.valid).toBe(false);
+    expect(bad.body.issues.map((i: any) => i.path)).toEqual([
+      ["events", 0, "at"],
+      ["events", 0, "action", "id"],
+    ]);
+    expect(loadScenarioFromJSON).not.toHaveBeenCalled();
+  });
+
   it("answers 422 for a recording it cannot convert", async () => {
     fs.mkdirSync(path.join(root, "recordings"));
     fs.writeFileSync(path.join(root, "recordings", "bad.ndjson"), "not json");
