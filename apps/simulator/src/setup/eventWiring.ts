@@ -143,6 +143,8 @@ export function wireEvents(ctx: EventWiringContext): {
     recordingBatch.push(data);
     vehicleBatch.set(data.id, data);
   });
+  // Every update of a tick is in: send them as one, with the time they are for.
+  vehicleManager.on("step", (step) => broadcaster.flushStep(step));
 
   const recordingBatchInterval = setInterval(flushRecordingBatch, RECORDING_BATCH_FLUSH_MS);
 

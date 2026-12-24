@@ -543,6 +543,11 @@ export function parseSubscribeFilter(input: unknown): SubscribeFilter | null {
     filter.bbox = raw.bbox;
   }
 
+  if (raw.outside !== undefined) {
+    if (typeof raw.outside !== "boolean") return null;
+    filter.outside = raw.outside;
+  }
+
   if (raw.signals !== undefined) {
     if (typeof raw.signals !== "boolean") return null;
     filter.signals = raw.signals;

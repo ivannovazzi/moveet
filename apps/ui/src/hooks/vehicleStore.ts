@@ -14,10 +14,12 @@
 import {
   VEHICLE_FRAME_CENTI,
   VEHICLE_FRAME_DEGREE_SCALE,
+  VEHICLE_FRAME_PATH_SCALE,
   type VehicleDefinition,
   type VehicleFrame,
 } from "@moveet/shared-types";
 import type { Position, VehicleDTO } from "@/types";
+import { VehicleMotion } from "../Map/Vehicle/vehicleMotion";
 
 type Listener = () => void;
 
@@ -45,6 +47,11 @@ class VehicleStore {
   eta = new Float64Array(INITIAL_SLOTS);
   /** Counts the vehicles a slot has held, to tell a reused slot from an update. */
   generation = new Uint32Array(INITIAL_SLOTS);
+  /**
+   * How the vehicles got there, by slot. Fed here and not by the map's frame
+   * loop: two updates can arrive between two frames, and the way matters.
+   */
+  readonly motion = new VehicleMotion();
 
   private slotById = new Map<string, number>();
   private infos: (VehicleInfo | undefined)[] = [];
@@ -67,6 +74,9 @@ class VehicleStore {
   private trailCapacity = 60;
   private trailUsers = 0;
   private pending: VehicleDTO[] = [];
+  private pendingSince = 0;
+  /** Corners of the vehicle being read from a frame, latitude and longitude. */
+  private corners = new Float64Array(64);
 
   /**
    * Queue an incoming WS update. Queued updates are applied together in a
@@ -74,6 +84,7 @@ class VehicleStore {
    * React throttle tick), so readers never observe a partially-applied batch.
    */
   enqueue(vehicle: VehicleDTO): void {
+    if (this.pending.length === 0) this.pendingSince = performance.now();
     this.pending.push(vehicle);
   }
 
@@ -82,14 +93,35 @@ class VehicleStore {
     if (this.pending.length === 0) return;
     const batch = this.pending;
     this.pending = [];
-    for (const v of batch) this.set(v);
+    this.motion.begin(undefined, this.pendingSince);
+    for (const v of batch) this.take(v);
   }
 
   /** Apply one vehicle: fast, no React involvement. */
   set(vehicle: VehicleDTO): void {
-    this.write(vehicle);
+    this.motion.begin(undefined, performance.now());
+    this.take(vehicle);
+  }
+
+  private take(vehicle: VehicleDTO): void {
+    const slot = this.write(vehicle);
+    this.reportMotion(slot, false);
     this.recordTrail(vehicle.id, vehicle.position[0], vehicle.position[1]);
     this.version++;
+  }
+
+  private reportMotion(slot: number, jumped: boolean, cornerCount = 0): void {
+    this.motion.report(
+      slot,
+      this.generation[slot],
+      this.lat[slot],
+      this.lng[slot],
+      this.heading[slot],
+      this.speed[slot],
+      jumped,
+      this.corners,
+      cornerCount
+    );
   }
 
   /** Apply a binary frame, straight from its columns into the store's. */
@@ -104,7 +136,18 @@ class VehicleStore {
       this.definitions[definition.handle] = definition;
       this.slotByHandle[definition.handle] = this.place(definition);
     }
+    this.motion.begin(frame.times, performance.now());
+    // Both lists are in the order of the columns.
+    const { paths, jumps } = frame;
+    let path = 0;
+    let jump = 0;
+    const inside = frame.count - frame.outside;
     for (let i = 0; i < frame.count; i++) {
+      const pathAt = path;
+      const cornerCount = paths[path] === i ? paths[path + 1] : 0;
+      if (cornerCount > 0) path += 2 + 2 * cornerCount;
+      const jumped = jumps[jump] === i;
+      if (jumped) jump++;
       const handle = frame.handles[i];
       const definition = this.definitions[handle];
       if (!definition) continue;
@@ -119,6 +162,12 @@ class VehicleStore {
       this.speed[slot] = frame.speed[i] / VEHICLE_FRAME_CENTI;
       this.heading[slot] = frame.heading[i] / VEHICLE_FRAME_CENTI;
       this.eta[slot] = frame.eta[i];
+      if (i < inside) {
+        this.readCorners(paths, pathAt + 2, cornerCount, slot);
+        this.reportMotion(slot, jumped, cornerCount);
+      } else {
+        this.motion.lose(slot, this.generation[slot]);
+      }
       this.dtos[slot] = undefined;
       if (this.samples.size > 0) this.samples.delete(slot);
       this.recordTrail(definition.id, this.lat[slot], this.lng[slot]);
@@ -127,8 +176,23 @@ class VehicleStore {
       const slot = this.slotByHandle[frame.handles[index]];
       if (slot !== undefined) this.samples.set(slot, { timestamp, faults });
     }
+    for (const handle of frame.gone) {
+      const slot = this.slotByHandle[handle];
+      if (slot !== undefined && this.infos[slot]?.id === this.definitions[handle]?.id) {
+        this.motion.lose(slot, this.generation[slot]);
+      }
+    }
     this.dtosStale = true;
     this.version++;
+  }
+
+  /** Corners travel as offsets from where the vehicle is now. */
+  private readCorners(paths: number[], at: number, count: number, slot: number): void {
+    if (count * 2 > this.corners.length) this.corners = new Float64Array(count * 2);
+    for (let i = 0; i < count * 2; i += 2) {
+      this.corners[i] = this.lat[slot] + paths[at + i] / VEHICLE_FRAME_PATH_SCALE;
+      this.corners[i + 1] = this.lng[slot] + paths[at + i + 1] / VEHICLE_FRAME_PATH_SCALE;
+    }
   }
 
   /** Remove a single vehicle and its trail data (e.g. on despawn). */
@@ -160,10 +224,19 @@ class VehicleStore {
     const slots = this.slotById;
     this.slotById = new Map();
     this.dtoById.clear();
+    if (!this.motion.isTimed) this.motion.begin(undefined, performance.now());
     for (const v of vehicles) {
       const slot = slots.get(v.id);
       if (slot !== undefined) this.slotById.set(v.id, slot);
-      this.write(v);
+      const at = this.write(v);
+      this.motion.settle(
+        at,
+        this.generation[at],
+        this.lat[at],
+        this.lng[at],
+        this.heading[at],
+        this.speed[at]
+      );
     }
     this.version++;
     this.notify();
@@ -255,7 +328,7 @@ class VehicleStore {
     this.freeSlots.push(slot);
   }
 
-  private write(vehicle: VehicleDTO): void {
+  private write(vehicle: VehicleDTO): number {
     const { id, position, speed, heading, etaSeconds, timestamp, faults } = vehicle;
     const slot = this.place(vehicle);
     this.lat[slot] = position[0];
@@ -269,6 +342,7 @@ class VehicleStore {
     const dto = vehicle.name && vehicle.type ? vehicle : { ...vehicle, name, type };
     this.dtos[slot] = dto;
     this.dtoById.set(id, dto);
+    return slot;
   }
 
   private grow(): void {

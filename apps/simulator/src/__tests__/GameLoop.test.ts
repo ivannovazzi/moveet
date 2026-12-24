@@ -6,6 +6,7 @@ import { SimulationClock } from "../modules/SimulationClock";
 import { RoadNetwork } from "../modules/RoadNetwork";
 import { config } from "../utils/config";
 import type { Vehicle } from "../types";
+import type { VehicleStep } from "../modules/ws/vehicleStep";
 import path from "path";
 import logger from "../utils/logger";
 
@@ -288,6 +289,82 @@ describe("GameLoop", () => {
       gameLoop.startVehicleMovement("0", 500);
       gameLoop.gameLoopTick();
       expect(updateCalls.map((c) => c.deltaMs)).toEqual([500]);
+    });
+  });
+
+  // ─── Pacing and steps ─────────────────────────────────────────────
+
+  describe("steps", () => {
+    const M = 1 / 111_320;
+    let steps: VehicleStep[];
+
+    beforeEach(() => {
+      steps = [];
+      gameLoop.on("step", (step: VehicleStep) => steps.push(step));
+    });
+
+    it("does not let late timers add up to a double tick", () => {
+      vi.useRealTimers();
+      vi.useFakeTimers();
+      gameLoop.startVehicleMovement("0", 500);
+      const ran: number[] = [];
+      let before = 0;
+      gameLoop.on("step", () => {
+        ran.push(updateCalls.length - before);
+        before = updateCalls.length;
+        // The tick, and the timer that began it, were 7 ms late.
+        vi.setSystemTime(Date.now() + 7);
+      });
+      vi.advanceTimersByTime(120_000);
+      expect(ran.length).toBeGreaterThan(200);
+      expect(new Set(ran)).toEqual(new Set([1]));
+    });
+
+    it("tells evenly spaced times however late the ticks run", () => {
+      gameLoop.startVehicleMovement("0", 500);
+      const start = Date.now();
+      [500, 512, 497, 530, 480, 505].reduce((now, gap) => {
+        vi.setSystemTime(now + gap);
+        gameLoop.gameLoopTick();
+        return now + gap;
+      }, start);
+      const times = steps.map((s) => s.at);
+      expect(times.slice(1).map((t, i) => t - times[i])).toEqual([500, 500, 500, 500, 500]);
+      steps.slice(1).forEach((s, i) => expect(s.from).toBe(times[i]));
+      expect(steps[1].simMs).toBe(500);
+    });
+
+    it("goes by the wall again after a pause", () => {
+      gameLoop.startVehicleMovement("0", 500);
+      vi.setSystemTime(Date.now() + 500);
+      gameLoop.gameLoopTick();
+      vi.setSystemTime(Date.now() + 60_000);
+      gameLoop.gameLoopTick();
+      expect(steps[1].at).toBe(Date.now());
+      expect(steps[1].from).toBeGreaterThan(steps[0].at);
+    });
+
+    it("tells the corner a vehicle went around, and not one it was moved across", () => {
+      const vehicle = registry.get("0") as Vehicle;
+      vehicle.position = [0, 0];
+      gameLoop.updateVehicleFn = () => {
+        gameLoop.passedNode("0", [20 * M, 0]);
+        vehicle.position = [20 * M, 15 * M];
+      };
+      gameLoop.startVehicleMovement("0", 500);
+      gameLoop.gameLoopTick();
+      expect(steps[0].paths.has("0")).toBe(false); // not known where it came from
+      vehicle.position = [0, 0];
+      gameLoop.forgetPath("0");
+      gameLoop.gameLoopTick();
+      expect(steps[1].paths.has("0")).toBe(false);
+
+      gameLoop.updateVehicleFn = () => {
+        gameLoop.passedNode("0", [40 * M, 15 * M]);
+        vehicle.position = [40 * M, 0];
+      };
+      gameLoop.gameLoopTick();
+      expect(steps[2].paths.get("0")).toEqual([[40 * M, 15 * M]]);
     });
   });
 });

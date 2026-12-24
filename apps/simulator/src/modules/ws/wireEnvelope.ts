@@ -1,4 +1,5 @@
-import type { VehicleDTO } from "../../types";
+import type { Position, VehicleDTO } from "../../types";
+import type { VehicleStep } from "./vehicleStep";
 import type { WsMessageMap, WsDataMessageType } from "@moveet/shared-types";
 
 /**
@@ -12,16 +13,29 @@ import type { WsMessageMap, WsDataMessageType } from "@moveet/shared-types";
  *    gateway client.
  */
 export type WireEnvelope =
-  | { kind: "vehicles"; vehicles: VehicleDTO[] }
+  | { kind: "vehicles"; vehicles: VehicleDTO[]; step?: WireStep }
   | {
       kind: "message";
       type: WsDataMessageType;
       data: WsMessageMap[WsDataMessageType];
     };
 
+/** A {@link VehicleStep} in JSON: a map would come out empty. */
+type WireStep = Omit<VehicleStep, "paths"> & { paths: Array<[string, readonly Position[]]> };
+
 /** Serialize a vehicle batch envelope. */
-export function encodeVehicles(vehicles: VehicleDTO[]): string {
-  return JSON.stringify({ kind: "vehicles", vehicles } satisfies WireEnvelope);
+export function encodeVehicles(vehicles: VehicleDTO[], step?: VehicleStep): string {
+  return JSON.stringify({
+    kind: "vehicles",
+    vehicles,
+    step: step && { ...step, paths: [...step.paths] },
+  } satisfies WireEnvelope);
+}
+
+/** The step of a received vehicle batch. */
+export function stepOf(envelope: { step?: WireStep }): VehicleStep | undefined {
+  const { step } = envelope;
+  return step && { ...step, paths: new Map(step.paths) };
 }
 
 /** Serialize a non-vehicle message envelope. */
@@ -43,7 +57,9 @@ export function decodeEnvelope(raw: string): WireEnvelope | null {
   if (typeof parsed !== "object" || parsed === null) return null;
   const env = parsed as Record<string, unknown>;
   if (env.kind === "vehicles" && Array.isArray(env.vehicles)) {
-    return { kind: "vehicles", vehicles: env.vehicles as VehicleDTO[] };
+    const vehicles = env.vehicles as VehicleDTO[];
+    const step = env.step as WireStep | undefined;
+    return step ? { kind: "vehicles", vehicles, step } : { kind: "vehicles", vehicles };
   }
   if (env.kind === "message" && typeof env.type === "string" && "data" in env) {
     return {

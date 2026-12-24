@@ -272,8 +272,16 @@ components:
         happens when the simulation resets. Ignore a handle that was never
         defined.
 
-        Delta and `subscribe` filtering are the same as for `vehicles`. The
-        reference codec is `packages/shared-types/src/vehicleFrame.ts`.
+        The tail also says when the vehicles were where the columns put them
+        (`at`) and when they set off from where they were last sent (`from`),
+        on a clock that advances evenly between frames, so that a client can play
+        the movement back at the speed it was simulated at, whatever the network
+        does. `paths`, `jumps` and `gone` say how they got there. A vehicle that
+        is not in the frame has not moved.
+
+        Delta and `subscribe` filtering are the same as for `vehicles`. A new
+        filter is answered at once with the vehicles it lets in. The reference
+        codec is `packages/shared-types/src/vehicleFrame.ts`.
       payload:
         type: string
         format: binary
@@ -1034,6 +1042,38 @@ components:
               faults:
                 type: object
                 description: Device faults that shaped this sample, as in `VehicleDTO.faults`.
+        at:
+          type: number
+          description: When the vehicles were at these positions (epoch ms).
+        from:
+          type: number
+          description: When they set off from the positions this connection was last sent (epoch ms).
+        paths:
+          type: array
+          description: >-
+            The corners vehicles went around since `from`. One run of numbers per
+            vehicle: its position in the columns, the number of corners, then the
+            latitude and longitude of each as an offset from the vehicle's position
+            in this frame, in 1e-6 degrees.
+          items:
+            type: integer
+        jumps:
+          type: array
+          description: Positions in the columns of vehicles that did not drive there from where they were last sent.
+          items:
+            type: integer
+        gone:
+          type: array
+          description: >-
+            Handles of vehicles this connection no longer gets every move of. Sent
+            once each, until they are back in the columns.
+          items:
+            type: integer
+        outside:
+          type: integer
+          description: >-
+            How many vehicles at the end of the columns are outside the `bbox` of a
+            filter with `outside`. They come too seldom to draw their movement.
     VehicleDirection:
       type: object
       description: A vehicle's active route and ETA.
@@ -1411,13 +1451,20 @@ components:
           type: array
           items:
             type: string
-          description: Only vehicles in these fleets. Vehicles with no fleet are excluded.
+          description: Only vehicles in these fleets. Vehicles with no fleet are excluded. An empty list filters nothing.
         vehicleTypes:
           type: array
+          description: Only vehicles of these types. An empty list filters nothing.
           items:
             $ref: ./openapi.yaml#/components/schemas/VehicleType
         bbox:
           $ref: "#/components/schemas/BoundingBox"
+        outside:
+          type: boolean
+          description: >-
+            Also send the vehicles outside `bbox`, each at a quarter of the rate, or
+            at once when it stops or sets off. For a client that draws the area and
+            lists the whole fleet. Binary frames say which they are.
         signals:
           type: boolean
           description: Also send `signals` messages. Not a vehicle filter; off unless asked for.

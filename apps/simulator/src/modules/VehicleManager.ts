@@ -31,6 +31,7 @@ import {
 import { VehicleRegistry } from "./VehicleRegistry";
 import { RouteManager, heatZoneSpeedFactorFor } from "./RouteManager";
 import { GameLoop } from "./GameLoop";
+import type { VehicleStep } from "./ws/vehicleStep";
 import { splitIntoSteps, type SimulationEngine } from "./SimulationEngine";
 import { AdapterSyncManager } from "./AdapterSyncManager";
 import { AnalyticsAccumulator } from "./AnalyticsAccumulator";
@@ -266,6 +267,10 @@ export class VehicleManager extends EventEmitter {
         this.emit("update", sample);
       }
     });
+    this.gameLoop.on("step", (step: VehicleStep) => {
+      this.emit("step", this.faults.isActive() ? this.withoutFaultedPaths(step) : step);
+    });
+    this.routeManager.onNodePassed = (id, position) => this.gameLoop.passedNode(id, position);
 
     this.init();
   }
@@ -442,6 +447,7 @@ export class VehicleManager extends EventEmitter {
     // A frozen fix or a teleport offset latched before the move describes the
     // old position; the device reports from the new one.
     this.faults.forgetPosition(vehicleId);
+    this.gameLoop.forgetPath(vehicleId);
     this.sendOff(vehicleId, placement.destination);
     const fix = this.reportedFix(vehicle);
     this.emit("update", fix);
@@ -838,6 +844,15 @@ export class VehicleManager extends EventEmitter {
     // ETA until the next tick.
     const dto = serializeVehicle(vehicle, undefined, this.routeManager.etaSecondsFor(vehicle));
     return this.faults.isActive() ? this.faults.view(dto, this.now()) : dto;
+  }
+
+  /** A faulted device does not report where its vehicle really drove. */
+  private withoutFaultedPaths(step: VehicleStep): VehicleStep {
+    const now = this.now();
+    return {
+      ...step,
+      paths: new Map([...step.paths].filter(([id]) => !this.faults.hasProfile(id, now))),
+    };
   }
 
   /** The run's simulated timestamp. See {@link RouteManager.currentTime}. */

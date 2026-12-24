@@ -1,7 +1,6 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { resetSignalsStore, setSignalsWanted } from "@/Map/Signals/signalsStore";
-import type { VehicleType } from "@/types";
 import type { ConnectionStateInfo, ConnectionStateListener } from "@/utils/wsClient";
 
 const ws = vi.hoisted(() => {
@@ -27,15 +26,12 @@ vi.mock("@/utils/wsClient", () => ({
   },
 }));
 
+import { nextCoverage } from "@/lib/viewportCoverage";
 import ViewportSubscription, { setViewport } from "./ViewportSubscription";
 
-const FLEETS = [
-  { id: "f1", name: "One", color: "#fff", source: "local" as const, vehicleIds: [] },
-  { id: "f2", name: "Two", color: "#000", source: "local" as const, vehicleIds: [] },
-];
 const bbox = { minLat: 0, maxLat: 1, minLng: 0, maxLng: 1 };
 
-/** What went over the socket while `action` ran and the debounce after it. */
+/** What went over the socket while `action` ran and the wait after it. */
 function sent(action: () => void): unknown[] {
   ws.send.mockClear();
   act(action);
@@ -59,21 +55,14 @@ afterEach(() => {
 
 it("declines route edges in every filter it sends, and sends one on each connection", () => {
   const mounted = sent(() => {
-    render(
-      <ViewportSubscription
-        fleets={FLEETS}
-        hiddenFleetIds={new Set(["f2"])}
-        hiddenVehicleTypes={new Set<VehicleType>()}
-      />
-    );
+    render(<ViewportSubscription />);
   });
-  expect(mounted).toEqual([{ fleetIds: ["f1"], routeEdges: false }]);
+  expect(mounted).toEqual([{ routeEdges: false }]);
 
-  expect(sent(() => setSignalsWanted(true))).toEqual([
-    { fleetIds: ["f1"], signals: true, routeEdges: false },
-  ]);
+  expect(sent(() => setSignalsWanted(true))).toEqual([{ signals: true, routeEdges: false }]);
 
-  const everything = { fleetIds: ["f1"], bbox, signals: true, routeEdges: false };
+  const area = nextCoverage(null, bbox);
+  const everything = { bbox: area, outside: true, signals: true, routeEdges: false };
   expect(sent(() => setViewport(bbox))).toEqual([everything]);
 
   // A restarted simulator knows nothing of what the old one was told.

@@ -1,23 +1,32 @@
 import { useEffect, useRef, useState } from "react";
+import { nextCoverage } from "@/lib/viewportCoverage";
 import { signalsSubscribed, useSignalsWanted } from "@/Map/Signals/signalsStore";
 import client from "@/utils/client";
 import { useReconnect } from "./useReconnect";
-import type { VehicleType } from "@/types";
 import type { BoundingBox, SubscribeFilter } from "@moveet/shared-types";
 
+/** Changes this close together go out as one, ms. */
+const COALESCE_MS = 100;
+
 /**
- * Centralizes all subscribe filter dimensions (fleet, type, bbox, and the
- * opt-in signal channel) into a single WebSocket subscribe call. Debounces to
- * coalesce rapid changes, and sends the filter again on every reconnect, which
- * the server starts without one.
+ * Tells the simulator what to send: every move of the vehicles around the
+ * visible part of the map, now and then where the others are, and the signals
+ * while they are shown. Sends it again on every reconnect, which the server
+ * starts without a filter.
+ *
+ * Hidden fleets and types are no part of it. They are left off the map but stay
+ * in the list and the counts, which have to be right for them as well.
+ *
+ * A change is sent a fixed time after it was made, whatever follows. Waiting for
+ * the changes to end would leave a map that is being panned, or that follows a
+ * vehicle, without vehicles in the part that comes into view.
  */
-export function useSubscribeFilter(
-  fleets: { id: string }[],
-  hiddenFleetIds: Set<string>,
-  hiddenVehicleTypes: Set<VehicleType>,
-  bbox?: BoundingBox | null
-): void {
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+export function useSubscribeFilter(bbox: BoundingBox | null): void {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const send = useRef(() => {});
+  const coverage = useRef<BoundingBox | null>(null);
+  coverage.current = nextCoverage(coverage.current, bbox);
+  const area = coverage.current;
   const signals = useSignalsWanted();
   const [connects, setConnects] = useState(0);
   /** The connection the signal channel was last opened on; null while closed. */
@@ -26,51 +35,26 @@ export function useSubscribeFilter(
   useReconnect(() => setConnects((count) => count + 1));
 
   useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-
-    debounceRef.current = setTimeout(() => {
-      const filter = buildFilter(fleets, hiddenFleetIds, hiddenVehicleTypes, bbox ?? null);
-      client.subscribe(signals ? { ...filter, signals } : filter);
+    send.current = () => {
+      timer.current = undefined;
+      const filter: SubscribeFilter = {
+        ...(area && { bbox: area, outside: true }),
+        ...(signals && { signals }),
+      };
+      client.subscribe(Object.keys(filter).length > 0 ? filter : null);
       // Only when the channel opens: it covers the whole map, so moving the
       // view leaves nothing to catch up on.
       if (signals && signalsOpenOn.current !== connects) signalsSubscribed();
       signalsOpenOn.current = signals ? connects : null;
-    }, 150);
-
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [hiddenFleetIds, hiddenVehicleTypes, fleets, bbox, signals, connects]);
-}
+    timer.current ??= setTimeout(() => send.current(), COALESCE_MS);
+  }, [area, signals, connects]);
 
-const ALL_VEHICLE_TYPES: VehicleType[] = ["car", "truck", "motorcycle", "ambulance", "bus"];
-
-function buildFilter(
-  fleets: { id: string }[],
-  hiddenFleetIds: Set<string>,
-  hiddenVehicleTypes: Set<VehicleType>,
-  bbox: BoundingBox | null
-): SubscribeFilter | null {
-  const hasFleetFilter = hiddenFleetIds.size > 0;
-  const hasTypeFilter = hiddenVehicleTypes.size > 0;
-  const hasBboxFilter = bbox !== null;
-
-  // No filters active → null (receive everything)
-  if (!hasFleetFilter && !hasTypeFilter && !hasBboxFilter) return null;
-
-  const filter: SubscribeFilter = {};
-
-  if (hasFleetFilter) {
-    filter.fleetIds = fleets.map((f) => f.id).filter((id) => !hiddenFleetIds.has(id));
-  }
-
-  if (hasTypeFilter) {
-    filter.vehicleTypes = ALL_VEHICLE_TYPES.filter((t) => !hiddenVehicleTypes.has(t));
-  }
-
-  if (hasBboxFilter) {
-    filter.bbox = bbox;
-  }
-
-  return filter;
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      timer.current = undefined;
+    },
+    []
+  );
 }

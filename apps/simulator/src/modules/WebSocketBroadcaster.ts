@@ -3,6 +3,7 @@ import type { VehicleDTO, SubscribeFilter } from "../types";
 import type { WsMessageMap, WsDataMessageType } from "@moveet/shared-types";
 import { WS_BROADCASTER } from "../constants";
 import type { BroadcastTransport } from "./ws/BroadcastTransport";
+import type { VehicleStep } from "./ws/vehicleStep";
 import { InProcessTransport } from "./ws/InProcessTransport";
 
 /** @deprecated Import from constants.ts instead. Re-exported for backwards compatibility. */
@@ -40,6 +41,10 @@ export interface BroadcasterOptions {
  * clients on a fixed interval, reducing per-second message count from
  * O(vehicles * updateHz) to O(1/flushInterval) per client.
  *
+ * The updates of a game-loop tick go out the moment the tick is done, stamped
+ * with its time ({@link flushStep}). The 10Hz timer picks up those that come in
+ * between.
+ *
  * The broadcaster owns the inbound de-duplicating buffer and the 10Hz flush
  * timer; the actual egress (per-client delta/bbox/backpressure fan-out, or a
  * publish onto a pub/sub bus) is delegated to a {@link BroadcastTransport}.
@@ -54,6 +59,8 @@ export class WebSocketBroadcaster {
   private readonly transport: BroadcastTransport;
   private readonly vehicleBuffer: Map<string, VehicleDTO> = new Map();
   private flushTimer: NodeJS.Timeout | null = null;
+  /** Time of the last tick sent; 0 before the first. */
+  private lastStepAt = 0;
 
   constructor(wss: WebSocketServer, options: BroadcasterOptions = {}) {
     this.flushIntervalMs = options.flushIntervalMs ?? WS_BROADCASTER.DEFAULT_FLUSH_INTERVAL_MS;
@@ -151,11 +158,23 @@ export class WebSocketBroadcaster {
    * per-client backpressure / bbox / delta filtering (in-process) or
    * publishes them onto the bus (Redis).
    */
-  private flush(): void {
+  private flush(step?: VehicleStep): void {
     if (this.vehicleBuffer.size === 0) return;
     const vehicles = Array.from(this.vehicleBuffer.values());
     this.vehicleBuffer.clear();
-    this.transport.publishVehicleUpdates(vehicles);
+    this.transport.publishVehicleUpdates(vehicles, step ?? this.betweenSteps());
+  }
+
+  /** Flushes the updates of a finished game-loop tick, without waiting for the timer. */
+  flushStep(step: VehicleStep): void {
+    this.lastStepAt = step.at;
+    this.flush(step);
+  }
+
+  /** No time passes between two ticks, so nothing drove to where it is now. */
+  private betweenSteps(): VehicleStep | undefined {
+    const at = this.lastStepAt;
+    return at > 0 ? { at, from: at, simMs: 0, paths: new Map() } : undefined;
   }
 
   /**
