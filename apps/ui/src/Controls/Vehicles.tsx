@@ -28,7 +28,8 @@ const COLUMNS_MIN_REM = 20;
 
 // Shared by the titles and every row so their columns stay aligned: Unit (flex),
 // Status, km/h, Route.
-const ROW_GRID = "grid grid-cols-[minmax(0,1fr)_auto_2.5rem_auto] items-center gap-x-2.5";
+const ROW_GRID =
+  "grid grid-cols-[minmax(0,1fr)_4.25rem_2.5rem_minmax(5.5rem,auto)] items-center gap-x-2.5";
 /** The unit on a line of its own, everything else below it. */
 const ROW_STACK = "flex flex-wrap content-center items-center gap-x-2.5 overflow-hidden";
 
@@ -288,7 +289,7 @@ const VehicleRow = memo(function VehicleRow({
               style={{ backgroundColor: fleetColor ?? "transparent" }}
             />
           )}
-          <span className={cn(mono, "min-w-0 flex-1 truncate text-meta text-foreground")}>
+          <span className={cn(mono, "min-w-0 flex-auto truncate text-meta text-foreground")}>
             {name}
           </span>
           {type && type !== "car" && (
@@ -298,7 +299,7 @@ const VehicleRow = memo(function VehicleRow({
           )}
           {faultSummary && (
             <span
-              className="flex-shrink-0 rounded-sm bg-status-warn/15 px-1 py-px text-micro font-medium uppercase tracking-wide text-status-warn"
+              className="min-w-0 shrink-[20] truncate rounded-sm bg-status-warn/15 px-1 py-px text-micro font-medium uppercase tracking-wide text-status-warn"
               title={`Device fault: ${faultSummary}`}
             >
               {faultSummary}
