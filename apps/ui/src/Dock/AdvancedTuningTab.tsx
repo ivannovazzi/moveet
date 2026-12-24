@@ -52,7 +52,7 @@ const sliders: {
   },
   {
     key: "updateInterval",
-    label: "Update Interval",
+    label: "Update interval",
     help: "Time between two steps of the simulation. Shorter is smoother and costs more.",
     format: milliseconds,
     min: 50,
@@ -61,7 +61,7 @@ const sliders: {
   },
   {
     key: "adapterSyncInterval",
-    label: "Publish Interval",
+    label: "Publish interval",
     help: "Time between two position reports to the adapter and its sinks.",
     format: milliseconds,
     min: 50,

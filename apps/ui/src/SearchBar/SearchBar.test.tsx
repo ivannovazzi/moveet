@@ -110,6 +110,35 @@ describe("SearchBar keyboard navigation", () => {
   });
 });
 
+describe("SearchBar focus", () => {
+  it("goes to the title of what was chosen", () => {
+    setup();
+    const panel = document.createElement("div");
+    panel.id = "console-panel";
+    panel.innerHTML = '<h2 data-panel-title="" tabindex="-1">Simba Road</h2>';
+    document.body.appendChild(panel);
+
+    const input = getInput();
+    input.focus();
+    fireEvent.change(input, { target: { value: "simba" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(panel.firstElementChild).toHaveFocus();
+    panel.remove();
+  });
+
+  it("lets go of the field on the second Escape", () => {
+    setup();
+    const input = getInput();
+    input.focus();
+    fireEvent.change(input, { target: { value: "sim" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(input).toHaveFocus();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input).not.toHaveFocus();
+  });
+});
+
 describe("SearchBar as a combobox", () => {
   it("points the input at its list, and at the highlighted option in it", () => {
     setup();

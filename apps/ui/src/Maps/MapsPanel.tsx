@@ -5,6 +5,7 @@ import { TrashIcon } from "@/components/Icons";
 import { PanelEmptyState, PanelErrorState, PanelLoadingState } from "@/Controls/PanelPrimitives";
 import { Eyebrow, Tag, mono } from "@/Dock/DockPanelKit";
 import { useModeEntry } from "@/data/ModeEntryContext";
+import { count } from "@/lib/plural";
 import { cn } from "@/lib/utils";
 import { bboxSpanKm, formatBytes, formatCentre } from "./bbox";
 import { MapJobs } from "./MapJobs";
@@ -114,7 +115,7 @@ function Library({ state, onNewMap }: { state: MapsState; onNewMap: () => void }
 
       <div className="flex items-center justify-between gap-2 px-[15px]">
         <Eyebrow>
-          Library{library ? ` · ${library.maps.length}` : ""}
+          Library{library ? ` · ${count(library.maps.length, "map")}` : ""}
           {limits?.diskQuotaBytes != null && limits.diskUsedBytes != null && (
             <span className={cn(mono, "ml-2 normal-case tracking-normal")}>
               {formatBytes(limits.diskUsedBytes)} of {formatBytes(limits.diskQuotaBytes)}
@@ -222,6 +223,9 @@ function MapRow({
   const confirmRef = useRef<HTMLButtonElement>(null);
   const deleteRef = useRef<HTMLButtonElement>(null);
   const wasConfirming = useRef(false);
+  const rowRef = useRef<HTMLLIElement>(null);
+  /** Being switched to from this window, not from another one. */
+  const activating = switchingHere && pending;
 
   // Move focus into the confirm step and back out of it, so a keyboard user
   // is never left on a button that has just disappeared.
@@ -230,6 +234,16 @@ function MapRow({
     else if (wasConfirming.current) deleteRef.current?.focus();
     wasConfirming.current = confirming;
   }, [confirming]);
+
+  // The Activate key goes dead during the switch and is gone after it, so the
+  // focus it had, or that the question took from it, moves to the row itself.
+  useEffect(() => {
+    if (!activating) return;
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || rowRef.current?.contains(focused)) {
+      rowRef.current?.focus();
+    }
+  }, [activating]);
 
   // A switch starting elsewhere cancels a half-made delete decision.
   useEffect(() => {
@@ -247,9 +261,14 @@ function MapRow({
 
   return (
     <li
+      ref={rowRef}
+      tabIndex={-1}
       aria-label={map.label}
       aria-current={active ? "true" : undefined}
-      className="grid grid-cols-[3px_1fr_auto] items-center gap-2.5 border-t border-border-soft px-2 py-[9px] first:border-t-0"
+      className={cn(
+        "grid grid-cols-[3px_1fr_auto] items-center gap-2.5 border-t border-border-soft px-2 py-[9px] first:border-t-0",
+        "focus-visible:rounded-md focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+      )}
     >
       <span
         className={cn("h-[34px] w-[3px] rounded-[2px]", active ? "bg-accent" : "bg-border")}

@@ -142,7 +142,7 @@ describe("layer entries", () => {
   it("offers buildings only on a map that has them", () => {
     expect(labels(true).filter((l) => /Buildings/.test(l))).toHaveLength(1);
     expect(labels(false).filter((l) => /Buildings/.test(l))).toEqual([]);
-    expect(labels(false).filter((l) => /Speed Limits/.test(l))).toHaveLength(1);
+    expect(labels(false).filter((l) => /Speed limits/.test(l))).toHaveLength(1);
   });
 });
 

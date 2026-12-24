@@ -45,6 +45,7 @@ export default function HeatzonePanel() {
       ) : (
         <button
           type="button"
+          id="draw-heat-zone"
           className="w-full rounded-md surface-accent px-3 py-2 text-left text-sm font-medium text-primary-foreground shadow-raised transition-[transform,background-color,box-shadow,color] duration-fast ease-standard hover:shadow-glow-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent active:scale-[0.98]"
           onClick={() => modeEntry.start("draw-heatzone")}
           title="Draw a heat zone on the map (freehand lasso)"
@@ -54,7 +55,7 @@ export default function HeatzonePanel() {
       )}
 
       {/* Bulk actions */}
-      <div className="grid grid-cols-2 gap-2">
+      <div className={cn("grid gap-2", zones.length > 0 && "grid-cols-2")}>
         <button
           type="button"
           className="rounded-md border border-border bg-transparent px-3 py-2 text-sm text-muted-foreground transition-colors duration-fast ease-standard hover:border-accent/30 hover:bg-accent/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
@@ -63,15 +64,16 @@ export default function HeatzonePanel() {
         >
           Seed random
         </button>
-        <button
-          type="button"
-          disabled={zones.length === 0}
-          className="rounded-md border border-border bg-transparent px-3 py-2 text-sm text-muted-foreground transition-colors duration-fast ease-standard hover:border-status-error/30 hover:bg-status-error/10 hover:text-status-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent disabled:cursor-not-allowed disabled:opacity-40"
-          onClick={handleClear}
-          title="Remove all heat zones"
-        >
-          Clear all
-        </button>
+        {zones.length > 0 && (
+          <button
+            type="button"
+            className="rounded-md border border-border bg-transparent px-3 py-2 text-sm text-muted-foreground transition-colors duration-fast ease-standard hover:border-status-error/30 hover:bg-status-error/10 hover:text-status-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
+            onClick={handleClear}
+            title="Remove all heat zones"
+          >
+            Clear all
+          </button>
+        )}
       </div>
 
       {/* Zone list */}

@@ -12,6 +12,7 @@ import type { Fleet, ReplayStatus, Vehicle } from "@/types";
 import type { DispatchFlow } from "@/hooks/useDispatchFlow";
 import SectionTabs, { sectionTabId } from "@/Dock/SectionTabs";
 import { sectionKeyId } from "@/Dock/SectionPill";
+import { giveFocus } from "@/lib/focusReturn";
 import type AdvancedTuningTab from "@/Dock/AdvancedTuningTab";
 import {
   dockSection,
@@ -284,18 +285,21 @@ export default function ConsoleSections({
   const viewLabel =
     (section && section.tabs.length > 1 && section.tabs.find((t) => t.id === tab)?.label) || title;
 
-  // Closing it from the keyboard hands focus back to the key that opens it,
-  // instead of dropping the operator at the top of the page.
+  // Closing it hands focus back to the key that opens it, instead of dropping
+  // the operator at the top of the page. Read while rendering: by the time the
+  // effect runs, the tab or the row that had the focus is gone.
   const lastSection = useRef(expanded);
+  const closing = expanded === null && lastSection.current !== null;
+  const focused = closing ? document.activeElement : null;
+  const hadFocus = focused?.closest("[data-console]") != null;
+  const byKeyboard = hadFocus && focused?.matches(":focus-visible") === true;
   useLayoutEffect(() => {
     const closed = expanded === null ? lastSection.current : null;
     lastSection.current = expanded;
-    if (closed === null) return;
-    const focused = document.activeElement;
-    if (focused?.closest("[data-console]") && focused.matches(":focus-visible")) {
-      document.getElementById(sectionKeyId(closed))?.focus();
+    if (closed !== null && hadFocus) {
+      giveFocus(document.getElementById(sectionKeyId(closed)), !byKeyboard);
     }
-  }, [expanded]);
+  }, [expanded, hadFocus, byKeyboard]);
 
   return (
     <Console

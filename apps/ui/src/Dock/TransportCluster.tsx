@@ -92,7 +92,7 @@ export default function TransportCluster({
             </IconButton>
           </Tip>
           <Tip label="Reset to the start" keys="Shift R">
-            <IconButton onClick={onReset} disabled={disabled} aria-label="Reset">
+            <IconButton id="dock-reset" onClick={onReset} disabled={disabled} aria-label="Reset">
               <Reset />
             </IconButton>
           </Tip>

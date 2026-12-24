@@ -45,15 +45,15 @@ export function isLayerOn({ key, onByDefault }: VisibilityLayer, modifiers: Modi
 export const VISIBILITY_LAYERS: VisibilityLayer[] = [
   { key: "showDirections", label: "Network", icon: <Road /> },
   { key: "showBuildings", label: "Buildings", icon: <BuildingIcon /> },
-  { key: "showTrafficOverlay", label: "Traffic Colours", icon: <TrafficIcon /> },
+  { key: "showTrafficOverlay", label: "Traffic colours", icon: <TrafficIcon /> },
   { key: "showSignals", label: "Signals", icon: <SignalIcon />, onByDefault: true },
   { key: "showVehicles", label: "Vehicles", icon: <CarIcon /> },
   { key: "showDensity", label: "Density", icon: <LayersIcon /> },
   { key: "showJobs", label: "Jobs", icon: <JobIcon /> },
-  { key: "showStartPoints", label: "Start Points", icon: <FlagIcon /> },
+  { key: "showStartPoints", label: "Start points", icon: <FlagIcon /> },
   { key: "showBreadcrumbs", label: "Trails", icon: <TrailIcon /> },
   { key: "showHeatmap", label: "Heatmap", icon: <Flame /> },
   { key: "showHeatzones", label: "Zones", icon: <GeofenceIcon /> },
   { key: "showPOIs", label: "POIs", icon: <POI /> },
-  { key: "showSpeedLimits", label: "Speed Limits", icon: <GaugeIcon /> },
+  { key: "showSpeedLimits", label: "Speed limits", icon: <GaugeIcon /> },
 ];

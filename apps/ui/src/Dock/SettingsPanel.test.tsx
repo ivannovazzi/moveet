@@ -107,7 +107,7 @@ describe("SettingsPanel", () => {
   it("renders the Advanced tuning body for the Advanced tab", () => {
     render(<SettingsPanel {...props({ tab: "advanced" })} />);
 
-    expect(screen.getByText("Publish Interval")).toBeInTheDocument();
+    expect(screen.getByText("Publish interval")).toBeInTheDocument();
     expect(screen.queryByText("Device realism")).not.toBeInTheDocument();
   });
 

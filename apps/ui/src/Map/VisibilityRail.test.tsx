@@ -74,7 +74,7 @@ describe("VisibilityRail", () => {
     expect(labels).toEqual(
       expect.arrayContaining([
         "Network",
-        "Traffic Colours",
+        "Traffic colours",
         "Vehicles",
         "Density",
         "Jobs",
@@ -82,7 +82,7 @@ describe("VisibilityRail", () => {
         "Heatmap",
         "Zones",
         "POIs",
-        "Speed Limits",
+        "Speed limits",
       ])
     );
   });

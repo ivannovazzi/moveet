@@ -1,4 +1,5 @@
 import type { DockNavigation } from "@/hooks/useDockNavigation";
+import { CONSOLE_TAB, requestConsoleFocus } from "@/lib/focusReturn";
 import DockSurface from "./DockSurface";
 import SectionPill from "./SectionPill";
 import { DOCK_SECTIONS, rollUpBadge, type DockBadges } from "./dockSections";
@@ -39,7 +40,12 @@ export default function SectionRail({ navigation, badges }: SectionRailProps) {
           // open, the count sits on the view that actually owns it, and the
           // same number in both places reads as two different problems.
           badge={expanded === s.id ? undefined : rollUpBadge(s.id, badges)}
-          onClick={() => toggle(s.id)}
+          onClick={(event) => {
+            // Enter and Space click with a count of 0. The section opens at the
+            // far end of the tab order, so the keyboard goes along with it.
+            if (event.detail === 0 && expanded !== s.id) requestConsoleFocus(CONSOLE_TAB);
+            toggle(s.id);
+          }}
         />
       ))}
     </DockSurface>

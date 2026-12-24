@@ -1,3 +1,4 @@
+import { isFocusReturning } from "@/lib/focusReturn";
 import { createContext, useContext, type ReactNode } from "react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./tooltip";
 
@@ -38,7 +39,16 @@ export interface TipProps {
 export function Tip({ label, keys, side = "top", children }: TipProps) {
   const tip = (
     <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipTrigger
+        asChild
+        // Focus handed back to a key is not somebody asking what the key does,
+        // and an open tooltip would take the next Escape for itself.
+        onFocus={(e) => {
+          if (isFocusReturning()) e.preventDefault();
+        }}
+      >
+        {children}
+      </TooltipTrigger>
       {label && (
         <TooltipContent
           side={side}

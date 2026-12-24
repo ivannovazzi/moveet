@@ -18,6 +18,7 @@ import {
   type AnalyticsHistoryFetcher,
   type AnalyticsRange,
 } from "@/hooks/useAnalytics";
+import { count } from "@/lib/plural";
 import { cn } from "@/lib/utils";
 import client from "@/utils/client";
 import {
@@ -281,7 +282,7 @@ export default function AnalyticsPanel({
                 }
               >
                 {series.source === "live" ? "In-memory window" : "Stored history"}
-                {summaries.length > 0 ? ` · ${summaries.length} samples` : ""}
+                {summaries.length > 0 ? ` · ${count(summaries.length, "sample")}` : ""}
                 {bucket ? ` · ${bucket.label} buckets` : ""}
                 {series.source === "live" ? "" : " · real time"}
               </span>

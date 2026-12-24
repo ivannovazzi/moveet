@@ -4,7 +4,13 @@ import type { Fleet, JobDTO, POI, Position, Road, Vehicle } from "@/types";
 import { invertLatLng, toMapPosition } from "@/utils/coordinates";
 import { roadLengthKm } from "@/utils/roadLength";
 import { Eyebrow, StatusDot, Tag, mono } from "@/Dock/DockPanelKit";
-import { useStaleSince } from "@/hooks/staleData";
+import {
+  shownFaults,
+  shownSpeed,
+  useVehicleStatus,
+  VEHICLE_STATUS_LABEL,
+  VEHICLE_STATUS_TONE,
+} from "@/hooks/vehicleStatus";
 import VehicleDirections from "./VehicleDirections";
 import VehicleEta from "./VehicleEta";
 import VehicleTelemetry from "./VehicleTelemetry";
@@ -171,10 +177,8 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
   // keyboard dispatcher (useInteractionKeyboard) — a listener here would also
   // fire on the press that exits dispatch or cancels a geofence draw.
 
-  const moving = vehicle ? vehicle.speed > 0 : false;
-  const stale = useStaleSince() !== null;
-  // A park condition is a reason, not just a speed: say so where "Idle" would.
-  const parked = vehicle !== undefined && conditions?.vehicleId === vehicle.id && conditions.parked;
+  const statusOf = useVehicleStatus();
+  const status = vehicle ? statusOf(vehicle) : "idle";
 
   return (
     <div role="region" aria-label="Inspector" className="flex min-h-0 flex-1 flex-col">
@@ -187,8 +191,8 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
             </Field>
             <Field label="Status">
               <span className="inline-flex items-center gap-1.5">
-                <StatusDot tone={stale ? "idle" : parked ? "warn" : moving ? "ok" : "idle"} />
-                {stale ? "Unknown" : parked ? "Parked" : moving ? "En route" : "Idle"}
+                <StatusDot tone={VEHICLE_STATUS_TONE[status]} />
+                {VEHICLE_STATUS_LABEL[status]}
               </span>
             </Field>
             {job && (
@@ -203,7 +207,7 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
               <Tag tone="accent">{vehicle.type}</Tag>
             </Field>
             <Field label="Speed">
-              <span className={mono}>{Math.round(vehicle.speed)} km/h</span>
+              <span className={mono}>{shownSpeed(vehicle.speed, status)} km/h</span>
             </Field>
             <Field label="Heading">
               <span className={mono}>{Math.round(vehicle.heading)}°</span>
@@ -217,7 +221,10 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
             {conditions && conditions.vehicleId === vehicle.id && (
               <VehicleConditions {...conditions} />
             )}
-            <DeviceFaults faults={vehicle.faults} timestamp={vehicle.timestamp} />
+            <DeviceFaults
+              faults={shownFaults(vehicle.faults, status)}
+              timestamp={vehicle.timestamp}
+            />
             {/* `etaSeconds` rides the vehicle sample, recomputed by the
                 simulator every tick from where the vehicle is on its route. */}
             <VehicleEta vehicleId={vehicle.id} etaSeconds={vehicle.etaSeconds} />

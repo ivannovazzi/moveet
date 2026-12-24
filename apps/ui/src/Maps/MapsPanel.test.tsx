@@ -33,6 +33,8 @@ vi.mock("@/utils/client", async () => {
   };
 });
 
+import GuardPrompt from "@/Dock/GuardPrompt";
+import { useModeGuard } from "@/hooks/useModeGuard";
 import MapsPanel from "./MapsPanel";
 import { resetMapsStore, useMapsSync } from "./mapsStore";
 
@@ -174,6 +176,64 @@ describe("map library", () => {
 
     await act(async () => switchMap.mock.calls[0][0]());
     expect(switches()).toBe(1);
+  });
+
+  describe("the question before a switch", () => {
+    function Asking() {
+      const guard = useModeGuard(null);
+      return (
+        <>
+          <Harness
+            switchMap={(activate) =>
+              guard.request(activate, { loses: "this run", label: "Switch map" })
+            }
+          />
+          {guard.pending && (
+            <GuardPrompt
+              pending={guard.pending}
+              onConfirm={guard.confirm}
+              onDismiss={guard.dismiss}
+            />
+          )}
+        </>
+      );
+    }
+
+    async function ask() {
+      let library = libraryBody([NAIROBI, LISBON], "nairobi");
+      const { calls } = server({
+        "GET /maps": () => ({ body: library }),
+        "POST /maps/lisbon/activate": () => {
+          library = libraryBody([NAIROBI, LISBON], "lisbon");
+          return { body: { map: LISBON, previousId: "nairobi", changed: true, durationMs: 900 } };
+        },
+      });
+      const user = userEvent.setup();
+      render(<Asking />);
+      (await screen.findByRole("button", { name: "Activate Lisbon" })).focus();
+      await user.keyboard("{Enter}");
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      return { user, calls };
+    }
+
+    it("takes Escape from anywhere as Keep, and goes back to Activate", async () => {
+      const { user, calls } = await ask();
+      (document.activeElement as HTMLElement).blur();
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Activate Lisbon" })).toHaveFocus();
+      expect(calls.some((c) => c.path.endsWith("/activate"))).toBe(false);
+    });
+
+    it("goes to the row of the new map, and stays there when it is redrawn", async () => {
+      const { user } = await ask();
+      screen.getByRole("button", { name: "Switch map" }).focus();
+      await user.keyboard("{Enter}");
+      const row = screen.getByRole("listitem", { name: "Lisbon" });
+      expect(row).toHaveFocus();
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(row).toHaveFocus();
+    });
   });
 
   it("surfaces the adapter warning returned by a switch", async () => {

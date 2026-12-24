@@ -284,6 +284,7 @@ export default function JobsPanel({
             </Button>
           ) : (
             <Button
+              id="new-job"
               variant="default"
               size="sm"
               onClick={draft.start}
