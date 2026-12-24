@@ -32,9 +32,11 @@ export class IncidentSegment {
   async createIncidentAtPosition(
     lat: number,
     lng: number,
-    type: IncidentType
+    type: IncidentType,
+    /** What is left out the simulator picks at random. A null duration: until removed. */
+    options: { duration?: number | null; severity?: number } = {}
   ): Promise<ApiResponse<IncidentDTO>> {
-    return this.deps.http.post("/incidents/at-position", { lat, lng, type });
+    return this.deps.http.post("/incidents/at-position", { lat, lng, type, ...options });
   }
 
   onIncidentCreated(handler: (data: IncidentDTO) => void): void {

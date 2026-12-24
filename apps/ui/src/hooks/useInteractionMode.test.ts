@@ -165,6 +165,12 @@ describe("keyActionFor", () => {
     expect(keyActionFor("Escape", ctx())).toBe("none");
   });
 
+  it("closes a dock popover before whatever lies under it", () => {
+    const open = { panelOpen: true, popoverOpen: true, hasSelection: true };
+    expect(keyActionFor("Escape", ctx(open))).toBe("close-panel");
+    expect(keyActionFor("Escape", ctx({ ...open, modeKind: "dispatch" }))).toBe("close-panel");
+  });
+
   it("routes Enter to the active mode, gated on readiness", () => {
     expect(keyActionFor("Enter", ctx({ modeKind: "draw-geofence", canConfirmMode: true }))).toBe(
       "confirm-mode"

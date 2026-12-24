@@ -46,7 +46,7 @@ describe("Incidents", () => {
     expect(screen.getByText("construction")).toBeInTheDocument();
   });
 
-  it("surfaces severity as a percentage", () => {
+  it("says how severe an incident is, in a word, with the figure at hand", () => {
     render(
       <Incidents
         incidents={[mockIncident({ severity: 0.7 })]}
@@ -55,7 +55,22 @@ describe("Incidents", () => {
         onPlace={noop}
       />
     );
-    expect(screen.getByText("70%")).toBeInTheDocument();
+    expect(screen.getByText("Severe").parentElement).toHaveAttribute("title", "Severity 70%");
+  });
+
+  it("gives a closure no severity, and no countdown when it lasts until removed", () => {
+    render(
+      <Incidents
+        incidents={[
+          mockIncident({ type: "closure", duration: null, expiresAt: null, autoClears: false }),
+        ]}
+        createRandom={noop}
+        remove={noop}
+        onPlace={noop}
+      />
+    );
+    expect(screen.queryByText(/minor|moderate|severe/i)).not.toBeInTheDocument();
+    expect(screen.getByText("until removed")).toBeInTheDocument();
   });
 
   it("tones the severity tag by threshold", () => {
@@ -68,7 +83,7 @@ describe("Incidents", () => {
       />
     );
     // 0.33–0.66 → amber (warn).
-    expect(screen.getByText("50%").className).toContain("status-warn");
+    expect(screen.getByText("Moderate").className).toContain("status-warn");
 
     // ≥ 0.66 → red (error).
     rerender(
@@ -79,7 +94,7 @@ describe("Incidents", () => {
         onPlace={noop}
       />
     );
-    expect(screen.getByText("80%").className).toContain("status-error");
+    expect(screen.getByText("Severe").className).toContain("status-error");
 
     // < 0.33 → minor (idle grey, no status colour).
     rerender(
@@ -90,7 +105,7 @@ describe("Incidents", () => {
         onPlace={noop}
       />
     );
-    expect(screen.getByText("10%").className).not.toContain("status-");
+    expect(screen.getByText("Minor").className).not.toContain("status-");
   });
 
   it("asks what to create, and creates nothing until told", async () => {
@@ -102,10 +117,12 @@ describe("Incidents", () => {
     );
     await user.click(screen.getByRole("button", { name: "Create incident" }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "Accident",
-      "Closure",
-      "Construction",
-      "Random type and place",
+      "Accident30 min",
+      "Road closureUntil removed",
+      "Construction4 h",
+      "DurationBy type",
+      "SeverityModerate",
+      "Random incident",
     ]);
     expect(createRandom).not.toHaveBeenCalled();
     expect(onPlace).not.toHaveBeenCalled();
@@ -116,8 +133,32 @@ describe("Incidents", () => {
     const user = userEvent.setup();
     render(<Incidents incidents={[]} createRandom={noop} remove={noop} onPlace={onPlace} />);
     await user.click(screen.getByRole("button", { name: "Create incident" }));
-    await user.click(screen.getByRole("menuitem", { name: "Construction" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Construction/ }));
     expect(onPlace).toHaveBeenCalledWith("construction");
+  });
+
+  it("sets a duration and a severity without closing the menu", async () => {
+    const onSettingsChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Incidents
+        incidents={[]}
+        createRandom={noop}
+        remove={noop}
+        onPlace={noop}
+        onSettingsChange={onSettingsChange}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: "Create incident" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Duration/ }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Until removed" }));
+    expect(onSettingsChange).toHaveBeenLastCalledWith({ severity: 0.5, duration: null });
+    await user.click(screen.getByRole("menuitemradio", { name: "15 min" }));
+    expect(onSettingsChange).toHaveBeenLastCalledWith({ severity: 0.5, duration: 900_000 });
+    await user.click(screen.getByRole("menuitem", { name: /^Severity/ }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Severe" }));
+    expect(onSettingsChange).toHaveBeenLastCalledWith({ severity: 0.8 });
+    expect(screen.getByRole("menuitem", { name: /^Accident/ })).toBeInTheDocument();
   });
 
   it("keeps the random incident, by name", async () => {
@@ -125,7 +166,7 @@ describe("Incidents", () => {
     const user = userEvent.setup();
     render(<Incidents incidents={[]} createRandom={createRandom} remove={noop} onPlace={noop} />);
     await user.click(screen.getByRole("button", { name: "Create incident" }));
-    await user.click(screen.getByRole("menuitem", { name: "Random type and place" }));
+    await user.click(screen.getByRole("menuitem", { name: "Random incident" }));
     expect(createRandom).toHaveBeenCalledOnce();
   });
 

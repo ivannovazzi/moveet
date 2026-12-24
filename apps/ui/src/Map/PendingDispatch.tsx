@@ -1,11 +1,14 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ScatterplotLayer, PathLayer, TextLayer } from "@deck.gl/layers";
 import type { Layer } from "@deck.gl/core";
-import type { Vehicle, DispatchAssignment } from "@/types";
+import type { DirectionResult, DispatchAssignment, Vehicle } from "@/types";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
 import { useMapContext, useOverlay } from "@/components/Map/hooks";
+import { FLAT_ON_GROUND } from "@/components/Map/flatOnGround";
+import { useSentRoutes } from "@/hooks/useSentRoutes";
 import { resolveMapColor } from "@/lib/mapColor";
 import {
+  CASING_TOKEN,
   LABEL_PRIORITY,
   LABEL_TOKEN,
   mapLabelProps,
@@ -20,6 +23,8 @@ interface PendingDispatchProps {
   vehicles: Vehicle[];
   /** When true, waypoints are draggable / deletable. False during DISPATCH/RESULTS. */
   editable: boolean;
+  /** What came of the dispatch: the vehicles that were sent get their route drawn. */
+  results?: DirectionResult[];
   onMoveWaypointGroup: (refs: WaypointRef[], newLat: number, newLng: number) => void;
   onRemoveWaypointGroup: (refs: WaypointRef[]) => void;
 }
@@ -30,16 +35,21 @@ const DRAW_TOKEN = "var(--color-overlay-draw)";
 const HOVER_TOKEN = "var(--color-overlay-hover)";
 const LABEL_ALPHA = 180;
 const LINE_ALPHA = 120;
+/** Routes of sent vehicles: dimmer and thinner than the one route that is selected. */
+const ROUTE_ALPHA = 220;
+const ROUTE_WIDTH_PX = 3;
+const ROUTE_CASING_ALPHA = 200;
+const ROUTE_CASING_WIDTH_PX = 6;
 
 const HIT_PX = 12;
 const DRAG_THRESHOLD_PX = 3;
 
 /** Stable empty arrays so an inactive memo never re-registers. */
 const NO_LAYERS: Layer[] = [];
+const NO_RESULTS: DirectionResult[] = [];
 const NO_SHAPES: Shapes = {
   multiMarkers: [],
   multiLines: [],
-  nameLabels: [],
   singleMarkers: [],
 };
 
@@ -61,35 +71,24 @@ interface MarkerDatum extends BaseMarkerDatum {
   enlarged: boolean;
 }
 
-/**
- * A single-waypoint marker. Its label is the vehicle's name rather than a stop
- * number, so unlike the multi-stop variant it carries the id the declutter pass
- * keyed that name on.
- */
-interface BaseSingleMarkerDatum extends BaseMarkerDatum {
-  vehicleId: string;
-}
-
-interface SingleMarkerDatum extends BaseSingleMarkerDatum {
-  enlarged: boolean;
-}
-
 interface LineDatum {
   path: [number, number][];
-}
-
-interface NameLabel {
-  id: string;
-  position: [number, number];
-  text: string;
+  vehicleId: string;
 }
 
 /** What the assignments alone determine — the input to both layer memos. */
 interface Shapes {
   multiMarkers: BaseMarkerDatum[];
   multiLines: LineDatum[];
-  nameLabels: NameLabel[];
-  singleMarkers: BaseSingleMarkerDatum[];
+  singleMarkers: BaseMarkerDatum[];
+}
+
+/** How many vehicles are named at a stop they share, before the rest is a number. */
+const MAX_NAMES = 3;
+
+/** `Truck 1, Truck 2`, or `Truck 1 and 11 more`. */
+function joinNames(names: string[]): string {
+  return names.length <= MAX_NAMES ? names.join(", ") : `${names[0]} and ${names.length - 1} more`;
 }
 
 /** Group identical-position waypoints across assignments so they drag/delete as one. */
@@ -118,9 +117,11 @@ export default memo(function PendingDispatch({
   assignments,
   vehicles,
   editable,
+  results = NO_RESULTS,
   onMoveWaypointGroup,
   onRemoveWaypointGroup,
 }: PendingDispatchProps) {
+  const routes = useSentRoutes(results);
   const { viewport, getZoom } = useMapContext();
   const { mapHTMLElement } = useOverlay();
   const { settledZoom } = useSettledZoom(getZoom());
@@ -291,23 +292,29 @@ export default memo(function PendingDispatch({
   // label. The waypoint *numbers* are deliberately left out: they sit inside
   // their own marker, so hiding one would leave an unlabelled dot.
   const { multiLabels, singleLabels } = useMemo(() => {
+    // Vehicles sent to the same place share one label: one per vehicle would
+    // overlap, and the declutter pass would leave a single name standing.
+    const stops = new Map<string, { names: string[]; multi: boolean; at: LabelItem["position"] }>();
+    for (const { vehicleId, vehicleName, waypoints } of assignments) {
+      if (!vehicleMap.has(vehicleId) || waypoints.length === 0) continue;
+      const [lat, lng] = waypoints[0].position;
+      const key = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+      const stop = stops.get(key) ?? { names: [], multi: false, at: [lng, lat] };
+      stop.names.push(vehicleName);
+      stop.multi ||= waypoints.length > 1;
+      stops.set(key, stop);
+    }
     const multi: LabelItem[] = [];
     const single: LabelItem[] = [];
-    for (const assignment of assignments) {
-      if (!vehicleMap.has(assignment.vehicleId) || assignment.waypoints.length === 0) continue;
-      const [lat, lng] = assignment.waypoints[0].position;
-      const item: LabelItem = {
-        id: assignment.vehicleId,
-        position: [lng, lat],
-        text: assignment.vehicleName,
+    for (const [key, stop] of stops) {
+      (stop.multi ? multi : single).push({
+        id: `dispatch-${key}`,
+        position: stop.at,
+        text: joinNames(stop.names),
         size: LABEL_SIZE,
         priority: LABEL_PRIORITY.dispatch,
-      };
-      if (assignment.waypoints.length > 1) {
-        multi.push({ ...item, pixelOffset: MULTI_LABEL_OFFSET });
-      } else {
-        single.push({ ...item, pixelOffset: SINGLE_LABEL_OFFSET });
-      }
+        pixelOffset: stop.multi ? MULTI_LABEL_OFFSET : SINGLE_LABEL_OFFSET,
+      });
     }
     return { multiLabels: multi, singleLabels: single };
   }, [assignments, vehicleMap]);
@@ -327,15 +334,12 @@ export default memo(function PendingDispatch({
 
   // ── Shapes ────────────────────────────────────────────────────────
   // What the assignments say, with nothing the pointer can change folded in.
-  // The label layers below read `nameLabels` and `singleMarkers` from here, so
-  // a hover — which rebuilds the geometry layers — leaves their inputs alone.
   const shapes = useMemo<Shapes>(() => {
     if (assignments.length === 0) return NO_SHAPES;
 
     const multiMarkers: BaseMarkerDatum[] = [];
     const multiLines: LineDatum[] = [];
-    const nameLabels: NameLabel[] = [];
-    const singleMarkers: BaseSingleMarkerDatum[] = [];
+    const singleMarkers: BaseMarkerDatum[] = [];
 
     for (const assignment of assignments) {
       const vehicle = vehicleMap.get(assignment.vehicleId);
@@ -350,7 +354,10 @@ export default memo(function PendingDispatch({
 
       if (isMultiStop) {
         for (let i = 1; i < positions.length; i++) {
-          multiLines.push({ path: [positions[i - 1], positions[i]] });
+          multiLines.push({
+            path: [positions[i - 1], positions[i]],
+            vehicleId: assignment.vehicleId,
+          });
         }
         for (let i = 0; i < positions.length; i++) {
           const key = `${assignment.waypoints[i].position[0].toFixed(6)},${assignment.waypoints[i].position[1].toFixed(6)}`;
@@ -362,16 +369,10 @@ export default memo(function PendingDispatch({
             isMultiStop: true,
           });
         }
-        nameLabels.push({
-          id: assignment.vehicleId,
-          position: positions[0],
-          text: assignment.vehicleName,
-        });
       } else {
         const key = `${assignment.waypoints[0].position[0].toFixed(6)},${assignment.waypoints[0].position[1].toFixed(6)}`;
         singleMarkers.push({
           key,
-          vehicleId: assignment.vehicleId,
           position: positions[0],
           label: assignment.vehicleName,
           index: 1,
@@ -380,7 +381,7 @@ export default memo(function PendingDispatch({
       }
     }
 
-    return { multiMarkers, multiLines, nameLabels, singleMarkers };
+    return { multiMarkers, multiLines, singleMarkers };
   }, [assignments, vehicleMap]);
 
   // ── Render layers ─────────────────────────────────────────────────
@@ -388,7 +389,8 @@ export default memo(function PendingDispatch({
   // whenever anything anywhere on the map moves, and rebuilding the waypoint
   // markers and connecting lines for that would re-upload them for nothing.
   const geometryLayers = useMemo<Layer[]>(() => {
-    const { multiLines } = shapes;
+    // A straight line stands in for the road until the route is known.
+    const multiLines = shapes.multiLines.filter((line) => !routes.has(line.vehicleId));
     if (shapes.multiMarkers.length === 0 && shapes.singleMarkers.length === 0) return NO_LAYERS;
 
     // Resolved here, not at module load: resolveMapColor caches its first
@@ -405,12 +407,38 @@ export default memo(function PendingDispatch({
       ...m,
       enlarged: isEnlarged(m.key),
     }));
-    const singleMarkers: SingleMarkerDatum[] = shapes.singleMarkers.map((m) => ({
+    const singleMarkers: MarkerDatum[] = shapes.singleMarkers.map((m) => ({
       ...m,
       enlarged: isEnlarged(m.key),
     }));
 
     const result: Layer[] = [];
+
+    if (routes.size > 0) {
+      const line = {
+        ...FLAT_ON_GROUND,
+        data: [...routes.values()],
+        getPath: (path: [number, number][]) => path,
+        widthUnits: "pixels" as const,
+        jointRounded: true,
+        capRounded: true,
+        pickable: false,
+      };
+      result.push(
+        new PathLayer<[number, number][]>({
+          ...line,
+          id: "pending-dispatch-routes-casing",
+          getColor: resolveMapColor(CASING_TOKEN, ROUTE_CASING_ALPHA),
+          getWidth: ROUTE_CASING_WIDTH_PX,
+        }),
+        new PathLayer<[number, number][]>({
+          ...line,
+          id: "pending-dispatch-routes",
+          getColor: resolveMapColor(DRAW_TOKEN, ROUTE_ALPHA),
+          getWidth: ROUTE_WIDTH_PX,
+        })
+      );
+    }
 
     // Multi-stop connecting lines
     if (multiLines.length > 0) {
@@ -468,7 +496,7 @@ export default memo(function PendingDispatch({
     // Single-waypoint outer ring
     if (singleMarkers.length > 0) {
       result.push(
-        new ScatterplotLayer<SingleMarkerDatum>({
+        new ScatterplotLayer<MarkerDatum>({
           id: "pending-dispatch-single-outer",
           data: singleMarkers,
           getPosition: (d) => d.position,
@@ -487,7 +515,7 @@ export default memo(function PendingDispatch({
         })
       );
       result.push(
-        new ScatterplotLayer<SingleMarkerDatum>({
+        new ScatterplotLayer<MarkerDatum>({
           id: "pending-dispatch-single-inner",
           data: singleMarkers,
           getPosition: (d) => d.position,
@@ -505,16 +533,16 @@ export default memo(function PendingDispatch({
     }
 
     return result.length === 0 ? NO_LAYERS : result;
-  }, [shapes, hoverKey, dragKey, editable]);
+  }, [shapes, routes, hoverKey, dragKey, editable]);
 
   const labelLayers = useMemo<Layer[]>(() => {
     const labelRgba = resolveMapColor(DRAW_TOKEN, LABEL_ALPHA);
     const result: Layer[] = [];
 
-    const multi = shapes.nameLabels.filter((label) => visibleMulti.has(label.id));
+    const multi = multiLabels.filter((label) => visibleMulti.has(label.id));
     if (multi.length > 0) {
       result.push(
-        new TextLayer<NameLabel>({
+        new TextLayer<LabelItem>({
           ...mapLabelProps(LABEL_SIZE),
           id: "pending-dispatch-multi-labels",
           data: multi,
@@ -529,15 +557,15 @@ export default memo(function PendingDispatch({
       );
     }
 
-    const single = shapes.singleMarkers.filter((marker) => visibleSingle.has(marker.vehicleId));
+    const single = singleLabels.filter((label) => visibleSingle.has(label.id));
     if (single.length > 0) {
       result.push(
-        new TextLayer<BaseSingleMarkerDatum>({
+        new TextLayer<LabelItem>({
           ...mapLabelProps(LABEL_SIZE),
           id: "pending-dispatch-single-labels",
           data: single,
           getPosition: (d) => d.position,
-          getText: (d) => d.label,
+          getText: (d) => d.text,
           getColor: labelRgba,
           getTextAnchor: "middle",
           getAlignmentBaseline: "bottom",
@@ -548,7 +576,7 @@ export default memo(function PendingDispatch({
     }
 
     return result.length === 0 ? NO_LAYERS : result;
-  }, [shapes.nameLabels, shapes.singleMarkers, visibleMulti, visibleSingle]);
+  }, [multiLabels, singleLabels, visibleMulti, visibleSingle]);
 
   const layers = useMemo(
     () => (labelLayers.length === 0 ? geometryLayers : [...geometryLayers, ...labelLayers]),

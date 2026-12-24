@@ -3,11 +3,15 @@ import { PathLayer, TextLayer } from "@deck.gl/layers";
 import type { Position, Road } from "@/types";
 import { useMapContext, useMapControls } from "@/components/Map/hooks";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
+import { FLAT_ON_GROUND } from "@/components/Map/flatOnGround";
 import { useSettledZoom } from "./hooks/useSettledZoom";
+import { placeOnRoad, uprightAngle, type RoadNameSpot } from "./roadNamePlacement";
+import { METERS_PER_PIXEL_AT_Z0 } from "./Vehicle/vehicleAppearance";
 import { resolveMapColor } from "@/lib/mapColor";
 import {
   LABEL_PRIORITY,
   LABEL_TOKEN,
+  estimateLabelSize,
   mapLabelProps,
   useVisibleLabels,
   type LabelItem,
@@ -16,8 +20,15 @@ import {
 /** Label size, shared between the TextLayer and the declutter pass. */
 const LABEL_SIZE = 14;
 
+/** Between the road's line and the name written on it, in pixels. */
+const LABEL_GAP = 3;
+/** Room along the road beyond the name itself, in pixels. */
+const LABEL_MARGIN = 12;
+
 interface DirectionProps {
   road: Road;
+  /** Writes the road's name along it. */
+  named?: boolean;
 }
 
 function getBounds(streets: Position[]): [Position, Position] {
@@ -37,44 +48,44 @@ function getBounds(streets: Position[]): [Position, Position] {
   ];
 }
 
-function centroid(coords: Position[]): Position {
-  if (coords.length === 0) return [0, 0];
-  const sumLng = coords.reduce((s, c) => s + c[0], 0);
-  const sumLat = coords.reduce((s, c) => s + c[1], 0);
-  return [sumLng / coords.length, sumLat / coords.length];
-}
-
-export default function DirectionMap({ road }: DirectionProps) {
+export default function DirectionMap({ road, named = true }: DirectionProps) {
   const { setBounds } = useMapControls();
-  const { viewport, getZoom } = useMapContext();
+  const { viewport, viewState, getZoom } = useMapContext();
   const { settledZoom } = useSettledZoom(getZoom());
+  // In steps: the name only ever flips over, so it need not follow every degree.
+  const bearing = Math.round((viewState?.bearing ?? 0) / 15) * 15;
 
   useEffect(() => {
     setBounds(getBounds(road.streets.flat()));
   }, [road.streets, setBounds]);
 
-  const center = useMemo(
-    () => (road.streets.length === 0 ? null : centroid(road.streets.flat())),
-    [road]
-  );
+  const spot = useMemo(() => {
+    const first = road.streets[0]?.[0];
+    if (!named || !first) return null;
+    const metersPerPixel =
+      (METERS_PER_PIXEL_AT_Z0 * Math.cos((first[1] * Math.PI) / 180)) / 2 ** settledZoom;
+    const need = estimateLabelSize(road.name, LABEL_SIZE).w + 2 * LABEL_MARGIN;
+    return placeOnRoad(road.streets, need * metersPerPixel);
+  }, [road, named, settledZoom]);
 
   // The road the operator explicitly selected outranks every other label on the
   // map, so this registers at the top of the priority scale and the POI carpet
   // yields to it rather than the other way round.
   const labelItems = useMemo<LabelItem[]>(
     () =>
-      center === null
+      spot === null
         ? []
         : [
             {
               id: "selected-road",
-              position: [center[0], center[1]],
+              position: spot.position,
+              angle: spot.angle === null ? undefined : spot.angle + bearing,
               text: road.name,
               size: LABEL_SIZE,
               priority: LABEL_PRIORITY.selectedRoad,
             },
           ],
-    [center, road.name]
+    [spot, bearing, road.name]
   );
 
   const visibleLabels = useVisibleLabels("selected-road-label", labelItems, viewport, settledZoom);
@@ -87,7 +98,10 @@ export default function DirectionMap({ road }: DirectionProps) {
       path: street as [number, number][],
     }));
 
-    const showLabel = center !== null && visibleLabels.has("selected-road");
+    const label = visibleLabels.has("selected-road") ? spot : null;
+    const along = label?.angle ?? null;
+    const angle = along === null ? 0 : uprightAngle(along, bearing);
+    const up = ((angle + 90) * Math.PI) / 180;
 
     return [
       new PathLayer<(typeof pathData)[number]>({
@@ -106,17 +120,23 @@ export default function DirectionMap({ road }: DirectionProps) {
       }),
       new TextLayer({
         ...mapLabelProps(LABEL_SIZE),
+        ...FLAT_ON_GROUND,
         id: "selected-road-label",
-        data: showLabel && center ? [{ text: road.name, position: center }] : [],
-        getPosition: (d) => d.position,
-        getText: (d) => d.text,
+        data: label ? [label] : [],
+        getPosition: (d: RoadNameSpot) => d.position,
+        getText: () => `${road.name}`,
         getColor: resolveMapColor(LABEL_TOKEN),
         getTextAnchor: "middle",
-        getAlignmentBaseline: "center",
+        // Written on the line, not across it: both are the same light colour.
+        getAlignmentBaseline: "bottom",
+        // Along the road, on the ground, where it has room; upright elsewhere.
+        getAngle: angle,
+        getPixelOffset: [LABEL_GAP * Math.cos(up), -LABEL_GAP * Math.sin(up)],
+        billboard: along === null,
         pickable: false,
       }),
     ];
-  }, [road, center, visibleLabels]);
+  }, [road, spot, bearing, visibleLabels]);
 
   useRegisterLayers("selected-road", layers);
 

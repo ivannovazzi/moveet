@@ -779,7 +779,7 @@ export default function App() {
   const startJobGuarded = useCallback(() => startMode("place-job"), [startMode]);
 
   // ─── The one keyboard dispatcher ────────────────────────────────
-  // Escape priority: exit the active mode → clear the selection (closes the
+  // Escape priority: close the dock popover on top → exit the active mode → clear the selection (closes the
   // inspector) → close the dock panel. Enter runs the mode's primary action.
   // A bare D/J/G/H starts a mode from browse. Every other Escape listener
   // (dispatch shortcuts, the draw tool, DockPanel, Inspector, DeckGLMap) was
@@ -799,6 +799,7 @@ export default function App() {
       canConfirmMode: (modeDescriptor?.primary?.enabled ?? false) && !modeDescriptor?.busy,
       hasSelection: filters.selected != null || selectedItem !== null,
       panelOpen: dockNavigation.panelOpen,
+      popoverOpen: dockNavigation.tempoOpen || dockNavigation.launcherOpen,
       // The map context menu or the CreateZoneDialog is open — those own
       // Escape/Enter themselves, so the global dispatcher stands down.
       overlayOpen:
@@ -1043,6 +1044,9 @@ export default function App() {
                 filters={filters}
                 modifiers={modifiers}
                 selectedItem={selectedItem}
+                nameSelectedRoad={
+                  dockNavigation.expanded === null || dockNavigation.expanded === "inspect"
+                }
                 onClick={onSelectVehicleFromMap}
                 onMapClick={onMapClick}
                 onMapContextClick={onMapContextClick}
@@ -1055,6 +1059,7 @@ export default function App() {
                 hiddenVehicleTypes={hiddenVehicleTypes}
                 dispatchState={dispatch.dispatchState}
                 assignments={dispatch.assignments}
+                dispatchResults={dispatch.results}
                 onMoveWaypointGroup={dispatch.moveWaypointGroup}
                 onRemoveWaypointGroup={dispatch.removeWaypointGroup}
                 incidents={incidents.incidents}
@@ -1312,6 +1317,8 @@ export default function App() {
                     incidentType,
                     onPick: ([lat, lng]) => void incidents.createAtPosition(lat, lng, incidentType),
                   }),
+                settings: incidents.settings,
+                onSettingsChange: incidents.setSettings,
                 error: incidents.error,
                 onRetry: incidents.retry,
               }}
@@ -1384,6 +1391,8 @@ export default function App() {
             onSendAll={onSendAllClick}
             onAddWaypoint={onContextMenuAddWaypoint}
             onCreateIncident={onCreateIncident}
+            incidentSettings={incidents.settings}
+            onIncidentSettingsChange={incidents.setSettings}
             selectedVehicleName={selectedVehicle?.name}
             vehicleCount={vehicles.length}
             hasDispatchSelection={dispatch.selectedForDispatch.length > 0}

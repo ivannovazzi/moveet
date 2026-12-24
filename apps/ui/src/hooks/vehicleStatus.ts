@@ -8,7 +8,7 @@ import { useStaleSince } from "./staleData";
  * What a vehicle is doing, in the one word every surface uses for it.
  *
  * Speed alone does not say: a vehicle keeps its last speed while the simulation
- * or a replay is paused, and it has one before the first start.
+ * or a replay is paused, and has none before the first start.
  */
 export type VehicleStatus = "unknown" | "parked" | "paused" | "moving" | "idle";
 
@@ -44,8 +44,9 @@ export function vehicleStatus(
 ): VehicleStatus {
   if (stale) return "unknown";
   if (parked.has(id)) return "parked";
-  if (!(speed > 0)) return "idle";
-  return paused ? "paused" : "moving";
+  // Before the first start nothing has a speed, and nothing is idle either.
+  if (paused) return "paused";
+  return speed > 0 ? "moving" : "idle";
 }
 
 /** A parked vehicle's last sample can still carry the speed it came in with. */

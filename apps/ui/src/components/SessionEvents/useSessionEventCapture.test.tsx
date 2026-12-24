@@ -16,6 +16,10 @@ vi.mock("@/utils/client", () => ({
       handlers.incident = h;
     }),
     offIncidentCreated: vi.fn(),
+    onIncidentCleared: vi.fn((h) => {
+      handlers.incidentOver = h;
+    }),
+    offIncidentCleared: vi.fn(),
     onGeofenceEvent: vi.fn((h) => {
       handlers.geofence = h;
     }),
@@ -56,6 +60,24 @@ describe("useSessionEventCapture", () => {
     expect(event.position).toEqual([-1.29, 36.82]);
     expect(event.detail).toBeUndefined();
     expect(event.replayTime).toBeUndefined();
+  });
+
+  it("records that an incident is over, and whether somebody ended it", () => {
+    mount();
+    const position = [-1.29, 36.82];
+    fire("incidentOver", { id: "a", reason: "expired", type: "accident", position });
+    fire("incidentOver", { id: "b", reason: "manual", type: "closure", position });
+    // From a recording made before the type was sent.
+    fire("incidentOver", { id: "c", reason: "expired" });
+
+    const events = sessionEventStore.all();
+    expect(events.map((e) => e.category)).toEqual(Array(3).fill("incident-over"));
+    expect(events.map((e) => e.label)).toEqual([
+      "accident ended",
+      "closure removed",
+      "incident ended",
+    ]);
+    expect(events[0].position).toEqual(position);
   });
 
   it("starts an empty log with a new run", () => {

@@ -1,13 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
 import client from "@/utils/client";
 import { loadAndResync } from "@/utils/loadAndResync";
+import {
+  DEFAULT_INCIDENT_SETTINGS,
+  durationFor,
+  hasSeverity,
+  type IncidentSettings,
+} from "@/lib/incidents";
+import { toast, toErrorMessage } from "@/lib/toast";
 import type { IncidentDTO, IncidentType } from "@/types";
 
 export interface UseIncidents {
   incidents: IncidentDTO[];
   createRandom: () => Promise<void>;
   remove: (id: string) => Promise<void>;
+  /** Places one with the current `settings`. A refusal is a toast: the operator looks at the map. */
   createAtPosition: (lat: number, lng: number, type: IncidentType) => Promise<void>;
+  settings: IncidentSettings;
+  setSettings: (settings: IncidentSettings) => void;
   error: string | null;
   /** Reads the list again, and drops the error when that works. */
   retry: () => Promise<void>;
@@ -16,6 +26,7 @@ export interface UseIncidents {
 export function useIncidents(): UseIncidents {
   const [incidents, setIncidents] = useState<IncidentDTO[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [settings, setSettings] = useState(DEFAULT_INCIDENT_SETTINGS);
 
   const load = useCallback(async () => {
     try {
@@ -84,22 +95,31 @@ export function useIncidents(): UseIncidents {
     }
   }, []);
 
-  const createAtPosition = useCallback(async (lat: number, lng: number, type: IncidentType) => {
-    setError(null);
-    try {
-      const res = await client.createIncidentAtPosition(lat, lng, type);
-      if (res.error) {
-        setError(res.error);
-        console.warn("useIncidents: createAtPosition failed", res.error);
+  const createAtPosition = useCallback(
+    async (lat: number, lng: number, type: IncidentType) => {
+      try {
+        const res = await client.createIncidentAtPosition(lat, lng, type, {
+          duration: durationFor(type, settings),
+          ...(hasSeverity(type) && { severity: settings.severity }),
+        });
+        if (res.error) toast.error(res.error);
+      } catch (e) {
+        toast.error(toErrorMessage(e, "The incident could not be created"));
       }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useIncidents: createAtPosition failed", msg);
-    }
-  }, []);
+    },
+    [settings]
+  );
 
   const retry = useCallback(async () => void (await load()), [load]);
 
-  return { incidents, createRandom, remove, createAtPosition, error, retry };
+  return {
+    incidents,
+    createRandom,
+    remove,
+    createAtPosition,
+    settings,
+    setSettings,
+    error,
+    retry,
+  };
 }
