@@ -1,6 +1,8 @@
 import { useMemo } from "react";
+import { count } from "@/lib/plural";
 import { cn } from "@/lib/utils";
 import type { DispatchFlow } from "@/hooks/useDispatchFlow";
+import type { RowFocus } from "@/hooks/useInspectFocus";
 import type { Fleet, Vehicle } from "@/types";
 import Vehicles from "@/Controls/Vehicles";
 import Fleets from "@/Controls/Fleets";
@@ -17,6 +19,7 @@ export interface FleetPanelProps {
   onFilterChange: (value: string) => void;
   selectedId?: string;
   onSelectVehicle: (id: string) => void;
+  rowFocus?: RowFocus;
   onHoverVehicle: (id: string) => void;
   onUnhoverVehicle: () => void;
   maxSpeed: number;
@@ -53,7 +56,8 @@ function FleetSummary({
   return (
     <div className="flex items-center gap-2.5 whitespace-nowrap px-[15px] py-2 text-meta text-muted-foreground">
       <span>
-        <span className={cn(mono, "font-semibold text-foreground")}>{total}</span> vehicles
+        <span className={cn(mono, "font-semibold text-foreground")}>{total}</span>{" "}
+        {total === 1 ? "vehicle" : "vehicles"}
       </span>
       <span className="flex items-center gap-1 text-status-ok">
         <StatusDot tone="ok" />
@@ -66,7 +70,8 @@ function FleetSummary({
       {alert > 0 && (
         <span className="flex items-center gap-1 text-status-warn">
           <StatusDot tone="warn" />
-          <span className={cn(mono, "font-semibold")}>{alert}</span> alerts
+          <span className={cn(mono, "font-semibold")}>{alert}</span>{" "}
+          {alert === 1 ? "alert" : "alerts"}
         </span>
       )}
       {jobs > 0 && (
@@ -75,9 +80,9 @@ function FleetSummary({
             "flex items-center gap-1",
             breached > 0 ? "text-status-error" : "text-muted-foreground"
           )}
-          title={breached > 0 ? `${jobs} live jobs, ${breached} past SLA` : `${jobs} live jobs`}
+          title={`${count(jobs, "live job")}${breached > 0 ? `, ${breached} past SLA` : ""}`}
         >
-          <span className={cn(mono, "font-semibold")}>{jobs}</span> jobs
+          <span className={cn(mono, "font-semibold")}>{jobs}</span> {jobs === 1 ? "job" : "jobs"}
           {breached > 0 && (
             <>
               {" "}
@@ -117,6 +122,7 @@ export default function FleetPanel({
   onFilterChange,
   selectedId,
   onSelectVehicle,
+  rowFocus,
   onHoverVehicle,
   onUnhoverVehicle,
   maxSpeed,
@@ -195,6 +201,7 @@ export default function FleetPanel({
               vehicles={vehicles}
               selectedId={selectedId}
               onSelectVehicle={onSelectVehicle}
+              rowFocus={rowFocus}
               onHoverVehicle={onHoverVehicle}
               onUnhoverVehicle={onUnhoverVehicle}
               maxSpeed={maxSpeed}

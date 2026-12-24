@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
-import { memo, useCallback, useEffect, useMemo } from "react";
-import { List, type RowComponentProps } from "react-window";
+import { memo, useCallback, useEffect, useMemo, useRef } from "react";
+import { List, useListRef, type RowComponentProps } from "react-window";
 import type {
   Fleet,
   Vehicle,
@@ -11,6 +11,7 @@ import type {
 } from "@/types";
 import { DispatchState } from "@/hooks/useDispatchState";
 import { useDirectionContext } from "@/data/useData";
+import type { RowFocus } from "@/hooks/useInspectFocus";
 import { useResizeObserver } from "@/hooks/useResizeObserver";
 import { PanelBadge, PanelBody, PanelEmptyState, PanelHeader } from "./PanelPrimitives";
 import { StatusDot, mono } from "@/Dock/DockPanelKit";
@@ -18,17 +19,18 @@ import { Search } from "@/components/Icons";
 import { FAULT_KIND_LABEL } from "@/lib/faultPresets";
 import { Input } from "@/components/ui/input";
 
-// Row height (px) for the virtualized list — must match the rendered row's
-// real height since List positions rows by index * ROW_HEIGHT. The
-// tight-technical redesign uses a single-line 30px row (mockup `.trow`)
-// separated by hairlines rather than gapped cards, so there is no inter-row
-// gap to synthesize (ROW_GAP is 0 and the inset is a no-op).
-const ROW_HEIGHT = 30;
-const ROW_GAP = 0;
+// Row heights in rem, so a row grows with the text in it. The list places rows
+// by index, so these must match what is drawn.
+const ROW_REM = 1.875;
+const STACKED_ROW_REM = 3;
+/** Below this width the four columns leave no room for the unit's name. */
+const COLUMNS_MIN_REM = 20;
 
-// Shared grid template for the header row and every data row so their columns
-// stay pixel-aligned: Unit (flex) · Status · km/h · Route.
+// Shared by the titles and every row so their columns stay aligned: Unit (flex),
+// Status, km/h, Route.
 const ROW_GRID = "grid grid-cols-[minmax(0,1fr)_auto_2.5rem_auto] items-center gap-x-2.5";
+/** The unit on a line of its own, everything else below it. */
+const ROW_STACK = "flex flex-wrap content-center items-center gap-x-2.5 overflow-hidden";
 
 // jsdom's ResizeObserver polyfill (src/test/setup.ts) never invokes its
 // callback, so useResizeObserver's measured height stays 0 in tests. Fall
@@ -44,6 +46,8 @@ interface VehicleListProps {
   maxSpeed: number;
   onFilterChange: (value: string) => void;
   onSelectVehicle: (id: string) => void;
+  /** Where the focus goes when a row is opened with the keyboard, and after. */
+  rowFocus?: RowFocus;
   onHoverVehicle: (id: string) => void;
   onUnhoverVehicle: () => void;
   /** id → Fleet map (built once in App.tsx) — O(1) per-row fleet lookup. */
@@ -153,7 +157,13 @@ interface VehicleRowProps {
    *  `ariaAttributes` object so the memo comparison below still short-circuits. */
   posInSet: number;
   setSize: number;
+  /** Two lines rather than columns: the text is large or the list narrow. */
+  stacked: boolean;
+  /** This row is to take the focus as soon as it is drawn. */
+  takeFocus: boolean;
+  onFocusTaken: (() => void) | undefined;
   onSelect: (id: string) => void;
+  onOpenedByKey: ((id: string) => void) | undefined;
   onToggleForDispatch: ((id: string) => void) | undefined;
   onHover: (id: string) => void;
   onUnhover: () => void;
@@ -179,7 +189,11 @@ const VehicleRow = memo(function VehicleRow({
   style,
   posInSet,
   setSize,
+  stacked,
+  takeFocus,
+  onFocusTaken,
   onSelect,
+  onOpenedByKey,
   onToggleForDispatch,
   onHover,
   onUnhover,
@@ -189,10 +203,19 @@ const VehicleRow = memo(function VehicleRow({
   const moving = speed > 0;
   const faultSummary = summarizeFaults(faults);
 
-  const handleClick = () => {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!takeFocus) return;
+    buttonRef.current?.focus();
+    onFocusTaken?.();
+  }, [takeFocus, onFocusTaken]);
+
+  const handleClick = (event: React.MouseEvent) => {
     if (showCheckbox && onToggleForDispatch) {
       onToggleForDispatch(id);
     } else if (!isDispatch) {
+      // Enter and Space click with a count of 0.
+      if (event.detail === 0) onOpenedByKey?.(id);
       onSelect(id);
     }
   };
@@ -206,14 +229,12 @@ const VehicleRow = memo(function VehicleRow({
     ) : isRouteState && assignment ? (
       <WaypointBadge assignment={assignment} />
     ) : (
-      <span
-        className={cn(
-          mono,
-          "text-meta",
-          routeDistance !== undefined ? "text-muted-foreground" : "text-muted-foreground"
-        )}
-      >
-        {routeDistance !== undefined ? formatRouteDistance(routeDistance) : "—"}
+      <span className={cn(mono, "text-meta text-muted-foreground")}>
+        {routeDistance === undefined
+          ? "—"
+          : stacked
+            ? `${routeDistance.toFixed(1)} km`
+            : formatRouteDistance(routeDistance)}
       </span>
     );
 
@@ -226,8 +247,9 @@ const VehicleRow = memo(function VehicleRow({
       aria-setsize={setSize}
     >
       <button
+        ref={buttonRef}
         className={cn(
-          ROW_GRID,
+          stacked ? ROW_STACK : ROW_GRID,
           "h-full w-full cursor-pointer border-t border-border-soft px-2 text-left",
           "transition-colors duration-fast ease-standard hover:bg-foreground/[0.035]",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
@@ -238,17 +260,23 @@ const VehicleRow = memo(function VehicleRow({
         onClick={handleClick}
         onMouseEnter={() => onHover(id)}
         onMouseLeave={() => onUnhover()}
-        aria-pressed={showCheckbox ? isChecked : isRowSelected}
-        aria-label={`${name}, ${Math.round(speed)} km/h, ${formatRouteDistance(routeDistance)}`}
+        // The whole row is the one control: a checkbox while choosing
+        // vehicles, a button otherwise.
+        role={showCheckbox ? "checkbox" : undefined}
+        aria-checked={showCheckbox ? isChecked : undefined}
+        aria-pressed={showCheckbox ? undefined : isRowSelected}
+        aria-label={
+          showCheckbox
+            ? `Select ${name}`
+            : `${name}, ${Math.round(speed)} km/h, ${formatRouteDistance(routeDistance)}`
+        }
         title={`${name} · ${Math.round(speed)} km/h · ${formatRouteDistance(routeDistance)}`}
       >
         {/* Unit: indicator (fleet dot / dispatch checkbox) + monospace id */}
-        <span className="flex min-w-0 items-center gap-2">
+        <span className={cn("flex min-w-0 items-center gap-2", stacked && "basis-full")}>
           {showCheckbox ? (
             <span
-              role="checkbox"
-              aria-checked={isChecked}
-              aria-label={`Select ${name}`}
+              aria-hidden="true"
               className={cn(
                 "size-3 flex-shrink-0 rounded-[3px] border border-foreground/25 transition-colors duration-fast ease-standard",
                 isChecked && "border-accent bg-accent"
@@ -281,7 +309,7 @@ const VehicleRow = memo(function VehicleRow({
         {/* Status: what this unit is doing — its job, if it has one, else motion */}
         {jobReference ? (
           <span
-            className={cn(mono, "flex items-center gap-1.5 text-meta text-accent")}
+            className={cn(mono, "flex min-w-0 items-center gap-1.5 truncate text-meta text-accent")}
             title={`Carrying ${jobReference}`}
           >
             <StatusDot tone="accent" />
@@ -294,7 +322,7 @@ const VehicleRow = memo(function VehicleRow({
           </span>
         )}
 
-        {/* km/h (unit lives in the header) */}
+        {/* The unit is in the column's title, when there are columns. */}
         <span
           className={cn(
             mono,
@@ -302,11 +330,13 @@ const VehicleRow = memo(function VehicleRow({
             moving ? "text-foreground" : "text-muted-foreground"
           )}
         >
-          {Math.round(speed)}
+          {stacked ? `${Math.round(speed)} km/h` : Math.round(speed)}
         </span>
 
         {/* Route / dispatch trailing */}
-        <span className="flex items-center justify-self-end whitespace-nowrap">{trailing}</span>
+        <span className="ml-auto flex items-center justify-self-end whitespace-nowrap">
+          {trailing}
+        </span>
       </button>
     </div>
   );
@@ -326,6 +356,8 @@ interface RowData {
   isDispatch: boolean;
   isResults: boolean;
   isRouteState: boolean;
+  stacked: boolean;
+  rowFocus: RowFocus | undefined;
   onSelectVehicle: (id: string) => void;
   onToggleVehicleForDispatch: ((id: string) => void) | undefined;
   onHoverVehicle: (id: string) => void;
@@ -354,6 +386,8 @@ function Row({
   isDispatch,
   isResults,
   isRouteState,
+  stacked,
+  rowFocus,
   onSelectVehicle,
   onToggleVehicleForDispatch,
   onHoverVehicle,
@@ -365,16 +399,6 @@ function Row({
   const isChecked = selectedForDispatchSet.has(vehicle.id);
   const assignment = assignments?.find((a) => a.vehicleId === vehicle.id);
   const result = results?.find((r) => r.vehicleId === vehicle.id);
-
-  // Inset the row within its slot to reproduce the previous flex `gap`
-  // spacing, which react-window's absolutely-positioned items don't get.
-  // v2 positions rows with `transform: translateY(...)` rather than `top`, so
-  // the leading half-gap is applied as a margin instead of an offset.
-  const insetStyle: React.CSSProperties = {
-    ...style,
-    marginTop: ROW_GAP / 2,
-    height: (style.height as number) - ROW_GAP,
-  };
 
   return (
     <VehicleRow
@@ -394,10 +418,14 @@ function Row({
       result={result}
       jobReference={jobByVehicleId?.get(vehicle.id)?.reference}
       faults={vehicle.faults}
-      style={insetStyle}
+      style={style}
       posInSet={ariaAttributes["aria-posinset"]}
       setSize={ariaAttributes["aria-setsize"]}
+      stacked={stacked}
+      takeFocus={rowFocus?.row === vehicle.id}
+      onFocusTaken={rowFocus?.taken}
       onSelect={onSelectVehicle}
+      onOpenedByKey={rowFocus?.opened}
       onToggleForDispatch={onToggleVehicleForDispatch}
       onHover={onHoverVehicle}
       onUnhover={onUnhoverVehicle}
@@ -412,6 +440,7 @@ export default function VehicleList({
   maxSpeed,
   onFilterChange,
   onSelectVehicle,
+  rowFocus,
   onHoverVehicle,
   onUnhoverVehicle,
   vehicleFleetMap,
@@ -443,6 +472,20 @@ export default function VehicleList({
 
   const [listRef, listSize] = useResizeObserver();
   const listHeight = listSize.height > 0 ? listSize.height : FALLBACK_LIST_HEIGHT;
+  // One rem in pixels: 16, or more for those who set larger text.
+  const [remRef, remSize] = useResizeObserver();
+  const rem = remSize.width > 0 ? remSize.width : 16;
+  const stacked = listSize.width > 0 && listSize.width < COLUMNS_MIN_REM * rem;
+
+  const listApi = useListRef(null);
+  const focusRow = rowFocus?.row ?? null;
+  const focusTaken = rowFocus?.taken;
+  useEffect(() => {
+    if (focusRow === null) return;
+    const index = visibleVehicles.findIndex((v) => v.id === focusRow);
+    if (index === -1) focusTaken?.();
+    else listApi.current?.scrollToRow({ index });
+  }, [focusRow, focusTaken, visibleVehicles, listApi]);
 
   const itemKey = useCallback((index: number, data: RowData) => data.vehicles[index].id, []);
 
@@ -461,6 +504,8 @@ export default function VehicleList({
       isDispatch,
       isResults,
       isRouteState,
+      stacked,
+      rowFocus,
       onSelectVehicle,
       onToggleVehicleForDispatch,
       onHoverVehicle,
@@ -480,6 +525,8 @@ export default function VehicleList({
       isDispatch,
       isResults,
       isRouteState,
+      stacked,
+      rowFocus,
       onSelectVehicle,
       onToggleVehicleForDispatch,
       onHoverVehicle,
@@ -535,44 +582,49 @@ export default function VehicleList({
             </button>
           )}
         </div>
-        {visibleVehicles.length === 0 ? (
-          <PanelEmptyState>
-            {filter
-              ? `No vehicles match “${filter}”. Clear the search to see all ${vehicles.length}.`
-              : "No vehicles"}
-          </PanelEmptyState>
-        ) : (
-          <>
-            {/* Sticky column header — aligned to the row grid, scrolls with
-                neither rows nor the list (mockup `.thead`). */}
-            <div className="px-1.5" aria-hidden="true">
-              <div
-                className={cn(
-                  ROW_GRID,
-                  "h-6 px-2 text-micro font-bold uppercase tracking-[0.12em] text-muted-foreground"
-                )}
-              >
-                <span>Unit</span>
-                <span>Status</span>
-                <span className="justify-self-end" title="km/h">
-                  Speed
-                </span>
-                <span className="justify-self-end">Route</span>
-              </div>
+        <div
+          ref={remRef}
+          data-rem=""
+          aria-hidden="true"
+          className="pointer-events-none invisible absolute size-[1rem]"
+        />
+        {/* The titles, over the columns they name. */}
+        {visibleVehicles.length > 0 && !stacked && (
+          <div className="px-1.5" aria-hidden="true">
+            <div
+              className={cn(
+                ROW_GRID,
+                "h-6 px-2 text-micro font-bold uppercase tracking-[0.12em] text-muted-foreground"
+              )}
+            >
+              <span>Unit</span>
+              <span>Status</span>
+              <span className="justify-self-end normal-case tracking-normal">km/h</span>
+              <span className="justify-self-end">Route</span>
             </div>
-            <div ref={listRef} className="min-h-0 flex-1">
-              <List
-                style={{ height: listHeight, width: "100%" }}
-                rowCount={visibleVehicles.length}
-                rowHeight={ROW_HEIGHT}
-                rowKey={itemKey}
-                rowComponent={Row}
-                rowProps={itemData}
-                overscanCount={6}
-              />
-            </div>
-          </>
+          </div>
         )}
+        {/* Always drawn, because it is what gets measured. */}
+        <div ref={listRef} className="min-h-0 flex-1">
+          {visibleVehicles.length === 0 ? (
+            <PanelEmptyState>
+              {filter
+                ? `No vehicles match “${filter}”. Clear the search to see all ${vehicles.length}.`
+                : "No vehicles"}
+            </PanelEmptyState>
+          ) : (
+            <List
+              listRef={listApi}
+              style={{ height: listHeight, width: "100%" }}
+              rowCount={visibleVehicles.length}
+              rowHeight={(stacked ? STACKED_ROW_REM : ROW_REM) * rem}
+              rowKey={itemKey}
+              rowComponent={Row}
+              rowProps={itemData}
+              overscanCount={6}
+            />
+          )}
+        </div>
       </PanelBody>
     </>
   );

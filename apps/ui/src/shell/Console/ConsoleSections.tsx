@@ -1,5 +1,6 @@
 import { useCallback, type ComponentProps } from "react";
 import type { DockNavigation } from "@/hooks/useDockNavigation";
+import { useInspectFocus } from "@/hooks/useInspectFocus";
 import type { Fleet, ReplayStatus, Vehicle } from "@/types";
 import type { DispatchFlow } from "@/hooks/useDispatchFlow";
 import SectionTabs from "@/Dock/SectionTabs";
@@ -129,6 +130,7 @@ export default function ConsoleSections({
   inspector,
 }: ConsoleSectionsProps) {
   const { expanded, tab, close } = navigation;
+  const rowFocus = useInspectFocus(navigation);
   const section = expanded ? dockSection(expanded) : null;
 
   const body = useCallback(() => {
@@ -143,6 +145,7 @@ export default function ConsoleSections({
             onFilterChange={onFilterChange}
             selectedId={selectedId}
             onSelectVehicle={onSelectVehicle}
+            rowFocus={rowFocus}
             onHoverVehicle={onHoverVehicle}
             onUnhoverVehicle={onUnhoverVehicle}
             maxSpeed={maxSpeed}
@@ -190,6 +193,7 @@ export default function ConsoleSections({
     onFilterChange,
     selectedId,
     onSelectVehicle,
+    rowFocus,
     onHoverVehicle,
     onUnhoverVehicle,
     maxSpeed,

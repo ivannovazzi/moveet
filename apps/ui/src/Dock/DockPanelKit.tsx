@@ -131,9 +131,14 @@ export function PanelHeaderRow({
     <div className="flex items-center gap-2 border-b border-border-soft px-2.5 py-[7px]">
       <div className="flex shrink-0 items-center gap-1.5 text-foreground [&_svg]:size-[15px]">
         {icon}
-        <span className="whitespace-nowrap text-label font-semibold tracking-[-0.01em]">
+        {/* Takes the focus when the panel is opened from the keyboard. */}
+        <h2
+          data-panel-title=""
+          tabIndex={-1}
+          className="whitespace-nowrap rounded-sm text-label font-semibold tracking-[-0.01em] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           {title}
-        </span>
+        </h2>
       </div>
       {children}
       {right}
