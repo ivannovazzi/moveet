@@ -41,6 +41,7 @@ import { useRecording } from "./hooks/useRecording";
 import { useReplay } from "./hooks/useReplay";
 import { useDispatchFlow } from "./hooks/useDispatchFlow";
 import { useDockNavigation } from "./hooks/useDockNavigation";
+import { useEmptyInspectorClose } from "./hooks/useEmptyInspectorClose";
 import { useGeofenceManager } from "./hooks/useGeofenceManager";
 import {
   useInteractionMode,
@@ -421,6 +422,8 @@ export default function App() {
     return vehicle ? { ...vehicle } : undefined;
   }, [filters.selected, vehicles]);
   const selectedPoi = selectedItem && !isRoad(selectedItem) ? selectedItem : undefined;
+  const selectedRoad = selectedItem && isRoad(selectedItem) ? selectedItem : undefined;
+  useEmptyInspectorClose(filters.selected != null || selectedItem !== null, dockNavigation);
 
   // ─── First-run start affordance ─────────────────────────────────
   // The sim boots paused; StartHint owns its own (one-shot) visibility, this
@@ -664,6 +667,7 @@ export default function App() {
     () => ({
       vehicle: selectedVehicle,
       poi: selectedPoi ?? undefined,
+      road: selectedRoad,
       fleet: selectedVehicle ? vehicleFleetMap.get(selectedVehicle.id) : undefined,
       job: selectedVehicle ? jobs.jobByVehicleId.get(selectedVehicle.id) : undefined,
       conditions: selectedVehicle
@@ -699,6 +703,7 @@ export default function App() {
     [
       selectedVehicle,
       selectedPoi,
+      selectedRoad,
       vehicleFleetMap,
       jobs.jobByVehicleId,
       selectedVehicleConditions,
