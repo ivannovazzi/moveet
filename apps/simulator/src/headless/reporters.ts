@@ -1,4 +1,5 @@
 import type { AssertionResult } from "../modules/scenario/assertions";
+import { countOf, type ExternalDispatchStats } from "../modules/dispatch";
 import type { ScenarioRunReport } from "./ScenarioRunner";
 import type { TelemetryStats } from "./TelemetryPusher";
 
@@ -62,10 +63,10 @@ export function gradeReport(report: ScenarioRunReport, context: GradeContext): S
   };
   // Not enumerable in the runner's report, so the spread leaves it behind. Kept
   // that way: the JSON report is identical for the same seed and input.
-  return Object.defineProperty(result, "wallMs", {
-    value: report.wallMs,
-    enumerable: false,
-  }) as ScenarioCliReport;
+  return Object.defineProperties(result, {
+    wallMs: { value: report.wallMs, enumerable: false },
+    dispatchLatenciesMs: { value: report.dispatchLatenciesMs, enumerable: false },
+  }) as unknown as ScenarioCliReport;
 }
 
 const NOT_GRADED = "No assertions in this scenario, nothing was graded.";
@@ -92,6 +93,20 @@ function routingLine({ routing }: ScenarioCliReport): string {
     (unroutedVehicles > 0
       ? `; ${unroutedVehicles} vehicles still unrouted at the end (${ids.join(", ")}${more})`
       : "")
+  );
+}
+
+/** What came of asking the external dispatcher. */
+export function dispatchLine(stats: ExternalDispatchStats): string {
+  const tally = (counts: Record<string, number>) => {
+    const parts = Object.entries(counts).map(([kind, n]) => `${n} ${kind}`);
+    return parts.length === 0 ? "" : ` (${parts.join(", ")})`;
+  };
+  return (
+    `${stats.rounds} rounds, ${countOf(stats.failures)} failed${tally(stats.failures)}, ` +
+    `${countOf(stats.rejections)} plans refused${tally(stats.rejections)}, ` +
+    `${stats.fallbackJobs} jobs left to the fallback` +
+    (stats.lastError ? `; last problem: ${stats.lastError}` : "")
   );
 }
 
@@ -122,6 +137,8 @@ export function toText(report: ScenarioCliReport): string {
   );
   lines.push(`  Routing: ${routingLine(report)}`);
   if (report.routing.warning) lines.push(`  WARNING: ${report.routing.warning}`);
+  const { external } = report.dispatch;
+  if (external) lines.push(`  External dispatcher: ${dispatchLine(external)}`);
   if (report.telemetry) lines.push(`  Telemetry: ${telemetryLine(report.telemetry)}`);
   if (report.recording) lines.push(`  Recording: ${report.recording}`);
 
@@ -274,6 +291,8 @@ export function toMarkdown(report: ScenarioCliReport): string {
     `| Timeline | ${report.eventsExecuted} of ${report.scenario.eventCount} events |`,
     `| Time | ${report.simSeconds}s simulated in ${(report.wallMs / 1000).toFixed(1)}s |`
   );
+  const { external } = report.dispatch;
+  if (external) lines.push(`| External dispatcher | ${md(dispatchLine(external))} |`);
   if (report.telemetry) lines.push(`| Telemetry | ${md(telemetryLine(report.telemetry))} |`);
   if (report.recording) lines.push(`| Recording | ${md(report.recording)} |`);
   lines.push("");

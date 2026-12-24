@@ -36,9 +36,10 @@ function isLate({ pickup, dropoff, slaBreached }: JobDTO): boolean {
   return slaBreached || (pickup?.lateSeconds ?? 0) > 0 || (dropoff?.lateSeconds ?? 0) > 0;
 }
 
-function waited({ createdAt, pickup, pickedUpAt }: JobDTO, now: number): number {
+function waited({ createdAt, pickup }: JobDTO, now: number): number {
+  if (createdAt === undefined) return 0;
   const ready = Math.max(createdAt, pickup?.window?.start ?? 0);
-  return Math.max(0, (pickedUpAt ?? now) - ready) / 1000;
+  return Math.max(0, (pickup?.arrivedAt ?? now) - ready) / 1000;
 }
 
 /** Fleet totals as reported, with the share of its time the fleet had work. */

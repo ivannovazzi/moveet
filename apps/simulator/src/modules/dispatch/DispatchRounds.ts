@@ -3,7 +3,6 @@ import { TERMINAL_JOB_STATUSES } from "@moveet/shared-types";
 import logger from "../../utils/logger";
 import { createThrottledLog } from "../../utils/throttledLog";
 import type { TimerHandle, Timers } from "../../utils/timers";
-import { getProfile } from "../../utils/vehicleProfiles";
 import type { ExternalStrategy, JobManager } from "../JobManager";
 import { SUPERSEDED_ROUTE_ERROR } from "../RouteManager";
 import { DispatchError, type DispatchFailureKind } from "./ExternalDispatcher";
@@ -205,7 +204,6 @@ export class DispatchRounds implements ExternalStrategy {
         dropoff: stopOf(job.dropoff),
       })),
       vehicles: jobs.roster().map((vehicle) => {
-        const profile = getProfile(vehicle.type);
         const plan = jobs.planOf(vehicle.id);
         const [lat, lng] = vehicle.position;
         return {
@@ -214,7 +212,7 @@ export class DispatchRounds implements ExternalStrategy {
           type: vehicle.type,
           fleetId: vehicle.fleetId,
           position: { lat, lng },
-          speedKmh: (profile.minSpeed + profile.maxSpeed) / 2,
+          speedKmh: round(jobs.planningKmh(vehicle)),
           capacity: jobs.capacityOf(vehicle),
           load: jobs.loadOf(vehicle.id),
           available: jobs.isAvailable(vehicle),
@@ -327,4 +325,9 @@ function stopOf(stop: JobStop): DispatchStop {
     serviceSeconds: stop.serviceSeconds ?? 0,
     done: stop.arrivedAt !== undefined,
   };
+}
+
+/** Tenths of a km/h: finer would only be noise to a dispatcher. */
+function round(kmh: number): number {
+  return Math.round(kmh * 10) / 10;
 }

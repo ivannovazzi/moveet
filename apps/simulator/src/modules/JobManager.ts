@@ -192,6 +192,7 @@ export class JobManager extends EventEmitter {
     default: "nearest",
   };
   private external: ExternalStrategy | null = null;
+  private pace: () => number = () => 1;
 
   constructor(
     private vehicles: JobVehicleGateway,
@@ -231,6 +232,16 @@ export class JobManager extends EventEmitter {
 
   get defaultStrategy(): JobAssignmentStrategy {
     return this.strategy.force ?? this.strategy.default;
+  }
+
+  /** What share of its cruise speed the fleet makes good, for planning ahead. */
+  setPace(pace: () => number): void {
+    this.pace = pace;
+  }
+
+  /** Speed plans for `vehicle` are estimated at. */
+  planningKmh(vehicle: Pick<VehicleDTO, "type">): number {
+    return cruiseKmh(vehicle) * this.pace();
   }
 
   getJobs(): JobDTO[] {
@@ -607,7 +618,7 @@ export class JobManager extends EventEmitter {
           vehicleId: v.id,
           position: v.position,
           freeAt: plan?.service?.endsAt ?? now,
-          cruiseKmh: cruiseKmh(v),
+          cruiseKmh: this.planningKmh(v),
           capacity: this.capacityOf(v),
           stops: plan?.stops ?? [],
         };
@@ -1110,7 +1121,7 @@ function samePlan(plan: VehiclePlan, stops: readonly PlannedStop[]): boolean {
  * candidate reads 0 km/h, which would price every idle unit at an infinite ETA —
  * exactly backwards, since idle units are the ones worth dispatching.
  */
-function cruiseKmh({ type }: Pick<VehicleDTO, "type">): number {
+export function cruiseKmh({ type }: Pick<VehicleDTO, "type">): number {
   const profile = getProfile(type);
   return (profile.minSpeed + profile.maxSpeed) / 2;
 }

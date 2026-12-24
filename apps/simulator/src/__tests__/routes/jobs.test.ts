@@ -287,4 +287,57 @@ describe("Job routes", () => {
       expect(res.body.error).toMatch(/cancel it first/);
     });
   });
+
+  describe("stops, demand and strategies", () => {
+    const body = { pickup: IN_BOUNDS, dropoff: { lat: -1.31, lng: 36.9 } };
+
+    it("passes demand, windows and service times on", async () => {
+      const request_ = {
+        pickup: {
+          ...body.pickup,
+          window: { startSeconds: 60, endSeconds: 600 },
+          serviceSeconds: 0,
+        },
+        dropoff: { ...body.dropoff, window: { endSeconds: 1800 }, serviceSeconds: 120 },
+        demand: 3,
+        strategy: "insertion",
+      };
+      const res = await request(app).post("/jobs").send(request_);
+      expect(res.status).toBe(201);
+      expect(ctx.jobManager.createJob).toHaveBeenCalledWith(expect.objectContaining(request_));
+    });
+
+    it.each([
+      ["demand 0", { demand: 0 }],
+      ["half a parcel", { demand: 1.5 }],
+      [
+        "a window that ends before it starts",
+        { pickup: { ...IN_BOUNDS, window: { startSeconds: 60, endSeconds: 30 } } },
+      ],
+      ["a negative service time", { dropoff: { ...body.dropoff, serviceSeconds: -1 } }],
+      ["an unknown strategy", { strategy: "luck" }],
+    ])("refuses %s", async (_name, over) => {
+      const res = await request(app)
+        .post("/jobs")
+        .send({ ...body, ...over });
+      expect(res.status).toBe(400);
+      expect(ctx.jobManager.createJob).not.toHaveBeenCalled();
+    });
+
+    it("refuses the external strategy without a dispatcher, and takes no URL for one", async () => {
+      for (const [path, send] of [
+        ["/jobs", { ...body, strategy: "external", url: "http://elsewhere" }],
+        ["/jobs/job-1/assign", { strategy: "external" }],
+      ] as const) {
+        const res = await request(app).post(path).send(send);
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("No external dispatcher is configured");
+      }
+      Object.assign(ctx.jobManager, { hasExternal: true });
+      const res = await request(app)
+        .post("/jobs")
+        .send({ ...body, strategy: "external" });
+      expect(res.status).toBe(201);
+    });
+  });
 });

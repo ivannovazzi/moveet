@@ -50,6 +50,7 @@ export function setupDispatch(
     name: "dispatch-metrics",
     afterVehicles: ({ dtMs }) => metrics.step(vehicles.registry.getAll().values(), dtMs),
   });
+  jobs.setPace(() => metrics.pace());
   jobs.on("reset", () => metrics.reset());
 
   const { externalDispatchUrl: url, externalDispatchFallback: fallback } = config;

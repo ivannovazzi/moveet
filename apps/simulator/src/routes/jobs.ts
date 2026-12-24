@@ -97,6 +97,7 @@ export function createJobRoutes(ctx: RouteContext): Router {
     validateBody(assignJobSchema),
     asyncHandler(async (req, res) => {
       const jobId = req.params.id as string;
+      if (rejectExternal(req.body.strategy, res)) return;
       if (req.body.vehicleId && rejectUnassignableVehicle(req.body.vehicleId, res, jobId)) return;
       try {
         const job = await jobManager.reassignJob(jobId, req.body);

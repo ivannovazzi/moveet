@@ -96,6 +96,8 @@ To test the system behind the adapter, add `--adapter http://localhost:5011`. Th
 
 [`apps/simulator/README.md`](apps/simulator/README.md#scenario-harness-scenario-as-code-with-assertions) lists every option, exit code and assertion.
 
+To test your own dispatch algorithm, put it behind an HTTP endpoint and compare it with the built-in strategies on the same seeded day: `moveet benchmark delivery-day --dispatch-url http://127.0.0.1:8080`. The request and answer are described under [Bring your own dispatcher](apps/simulator/README.md#bring-your-own-dispatcher), with a small example to start from.
+
 ## Architecture
 
 ```mermaid

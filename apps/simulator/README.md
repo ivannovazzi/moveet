@@ -98,6 +98,13 @@ All config is parsed and validated through a single zod schema in `src/utils/con
 | `VEHICLE_COUNT`               | Number of synthetic vehicles when running without an adapter                             | 70                     |
 | `VEHICLE_TYPES`               | Optional JSON vehicle-type distribution override (empty = built-in weighting)            | (built-in)             |
 | `IDLE_VEHICLES`               | What a vehicle without a job does: `roam` to random places, or `hold` its position       | roam                   |
+| `VEHICLE_CAPACITY`            | Job demand a vehicle carries at once, by type, as JSON: `{"car":4,"truck":20}`. See [Jobs and dispatching](#jobs-and-dispatching) | (built-in) |
+| `DISPATCH_STRATEGY`           | Strategy of jobs that name none: `nearest`, `best_eta`, `insertion` or `external`          | `external` with a dispatcher URL, else `nearest` |
+| `EXTERNAL_DISPATCH_URL`       | Your own dispatcher. See [Bring your own dispatcher](#bring-your-own-dispatcher)         | (empty)                |
+| `EXTERNAL_DISPATCH_TOKEN`     | Bearer token sent to it                                                                  | (empty)                |
+| `EXTERNAL_DISPATCH_TIMEOUT_MS` | Real milliseconds it has to answer                                                      | 10000                  |
+| `EXTERNAL_DISPATCH_FALLBACK`  | Who assigns jobs when it fails: `nearest`, `best_eta`, `insertion`, or `none`            | nearest                |
+| `EXTERNAL_DISPATCH_INTERVAL_SECONDS` | Simulated seconds between routine rounds                                          | 30                     |
 | `ADAPTER_URL`                 | URL of the external adapter service. **Presence enables the adapter**; empty = disabled  | (empty)                |
 | `ADAPTER_API_TOKEN`           | Token sent to the adapter; set it to the adapter's `API_TOKEN`                           | (empty)                |
 | `ADAPTER_SYNC_INTERVAL`       | How often (ms) vehicle positions are pushed to the adapter. 0 = follow `UPDATE_INTERVAL` | 0                      |
@@ -292,6 +299,124 @@ Get current simulation options.
 #### `POST /options`
 
 Update simulation options.
+
+### Jobs and dispatching
+
+A job is a pickup and a dropoff. `POST /jobs` and the `create_job` scenario action take the same
+fields:
+
+```json
+{
+  "pickup": { "lat": -1.2842, "lng": 36.8215, "window": { "startSeconds": 300, "endSeconds": 900 }, "serviceSeconds": 60 },
+  "dropoff": { "lat": -1.2854, "lng": 36.8326, "window": { "endSeconds": 2400 }, "serviceSeconds": 120 },
+  "demand": 2,
+  "strategy": "insertion",
+  "slaSeconds": 2700
+}
+```
+
+- `demand` (default 1) is the room the job takes up between pickup and dropoff. A vehicle is never
+  given more than its capacity: car 4, truck 20, motorcycle 1, ambulance 1, bus 40, changed per type
+  with `VEHICLE_CAPACITY` or per vehicle with `capacity` in `spawn_vehicles`.
+- `window` is counted from the moment the job is created. A vehicle that arrives early waits. One
+  that arrives late still serves the stop, and the delay is recorded in `lateSeconds`.
+- `serviceSeconds` is how long the stop takes: `JOB_PICKUP_DWELL_SECONDS` at the pickup and 0 at the
+  dropoff unless given.
+
+| Strategy | Who gets the job |
+|---|---|
+| `nearest` | the closest vehicle without a job |
+| `best_eta` | of the closest few without a job, the one with the shortest drive |
+| `insertion` | the vehicle whose route, running or not, takes the two stops in at the least cost in driving, lateness and delay for the jobs already on it |
+| `external` | whoever your own dispatcher says |
+| `manual` | the vehicle named in `vehicleId` |
+
+With `insertion` and `external` a vehicle carries several jobs at once. A new stop goes into its
+running route, and it keeps driving the old one until the new one is found. `GET /dispatch` shows
+every vehicle's capacity, load and remaining stops.
+
+#### Bring your own dispatcher
+
+Set `EXTERNAL_DISPATCH_URL`, or pass `--dispatch-url` to the scenario and benchmark commands, and
+Moveet asks that URL who serves what. Only the operator can set it: no route accepts, shows or
+changes it.
+
+[`examples/dispatcher.mjs`](examples/dispatcher.mjs) is a complete dispatcher without dependencies:
+
+```bash
+node examples/dispatcher.mjs --port 8080
+npm run benchmark -- delivery-day --dispatch-url http://127.0.0.1:8080
+```
+
+Moveet sends a `POST` when a job arrives, when a vehicle becomes free while jobs wait, and every
+`EXTERNAL_DISPATCH_INTERVAL_SECONDS` as long as a job could still be moved. Requests never overlap.
+Every time is simulated, in epoch milliseconds:
+
+```json
+{
+  "version": 1,
+  "requestId": "round-7",
+  "time": "2024-01-01T07:05:00.000Z",
+  "timeMs": 1704092700000,
+  "jobs": [
+    {
+      "id": "...", "reference": "JOB-4F2A", "status": "pending", "demand": 2, "assignable": true,
+      "createdAt": 1704092700000, "deadline": 1704095400000,
+      "pickup": { "position": { "lat": -1.2842, "lng": 36.8215 }, "window": { "end": 1704093600000 }, "serviceSeconds": 60, "done": false },
+      "dropoff": { "position": { "lat": -1.2854, "lng": 36.8326 }, "serviceSeconds": 0, "done": false }
+    }
+  ],
+  "vehicles": [
+    {
+      "id": "scenario-0", "name": "SV0", "type": "car", "position": { "lat": -1.2801, "lng": 36.8190 },
+      "speedKmh": 17.2, "capacity": 6, "load": 1, "available": true,
+      "stops": [{ "jobId": "...", "kind": "dropoff" }]
+    }
+  ]
+}
+```
+
+`assignable` is false for a job that has to stay on its vehicle, because it was picked up or
+assigned by something else. `busyUntil` is set while a vehicle is serving a stop. `speedKmh` is the
+cruise speed scaled by what the fleet has made good on the roads so far. New fields may be added
+within a version.
+
+The answer gives the complete list of stops from now on for each vehicle that should change.
+Vehicles left out keep theirs:
+
+```json
+{
+  "version": 1,
+  "plans": [
+    { "vehicleId": "scenario-0", "stops": [
+      { "jobId": "b", "kind": "pickup" }, { "jobId": "a", "kind": "dropoff" }, { "jobId": "b", "kind": "dropoff" }
+    ] }
+  ],
+  "assignments": [{ "jobId": "c", "vehicleId": "scenario-1" }],
+  "unassigned": [{ "jobId": "d", "reason": "waiting for a second order nearby" }]
+}
+```
+
+`assignments` is a shorthand that puts a job after everything the vehicle already has.
+
+Each job in an answer is checked on its own. What cannot be done is refused and the rest carried
+out. The reason is shown on the job and counted by code: `unknown_vehicle`, `vehicle_unavailable`,
+`unknown_job`, `job_closed`, `not_assignable`, `already_picked_up`, `assigned_twice`,
+`duplicate_stop`, `missing_pickup`, `missing_dropoff`, `dropoff_before_pickup`, `over_capacity`,
+`incomplete_plan` (the plan leaves out something on board; the vehicle keeps its old plan) and
+`unroutable`. Stops served while the dispatcher was thinking are ignored.
+
+When there is no usable answer, `EXTERNAL_DISPATCH_FALLBACK` assigns the waiting jobs, and the
+round is counted as a failure: `timeout`, `unreachable`, `http_error` (any status but 2xx),
+`redirect` (never followed) or `invalid_answer` (not JSON, not this format, or over 8 MB). The
+fallback also takes a job whose plan was refused three times. With `none` jobs wait for the next
+round. The counts are under `external` in `GET /dispatch` and under `dispatch.external` in the
+report of a headless run, and the `dispatch_fallbacks` assertion fails a run that needed the
+fallback.
+
+Headless runs wait for the answer without simulated time passing. A dispatcher whose answers depend
+only on the request therefore gives the same report every time, however slow it is. In a live run
+the vehicles keep driving meanwhile.
 
 ### Device Fault Injection
 
@@ -613,6 +738,9 @@ options and need nothing from this repo at run time.
 | `--json` | Print the JSON report instead of a summary |
 | `--record <path>` | Save a recording of the run |
 | `--record-on-failure <path>` | Save one only when the run fails |
+| `--strategy <name>` | Dispatch every job by `nearest`, `best_eta`, `insertion` or `external`, whatever the scenario says |
+| `--dispatch-url <url>` | Your own dispatcher; also the default strategy unless `DISPATCH_STRATEGY` says otherwise. Its token goes in `EXTERNAL_DISPATCH_TOKEN` |
+| `--dispatch-timeout-ms <n>`, `--fallback <name>` | As `EXTERNAL_DISPATCH_TIMEOUT_MS` and `EXTERNAL_DISPATCH_FALLBACK` |
 | `--adapter <url>` | Push the fleet's telemetry to an adapter (`POST <url>/sync`) after every step |
 | `--pace <n>` | Simulated seconds per real second; `0` is as fast as possible. Default: `1` with `--adapter`, else `0` |
 
@@ -647,6 +775,9 @@ Assertion types (all optional fields have defaults):
 | `job_eta_percentile` | `percentile` (95), `leg` (`pickup`\|`dropoff`), `lessThanSeconds` | that percentile of assignment ETAs is under the threshold (fails if no job was ever assigned) |
 | `no_stranded_vehicles` | `idleSeconds` (120) | no vehicle stayed at the same position for longer than `idleSeconds` of simulated time |
 | `fleet_avg_speed` | `atLeastKph`, `atMostKph` (optional) | the fleet-mean speed is inside the band |
+| `late_jobs` | `atMost` (default 0) | no more than `atMost` jobs had a stop reached after its window or passed their SLA |
+| `job_wait_percentile` | `percentile` (95), `lessThanSeconds` | that percentile of the time jobs really waited for a vehicle, from creation or the opening of the pickup window, is under the threshold (a job never reached waits until the run ends) |
+| `dispatch_fallbacks` | `atMost` (default 0) | no more than `atMost` `external` jobs were assigned by the fallback |
 
 Every assertion also accepts `label` to override the generated description. Scenarios can
 dispatch work with the `create_job` action (pickup + dropoff + `strategy`), which is what the
@@ -698,6 +829,30 @@ destinations from the main part of the map only, the largest area where every pl
 reached from every other. A vehicle you place outside it stays where you put it and keeps
 driving there. It joins the main part if a road leads back, and otherwise asks for a route less
 and less often.
+
+### Comparing dispatch strategies
+
+```bash
+npm run benchmark -- delivery-day
+npm run benchmark -- delivery-day --strategies insertion,external --dispatch-url http://127.0.0.1:8080 --report result.json
+```
+
+This runs the same seeded scenario once per strategy and prints a table: jobs done, late jobs, mean
+and 95th percentile wait for the pickup, distance driven for jobs, the part of it driven empty,
+utilisation (share of the fleet's time with a job) and how long your dispatcher took to answer.
+`moveet benchmark` does the same from the packaged CLI, and `--help` lists the options.
+
+- Every job uses the strategy under test, whatever the scenario says, except those with a
+  `vehicleId`.
+- Vehicles without a job hold their position. Roaming ones (`--idle roam`) would start their next
+  job from wherever chance took them.
+- In the JSON report `results` is the same for the same seed and input. Real time is kept apart in
+  `timing`.
+- It exits `1` when a run is no fair basis for comparison: a scenario action or a route search
+  failed, or the fallback did part of your dispatcher's work. A warning says which.
+
+`delivery-day` has 48 jobs for 10 vans on the bundled demo map. One seed is one day, so compare
+several before you conclude anything.
 
 ### Simulated time
 

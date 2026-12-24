@@ -51,7 +51,10 @@ export interface DispatchVehicle {
   type: string;
   fleetId?: string;
   position: DispatchPosition;
-  /** Speed its driving time is estimated at. */
+  /**
+   * Speed to estimate its driving time at: its cruise speed, scaled by what the
+   * fleet has really made good on the roads so far.
+   */
   speedKmh: number;
   capacity: number;
   /** Demand on board. */

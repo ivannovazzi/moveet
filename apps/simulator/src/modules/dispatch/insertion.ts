@@ -17,7 +17,7 @@ const LATENESS_WEIGHT = 10;
  * Without it every job would be appended to the one vehicle that passes by
  * while others stand idle.
  */
-const COMPLETION_WEIGHT = 0.5;
+const COMPLETION_WEIGHT = 1;
 
 /** Jobs one vehicle is given at most. Bounds the search; capacity usually ends it sooner. */
 const MAX_JOBS_PER_VEHICLE = 10;
