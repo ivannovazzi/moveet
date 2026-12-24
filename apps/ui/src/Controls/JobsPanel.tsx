@@ -42,6 +42,11 @@ const STATUS_TONE: Record<JobStatus, SevTone> = {
 const STRATEGIES: { value: JobAssignmentStrategy; label: string; hint: string }[] = [
   { value: "nearest", label: "Nearest", hint: "Closest free vehicle by distance" },
   { value: "best_eta", label: "Best ETA", hint: "Lowest driving time — pathfinds candidates" },
+  {
+    value: "insertion",
+    label: "Insertion",
+    hint: "Fits the job into a route where it costs least; vehicles can carry several",
+  },
 ];
 
 /** `mm:ss`, or `+mm:ss` once the deadline has passed. */
@@ -84,6 +89,43 @@ function jobSecondary(job: JobDTO): string {
     return `${unit} · ${formatCoord(job.dropoff.position)}`;
   }
   return unit;
+}
+
+/** When a window opens and closes; `+m:ss` for how long ago it closed. */
+function formatWindow({ start, end }: { start?: number; end?: number }, now: number): string {
+  const opens =
+    start !== undefined && start > now ? `opens in ${formatCountdown(start, now)}` : null;
+  const closes = end === undefined ? null : `closes ${formatCountdown(end, now)}`;
+  return [opens, closes].filter(Boolean).join(", ") || "open";
+}
+
+/** What a stop of a job is about, beyond where it is. Empty when there is nothing to say. */
+function stopFacts(kind: string, stop: JobDTO["pickup"], live: boolean, now: number): string[] {
+  const facts: string[] = [];
+  if (stop.arrivedAt === undefined) {
+    if (live && stop.sequence !== undefined) facts.push(`stop ${stop.sequence}`);
+    if (live && stop.window) facts.push(formatWindow(stop.window, now));
+  } else if (stop.lateSeconds) {
+    facts.push(`${formatEta(stop.lateSeconds)} late`);
+  }
+  return facts.length === 0 ? [] : [`${kind} ${facts.join(", ")}`];
+}
+
+/**
+ * Load, place in the vehicle's round and time windows. Null for a plain job,
+ * whose row says it all: these only matter when vehicles share or stops have
+ * hours.
+ */
+function jobDetails(job: JobDTO, live: boolean, now: number): string | null {
+  const { pickup, dropoff } = job;
+  const shared = (dropoff.sequence ?? 0) > 2 || (pickup.sequence ?? 0) > 1;
+  const plain = (stop: JobDTO["pickup"]) => (shared ? stop : { ...stop, sequence: undefined });
+  const parts = [
+    ...((job.demand ?? 1) > 1 ? [`Load ${job.demand}`] : []),
+    ...stopFacts("Pickup", plain(pickup), live, now),
+    ...stopFacts("Dropoff", plain(dropoff), live, now),
+  ];
+  return parts.length === 0 ? null : parts.join(" · ");
 }
 
 export interface JobsPanelProps {
@@ -244,6 +286,7 @@ export default function JobsPanel({
           const live = isJobLive(job);
           const tone: SevTone = job.slaBreached && live ? "error" : STATUS_TONE[job.status];
           const reassignable = REASSIGNABLE.has(job.status);
+          const details = jobDetails(job, live, now);
           return (
             <Fragment key={job.id}>
               <LRow
@@ -254,7 +297,22 @@ export default function JobsPanel({
                     {job.slaBreached && <Tag tone="error">Late</Tag>}
                   </span>
                 }
-                secondary={jobSecondary(job)}
+                secondary={
+                  details ? (
+                    <>
+                      {jobSecondary(job)}
+                      <span
+                        className="block truncate text-micro"
+                        title={details}
+                        data-testid="job-details"
+                      >
+                        {details}
+                      </span>
+                    </>
+                  ) : (
+                    jobSecondary(job)
+                  )
+                }
                 meta={
                   <>
                     <Tag tone={tone}>{STATUS_LABEL[job.status]}</Tag>

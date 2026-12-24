@@ -1,4 +1,5 @@
 import { Router, type Response } from "express";
+import { UnreachableStopError } from "../modules/JobManager";
 import type { RouteContext } from "./types";
 import { asyncHandler } from "./helpers";
 import { validateBody } from "../middleware/validate";
@@ -43,6 +44,13 @@ export function createJobRoutes(ctx: RouteContext): Router {
     return false;
   }
 
+  /** Refuses the external strategy when the operator configured no dispatcher. */
+  function rejectExternal(strategy: string | undefined, res: Response): boolean {
+    if (strategy !== "external" || jobManager.hasExternal) return false;
+    res.status(400).json({ error: "No external dispatcher is configured" });
+    return true;
+  }
+
   /** Stops outside the loaded road network can never be routed to. */
   function stopOutOfBounds(lat: number, lng: number): boolean {
     const bbox = network.getBoundingBox();
@@ -65,6 +73,7 @@ export function createJobRoutes(ctx: RouteContext): Router {
     "/jobs",
     validateBody(createJobSchema),
     asyncHandler(async (req, res) => {
+      if (rejectExternal(req.body.strategy, res)) return;
       const { pickup, dropoff } = req.body;
       const errors: string[] = [];
       if (stopOutOfBounds(pickup.lat, pickup.lng)) {
@@ -79,8 +88,12 @@ export function createJobRoutes(ctx: RouteContext): Router {
       }
       if (req.body.vehicleId && rejectUnassignableVehicle(req.body.vehicleId, res)) return;
 
-      const job = await jobManager.createJob(req.body);
-      res.status(201).json(job);
+      try {
+        res.status(201).json(await jobManager.createJob(req.body));
+      } catch (error) {
+        if (!(error instanceof UnreachableStopError)) throw error;
+        res.status(400).json({ error: "Validation failed", details: error.reasons });
+      }
     })
   );
 
@@ -89,6 +102,7 @@ export function createJobRoutes(ctx: RouteContext): Router {
     validateBody(assignJobSchema),
     asyncHandler(async (req, res) => {
       const jobId = req.params.id as string;
+      if (rejectExternal(req.body.strategy, res)) return;
       if (req.body.vehicleId && rejectUnassignableVehicle(req.body.vehicleId, res, jobId)) return;
       try {
         const job = await jobManager.reassignJob(jobId, req.body);

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ScenarioRunResult, ScenarioSummary } from "@moveet/shared-types";
 import {
   incidentTypeEnum,
+  jobDemandSchema,
   jobStopSchema,
   jobStrategyEnum,
   optionsSchema,
@@ -17,6 +18,8 @@ export const spawnVehiclesActionSchema = z.object({
   type: z.literal("spawn_vehicles"),
   count: z.number().int().positive("count must be a positive integer"),
   vehicleTypes: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  /** Job demand each of them can carry. Default: their type's capacity. */
+  capacity: z.number().int().nonnegative().optional(),
 });
 
 export const createIncidentBaseSchema = z.object({
@@ -77,6 +80,8 @@ export const createJobActionSchema = z.object({
   type: z.literal("create_job"),
   pickup: jobStopSchema,
   dropoff: jobStopSchema,
+  /** Vehicle capacity the job takes up. Default 1. */
+  demand: jobDemandSchema.optional(),
   strategy: jobStrategyEnum.optional(),
   /** Required when `strategy` is `manual`. */
   vehicleId: z.string().min(1).optional(),
@@ -228,6 +233,35 @@ export const fleetAvgSpeedAssertionSchema = z.object({
   label: z.string().optional(),
 });
 
+/**
+ * Cap on jobs that were late: a stop reached after its window, or a job past
+ * its SLA, finished or not.
+ */
+export const lateJobsAssertionSchema = z.object({
+  type: z.literal("late_jobs"),
+  atMost: z.number().int().nonnegative().default(0),
+  label: z.string().optional(),
+});
+
+/**
+ * Percentile of the seconds jobs really waited for their pickup, counted from
+ * their creation or the opening of their window, whichever is later. A job never
+ * picked up counts as waiting until the end of the run.
+ */
+export const jobWaitPercentileAssertionSchema = z.object({
+  type: z.literal("job_wait_percentile"),
+  percentile: z.number().min(1).max(100).default(95),
+  lessThanSeconds: z.number().positive(),
+  label: z.string().optional(),
+});
+
+/** Cap on jobs a fallback strategy had to assign because the external dispatcher did not. */
+export const dispatchFallbacksAssertionSchema = z.object({
+  type: z.literal("dispatch_fallbacks"),
+  atMost: z.number().int().nonnegative().default(0),
+  label: z.string().optional(),
+});
+
 export const scenarioAssertionSchema = z.discriminatedUnion("type", [
   allJobsCompletedAssertionSchema,
   jobCompletionRateAssertionSchema,
@@ -235,6 +269,9 @@ export const scenarioAssertionSchema = z.discriminatedUnion("type", [
   jobEtaPercentileAssertionSchema,
   noStrandedVehiclesAssertionSchema,
   fleetAvgSpeedAssertionSchema,
+  lateJobsAssertionSchema,
+  jobWaitPercentileAssertionSchema,
+  dispatchFallbacksAssertionSchema,
 ]);
 
 // ─── Top-level scenario schema ──────────────────────────────────────

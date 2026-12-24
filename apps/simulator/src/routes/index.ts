@@ -6,6 +6,7 @@ export { createRecordingRoutes } from "./recording";
 export { createReplayRoutes } from "./replay";
 export { createFleetRoutes } from "./fleets";
 export { createJobRoutes } from "./jobs";
+export { createDispatchRoutes } from "./dispatch";
 export { createFaultRoutes } from "./faults";
 export { createConditionRoutes } from "./conditions";
 export { createAnalyticsRoutes } from "./analytics";

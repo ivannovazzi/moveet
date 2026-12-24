@@ -22,6 +22,47 @@ function parseApiToken(value: string, ctx: z.RefinementCtx): string {
 }
 
 /**
+ * The external dispatcher's URL. Credentials belong in the token: a URL is shown
+ * in places a secret must not be. The value itself is left out of the messages.
+ */
+function parseDispatchUrl(value: string, ctx: z.RefinementCtx): string {
+  if (!value.trim()) return "";
+  const problem = dispatchUrlProblem(value.trim());
+  if (problem) ctx.addIssue({ code: "custom", message: problem });
+  return value.trim();
+}
+
+/** Why `value` cannot be the external dispatcher's URL, or null when it can. */
+export function dispatchUrlProblem(value: string): string | null {
+  const url = URL.parse(value);
+  if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) {
+    return "must be an http(s) URL";
+  }
+  return url.username || url.password
+    ? "must not contain credentials; use EXTERNAL_DISPATCH_TOKEN"
+    : null;
+}
+
+const capacitiesSchema = z.partialRecord(
+  z.enum(["car", "truck", "motorcycle", "ambulance", "bus"]),
+  z.number().int().min(0)
+);
+
+/** Vehicle capacities by type; a typo is an error, not an ignored override. */
+function parseCapacities(value: string, ctx: z.RefinementCtx): z.infer<typeof capacitiesSchema> {
+  if (!value.trim()) return {};
+  try {
+    return capacitiesSchema.parse(JSON.parse(value));
+  } catch {
+    ctx.addIssue({
+      code: "custom",
+      message: 'must be JSON of whole numbers by vehicle type, e.g. {"car":4,"truck":20}',
+    });
+    return z.NEVER;
+  }
+}
+
+/**
  * Zod schema for all simulator environment variables.
  * Each field declares its type, default, and constraints.
  */
@@ -203,6 +244,46 @@ const envObjectSchema = z.object({
 
   /** Seconds a vehicle spends on scene at the pickup before it starts transporting. */
   JOB_PICKUP_DWELL_SECONDS: z.coerce.number().int().min(0).default(30),
+
+  /**
+   * How a job that does not name a strategy is assigned. Empty: `external` when
+   * EXTERNAL_DISPATCH_URL is set, `nearest` otherwise.
+   */
+  DISPATCH_STRATEGY: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.enum(["nearest", "best_eta", "insertion", "external"]).optional()
+  ),
+
+  /**
+   * Your own dispatcher: asked over HTTP which vehicle serves which job, in what
+   * order (README, "Bring your own dispatcher"). Only settable here and on the
+   * headless command line, never through the API: whoever sets it decides where
+   * the fleet's positions are sent.
+   */
+  EXTERNAL_DISPATCH_URL: z.string().default("").transform(parseDispatchUrl),
+
+  /** Bearer token sent to the external dispatcher (empty = none). */
+  EXTERNAL_DISPATCH_TOKEN: z.string().default("").transform(parseApiToken),
+
+  /** Real milliseconds the external dispatcher has to answer. */
+  EXTERNAL_DISPATCH_TIMEOUT_MS: z.coerce.number().int().min(1).max(600_000).default(10_000),
+
+  /** Strategy that assigns jobs when the external dispatcher fails; `none` leaves them waiting. */
+  EXTERNAL_DISPATCH_FALLBACK: z
+    .enum(["nearest", "best_eta", "insertion", "none"])
+    .default("nearest"),
+
+  /** Simulated seconds between routine rounds while jobs could still be re-planned. */
+  EXTERNAL_DISPATCH_INTERVAL_SECONDS: z.coerce.number().int().min(1).default(30),
+
+  /** Job demand a vehicle can carry, by type, as JSON: `{"car":4,"truck":20}`. */
+  VEHICLE_CAPACITY: z.string().default("").transform(parseCapacities),
+
+  /**
+   * What a vehicle without a job does: `roam` drives to random places, `hold`
+   * parks where its last trip ended, which is what a dispatched fleet does.
+   */
+  IDLE_VEHICLES: z.enum(["roam", "hold"]).default("roam"),
 
   /** Pino log level */
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
@@ -458,6 +539,10 @@ export const envSchema = envObjectSchema
     message: "REDIS_URL is required when WS_TRANSPORT=redis",
     path: ["REDIS_URL"],
   })
+  .refine((data) => data.DISPATCH_STRATEGY !== "external" || data.EXTERNAL_DISPATCH_URL !== "", {
+    message: "EXTERNAL_DISPATCH_URL is required when DISPATCH_STRATEGY=external",
+    path: ["EXTERNAL_DISPATCH_URL"],
+  })
   .refine(
     (data) =>
       (data.SPEED_PROFILE_PERIOD === "week" ? 168 : 24) % data.SPEED_PROFILE_BUCKET_HOURS === 0,
@@ -518,6 +603,14 @@ function buildConfig(env: EnvConfig) {
     analyticsInterval: env.ANALYTICS_INTERVAL,
     jobSlaSeconds: env.JOB_SLA_SECONDS,
     jobPickupDwellSeconds: env.JOB_PICKUP_DWELL_SECONDS,
+    dispatchStrategy: env.DISPATCH_STRATEGY,
+    externalDispatchUrl: env.EXTERNAL_DISPATCH_URL,
+    externalDispatchToken: env.EXTERNAL_DISPATCH_TOKEN,
+    externalDispatchTimeoutMs: env.EXTERNAL_DISPATCH_TIMEOUT_MS,
+    externalDispatchFallback: env.EXTERNAL_DISPATCH_FALLBACK,
+    externalDispatchIntervalSeconds: env.EXTERNAL_DISPATCH_INTERVAL_SECONDS,
+    vehicleCapacity: env.VEHICLE_CAPACITY,
+    idleVehicles: env.IDLE_VEHICLES,
     logLevel: env.LOG_LEVEL,
     wsTransport: env.WS_TRANSPORT,
     redisUrl: env.REDIS_URL,
@@ -606,6 +699,8 @@ export function logConfig(): void {
     adapterURL: config.adapterURL ? "••••••" : "(disabled)",
     apiToken: config.apiToken ? "••••••" : "(disabled)",
     adapterApiToken: config.adapterApiToken ? "••••••" : "(none)",
+    externalDispatchUrl: config.externalDispatchUrl ? "••••••" : "(disabled)",
+    externalDispatchToken: config.externalDispatchToken ? "••••••" : "(none)",
     redisUrl: redactUrlSecrets(config.redisUrl),
     nominatimUrl: redactUrlSecrets(config.nominatimUrl),
   };

@@ -27,6 +27,7 @@ function runReport(overrides: Partial<ScenarioRunReport> = {}): ScenarioRunRepor
       },
       vehicles: { count: 3, avgSpeedKph: 20, totalDistanceKm: 1, maxIdleSecondsById: {} },
     },
+    dispatch: { strategy: "nearest" },
     routing: {
       requested: 12,
       routed: 10,

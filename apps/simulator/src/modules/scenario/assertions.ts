@@ -13,6 +13,12 @@ export interface ScenarioJobMetrics {
   /** Jobs that were still pending/assigned/en_route/on_scene/transporting at the end. */
   unfinished: number;
   slaBreached: number;
+  /** Jobs with a stop reached after its window, or past their SLA. */
+  late?: number;
+  /** `external` jobs a fallback strategy assigned. */
+  fallback?: number;
+  /** Seconds each job waited for its pickup once it could be served. */
+  pickupWaitSeconds?: number[];
   /** Assignment ETA to the pickup, seconds — one entry per job that got assigned. */
   etaToPickupSeconds: number[];
   /** Assignment ETA for the whole two-leg trip, seconds. */
@@ -38,12 +44,26 @@ export interface ScenarioVehicleMetrics {
   maxIdleSecondsById: Record<string, number>;
 }
 
+/** What the fleet drove for its jobs, and how busy they kept it. */
+export interface ScenarioFleetUse {
+  /** Driven for jobs: `loadedKm + emptyKm`. */
+  jobKm: number;
+  loadedKm: number;
+  /** Driven to a pickup with nothing on board. */
+  emptyKm: number;
+  /** Driven without a job. */
+  otherKm: number;
+  /** Share of the fleet's time a vehicle had a job, 0 to 1. */
+  utilisation: number;
+}
+
 /** Everything the assertions are evaluated against. */
 export interface ScenarioMetrics {
   /** Simulated seconds the run covered. */
   simSeconds: number;
   jobs: ScenarioJobMetrics;
   vehicles: ScenarioVehicleMetrics;
+  fleetUse?: ScenarioFleetUse;
 }
 
 /** One assertion's verdict. `passed === false` is what fails a CI run. */
@@ -211,6 +231,43 @@ function evaluateAssertion(
         passed: aboveFloor && belowCeiling,
         expected: band,
         actual: `${round(avg)} km/h (${vehicles.count} vehicles)`,
+      };
+    }
+
+    case "late_jobs": {
+      const late = jobs.late ?? 0;
+      return {
+        type: assertion.type,
+        label: assertion.label ?? `late jobs <= ${assertion.atMost}`,
+        passed: late <= assertion.atMost,
+        expected: `<= ${assertion.atMost} late`,
+        actual: `${late} of ${jobs.total} late`,
+      };
+    }
+
+    case "job_wait_percentile": {
+      const sample = jobs.pickupWaitSeconds ?? [];
+      const value = percentile(sample, assertion.percentile);
+      return {
+        type: assertion.type,
+        label:
+          assertion.label ??
+          `p${assertion.percentile} wait for pickup < ${assertion.lessThanSeconds}s`,
+        // As for the ETA: a run without jobs did not test this.
+        passed: value !== null && value < assertion.lessThanSeconds,
+        expected: `< ${assertion.lessThanSeconds}s`,
+        actual: value === null ? "no jobs to measure" : `${round(value)}s (n=${sample.length})`,
+      };
+    }
+
+    case "dispatch_fallbacks": {
+      const fallback = jobs.fallback ?? 0;
+      return {
+        type: assertion.type,
+        label: assertion.label ?? `jobs assigned by the fallback <= ${assertion.atMost}`,
+        passed: fallback <= assertion.atMost,
+        expected: `<= ${assertion.atMost} assigned by the fallback`,
+        actual: `${fallback} of ${jobs.total} assigned by the fallback`,
       };
     }
   }

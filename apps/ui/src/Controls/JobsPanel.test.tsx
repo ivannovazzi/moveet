@@ -132,6 +132,61 @@ describe("JobsPanel", () => {
     expect(screen.getByText("Waiting for an available vehicle")).toBeInTheDocument();
   });
 
+  describe("load, windows and stops", () => {
+    const details = () => screen.queryByTestId("job-details")?.textContent;
+    const stop = (over: Partial<JobDTO["pickup"]>) => ({
+      position: [-1.29, 36.82] as [number, number],
+      ...over,
+    });
+
+    it("adds nothing to a plain job", () => {
+      renderPanel({
+        jobs: [
+          createJob({ demand: 1, pickup: stop({ sequence: 1 }), dropoff: stop({ sequence: 2 }) }),
+        ],
+      });
+      expect(details()).toBeUndefined();
+    });
+
+    it("shows the load, the place of both stops in a shared round and their windows", () => {
+      renderPanel({
+        jobs: [
+          createJob({
+            demand: 3,
+            pickup: stop({
+              sequence: 2,
+              window: { start: NOW + 60_000, end: NOW + 300_000 },
+            }),
+            dropoff: stop({ sequence: 5, window: { end: NOW - 30_000 } }),
+          }),
+        ],
+      });
+      expect(details()).toBe(
+        "Load 3 · Pickup stop 2, opens in 1:00, closes 5:00 · Dropoff stop 5, closes +0:30"
+      );
+    });
+
+    it("says how late a stop was served", () => {
+      renderPanel({
+        jobs: [
+          createJob({
+            status: "complete",
+            pickup: stop({ arrivedAt: NOW, lateSeconds: 0, window: { end: NOW } }),
+            dropoff: stop({ arrivedAt: NOW, lateSeconds: 90, sequence: 1 }),
+          }),
+        ],
+      });
+      expect(details()).toBe("Dropoff 2m late");
+    });
+
+    it("offers the insertion strategy", async () => {
+      const draft = createDraft();
+      renderPanel({ draft });
+      fireEvent.click(screen.getByRole("button", { name: "Insertion" }));
+      expect(draft.setStrategy).toHaveBeenCalledWith("insertion");
+    });
+  });
+
   it("counts down to the SLA deadline for a live job", () => {
     renderPanel({ jobs: [createJob({ slaDeadline: NOW + 125_000 })] });
 

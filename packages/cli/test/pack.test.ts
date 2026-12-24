@@ -104,6 +104,18 @@ describe("the packed CLI", () => {
     expect(status).toBe(1);
   }, 60_000);
 
+  it("compares dispatch strategies on the shipped scenario", () => {
+    const { status, stdout } = moveet(
+      ...["benchmark", "delivery-day", "--strategies", "nearest,insertion"],
+      ...["--max-seconds", "300", "--json"]
+    );
+    expect(status).toBe(0);
+    const { results } = JSON.parse(stdout);
+    expect(results.map((r: { strategy: string }) => r.strategy)).toEqual(["nearest", "insertion"]);
+    // Vans only drive to their jobs when the packed worker threads answer.
+    expect(results[0].distanceKm).toBeGreaterThan(0);
+  }, 60_000);
+
   it("exits 2 on a bad command and reports its version", () => {
     expect(moveet("nope").status).toBe(2);
     const { version } = JSON.parse(readFileSync(path.join(PACKAGE_DIR, "package.json"), "utf8"));

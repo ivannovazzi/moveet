@@ -248,6 +248,40 @@ describe("envSchema / parseEnv", () => {
     expect(cfg.VEHICLE_COUNT).toBe(10);
   });
 
+  it("parses dispatch settings, with no external dispatcher by default", () => {
+    expect(parseEnv({ DISPATCH_STRATEGY: "", VEHICLE_CAPACITY: "" })).toMatchObject({
+      DISPATCH_STRATEGY: undefined,
+      EXTERNAL_DISPATCH_URL: "",
+      EXTERNAL_DISPATCH_TOKEN: "",
+      EXTERNAL_DISPATCH_TIMEOUT_MS: 10_000,
+      EXTERNAL_DISPATCH_FALLBACK: "nearest",
+      EXTERNAL_DISPATCH_INTERVAL_SECONDS: 30,
+      VEHICLE_CAPACITY: {},
+      IDLE_VEHICLES: "roam",
+    });
+    expect(parseEnv({ VEHICLE_CAPACITY: '{"car":2,"truck":0}' }).VEHICLE_CAPACITY).toEqual({
+      car: 2,
+      truck: 0,
+    });
+  });
+
+  it("rejects dispatch settings that cannot work, without repeating a secret", () => {
+    expect(() => parseEnv({ DISPATCH_STRATEGY: "external" })).toThrow(/EXTERNAL_DISPATCH_URL/);
+    for (const url of ["ftp://host/", "not a url", "http://user:s3cret@host/"]) {
+      let message = "";
+      try {
+        parseEnv({ EXTERNAL_DISPATCH_URL: url });
+      } catch (error) {
+        message = String(error);
+      }
+      expect(message).toMatch(/EXTERNAL_DISPATCH_URL/);
+      expect(message).not.toContain("s3cret");
+    }
+    for (const capacity of ["4", '{"cart":4}', '{"car":-1}', '{"car":1.5}', "{"]) {
+      expect(() => parseEnv({ VEHICLE_CAPACITY: capacity })).toThrow(/VEHICLE_CAPACITY/);
+    }
+  });
+
   it("rejects PORT=abc (non-numeric)", () => {
     expect(() => parseEnv(validEnv({ PORT: "abc" }))).toThrow(/Invalid environment configuration/);
   });
@@ -391,6 +425,8 @@ describe("logConfig", () => {
     vi.resetModules();
     vi.stubEnv("API_TOKEN", "own-token-1");
     vi.stubEnv("ADAPTER_API_TOKEN", "adapter-token-1");
+    vi.stubEnv("EXTERNAL_DISPATCH_TOKEN", "dispatch-token-1");
+    vi.stubEnv("EXTERNAL_DISPATCH_URL", "https://dispatch.example/?key=dispatch-key-1");
     vi.stubEnv("REDIS_URL", "redis://user:redis-pass-1@cache:6379");
     vi.stubEnv("NOMINATIM_URL", "https://geo.example/?key=geo-key-1");
     const fresh = await import("../utils/config");
@@ -400,7 +436,9 @@ describe("logConfig", () => {
     fresh.logConfig();
 
     const dump = JSON.stringify(vi.mocked(freshLogger.info).mock.calls);
-    expect(dump).not.toMatch(/own-token-1|adapter-token-1|redis-pass-1|geo-key-1/);
+    expect(dump).not.toMatch(
+      /own-token-1|adapter-token-1|dispatch-token-1|dispatch-key-1|redis-pass-1|geo-key-1/
+    );
     expect(dump).toContain("cache:6379");
     vi.unstubAllEnvs();
   });

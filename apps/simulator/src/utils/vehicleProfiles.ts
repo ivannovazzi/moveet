@@ -11,6 +11,7 @@ export const VEHICLE_PROFILES: Record<VehicleType, VehicleProfile> = {
     restrictedHighways: [],
     ignoreHeatZones: false,
     size: "medium",
+    capacity: 4,
   },
   truck: {
     type: "truck",
@@ -21,6 +22,7 @@ export const VEHICLE_PROFILES: Record<VehicleType, VehicleProfile> = {
     restrictedHighways: ["residential"],
     ignoreHeatZones: false,
     size: "large",
+    capacity: 20,
   },
   motorcycle: {
     type: "motorcycle",
@@ -31,6 +33,7 @@ export const VEHICLE_PROFILES: Record<VehicleType, VehicleProfile> = {
     restrictedHighways: [],
     ignoreHeatZones: false,
     size: "small",
+    capacity: 1,
   },
   ambulance: {
     type: "ambulance",
@@ -41,6 +44,7 @@ export const VEHICLE_PROFILES: Record<VehicleType, VehicleProfile> = {
     restrictedHighways: [],
     ignoreHeatZones: true,
     size: "medium",
+    capacity: 1,
   },
   bus: {
     type: "bus",
@@ -51,6 +55,7 @@ export const VEHICLE_PROFILES: Record<VehicleType, VehicleProfile> = {
     restrictedHighways: ["residential"],
     ignoreHeatZones: false,
     size: "large",
+    capacity: 40,
   },
 };
 

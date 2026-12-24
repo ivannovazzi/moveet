@@ -7,14 +7,22 @@ process.env.NODE_ENV = "production";
 process.env.LOG_LEVEL ??= "silent";
 
 const USAGE = `Usage: moveet run <scenario.json|name> [options]
+       moveet benchmark <scenario.json|name> [options]
 
-Runs a fleet scenario headlessly and grades it. See "moveet run --help".
+run        Runs a fleet scenario headlessly and grades it.
+benchmark  Compares dispatch strategies, your own included, on one scenario.
+
+See "moveet run --help" and "moveet benchmark --help".
 `;
 
 async function cli([command, ...args]) {
   switch (command) {
     case "run": {
       const { main } = await import("../dist/cli.js");
+      return main(args);
+    }
+    case "benchmark": {
+      const { main } = await import("../dist/benchmark.js");
       return main(args);
     }
     case "-v":

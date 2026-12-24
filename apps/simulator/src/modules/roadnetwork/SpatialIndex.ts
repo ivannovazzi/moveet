@@ -180,6 +180,32 @@ export class SpatialIndex {
     return !this.fragments.has(node);
   }
 
+  /** Of the nodes in the main part of the map within `maxKm` of `from`, the nearest to `position`. */
+  public findMainNodeNear(from: Node, position: [number, number], maxKm: number): Node | null {
+    const [lat, lon] = from.coordinates;
+    // Generous (a degree of latitude is 111 km), as every node is measured anyway.
+    const latSpan = maxKm / 110;
+    const lonSpan = latSpan / Math.max(Math.cos((lat * Math.PI) / 180), 0.01);
+    const cell = (degrees: number) => Math.floor(degrees / this.gridCellSize);
+
+    let nearest: Node | null = null;
+    let minDistance = Infinity;
+    for (let gx = cell(lat - latSpan); gx <= cell(lat + latSpan); gx++) {
+      for (let gy = cell(lon - lonSpan); gy <= cell(lon + lonSpan); gy++) {
+        for (const node of this.spatialGrid.get(`${gx},${gy}`) ?? []) {
+          if (this.fragments.has(node)) continue;
+          if (utils.calculateDistance(from.coordinates, node.coordinates) > maxKm) continue;
+          const distance = utils.calculateDistance(position, node.coordinates);
+          if (distance < minDistance) {
+            minDistance = distance;
+            nearest = node;
+          }
+        }
+      }
+    }
+    return nearest;
+  }
+
   /**
    * Those of `edges` that end in the main part of the map; all of them when
    * that leaves none, or when the map has no fragments.
