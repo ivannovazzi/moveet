@@ -154,7 +154,7 @@ export function wireEvents(ctx: EventWiringContext): {
   vehicleManager.on("options", (data) => broadcaster.broadcast("options", data));
   simulationController.on("updateStatus", (data) => broadcaster.broadcast("status", data));
   simulationController.on("reset", (data) => {
-    // Discard the previous vehicle set so the spatial index does not retain
+    // Discard the previous vehicle set so the fan-out does not retain
     // stale entries across resets (would otherwise grow unbounded).
     broadcaster.clearVehicles();
     // A reset rebuilds the vehicle roster, so every job assignment now points at

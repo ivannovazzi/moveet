@@ -108,7 +108,7 @@ export class RedisPubSubTransport implements BroadcastTransport {
     // No-op: the gateway owns per-client filters.
   }
 
-  /** The publisher keeps no spatial index; the gateway maintains its own. */
+  /** The publisher does not track vehicles; the gateway does that itself. */
   indexVehicle(): void {
     // No-op.
   }

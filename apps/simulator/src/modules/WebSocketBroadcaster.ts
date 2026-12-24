@@ -113,10 +113,9 @@ export class WebSocketBroadcaster {
   }
 
   /**
-   * Drops all buffered updates and clears the spatial index without stopping
+   * Drops all buffered updates and forgets every vehicle without stopping
    * the flush/heartbeat timers. Call on simulation reset, when the previous
-   * vehicle set is discarded, to prevent the spatial index from accumulating
-   * stale entries across resets.
+   * vehicle set is discarded, so that no stale entries pile up across resets.
    */
   clearVehicles(): void {
     this.vehicleBuffer.clear();
