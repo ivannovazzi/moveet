@@ -67,6 +67,7 @@ Recording (replay it from the UI):
 
 System under test:
   --adapter <url>     Push telemetry to a Moveet adapter during the run
+                      (its API_TOKEN, if any, goes in ADAPTER_API_TOKEN)
   --pace <n>          Simulated seconds per real second, 0 = as fast as possible
                       (default: 1 with --adapter, else 0)
 

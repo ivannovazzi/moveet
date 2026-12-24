@@ -627,6 +627,9 @@ run used, and open it from the UI's recordings list. With `PERSISTENCE_ENABLED=t
 from the database and will not show a copied file; `POST /replay/start` with
 `{"file": "<name>.ndjson"}` works either way.
 
+If the adapter sets `API_TOKEN`, put the same value in `ADAPTER_API_TOKEN` (`adapter-token` in the
+GitHub Action, `docker run -e ADAPTER_API_TOKEN` for the image).
+
 With `--adapter`, fix times are simulated time counted from the moment the run started, so they read
 as "now" at pace 1 and run ahead of the clock at a higher pace. Device faults and conditions apply to
 the pushed telemetry as they do in a live run. A failed push is retried twice, and one that still

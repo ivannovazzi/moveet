@@ -26,6 +26,9 @@ inputs:
   adapter-url:
     description: Moveet adapter to push telemetry to during the run
     default: ""
+  adapter-token:
+    description: The adapter's API_TOKEN, when it has one; pass it from a secret
+    default: ""
   pace:
     description: Simulated seconds per real second, 0 for as fast as possible (default 1 with adapter-url, else 0)
     default: ""
@@ -84,6 +87,7 @@ runs:
         MAX_SECONDS: ${{ inputs.max-seconds }}
         REQUIRE_ASSERTIONS: ${{ inputs.require-assertions }}
         ADAPTER: ${{ inputs.adapter-url }}
+        ADAPTER_API_TOKEN: ${{ inputs.adapter-token }}
         PACE: ${{ inputs.pace }}
         JSON_REPORT: ${{ inputs.json-report }}
         JUNIT_REPORT: ${{ inputs.junit-report }}

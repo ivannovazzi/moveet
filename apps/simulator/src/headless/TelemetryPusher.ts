@@ -1,6 +1,7 @@
 import { httpFetch } from "@moveet/server-kit";
 import type { SyncVehicle } from "../modules/Adapter";
 import { buildFaultedPayload, buildSnapshotPayload } from "../modules/AdapterSyncManager";
+import { config } from "../utils/config";
 import type { ScenarioRunModules, ScenarioRunObserver } from "./ScenarioRunner";
 
 export interface TelemetryPusherOptions {
@@ -92,7 +93,12 @@ export class TelemetryPusher implements ScenarioRunObserver {
         `${this.stats.url}/sync`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(config.adapterApiToken
+              ? { Authorization: `Bearer ${config.adapterApiToken}` }
+              : {}),
+          },
           body: JSON.stringify({ vehicles, timestamp: this.wallStart + simMs }),
         },
         { timeoutMs: this.options.timeoutMs ?? 5000 }

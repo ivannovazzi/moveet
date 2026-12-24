@@ -356,7 +356,7 @@ describe("scenario CLI telemetry", () => {
 
   /** A stand-in adapter that records every push and answers with `respond`'s status and body. */
   async function withAdapter(
-    respond: (n: number) => [number, object],
+    respond: (n: number, authorization?: string) => [number, object],
     test: (url: string, pushes: Push[]) => Promise<void>
   ) {
     const pushes: Push[] = [];
@@ -365,7 +365,7 @@ describe("scenario CLI telemetry", () => {
       req.on("data", (chunk) => (body += chunk));
       req.on("end", () => {
         pushes.push(JSON.parse(body) as Push);
-        const [status, payload] = respond(pushes.length);
+        const [status, payload] = respond(pushes.length, req.headers.authorization);
         res.writeHead(status, { "Content-Type": "application/json" });
         res.end(JSON.stringify(payload));
       });
@@ -422,6 +422,23 @@ describe("scenario CLI telemetry", () => {
         expect(text).toContain("did not accept telemetry");
       }
     );
+  });
+
+  it("sends the adapter's API token, and keeps it out of the report", async () => {
+    const previous = config.adapterApiToken;
+    (config as { adapterApiToken: string }).adapterApiToken = "s3cret-token";
+    try {
+      await withAdapter(
+        (_n, authorization) => [authorization === "Bearer s3cret-token" ? 200 : 401, {}],
+        async (url) => {
+          const { code, report, text } = await runCli(PASSING, "--adapter", url, "--pace", "0");
+          expect(code).toBe(EXIT_PASS);
+          expect(text + JSON.stringify(report)).not.toContain("s3cret-token");
+        }
+      );
+    } finally {
+      (config as { adapterApiToken: string }).adapterApiToken = previous;
+    }
   });
 
   it("sends what a faulty device reports, and the truth for the others", async () => {
