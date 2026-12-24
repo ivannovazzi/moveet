@@ -32,7 +32,23 @@ import { useDeckLayerManager, DeckLayersContext } from "../hooks/useDeckLayers";
 import { DeckMapContextProvider } from "../providers/MapContextProvider";
 import { DeckControlsProvider } from "../providers/ControlsContextProvider";
 import { DeckOverlayProvider } from "../providers/OverlayContextProvider";
-import { computeFeatureBounds, cullRoadFeatures, type ViewportBox } from "./roadCulling";
+import { FLAT_ON_GROUND } from "../flatOnGround";
+import { networkBounds } from "@/utils/coordinates";
+import { resolveMapColor } from "@/lib/mapColor";
+import {
+  CULL_MARGIN,
+  computeFeatureBounds,
+  cullRoadFeatures,
+  minorRoadZoom,
+  type ViewportBox,
+} from "./roadCulling";
+import {
+  MAJOR_ROAD_MIN_PX,
+  MINOR_ROAD_MIN_PX,
+  flatten,
+  isMajorRoad,
+  roadWidthMeters,
+} from "./roadStyle";
 
 /**
  * Recompute viewport culling at most this often (ms). Panning fires viewState
@@ -45,7 +61,7 @@ const CULL_THROTTLE_MS = 120;
 interface DeckGLMapProps {
   data: RoadNetwork;
   strokeColor?: string;
-  strokeWidth?: number;
+  /** How strongly the roads stand out from the ground; 0 draws none. */
   strokeOpacity?: number;
   children?: React.ReactNode;
   htmlMarkers?: React.ReactNode;
@@ -62,21 +78,39 @@ interface DeckGLMapProps {
   panLocked?: boolean;
 }
 
-// Highways sit a step above minor roads (whose color arrives as `strokeColor`)
+// Major roads sit a step above minor roads (whose color arrives as `strokeColor`)
 // so the trunk network reads first. Both are pitched to stay legible over the
 // lifted map ground (`map-backdrop` in index.css); the old near-black-era
 // #444 disappeared into it.
-const HIGHWAY_COLOR = "#6d7889";
+const HIGHWAY_COLOR = "#7b8798";
+const GROUND_TOKEN = "var(--color-map-ground)";
+/** The margin the camera leaves when it fits the network (useDeckViewState). */
+const FIT_PADDING_PX = 40;
 
-// Separate road features into regular roads and highways for distinct styling,
+/**
+ * The zoom at which the whole network fits the canvas. Worked out here and not
+ * taken from the camera, which moves on from it.
+ */
+function useFittedZoom(data: RoadNetwork, width: number, height: number): number | null {
+  const bounds = useMemo(() => networkBounds(data), [data]);
+  return useMemo(() => {
+    if (!bounds || !width || !height) return null;
+    const { zoom } = new WebMercatorViewport({ width, height }).fitBounds(bounds, {
+      padding: FIT_PADDING_PX,
+    });
+    return Number.isFinite(zoom) ? zoom : null;
+  }, [bounds, width, height]);
+}
+
+// Separate road features into minor and major roads for distinct styling,
 // then cull each group to the current viewport + zoom LOD before binding.
 function useRoadLayers(
   data: RoadNetwork,
   strokeColor: string,
-  strokeWidth: number,
   strokeOpacity: number,
   viewportBox: ViewportBox | null,
-  zoom: number
+  zoom: number,
+  minorFrom: number
 ) {
   // Split the (large) feature set and precompute per-feature bounds ONCE per
   // network load. Toggling stroke opacity (showDirections) or panning must not
@@ -86,7 +120,7 @@ function useRoadLayers(
     const roads: RoadNetwork["features"] = [];
     const highways: RoadNetwork["features"] = [];
     for (const f of data.features) {
-      (f.properties.type === "highway" ? highways : roads).push(f);
+      (isMajorRoad(f.properties) ? highways : roads).push(f);
     }
     return {
       roads,
@@ -101,19 +135,29 @@ function useRoadLayers(
   // panning does not re-slice on every animation frame. Highways are major
   // arterials and are never dropped by the LOD filter; only the bbox cull
   // applies to them.
-  const visibleRoads = useMemo<RoadNetwork["features"]>(() => {
+  const visibleRoads = useMemo<readonly RoadNetwork["features"][number][]>(() => {
     if (!viewportBox) return roads;
-    return cullRoadFeatures(roads, roadBounds, viewportBox, zoom);
-  }, [roads, roadBounds, viewportBox, zoom]);
+    return cullRoadFeatures(roads, roadBounds, viewportBox, zoom, CULL_MARGIN, minorFrom);
+  }, [roads, roadBounds, viewportBox, zoom, minorFrom]);
 
-  const visibleHighways = useMemo<RoadNetwork["features"]>(() => {
+  const visibleHighways = useMemo<readonly RoadNetwork["features"][number][]>(() => {
     if (!viewportBox) return highways;
     return cullRoadFeatures(highways, highwayBounds, viewportBox, zoom);
   }, [highways, highwayBounds, viewportBox, zoom]);
 
   return useMemo(() => {
-    const roadColor = hexToRgba(strokeColor, strokeOpacity);
-    const highwayColor = hexToRgba(HIGHWAY_COLOR, strokeOpacity);
+    const ground = resolveMapColor(GROUND_TOKEN);
+    const roadColor = flatten(resolveMapColor(strokeColor), ground, strokeOpacity);
+    const highwayColor = flatten(resolveMapColor(HIGHWAY_COLOR), ground, strokeOpacity);
+    const shared = {
+      ...FLAT_ON_GROUND,
+      getPath: (d: RoadNetwork["features"][number]) => d.geometry.coordinates as [number, number][],
+      getWidth: (d: RoadNetwork["features"][number]) => roadWidthMeters(d.properties.highway),
+      widthUnits: "meters" as const,
+      jointRounded: true,
+      capRounded: true,
+      visible: strokeOpacity > 0,
+    };
     // Color/opacity flows through getColor with an updateTriggers key so only
     // the color attribute re-evaluates. Geometry re-uploads only when the
     // bound `data` array actually changes (viewport/zoom cull), and deck.gl
@@ -124,30 +168,22 @@ function useRoadLayers(
     return [
       new PathLayer({
         id: "roads",
-        data: visibleRoads,
-        getPath: (d) => d.geometry.coordinates as [number, number][],
+        ...shared,
+        data: visibleRoads as RoadNetwork["features"],
         getColor: roadColor,
-        getWidth: strokeWidth,
-        widthUnits: "pixels",
-        widthMinPixels: 1,
-        jointRounded: true,
-        capRounded: true,
+        widthMinPixels: MINOR_ROAD_MIN_PX,
         updateTriggers: { getColor: colorTrigger },
       }),
       new PathLayer({
         id: "highways",
-        data: visibleHighways,
-        getPath: (d) => d.geometry.coordinates as [number, number][],
+        ...shared,
+        data: visibleHighways as RoadNetwork["features"],
         getColor: highwayColor,
-        getWidth: strokeWidth * 2,
-        widthUnits: "pixels",
-        widthMinPixels: 1,
-        jointRounded: true,
-        capRounded: true,
+        widthMinPixels: MAJOR_ROAD_MIN_PX,
         updateTriggers: { getColor: `${HIGHWAY_COLOR}:${strokeOpacity}` },
       }),
     ];
-  }, [visibleRoads, visibleHighways, strokeColor, strokeWidth, strokeOpacity]);
+  }, [visibleRoads, visibleHighways, strokeColor, strokeOpacity]);
 }
 
 /**
@@ -203,7 +239,6 @@ function useThrottledCullInputs(
 export const DeckGLMap: React.FC<DeckGLMapProps> = ({
   data,
   strokeColor = "#33f",
-  strokeWidth = 1.5,
   strokeOpacity = 0.4,
   children,
   onClick,
@@ -254,13 +289,14 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
   // Throttled viewport box + zoom feed the road culling/LOD. Decoupling these
   // from per-frame viewState changes keeps panning smooth on large networks.
   const cullInputs = useThrottledCullInputs(viewport, viewState.zoom ?? 0);
+  const fittedZoom = useFittedZoom(data, size.width, size.height);
   const roadLayers = useRoadLayers(
     data,
     strokeColor,
-    strokeWidth,
     strokeOpacity,
     cullInputs.box,
-    cullInputs.zoom
+    cullInputs.zoom,
+    minorRoadZoom(fittedZoom)
   );
   // Not memoized: layers published between renders are only in the registry.
   const allLayers = [...registeredLayers.under, ...roadLayers, ...registeredLayers.over];
@@ -514,15 +550,3 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
     </DeckMapContextProvider>
   );
 };
-
-// ─── Helpers ────────────────────────────────────────────────────────
-
-function hexToRgba(hex: string, opacity: number): [number, number, number, number] {
-  const h = hex.replace("#", "");
-  const bigint =
-    h.length === 3 ? parseInt(h[0] + h[0] + h[1] + h[1] + h[2] + h[2], 16) : parseInt(h, 16);
-  const r = (bigint >> 16) & 255;
-  const g = (bigint >> 8) & 255;
-  const b = bigint & 255;
-  return [r, g, b, Math.round(opacity * 255)];
-}

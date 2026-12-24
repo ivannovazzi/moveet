@@ -46,6 +46,26 @@ describe("useDeckLayerManager", () => {
     expect(ids(result.current.registeredLayers.over)).toEqual(["edge"]);
   });
 
+  it("lays heat zones under the roads, and signals over the vehicles that wait at them", async () => {
+    const { result } = renderHook(() => useDeckLayerManager());
+
+    act(() => {
+      for (const id of ["traffic-signals", "vehicles", "road-names", "traffic-overlay"]) {
+        result.current.contextValue.registerLayers(id, [layer(id)]);
+      }
+      result.current.contextValue.registerLayers("traffic-zones", [layer("traffic-zones")]);
+    });
+    await flush();
+
+    expect(ids(result.current.registeredLayers.under)).toEqual(["traffic-zones"]);
+    expect(ids(result.current.registeredLayers.over)).toEqual([
+      "traffic-overlay",
+      "road-names",
+      "vehicles",
+      "traffic-signals",
+    ]);
+  });
+
   it("keeps each band sorted by order, not by registration sequence", async () => {
     const { result } = renderHook(() => useDeckLayerManager());
 
