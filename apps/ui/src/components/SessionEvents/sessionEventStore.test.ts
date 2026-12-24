@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { EVENT_PACE_MS } from "@/utils/paced";
 import { MAX_SESSION_EVENTS, sessionEventStore, type SessionEventInput } from "./sessionEventStore";
 
 function incident(overrides: Partial<SessionEventInput> = {}): SessionEventInput {
@@ -44,6 +45,24 @@ describe("sessionEventStore", () => {
     const before = sessionEventStore.all();
     sessionEventStore.record(incident());
     expect(sessionEventStore.all()).not.toBe(before);
+  });
+
+  it("tells of a burst of events twice: at its start, and once it holds them all", () => {
+    vi.useFakeTimers();
+    try {
+      const seen: number[] = [];
+      const unsubscribe = sessionEventStore.subscribe(() => seen.push(sessionEventStore.size()));
+      for (let i = 0; i < 40; i++) sessionEventStore.record(incident({ at: i }));
+      expect(seen).toEqual([1]);
+
+      vi.advanceTimersByTime(EVENT_PACE_MS);
+      expect(seen).toEqual([1, 40]);
+      vi.advanceTimersByTime(EVENT_PACE_MS * 4);
+      expect(seen).toEqual([1, 40]);
+      unsubscribe();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("notifies subscribers and stops after unsubscribe", () => {

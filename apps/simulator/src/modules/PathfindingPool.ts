@@ -98,15 +98,22 @@ export interface PathfindingWorkerInit {
 export type PathfindingWorkerHandle = Pick<Worker, "on" | "postMessage" | "terminate">;
 export type PathfindingWorkerFactory = (init: PathfindingWorkerInit) => PathfindingWorkerHandle;
 
+/** The error every search will end in while there is no worker bundle, or null when there is one. */
+export function missingWorkerBundle(
+  path = workerBundlePath("pathfinding-worker")
+): PathfindingUnavailableError | null {
+  if (fs.existsSync(path)) return null;
+  return new PathfindingUnavailableError(
+    `worker bundle not found at ${path}; run "npm run build:worker" in apps/simulator`
+  );
+}
+
 /** Starts a real worker thread from the pre-built bundle. */
 export function createPathfindingWorker({ path, workerData }: PathfindingWorkerInit): Worker {
   // Checked here because a Worker on a missing file starts "fine" and only
   // fails later, in every thread, with an error that does not say what to do.
-  if (!fs.existsSync(path)) {
-    throw new PathfindingUnavailableError(
-      `worker bundle not found at ${path}; run "npm run build:worker" in apps/simulator`
-    );
-  }
+  const missing = missingWorkerBundle(path);
+  if (missing) throw missing;
   return new Worker(path, { workerData });
 }
 

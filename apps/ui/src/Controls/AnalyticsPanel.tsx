@@ -5,6 +5,7 @@ import {
   SmallMultiples,
   Sparkline,
   StatTile,
+  formatTimeTick,
   type FacetSeries,
   type StatDelta,
 } from "@/components/charts";
@@ -32,8 +33,8 @@ import {
 
 // ─── Formatting helpers ──────────────────────────────────────────────
 
-function formatSpeed(speed: number): string {
-  return speed.toFixed(1);
+function formatSpeed(speed: number | null | undefined): string {
+  return speed == null ? "n/a" : speed.toFixed(1);
 }
 
 function formatDistance(km: number): string {
@@ -42,8 +43,8 @@ function formatDistance(km: number): string {
   return Math.round(km).toLocaleString();
 }
 
-function formatPercent(ratio: number): string {
-  return `${(ratio * 100).toFixed(0)}%`;
+function formatPercent(ratio: number | null): string {
+  return ratio === null ? "n/a" : `${axisPercent(ratio)}%`;
 }
 
 /** Axis-grade formatters: short enough for a 40px y gutter. */
@@ -51,14 +52,19 @@ const axisCount = (v: number) => Math.round(v).toLocaleString();
 const axisSpeed = (v: number) => v.toFixed(1);
 const axisDistance = (v: number) =>
   v >= 100_000
-    ? `${(v / 1000).toFixed(1)}k`
+    ? `${(v / 1000).toFixed(1).replace(/\.0$/, "")}k`
     : v >= 10
       ? Math.round(v).toLocaleString()
       : v.toFixed(1);
+const SPEED_HINT = "Mean speed of the vehicles on their way, those held up by traffic included.";
+const EFFICIENCY_HINT =
+  "Planned length of all finished trips against the distance driven on them. Detours lower it.";
+
 /** A share is never more than all of it. */
 const SHARE: [number, number] = [0, 1];
 const NOT_NEGATIVE: [number, number] = [0, Number.POSITIVE_INFINITY];
-const axisPercent = (v: number) => (v * 100).toFixed(0);
+/** To a tenth: most trips go as planned, so detours show in the last percent. */
+const axisPercent = (v: number) => (v * 100).toFixed(1).replace(/\.0$/, "");
 
 const RANGE_LABEL: Record<AnalyticsRange, string> = {
   live: "Live",
@@ -90,13 +96,27 @@ function truncationDetail(meta: AnalyticsHistoryMeta): string {
     .join(" ");
 }
 
-/** Change across the visible window, formatted with the measure's own unit. */
+/**
+ * The first sample of the run under way: after the last reset, with vehicles on
+ * the road. Counted from one before that, all there is would be a change.
+ */
+function runStart(summaries: AnalyticsSummary[]): number {
+  let start = 0;
+  for (let i = 1; i < summaries.length; i++) {
+    if (summaries[i].totalDistanceTraveled < summaries[i - 1].totalDistanceTraveled) start = i;
+  }
+  while (summaries[start]?.totalDistanceTraveled === 0) start++;
+  return start;
+}
+
+/** Change from the first reading to the last, formatted with the measure's own unit. */
 function windowDelta(
-  values: number[],
+  readings: (number | null)[],
   format: (v: number) => string,
   polarity: StatDelta["polarity"],
   since: string
 ): StatDelta | null {
+  const values = readings.filter((v) => v !== null);
   if (values.length < 2) return null;
   const change = values[values.length - 1] - values[0];
   const text = format(Math.abs(change));
@@ -115,7 +135,7 @@ interface FleetCardProps {
 
 function FleetCard({ fleetId, fleet, history }: FleetCardProps) {
   const latest = history[history.length - 1];
-  const speedHistory = useMemo(() => history.map((h) => h.avgSpeed), [history]);
+  const speedHistory = useMemo(() => history.map((h) => h.currentSpeed ?? null), [history]);
 
   if (!latest) return null;
 
@@ -138,7 +158,7 @@ function FleetCard({ fleetId, fleet, history }: FleetCardProps) {
               </span>
             )}
             <span className={cn(mono, "min-w-[4.5rem] text-label font-semibold text-foreground")}>
-              {formatSpeed(latest.avgSpeed)}
+              {formatSpeed(latest.currentSpeed)}
               <span className="ml-1 text-micro font-normal text-muted-foreground">km/h</span>
             </span>
           </>
@@ -194,14 +214,15 @@ export default function AnalyticsPanel({
   const timestamps = useMemo(() => summaries.map((s) => s.timestamp), [summaries]);
 
   const columns = useMemo<{
-    speed: number[];
+    speed: (number | null)[];
     active: number[];
     distance: number[];
-    efficiency: number[];
+    efficiency: (number | null)[];
   }>(
     () => ({
       active: summaries.map((s) => s.activeVehicles),
-      speed: summaries.map((s) => s.avgSpeed),
+      // Not there in history stored before it was measured.
+      speed: summaries.map((s) => s.currentSpeed ?? null),
       distance: summaries.map((s) => s.totalDistanceTraveled),
       efficiency: summaries.map((s) => s.avgRouteEfficiency),
     }),
@@ -227,13 +248,13 @@ export default function AnalyticsPanel({
       },
       {
         id: "speed",
-        label: "Avg speed",
+        label: "Speed",
         unit: "km/h",
         values: columns.speed,
         format: axisSpeed,
         bounds: NOT_NEGATIVE,
         minSpan: 5,
-        hint: describeAggregation("avgSpeed", bucket),
+        hint: describeAggregation("currentSpeed", bucket) ?? SPEED_HINT,
       },
       {
         id: "distance",
@@ -253,17 +274,24 @@ export default function AnalyticsPanel({
         format: axisPercent,
         bounds: SHARE,
         minSpan: 0.1,
-        hint: describeAggregation("avgRouteEfficiency", bucket),
+        hint: describeAggregation("avgRouteEfficiency", bucket) ?? EFFICIENCY_HINT,
       },
     ],
     [columns, bucket]
   );
 
-  const sinceLabel = range === "live" ? "over window" : `over ${RANGE_LABEL[range]}`;
+  const from = runStart(summaries);
+  const sinceLabel =
+    from < summaries.length ? `since ${formatTimeTick(timestamps[from], clock)}` : "";
+  const delta = (
+    values: (number | null)[],
+    format: (v: number) => string,
+    polarity: StatDelta["polarity"]
+  ) => windowDelta(values.slice(from), format, polarity, sinceLabel);
   const fleetIds = useMemo(() => Array.from(series.fleetHistory.keys()), [series.fleetHistory]);
 
   const subtitle = latest
-    ? `${latest.activeVehicles} of ${latest.totalVehicles} vehicles active`
+    ? `${axisCount(latest.activeVehicles)} of ${axisCount(latest.totalVehicles)} vehicles active`
     : undefined;
 
   return (
@@ -343,31 +371,29 @@ export default function AnalyticsPanel({
           <div className="-mx-4 grid grid-cols-2 border-y border-border-soft [&>*:nth-child(even)]:border-l [&>*:nth-child(n+3)]:border-t [&>*]:border-border-soft">
             <StatTile
               label="Vehicles"
-              value={latest.activeVehicles.toLocaleString()}
-              unit={`/ ${latest.totalVehicles.toLocaleString()}`}
-              delta={windowDelta(columns.active, axisCount, "neutral", sinceLabel)}
+              value={axisCount(latest.activeVehicles)}
+              unit={`/ ${axisCount(latest.totalVehicles)}`}
+              delta={delta(columns.active, axisCount, "neutral")}
             />
             <StatTile
-              label="Avg speed"
-              value={formatSpeed(latest.avgSpeed)}
+              label="Speed"
+              hint={SPEED_HINT}
+              value={formatSpeed(latest.currentSpeed)}
               unit="km/h"
-              delta={windowDelta(columns.speed, axisSpeed, "up-is-good", sinceLabel)}
+              delta={delta(columns.speed, axisSpeed, "up-is-good")}
             />
             <StatTile
               label="Distance"
               value={formatDistance(latest.totalDistanceTraveled)}
               unit="km"
-              delta={windowDelta(columns.distance, axisDistance, "neutral", sinceLabel)}
+              delta={delta(columns.distance, axisDistance, "neutral")}
             />
             <StatTile
-              label="Efficiency"
+              label="Route efficiency"
+              hint={EFFICIENCY_HINT}
               value={formatPercent(latest.avgRouteEfficiency)}
-              delta={windowDelta(
-                columns.efficiency,
-                (v) => `${axisPercent(v)} pp`,
-                "up-is-good",
-                sinceLabel
-              )}
+              note={latest.avgRouteEfficiency === null ? "No trip finished yet" : undefined}
+              delta={delta(columns.efficiency, (v) => `${axisPercent(v)} pp`, "up-is-good")}
             />
           </div>
         ) : null}

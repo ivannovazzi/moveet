@@ -81,6 +81,7 @@ import { useMapSwitchRequest, useResetRequest } from "./hooks/useResetRequest";
 import { pauseSimulation, startSimulation } from "./lib/transport";
 import { CircleQuestionMark, Pause, Play, Rss, Wifi, WifiOff } from "lucide-react";
 import StatusLedsView from "./Dock/StatusLeds";
+import { routingLeds } from "./Dock/routingLed";
 import { useAdapterConfig } from "./Controls/Adapter/useAdapterConfig";
 import { FEED_HEALTH_TONE, feedHealth } from "./Dock/FeedsSection";
 import { useWeather } from "./hooks/useWeather";
@@ -611,6 +612,8 @@ export default function App() {
     geofences: geofences.fences.length,
     heatZones: heatzones.length,
     incidents: incidents.incidents.length,
+    startPoints: Math.max(startPoints.saved.length, startPoints.draft.length),
+    parking: conditions.conditions.filter((condition) => condition.park).length,
   });
   // A tool takes the place of the key that started it, so the key gets the
   // focus back when the tool is done, its naming dialog included.
@@ -1142,6 +1145,8 @@ export default function App() {
                               ? "Simulation running"
                               : "Simulation paused",
                         },
+                        // Next to the state of the simulation, whose fault it is.
+                        ...(connected ? routingLeds(status) : []),
                         {
                           key: "feed",
                           // Rss, not Antenna: at 14px the antenna glyph's thin
@@ -1360,6 +1365,10 @@ export default function App() {
                 onStartDrawing: startGeofenceDrawingGuarded,
                 onCancelDrawing: geofences.onDrawCancel,
                 onConfirmDrawing: geofences.onConfirmDraw,
+              }}
+              heatzones={{
+                hidden: !modifiers.showHeatzones,
+                onShow: () => setModifiers((prev) => ({ ...prev, showHeatzones: true })),
               }}
               analytics={{
                 summary: analytics.summary,

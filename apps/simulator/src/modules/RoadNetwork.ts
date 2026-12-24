@@ -3,11 +3,13 @@ import type { FeatureCollection } from "geojson";
 import type { Node, Edge, Route, HeatZoneFeature, POI, BoundingBox, HighwayType } from "../types";
 import { HEAT_ZONE_DEFAULTS, MAX_STOP_SNAP_KM } from "../constants";
 import { config } from "../utils/config";
+import { calculateDistance } from "../utils/helpers";
 import type { TrafficProfile } from "../utils/trafficProfiles";
 import type { CacheStats } from "../utils/LRUCache";
 import { HeatZoneManager } from "./HeatZoneManager";
 import {
   PathfindingPool,
+  missingWorkerBundle,
   type PathfindingWorkerFactory,
   type RouteRequestOptions,
 } from "./PathfindingPool";
@@ -671,6 +673,15 @@ export class RoadNetwork extends EventEmitter {
   }
 
   /**
+   * Why no route can be planned, or null while routing works. Before the first
+   * request there are no workers to ask, only whether they can be started.
+   */
+  public get routingError(): Error | null {
+    if (this.pathfindingPool) return this.pathfindingPool.unavailable;
+    return this.createWorker ? null : missingWorkerBundle();
+  }
+
+  /**
    * Starts the workers now and throws if routing cannot work at all. A headless
    * run calls it first, so a missing worker bundle ends the run with a message
    * instead of leaving a fleet that never gets a route.
@@ -811,14 +822,24 @@ export class RoadNetwork extends EventEmitter {
 
   /**
    * Appends `count` randomly-generated heat zones to the existing set and
-   * broadcasts the full list. Used by the on-demand "seed" endpoint.
+   * broadcasts the full list. Used by the on-demand "seed" endpoint. Zones keep
+   * to the scale of the map.
    */
   public seedHeatZones(count: number = HEAT_ZONE_DEFAULTS.COUNT): HeatZoneFeature[] {
+    const { minLat, maxLat, minLon, maxLon } = this.getBoundingBox();
+    const shorterSide = Math.min(
+      calculateDistance([minLat, minLon], [maxLat, minLon]),
+      calculateDistance([minLat, minLon], [minLat, maxLon])
+    );
+    const scale = Math.min(
+      1,
+      (shorterSide * HEAT_ZONE_DEFAULTS.MAX_RADIUS_SHARE) / HEAT_ZONE_DEFAULTS.MAX_RADIUS
+    );
     // generateHeatedZones emits "heatzones" itself, so no extra emit here.
     this.generateHeatedZones({
       count,
-      minRadius: HEAT_ZONE_DEFAULTS.MIN_RADIUS,
-      maxRadius: HEAT_ZONE_DEFAULTS.MAX_RADIUS,
+      minRadius: HEAT_ZONE_DEFAULTS.MIN_RADIUS * scale,
+      maxRadius: HEAT_ZONE_DEFAULTS.MAX_RADIUS * scale,
       minIntensity: HEAT_ZONE_DEFAULTS.MIN_INTENSITY,
       maxIntensity: HEAT_ZONE_DEFAULTS.MAX_INTENSITY,
     });

@@ -10,7 +10,7 @@ Vehicle location simulator for fleet management systems. Simulates multiple vehi
 - **Traffic & Heat Zones**: time-of-day congestion model and dynamic slowdown polygons
 - **Realistic Traffic**: vehicles stop at traffic signals and signs, queue, and follow each other across junctions. See [Traffic model](#traffic-model)
 - **Incidents**: accidents/closures/construction that re-cost the network and trigger reroutes
-- **Geofences**: enter/exit detection with events
+- **Geofences**: enter/exit detection along the way driven, with events
 - **Fleets**: fleet definitions and vehicle assignment
 - **Jobs**: pickup/dropoff work orders with vehicle assignment (nearest / best-ETA / manual), a full status lifecycle driven by the vehicle's own routing events, per-leg ETAs priced like the planned route (road speeds, turns, signals, and the service time at the stops before), and SLA-breach tracking
 - **Device Fault Injection**: per-vehicle device faults — frozen GPS, clock skew/drift, duplicate and out-of-order messages, battery death, teleport/spoofing, correlated GPS drift, uplink loss with store-and-forward, per-device reporting cadence — reproducible under a fixed seed and configurable at runtime
@@ -162,11 +162,25 @@ Get current simulation status.
 
 ```json
 {
-  "isRunning": true,
-  "vehicleCount": 10,
-  "updateInterval": 500
+  "interval": 500,
+  "running": true,
+  "ready": true,
+  "instanceId": "6f1c1c0e-6a53-4f0e-9d0c-3f1f7b1d2a11",
+  "resets": 0,
+  "clock": {
+    "currentTime": "2026-01-05T07:00:00.000Z",
+    "speedMultiplier": 1,
+    "hour": 7,
+    "timeOfDay": "morning_rush",
+    "timeline": 1767596400000,
+    "achievedMultiplier": 1
+  }
 }
 ```
+
+When no route can be planned, for example because the pathfinding worker was never built,
+`routingError` says why. Vehicles then wander without a destination. `GET /health` reports the
+same as `subsystems.pathfinding: false`, without the reason, because it is open to everybody.
 
 #### `POST /start`
 
@@ -453,6 +467,10 @@ byte-for-byte what it was — no `timestamp` or `faults` fields appear on the wi
 | `teleport`      | Reports a position it cannot be at, as a glitch or a sustained spoofing window |
 | `gps_drift`     | Fix wanders around the truth (first-order Gauss-Markov per axis, `gpsDrift`)   |
 | `signal_loss`   | Uplink drops samples (`signal`); with store-and-forward they arrive late, back-dated, oldest first |
+
+A device that stops reporting altogether (a flat battery, or `signal` with a loss probability
+of 1) sends nothing more to the adapter. The WebSocket feed gets its last fix once more, marked
+`battery_dead` or `signal_loss`, so that a dashboard can tell it from a vehicle standing still.
 
 A profile can also set `reporting: { periodMs, jitterMs }`: the device then reports on its own
 cadence instead of on every simulation tick.
@@ -932,6 +950,8 @@ one simulated second.
 - Job SLAs and dwells, incident expiry, condition windows and live scenarios are measured in
   simulated time, so they wait while the simulation is stopped. Compare their timestamps with
   `timeline` in the `status` and `clock` messages, not with the wall clock.
+- Geofence crossings are found along the way driven in every step, so their number does not
+  depend on the multiplier, and each event carries the simulated time of its own crossing.
 - A live run is not reproducible: its routes apply when they arrive.
 
 New per-step behaviour is registered with `vehicleManager.engine.addSystem`. It should schedule

@@ -64,8 +64,8 @@ export class AdapterSyncManager {
   private syncSession = 0;
   private inFlightSync: Promise<void> | null = null;
   /**
-   * Outcome of the most recently *settled* periodic sync attempt, or `null`
-   * before the first attempt has completed. Read by health reporting to
+   * Outcome of the most recently *settled* request to the adapter (a roster
+   * fetch or a periodic sync), or `null` before the first one has completed. Read by health reporting to
    * answer "is the adapter currently reachable" without re-deriving it from
    * Prometheus counters.
    */
@@ -75,8 +75,8 @@ export class AdapterSyncManager {
 
   /**
    * Whether adapter integration is configured (ADAPTER_URL set). Health
-   * reporting treats an unconfigured adapter as "connected" (there is
-   * nothing to be disconnected from) rather than surfacing a false alarm.
+   * reporting gives this next to {@link isConnected}, so that no adapter at all
+   * is not taken for one that is down.
    */
   isEnabled(): boolean {
     return !!this.settings.adapterURL;
@@ -84,14 +84,25 @@ export class AdapterSyncManager {
 
   /**
    * Best-effort adapter connectivity signal for /health:
-   *  - not configured → true (nothing to report as down)
-   *  - configured, no sync attempted yet → true (optimistic until proven otherwise)
+   *  - not configured → false (there is nothing to be connected to)
+   *  - configured, nothing asked of it yet → false (the roster fetch at startup is the first)
    *  - configured, most recent attempt succeeded → true
    *  - configured, most recent attempt failed → false
    */
   isConnected(): boolean {
-    if (!this.isEnabled()) return true;
-    return this.lastSyncResult !== "failure";
+    return this.isEnabled() && this.lastSyncResult === "success";
+  }
+
+  /** The adapter's roster. Whether it answered is what {@link isConnected} says next. */
+  private async fetchRoster(): Promise<DataVehicle[]> {
+    try {
+      const vehicles = await this.adapter.get();
+      this.lastSyncResult = "success";
+      return vehicles;
+    } catch (error) {
+      this.lastSyncResult = "failure";
+      throw error;
+    }
   }
 
   /**
@@ -112,7 +123,7 @@ export class AdapterSyncManager {
     if (!this.settings.adapterURL) return;
 
     try {
-      const adapterVehicles = await this.adapter.get();
+      const adapterVehicles = await this.fetchRoster();
       if (adapterVehicles.length === 0) {
         logger.warn("Adapter returned no vehicles, falling back to default data");
         loadFallback();
@@ -141,7 +152,7 @@ export class AdapterSyncManager {
     if (!this.settings.adapterURL) return null;
 
     try {
-      const adapterVehicles = await this.adapter.get();
+      const adapterVehicles = await this.fetchRoster();
       if (adapterVehicles.length === 0) {
         logger.warn("Adapter returned no vehicles, falling back to default data");
         return null;

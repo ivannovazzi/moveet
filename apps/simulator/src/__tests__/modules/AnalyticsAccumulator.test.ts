@@ -190,21 +190,50 @@ describe("AnalyticsAccumulator", () => {
       expect(fleetStats.avgSpeed).toBe(0);
     });
 
-    it("should compute route efficiency when optimal and actual distances are set", () => {
+    it("measures the efficiency of finished trips only", () => {
       fleetManager._addFleet("fleet-1", ["v1"]);
       const v1 = makeVehicle({ id: "v1", speed: 60 });
       registry._set("v1", v1);
+      const metres = (m: number) => {
+        v1.progress += m / 1000;
+        accumulator.updateVehicleStats(v1, 60_000);
+      };
+      const efficiency = () => accumulator.getFleetStats("fleet-1").routeEfficiency;
+      metres(0);
 
-      accumulator.onDirectionSet("v1", 10);
-      accumulator.updateVehicleStats(v1, 1000);
+      // Halfway through the first trip there is nothing to say yet.
+      accumulator.onDirectionSet("v1", 0.08);
+      metres(40);
+      expect(efficiency()).toBeNull();
 
-      const stats = accumulator.getStats("v1")!;
-      // Manually set actualDistance to test efficiency
-      stats.actualDistance = 12;
+      // A closed road: the detour counts against the way first planned.
+      accumulator.onDirectionSet("v1", 0.06, { sameTrip: true });
+      metres(50);
+      accumulator.onTripFinished("v1");
+      metres(10);
+      expect(efficiency()).toBeCloseTo(0.8, 6);
 
-      const fleetStats = accumulator.getFleetStats("fleet-1");
-      // efficiency = optimal / actual = 10 / 12 ≈ 0.833
-      expect(fleetStats.routeEfficiency).toBeCloseTo(0.833, 2);
+      // The next trip changes nothing until it is finished.
+      accumulator.onDirectionSet("v1", 0.08, { approach: 0.02 });
+      metres(100);
+      expect(efficiency()).toBeCloseTo(0.8, 6);
+      accumulator.onTripFinished("v1");
+      metres(0);
+      expect(efficiency()).toBeCloseTo(0.9, 6);
+    });
+
+    it("does not count a trip that was given up for another", () => {
+      const v1 = makeVehicle({ id: "v1", speed: 60 });
+      registry._set("v1", v1);
+      accumulator.updateVehicleStats(v1, 60_000);
+      accumulator.onDirectionSet("v1", 0.1);
+      v1.progress = 0.3;
+      accumulator.updateVehicleStats(v1, 60_000);
+      accumulator.onDirectionSet("v1", 0.2);
+      v1.progress = 0.5;
+      accumulator.onTripFinished("v1");
+      accumulator.updateVehicleStats(v1, 60_000);
+      expect(accumulator.getSummary().avgRouteEfficiency).toBeCloseTo(1, 6);
     });
   });
 
@@ -231,7 +260,23 @@ describe("AnalyticsAccumulator", () => {
       const summary = accumulator.getSummary();
       expect(summary.totalVehicles).toBe(0);
       expect(summary.activeVehicles).toBe(0);
-      expect(summary.avgRouteEfficiency).toBe(1);
+      expect(summary.avgRouteEfficiency).toBeNull();
+      expect(summary.currentSpeed).toBe(0);
+    });
+
+    it("gives the speed of now next to the average since the start", () => {
+      const v1 = makeVehicle({ id: "v1", speed: 60 });
+      const queueing = makeVehicle({ id: "v2", speed: 0 });
+      const atStop = makeVehicle({ id: "v3", speed: 5, dwellUntil: 60_000 });
+      for (const v of [v1, queueing, atStop]) registry._set(v.id, v);
+      accumulator = new AnalyticsAccumulator(registry as any, fleetManager as any, () => true);
+      drive(v1);
+      v1.speed = 20;
+
+      const summary = accumulator.getSummary();
+      expect(summary.avgSpeed).toBe(60);
+      // 20 and 0: a queue holds it up, a stop is not on the way.
+      expect(summary.currentSpeed).toBe(10);
     });
   });
 

@@ -76,6 +76,15 @@ export interface DeviceFaultInfo {
   skewMs?: number;
 }
 
+/**
+ * Whether a sample is the last one of a device that has gone silent (no uplink,
+ * or a flat battery): it says where the vehicle was, not where it is.
+ */
+export function isSilentDevice(faults: DeviceFaultInfo | undefined): boolean {
+  if (!faults) return false;
+  return faults.active.includes("signal_loss") || faults.active.includes("battery_dead");
+}
+
 /** Per-fault tuning for one simulated device. Every fault group is opt-in. */
 export interface DeviceFaultProfile {
   /** The device latches its last fix and keeps reporting it while frozen. */
@@ -353,6 +362,8 @@ export interface SimulationStatus {
   instanceId?: string;
   /** Resets since the simulator started, for a client that was disconnected during one. */
   resets?: number;
+  /** Why no route can be planned. Absent while routing works. */
+  routingError?: string;
   clock?: ClockState;
 }
 
@@ -600,9 +611,12 @@ export interface AnalyticsSummary {
   totalVehicles: number;
   activeVehicles: number;
   totalDistanceTraveled: number; // km
-  avgSpeed: number; // km/h across all vehicles
+  avgSpeed: number; // km/h across all vehicles, since the start of the run
+  /** km/h right now, mean of the vehicles on their way. Absent in history stored before it existed. */
+  currentSpeed?: number;
   totalIdleTime: number; // seconds
-  avgRouteEfficiency: number; // ratio optimal/actual, 1.0 = perfect
+  /** Planned length of the finished trips / distance driven on them, 1.0 = no detours. Null before the first arrival. */
+  avgRouteEfficiency: number | null;
   timestamp: number; // simulated epoch ms; in the stored history, real
 }
 
@@ -612,8 +626,11 @@ export interface FleetAnalytics {
   activeCount: number;
   totalDistance: number;
   avgSpeed: number;
+  /** See {@link AnalyticsSummary.currentSpeed}. */
+  currentSpeed?: number;
   totalIdleTime: number;
-  routeEfficiency: number;
+  /** See {@link AnalyticsSummary.avgRouteEfficiency}. */
+  routeEfficiency: number | null;
   vehicles: VehicleStats[];
 }
 
@@ -647,7 +664,8 @@ export interface GeoFenceEvent {
   vehicleId: string;
   vehicleName: string;
   event: "enter" | "exit";
-  timestamp: string; // ISO date string
+  /** When the vehicle was at the edge of the zone: simulated time, ISO date string. */
+  timestamp: string;
 }
 
 // REST CRUD types

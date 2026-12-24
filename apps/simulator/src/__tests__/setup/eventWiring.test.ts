@@ -424,6 +424,12 @@ describe("wireEvents", () => {
       };
     }
 
+    it("forgets who was where when a reset replaces the vehicles", () => {
+      const forget = vi.spyOn(geoFenceManager, "forgetVehicles");
+      simulationController.emit("reset", { vehicles: [], directions: [] });
+      expect(forget).toHaveBeenCalledTimes(1);
+    });
+
     it("should broadcast and record geofence enter/exit crossings", () => {
       geoFenceManager.addZone(fence);
 

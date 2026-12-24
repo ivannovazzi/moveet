@@ -6,6 +6,7 @@ import { count } from "@/lib/plural";
 import { formatSimulatedTime } from "@/lib/simulatedTime";
 import { toLatLng } from "@/utils/coordinates";
 import { cn } from "@/lib/utils";
+import { MAX_GEOFENCE_ALERTS } from "@/hooks/useGeofenceManager";
 import { GeofenceIcon, TrashIcon } from "@/components/Icons";
 import {
   CreateButton,
@@ -58,6 +59,7 @@ export default function GeofencePanel({
 }: GeofencePanelProps) {
   const canConfirm = vertexCount >= 3;
   const [allAlerts, setAllAlerts] = useState(false);
+  const olderDropped = alerts.length >= MAX_GEOFENCE_ALERTS;
   const shownAlerts = allAlerts ? alerts : alerts.slice(0, RECENT_ALERTS);
   const off = fences.filter((fence) => !fence.active).length;
   const summary = drawingActive
@@ -165,7 +167,7 @@ export default function GeofencePanel({
               Alerts
               {alerts.length > shownAlerts.length && (
                 <span className="font-normal text-muted-foreground">
-                  {`, last ${shownAlerts.length} of ${alerts.length}`}
+                  {`, last ${shownAlerts.length} of ${olderDropped ? "the latest " : ""}${alerts.length}`}
                 </span>
               )}
             </PanelSectionLabel>
@@ -198,6 +200,11 @@ export default function GeofencePanel({
                 </li>
               ))}
             </ul>
+          )}
+          {allAlerts && olderDropped && (
+            <span className="text-meta text-muted-foreground">
+              {`Only the latest ${MAX_GEOFENCE_ALERTS} are kept.`}
+            </span>
           )}
         </div>
       </PanelBody>

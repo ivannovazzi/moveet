@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Pause, Play, Wifi, WifiOff } from "lucide-react";
 import StatusLeds, { type StatusLed } from "./StatusLeds";
+import { routingLeds } from "./routingLed";
 
 /**
  * fleetsim-all-hly6: the lamps identify themselves with an icon and a real
@@ -89,6 +90,17 @@ describe("StatusLeds", () => {
     // surface that is still invisible.
     expect(region.className).toContain("pointer-events-none");
     expect(region.className).toContain("[[data-ready]_&]:pointer-events-auto");
+  });
+
+  it("has a lamp for routing only while no route can be planned", () => {
+    expect(routingLeds({})).toEqual([]);
+
+    const reason = "Pathfinding is unavailable: worker bundle not found";
+    render(<StatusLeds leds={[...LEDS, ...routingLeds({ routingError: reason })]} />);
+    expect(lamps()).toHaveLength(3);
+    expect(lamps()[2].className).toContain("text-status-error");
+    expect(lamps()[2]).toHaveTextContent("No routes");
+    expect(lamps()[2]).toHaveTextContent(reason);
   });
 
   it("passes through a caller's class names", () => {

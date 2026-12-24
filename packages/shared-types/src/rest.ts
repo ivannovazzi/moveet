@@ -384,7 +384,7 @@ export interface AnalyticsBucketInfo {
  * The distinction matters: `totalDistanceTraveled` and `totalIdleTime` are
  * monotonically accumulating counters — averaging them would understate the
  * fleet and break monotonicity, so the bucket keeps the LAST value. Gauges
- * (`activeVehicles`, `avgSpeed`, `avgRouteEfficiency`) are averaged across the
+ * (`activeVehicles`, `avgSpeed`, `currentSpeed`, `avgRouteEfficiency`) are averaged across the
  * samples in the bucket. `totalVehicles` is a slow-moving gauge (fleet size),
  * so the last value is the honest representative rather than a fractional mean.
  *
@@ -402,6 +402,7 @@ export const ANALYTICS_BUCKET_AGGREGATION = {
   "summary.activeVehicles": "mean",
   "summary.totalDistanceTraveled": "last (cumulative counter)",
   "summary.avgSpeed": "mean",
+  "summary.currentSpeed": "mean",
   "summary.totalIdleTime": "last (cumulative counter)",
   "summary.avgRouteEfficiency": "mean",
   "summary.timestamp": "bucket start",
@@ -409,6 +410,7 @@ export const ANALYTICS_BUCKET_AGGREGATION = {
   "fleets[].activeCount": "mean",
   "fleets[].totalDistance": "last (cumulative counter)",
   "fleets[].avgSpeed": "mean",
+  "fleets[].currentSpeed": "mean",
   "fleets[].totalIdleTime": "last (cumulative counter)",
   "fleets[].routeEfficiency": "mean",
   "fleets[].vehicles": "last (not aggregated)",

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isSilentDevice } from "@moveet/shared-types";
 import { vehicleStore } from "@/hooks/vehicleStore";
 
 /**
@@ -21,11 +22,11 @@ export const TELEMETRY_CAPACITY = 60;
 export interface TelemetrySample {
   /** Wall-clock time the sample was taken. */
   t: number;
-  /** Reported speed in km/h. */
-  speed: number;
+  /** Reported speed in km/h, or null while the device reports nothing. */
+  speed: number | null;
   /**
    * Remaining time to destination in seconds as reported by the simulator, or
-   * null when the vehicle has no route.
+   * null when the vehicle has no route or its device reports nothing.
    *
    * It used to be derived here as `remaining route distance / current speed`,
    * which made the ETA sparkline a mirror image of the speed sparkline
@@ -74,11 +75,13 @@ export function useVehicleTelemetry(vehicleId: string | undefined): TelemetrySam
       // between polls cost React nothing.
       const dto = vehicleStore.get(vehicleId);
       if (!dto) return;
+      // An offline device's last report is no reading of now.
+      const silent = isSilentDevice(dto.faults);
       buffer = pushSample(buffer, {
         t: Date.now(),
-        speed: dto.speed,
+        speed: silent ? null : dto.speed,
         // Absent for an unrouted vehicle: a gap in the series, not a zero.
-        eta: dto.etaSeconds ?? null,
+        eta: silent ? null : (dto.etaSeconds ?? null),
       });
       setSamples(buffer);
     };

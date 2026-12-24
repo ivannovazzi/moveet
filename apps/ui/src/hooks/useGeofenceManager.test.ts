@@ -129,6 +129,37 @@ describe("useGeofenceManager alerts", () => {
     expect(result.current.fences).toEqual([fence]);
   });
 
+  it("go with the zone they are about, whoever deletes it", async () => {
+    const other = { ...fence, id: "g2" };
+    vi.mocked(client.getGeofences).mockResolvedValue({ data: [fence, other] });
+    vi.mocked(client.deleteGeofence).mockResolvedValue({ data: undefined } as never);
+    const { result } = renderHook(() => useManager());
+    await vi.waitFor(() => expect(result.current.fences).toHaveLength(2));
+    const enter = (fenceId: string) =>
+      act(() => vi.mocked(client.onGeofenceEvent).mock.calls[0][0]({ fenceId } as GeoFenceEvent));
+    const zones = () => result.current.alerts.map((alert) => alert.fenceId);
+    enter("g1");
+    // The next ones wait for the pace of the panel, and go as well.
+    enter("g2");
+    enter("g1");
+    await act(() => result.current.onFenceDelete("g1"));
+    expect(zones()).toEqual([]);
+    await vi.waitFor(() => expect(zones()).toEqual(["g2"]));
+    act(() => vi.mocked(client.onGeofences).mock.calls[0][0]([]));
+    expect(zones()).toEqual([]);
+  });
+
+  it("stay when the zone could not be deleted", async () => {
+    vi.mocked(client.deleteGeofence).mockResolvedValue({ error: "no", status: 500 } as never);
+    const { result } = renderHook(() => useManager());
+    await vi.waitFor(() => expect(result.current.fences).toHaveLength(1));
+    act(() =>
+      vi.mocked(client.onGeofenceEvent).mock.calls[0][0]({ fenceId: "g1" } as GeoFenceEvent)
+    );
+    await act(() => result.current.onFenceDelete("g1"));
+    expect(result.current.alerts).toHaveLength(1);
+  });
+
   it("are the recorded ones during a replay, and the live ones again after it", async () => {
     const { result } = renderHook(() => useManager());
     const vehicles = () => result.current.alerts.map((alert) => alert.vehicleId);
@@ -138,5 +169,26 @@ describe("useGeofenceManager alerts", () => {
     expect(vehicles()).toEqual(["recorded"]);
     await change("replay-ended");
     expect(vehicles()).toEqual(["live"]);
+  });
+
+  it("render once for a burst, newest first, and none is lost to a replay", async () => {
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders++;
+      return useManager();
+    });
+    await vi.waitFor(() => expect(result.current.fences).toHaveLength(1));
+    const vehicles = () => result.current.alerts.map((alert) => alert.vehicleId);
+    const before = renders;
+    for (let i = 0; i < 30; i++) cross(`v${i}`);
+    expect(renders).toBe(before + 1);
+    await vi.waitFor(() => expect(vehicles()).toHaveLength(30));
+    expect(renders).toBe(before + 2);
+    expect(vehicles().slice(0, 2)).toEqual(["v29", "v28"]);
+
+    cross("late");
+    await change("replay-started");
+    await change("replay-ended");
+    expect(vehicles()[0]).toBe("late");
   });
 });

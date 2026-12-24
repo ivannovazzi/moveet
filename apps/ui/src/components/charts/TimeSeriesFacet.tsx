@@ -12,7 +12,8 @@ export interface FacetSeries {
   id: string;
   label: string;
   unit?: string;
-  values: number[];
+  /** `null` where there is no reading: a gap in the line, not a zero. */
+  values: (number | null)[];
   format: (value: number) => string;
   /**
    * How one plotted point was derived — surfaced on hover next to the label.
@@ -25,6 +26,11 @@ export interface FacetSeries {
   bounds?: [number, number];
   /** The smallest range worth an axis, in the measure's own unit. */
   minSpan?: number;
+}
+
+/** A value of the series as text, also where it has none. */
+export function formatReading({ format }: Pick<FacetSeries, "format">, value: number | null) {
+  return value === null ? "n/a" : format(value);
 }
 
 export interface TimeSeriesFacetProps {
@@ -73,15 +79,15 @@ export function TimeSeriesFacet({
       const plotWidth = geom.box.x1 - geom.box.x0;
       if (rect.width <= 0 || plotWidth <= 0) return;
       const fraction = (event.clientX - rect.left - geom.box.x0) / plotWidth;
-      onActiveIndexChange(nearestIndexForFraction(geom.points.length, fraction));
+      onActiveIndexChange(nearestIndexForFraction(timestamps.length, fraction));
     },
-    [geom, onActiveIndexChange]
+    [geom, timestamps, onActiveIndexChange]
   );
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       if (!geom) return;
-      const last = geom.points.length - 1;
+      const last = timestamps.length - 1;
       const current = activeIndex ?? last;
       let next: number | null = null;
       if (event.key === "ArrowLeft") next = Math.max(0, current - 1);
@@ -96,14 +102,31 @@ export function TimeSeriesFacet({
       event.preventDefault();
       onActiveIndexChange(next);
     },
-    [geom, activeIndex, onActiveIndexChange]
+    [geom, timestamps, activeIndex, onActiveIndexChange]
   );
 
-  if (!geom) return null;
-
-  const readIndex = activeIndex != null && activeIndex < geom.points.length ? activeIndex : null;
-  const shownValue = series.values[readIndex ?? series.values.length - 1];
-  const crosshair = readIndex != null ? geom.points[readIndex] : null;
+  const readIndex = activeIndex != null && activeIndex < timestamps.length ? activeIndex : null;
+  const shownValue = series.values[readIndex ?? series.values.length - 1] ?? null;
+  // An axis without a single reading would be an empty box.
+  if (!geom) {
+    return (
+      <div
+        className="flex items-baseline justify-between gap-2 py-1.5 pl-10 pr-2"
+        data-testid={`facet-${series.id}`}
+      >
+        <span className="truncate text-meta text-muted-foreground" title={series.hint}>
+          {series.label}
+        </span>
+        <span className="shrink-0 text-label text-muted-foreground">
+          {formatReading(series, null)}
+        </span>
+      </div>
+    );
+  }
+  const crosshair =
+    readIndex != null && shownValue !== null
+      ? { x: geom.scaleX(timestamps[readIndex]), y: geom.scaleY(shownValue) }
+      : null;
   const topTick = geom.yTicks[geom.yTicks.length - 1];
   const bottomTick = geom.yTicks[0];
 
@@ -123,8 +146,8 @@ export function TimeSeriesFacet({
           className="shrink-0 text-label font-semibold tabular-nums text-foreground"
           title={series.hint}
         >
-          {series.format(shownValue)}
-          {series.unit ? (
+          {formatReading(series, shownValue)}
+          {series.unit && shownValue !== null ? (
             <span className="ml-1 text-micro font-normal text-muted-foreground">{series.unit}</span>
           ) : null}
         </span>

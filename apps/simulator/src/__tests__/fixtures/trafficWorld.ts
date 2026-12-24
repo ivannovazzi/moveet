@@ -8,6 +8,7 @@ import { SimulationClock } from "../../modules/SimulationClock";
 import { VehicleManager } from "../../modules/VehicleManager";
 import type { Edge, Node, Route, Vehicle, VehicleType } from "../../types";
 import { withOverrides, type AppConfig } from "../../utils/config";
+import { interpolatePosition } from "../../utils/helpers";
 import { SimulationRandom } from "../../utils/simulationRandom";
 
 /** Degrees per metre at the equator, where the test maps lie. */
@@ -129,6 +130,11 @@ export class TrafficWorld {
     const previous = vehicle.currentEdge.id;
     vehicle.currentEdge = route.edges[0];
     vehicle.progress = metres / (route.edges[0].distance * 1000);
+    vehicle.position = interpolatePosition(
+      vehicle.currentEdge.start.coordinates,
+      vehicle.currentEdge.end.coordinates,
+      vehicle.progress
+    );
     vehicle.edgeIndex = 0;
     vehicle.dwellUntil = undefined;
     this.vehicles.registry.moveInEdgeIndex(id, previous, vehicle.currentEdge.id);

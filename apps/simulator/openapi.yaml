@@ -2559,8 +2559,9 @@ paths:
         aggregation applied per field: cumulative counters
         (`totalDistanceTraveled`, `totalIdleTime`, `fleets[].totalDistance`,
         `fleets[].totalIdleTime`) keep the bucket's LAST value, gauges
-        (`activeVehicles`, `avgSpeed`, `avgRouteEfficiency`, `activeCount`,
-        `routeEfficiency`) are averaged, `totalVehicles`/`vehicleCount` keep the
+        (`activeVehicles`, `avgSpeed`, `currentSpeed`, `avgRouteEfficiency`,
+        `activeCount`, `routeEfficiency`) are averaged over the samples that have
+        them, `totalVehicles`/`vehicleCount` keep the
         last value, and `fleets[].vehicles` is carried through from the newest
         sample without aggregation.
       tags: [Analytics]
@@ -3840,9 +3841,9 @@ paths:
         get 409 until the switch has finished. On success everything tied to
         the old map is reset (vehicles respawn on
         the new network; routes, route cache, traffic, incidents, jobs,
-        geofences, heat zones and a running scenario are cleared; learned speed
-        profiles are reloaded for the new map) and a running simulation
-        resumes. Progress is broadcast on the `map` WebSocket channel. On
+        geofences, heat zones, start points, conditions that park vehicles and
+        a running scenario are cleared; learned speed profiles are reloaded for
+        the new map) and a running simulation resumes. Progress is broadcast on the `map` WebSocket channel. On
         failure the previous map stays active. Activating the active map is a
         no-op (`changed: false`).
       tags: [Maps]
@@ -4140,6 +4141,11 @@ components:
         resets:
           type: integer
           description: Resets since the simulator started
+        routingError:
+          type: string
+          description: >-
+            Why no route can be planned, for example because the pathfinding worker was never
+            built. Vehicles then wander without a destination. Absent while routing works.
         clock:
           $ref: "#/components/schemas/ClockState"
 
@@ -5738,13 +5744,21 @@ components:
           description: Total distance really driven, in km
         avgSpeed:
           type: number
-          description: Average speed in km/h across all vehicles
+          description: Average speed in km/h across all vehicles, since the start of the run
+        currentSpeed:
+          type: number
+          description: >
+            Mean speed in km/h right now of the vehicles on their way, those held
+            up by traffic included. Absent in history stored before it existed.
         totalIdleTime:
           type: number
           description: Total idle time in seconds
         avgRouteEfficiency:
           type: number
-          description: Ratio of optimal to actual distance (1.0 = perfect)
+          nullable: true
+          description: >
+            Planned length of all finished trips divided by the distance driven on
+            them (1.0 = no detours). Null before the first vehicle arrives.
         timestamp:
           type: number
           description: >
@@ -5793,10 +5807,16 @@ components:
           type: number
         avgSpeed:
           type: number
+          description: Average speed in km/h since the start of the run
+        currentSpeed:
+          type: number
+          description: Mean speed in km/h right now of the fleet's vehicles on their way
         totalIdleTime:
           type: number
         routeEfficiency:
           type: number
+          nullable: true
+          description: As `avgRouteEfficiency` in the summary, for this fleet
         vehicles:
           type: array
           items:

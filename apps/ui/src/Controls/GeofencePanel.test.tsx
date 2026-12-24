@@ -61,6 +61,16 @@ describe("GeofencePanel", () => {
     expect(screen.getAllByText(/entered Depot/)).toHaveLength(8);
   });
 
+  it("says that it keeps the latest 200 alerts only", async () => {
+    renderPanel(
+      [fence()],
+      Array.from({ length: 200 }, (_, i) => alert(i))
+    );
+    expect(screen.getByText(", last 5 of the latest 200")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show all 200" }));
+    expect(screen.getByText("Only the latest 200 are kept.")).toBeInTheDocument();
+  });
+
   it("gives a zone the colour it has on the map", () => {
     renderPanel([
       fence(),

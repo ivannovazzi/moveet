@@ -3,6 +3,7 @@ import { renderHook, act, waitFor } from "@testing-library/react";
 import { DEFAULT_SPREAD_METERS, toStartPoint, useStartPoints } from "./useStartPoints";
 import client from "@/utils/client";
 import { toast } from "@/lib/toast";
+import { announceWorldChange } from "@/data/worldChange";
 import type { StartPoint } from "@moveet/shared-types";
 
 vi.mock("@/utils/client", () => ({
@@ -52,6 +53,17 @@ describe("useStartPoints", () => {
     });
     expect(result.current.selectedKey).toBe(added.key);
     expect(result.current.dirty).toBe(true);
+  });
+
+  it("drops the points of the old map, edited or not, after a switch", async () => {
+    const { result } = renderHook(() => useStartPoints());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.add([-1.3, 36.8]));
+    act(() => announceWorldChange("new-run"));
+    expect(result.current.draft).toHaveLength(2);
+    vi.mocked(client.getStartPoints).mockResolvedValue({ data: { startPoints: [] } });
+    await act(async () => announceWorldChange("map"));
+    expect(result.current).toMatchObject({ saved: [], draft: [], selectedKey: null, dirty: false });
   });
 
   it("saves the whole list without client keys or empty fields", async () => {
