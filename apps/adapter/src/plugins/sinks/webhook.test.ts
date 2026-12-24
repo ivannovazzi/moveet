@@ -82,3 +82,27 @@ describe("WebhookSink publishUpdates timeout", () => {
     );
   });
 });
+
+describe("WebhookSink string config and health", () => {
+  beforeEach(() => {
+    mockHttpFetch.mockReset();
+  });
+
+  it("accepts headers supplied as a JSON string", async () => {
+    mockHttpFetch.mockResolvedValue(new Response("", { status: 200 }));
+    const sink = new WebhookSink();
+    await sink.connect({ url: "http://example.com/hook", headers: '{"X-Key":"k"}' });
+    await sink.publishUpdates([{ id: "v1", latitude: 1, longitude: 2 }]);
+    expect(mockHttpFetch).toHaveBeenCalledWith(
+      "http://example.com/hook",
+      expect.objectContaining({ headers: { "Content-Type": "application/json", "X-Key": "k" } })
+    );
+  });
+
+  it.each([405, 501])("is healthy when a POST-only hook answers HEAD with %i", async (status) => {
+    mockHttpFetch.mockRejectedValue(new HttpClientError(`HTTP ${status}`, status));
+    const sink = new WebhookSink();
+    await sink.connect({ url: "http://example.com/hook" });
+    expect((await sink.healthCheck()).healthy).toBe(true);
+  });
+});

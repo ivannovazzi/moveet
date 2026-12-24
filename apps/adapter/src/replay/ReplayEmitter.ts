@@ -136,6 +136,14 @@ export class ReplayEmitter {
   private readonly opts: ReplayEmitterOptions;
   /** Count of `vehicle` events emitted (for progress reporting). */
   private processed = 0;
+  /** What the sinks made of the batches; see {@link deliver}. */
+  private readonly delivery = {
+    batches: 0,
+    failed: 0,
+    failedBySink: new Map<string, number>(),
+    buffered: 0,
+    firstError: "",
+  };
 
   constructor(opts: ReplayEmitterOptions) {
     this.opts = opts;
@@ -145,6 +153,46 @@ export class ReplayEmitter {
     return this.processed;
   }
 
+  /**
+   * Publish one batch and keep the outcome. A failed delivery does not stop the
+   * replay, because the sinks may recover, but it makes {@link run} fail at the
+   * end. A throw is recorded as well: the realism engine only logs it.
+   */
+  private async deliver(updates: VehicleUpdate[]): Promise<PublishResult> {
+    const { delivery } = this;
+    delivery.batches++;
+    try {
+      const result = await this.opts.publish(updates);
+      const failed = result.sinks.filter((sink) => !sink.success);
+      if (failed.length > 0) delivery.failed++;
+      for (const sink of failed) {
+        delivery.failedBySink.set(sink.type, (delivery.failedBySink.get(sink.type) ?? 0) + 1);
+        delivery.buffered += sink.buffered ?? 0;
+        delivery.firstError ||= sink.error ?? "";
+      }
+      return result;
+    } catch (err) {
+      delivery.failed++;
+      delivery.firstError ||= err instanceof Error ? err.message : String(err);
+      throw err;
+    }
+  }
+
+  private assertDelivered(): void {
+    const { batches, failed, failedBySink, buffered, firstError } = this.delivery;
+    if (failed === 0) return;
+    const sinks = Array.from(failedBySink, ([type, count]) => `${type}: ${count}`).join(", ");
+    throw new Error(
+      `${failed} of ${batches} batches were not fully delivered${sinks && ` (${sinks})`}.` +
+        ` First error: ${firstError || "unknown"}` +
+        (buffered > 0 ? `. ${buffered} updates are in the outbox for redelivery` : "")
+    );
+  }
+
+  /**
+   * Replay the whole recording. Rejects when the recording cannot be read, or
+   * when any sink failed to take part of it.
+   */
   async run(): Promise<void> {
     const iterator = toLines(this.opts.source)[Symbol.asyncIterator]();
 
@@ -173,6 +221,7 @@ export class ReplayEmitter {
       await this.runRaw(startMs, iterator, header.vehicleMeta);
     }
 
+    this.assertDelivered();
     logger.info({ events: this.processed, realism: this.opts.realism }, "Replay complete");
   }
 
@@ -199,7 +248,7 @@ export class ReplayEmitter {
       const updates = event.data!.vehicles!.map((v) =>
         toVehicleUpdate(v, virtual, vehicleMeta?.[v.id])
       );
-      await this.opts.publish(updates); // await per batch for backpressure
+      await this.deliver(updates); // await per batch for backpressure
       this.processed++;
       this.opts.onProgress?.(this.processed);
     }
@@ -218,7 +267,7 @@ export class ReplayEmitter {
       now: () => virtual, // sim time, never Date.now()
       rng: mulberry32(seed), // deterministic
       autoStart: false, // drive tick() manually; no setInterval
-      publish: this.opts.publish,
+      publish: (updates) => this.deliver(updates),
       config: { seed, ...this.opts.realismConfig },
     });
 

@@ -90,6 +90,11 @@ export class PluginRegistry {
     return this.sinkMeta.get(type)?.configSchema ?? [];
   }
 
+  /** Problems found by the sink's own `validateConfig`, if it has one. */
+  checkSinkConfig(type: string, config: PluginConfig): string[] {
+    return this.sinkFactories.get(type)?.().validateConfig?.(config) ?? [];
+  }
+
   /**
    * Returns source configs with sensitive values redacted,
    * using cached metadata schemas rather than creating new instances.

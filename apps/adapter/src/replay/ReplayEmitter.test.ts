@@ -31,6 +31,59 @@ function mockPublish() {
   return { publish, batches, all: () => batches.flat() };
 }
 
+describe("ReplayEmitter delivery failures", () => {
+  const ok = { type: "console", success: true };
+  const down = { type: "mqtt", success: false, error: "broker down" };
+
+  it.each([
+    ["off", false],
+    ["on", true],
+  ])("fails when no sink took the data (realism %s)", async (_name, realism) => {
+    const publish = vi.fn(async () => ({ status: "failure" as const, sinks: [down] }));
+    const emitter = new ReplayEmitter({
+      source: fixtureLines(),
+      realism,
+      realismConfig: { enabled: true },
+      publish,
+    });
+    const batches = () => publish.mock.calls.length;
+    const error = await emitter.run().then(
+      () => null,
+      (err: Error) => err.message
+    );
+    expect(batches()).toBeGreaterThan(0);
+    expect(error).toBe(
+      `${batches()} of ${batches()} batches were not fully delivered (mqtt: ${batches()}). First error: broker down`
+    );
+  });
+
+  it("fails on a partial delivery too, after replaying the rest", async () => {
+    let call = 0;
+    const publish = vi.fn(async () =>
+      ++call === 2
+        ? { status: "partial" as const, sinks: [ok, { ...down, buffered: 2 }] }
+        : { status: "success" as const, sinks: [ok, { ...down, success: true }] }
+    );
+    const emitter = new ReplayEmitter({ source: fixtureLines(), realism: false, publish });
+    await expect(emitter.run()).rejects.toThrow(
+      "1 of 3 batches were not fully delivered (mqtt: 1). First error: broker down. 2 updates are in the outbox for redelivery"
+    );
+    expect(publish).toHaveBeenCalledTimes(3);
+    expect(emitter.emitted).toBe(3);
+  });
+
+  it("does not lose a publish that throws while realism is on", async () => {
+    const publish = vi.fn().mockRejectedValue(new Error("publish crashed"));
+    const emitter = new ReplayEmitter({
+      source: fixtureLines(),
+      realism: true,
+      realismConfig: { enabled: true },
+      publish,
+    });
+    await expect(emitter.run()).rejects.toThrow(/First error: publish crashed/);
+  });
+});
+
 describe("ReplayEmitter (realism off)", () => {
   it("emits every vehicle event stamped with its back-dated virtual time", async () => {
     const { publish, batches, all } = mockPublish();

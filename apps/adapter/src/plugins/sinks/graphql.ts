@@ -9,6 +9,7 @@ import type {
 } from "../types";
 import type { VehicleUpdate } from "../../types";
 import { createResilientGraphQLClient } from "../graphqlClient";
+import { coerceJsonObject, configProblems } from "../coerce";
 import { createLogger } from "../../utils/logger";
 
 const logger = createLogger("GraphQLSink");
@@ -77,14 +78,15 @@ export class GraphQLSink implements DataSink {
   // split into sequential chunks of at most this many updates.
   private batchSize = 0;
 
+  validateConfig(config: PluginConfig): string[] {
+    return configProblems(() => coerceJsonObject(config.headers, "GraphQL sink: headers"));
+  }
+
   async connect(config: PluginConfig): Promise<void> {
     const url = (config.url as string) || (config.apiUrl as string);
     if (!url) throw new Error("GraphQL sink requires url");
 
-    const headers: Record<string, string> = {};
-    if (config.headers && typeof config.headers === "object") {
-      Object.assign(headers, config.headers);
-    }
+    const headers = { ...coerceJsonObject(config.headers, "GraphQL sink: headers") };
     if (config.token) {
       headers["Authorization"] = `Bearer ${config.token as string}`;
     }
