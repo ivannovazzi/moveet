@@ -127,7 +127,7 @@ export default function Dock({
 }: DockProps) {
   const { tempoOpen, toggleTempo, closeTempo } = navigation;
   const { launcherOpen, setLauncherOpen } = navigation;
-  const { clock, setSpeedMultiplier } = useClock();
+  const { clock, setSpeedMultiplier } = useClock(status.running);
 
   // The `[` and `]` keys. Through a ref: the clock ticks every second, and the
   // registration should not follow it.

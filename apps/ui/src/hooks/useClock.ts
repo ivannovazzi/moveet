@@ -16,7 +16,8 @@ const DEFAULT_CLOCK: ClockState = {
   timeOfDay: "morning_rush",
 };
 
-export function useClock() {
+/** The simulated clock, counted on locally between the simulator's updates. */
+export function useClock(running: boolean) {
   const [clock, setClock] = useState<ClockState>(DEFAULT_CLOCK);
   const clockRef = useRef(clock);
   clockRef.current = clock;
@@ -24,12 +25,6 @@ export function useClock() {
   const hasReceivedWsUpdate = useRef(false);
 
   useEffect(() => {
-    hasReceivedWsUpdate.current = false;
-
-    client.getClock().then((res) => {
-      if (res.data && !hasReceivedWsUpdate.current) setClock(res.data);
-    });
-
     const handler = (state: ClockState) => {
       hasReceivedWsUpdate.current = true;
       setClock(state);
@@ -41,8 +36,24 @@ export function useClock() {
     };
   }, []);
 
-  // Local tick — advance currentTime and derive hour/timeOfDay every real second
+  // On mount, and again when the run stops or starts: nothing is broadcast for
+  // that, and the local count is only an estimate of where it stopped.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `running` is the trigger, not an input.
   useEffect(() => {
+    let current = true;
+    hasReceivedWsUpdate.current = false;
+    client.getClock().then((res) => {
+      if (current && res.data && !hasReceivedWsUpdate.current) setClock(res.data);
+    });
+    return () => {
+      current = false;
+    };
+  }, [running]);
+
+  // Local tick — advance currentTime and derive hour/timeOfDay every real second,
+  // while simulated time passes at all: the tempo of a paused run is zero.
+  useEffect(() => {
+    if (!running) return;
     const id = setInterval(() => {
       setClock((prev) => {
         const nextTime = new Date(
@@ -58,7 +69,7 @@ export function useClock() {
       });
     }, 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [running]);
 
   async function setSpeedMultiplier(value: number) {
     const res = await client.setClock({ speedMultiplier: value });
