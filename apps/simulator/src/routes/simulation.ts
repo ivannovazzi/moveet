@@ -97,9 +97,12 @@ export function createSimulationRoutes(ctx: RouteContext): Router {
 
   // ─── Traffic ────────────────────────────────────────────────────────
 
-  router.get("/traffic", (_req, res) => {
-    res.json(vehicleManager.getTrafficSnapshot());
-  });
+  router.get(
+    "/traffic",
+    asyncHandler(async (_req, res) => {
+      res.json(await vehicleManager.getTrafficSnapshot());
+    })
+  );
 
   router.get("/traffic/signals", (_req, res) => {
     res.json(vehicleManager.getSignals());

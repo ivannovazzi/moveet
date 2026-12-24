@@ -210,10 +210,20 @@ export function wireEvents(ctx: EventWiringContext): {
     if (updates.length > 0) broadcaster.broadcast("eta", updates);
   });
 
-  // ─── Traffic congestion snapshot + geofence checks every 2 seconds ──
+  // ─── Roads whose traffic changed + geofence checks every 2 seconds ──
+  vehicleManager.roadState.activate();
+  network.on("heatzones", () => vehicleManager.roadState.forgetHeatZones());
+  const broadcastTraffic = () => {
+    const traffic = vehicleManager.roadState.changes();
+    if (traffic) broadcaster.broadcast("traffic", traffic);
+  };
+  // A recording does not say how its roads ran, and the live ones are not its.
+  simulationController.on("replay:status", ({ mode }) => {
+    vehicleManager.roadState.hide(mode === "replay");
+    broadcastTraffic();
+  });
   const trafficBroadcastInterval = setInterval(() => {
-    const traffic = vehicleManager.getTrafficSnapshot();
-    broadcaster.broadcast("traffic", traffic);
+    broadcastTraffic();
 
     // Run geofence checks against the vehicles accumulated since last tick
     if (vehicleBatch.size > 0) {

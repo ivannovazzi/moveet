@@ -82,6 +82,15 @@ export interface BuiltNetwork {
 
 const COORD_SNAP_EPSILON = 1e-7;
 
+function snapCoord(val: number): string {
+  return (Math.round(val / COORD_SNAP_EPSILON) * COORD_SNAP_EPSILON).toFixed(7);
+}
+
+/** Id of the graph node at a coordinate. An edge's id is `<start>-<end>`. */
+export function nodeKey(lat: number, lon: number): string {
+  return `${snapCoord(lat)},${snapCoord(lon)}`;
+}
+
 export interface GraphBuilderOptions {
   /**
    * Number of ALT landmarks to precompute; `0` disables the preprocessing and
@@ -133,12 +142,8 @@ export class GraphBuilder {
     this.speedProfileRatio = options?.speedProfileRatio ?? null;
   }
 
-  private snapCoord(val: number): string {
-    return (Math.round(val / COORD_SNAP_EPSILON) * COORD_SNAP_EPSILON).toFixed(7);
-  }
-
   public makeNodeKey(lat: number, lon: number): string {
-    return `${this.snapCoord(lat)},${this.snapCoord(lon)}`;
+    return nodeKey(lat, lon);
   }
 
   private getOrCreateNode(id: string, coordinates: [number, number]): Node {

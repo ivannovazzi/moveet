@@ -1,46 +1,100 @@
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
+import type { TrafficChanges, TrafficRoad, TrafficSnapshot } from "@moveet/shared-types";
 import client from "@/utils/client";
-import type { TrafficEdge } from "@/types";
+import { loadAndResync } from "@/utils/loadAndResync";
 
-export function useTraffic() {
-  const [edges, setEdges] = useState<TrafficEdge[]>([]);
-  const [loading, setLoading] = useState(true);
+/** The traffic on the roads, as last heard from the simulator. */
+export interface Traffic {
+  /** Number of roads in the network `way` refers to. */
+  ways: number;
+  driveSide: TrafficSnapshot["driveSide"];
+  /** Everything the snapshot listed. The same array until the next snapshot. */
+  known: readonly TrafficRoad[];
+  /** What each piece of road shows now, by {@link pieceKey}. */
+  roads: ReadonlyMap<string, TrafficRoad>;
+}
+
+const pieceKey = ([way, from, to]: TrafficRoad) => `${way}:${from}:${to}`;
+
+function withChanges(
+  roads: ReadonlyMap<string, TrafficRoad>,
+  changes: readonly TrafficRoad[]
+): Map<string, TrafficRoad> {
+  const next = new Map(roads);
+  for (const road of changes) {
+    if (road[3] === 0) next.delete(pieceKey(road));
+    else next.set(pieceKey(road), road);
+  }
+  return next;
+}
+
+/**
+ * Reads `GET /traffic` once and keeps it up to date from the `traffic` channel,
+ * which carries only what changed. When a frame is missing it reads again.
+ * Null while there is nothing to show.
+ */
+export function useTraffic(): Traffic | null {
+  const [traffic, setTraffic] = useState<Traffic | null>(null);
 
   useEffect(() => {
-    setLoading(true);
-    client
-      .getTraffic()
-      .then((res) => {
-        if (res.error) {
-          console.warn("useTraffic: failed to fetch traffic", res.error);
-          return;
-        }
-        if (res.data) setEdges(res.data);
-      })
-      .catch((e) => {
-        const msg = e instanceof Error ? e.message : "Unknown error";
-        console.warn("useTraffic: failed to fetch traffic", msg);
-      })
-      .finally(() => setLoading(false));
+    /** The last frame that is in, or null while a snapshot is on its way. */
+    let seq: number | null = null;
+    /** Frames that came in the meantime. */
+    let early: TrafficChanges[] = [];
+    let request = 0;
 
-    const handler = (data: TrafficEdge[]) => setEdges(data);
-    client.onTraffic(handler);
-
-    // Nothing is broadcast for a road that lost its traffic to a reset, so the
-    // last run's colours stayed on the map until the next one painted over them.
-    const onReset = () => {
-      setEdges([]);
-      client.getTraffic().then((res) => {
-        if (res.data) setEdges(res.data);
+    const load = async (): Promise<boolean> => {
+      const mine = ++request;
+      seq = null;
+      early = [];
+      const { data, error } = await client.getTraffic().catch((e) => ({
+        data: undefined,
+        error: e instanceof Error ? e.message : "Unknown",
+      }));
+      if (mine !== request) return true;
+      if (!data) {
+        console.warn("useTraffic: failed to fetch traffic", error);
+        setTraffic(null);
+        return false;
+      }
+      seq = data.seq;
+      setTraffic({
+        ways: data.ways,
+        driveSide: data.driveSide,
+        known: data.roads,
+        roads: withChanges(new Map(), data.roads),
       });
+      const missed = early;
+      early = [];
+      for (const frame of missed) onTraffic(frame);
+      return true;
     };
-    client.onReset(onReset);
 
+    const onTraffic = (frame: TrafficChanges) => {
+      if (seq === null) {
+        early.push(frame);
+        return;
+      }
+      if (frame.seq <= seq) return;
+      if (frame.seq > seq + 1) {
+        void load();
+        return;
+      }
+      seq = frame.seq;
+      setTraffic((now) => now && { ...now, roads: withChanges(now.roads, frame.roads) });
+    };
+
+    const onReset = () => void load();
+    client.onTraffic(onTraffic);
+    client.onReset(onReset);
+    const stop = loadAndResync(load);
     return () => {
+      request++;
+      stop();
       client.offReset(onReset);
-      client.offTraffic(handler);
+      client.offTraffic(onTraffic);
     };
   }, []);
 
-  return { edges, loading };
+  return traffic;
 }
