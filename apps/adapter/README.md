@@ -138,10 +138,17 @@ curl -XPOST localhost:5011/config/validate -H 'content-type: application/json' \
 Returns `{ valid, checked, configFile, source, sinks, wouldActivate, active, errors, warnings, backendConnectivity }`.
 `200` with `valid:false` means the configuration is invalid (fix it); `400` means the
 *request body* was malformed. `backendConnectivity.checked` is always `false` — a plugin
-reported valid here can still be skipped at startup if its backend is unreachable, which
-is intentional fail-soft behaviour visible in `GET /health`.
+reported valid here can still fail to connect at startup if its backend is unreachable,
+which `GET /health` shows.
 
 **`GET /health`** -- Returns health check status for the active source and all sinks (plus a `realism` status block when the engine is active).
+
+A sink that cannot connect at startup does not stop the adapter. It is listed as
+unhealthy with the reason, publishes to it fail (or are buffered when
+`SINK_OUTBOX_ENABLED` is set), and it is retried every 30 s until it connects or is
+removed with `DELETE /config/sinks/:type`. A malformed configuration does stop the
+adapter. A source that fails to start is listed as unhealthy too, and `GET /vehicles`
+returns an error; it is not retried, so set it again with `POST /config/source`.
 
 ### Observability
 

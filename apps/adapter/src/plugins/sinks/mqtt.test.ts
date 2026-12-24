@@ -392,6 +392,25 @@ describe("MqttSink broker loss and return", () => {
   });
 });
 
+describe("MqttSink with the broker down at startup", () => {
+  it("connects and delivers the buffered updates once the broker is up", async () => {
+    const first = await startBroker();
+    await first.stop();
+    const manager = new PluginManager();
+    manager.registerSink("mqtt", () => new MqttSink());
+    manager.setDeliveryOptions({ outbox: { enabled: true } });
+    cleanups.push(() => manager.shutdown());
+
+    expect(await manager.startSink("mqtt", { url: mqttUrl(first), topic: "{id}" })).not.toBeNull();
+    expect((await manager.publishToSinks([at("a")])).status).toBe("failure");
+
+    const second = await startBroker({ port: first.port });
+    expect(await manager.reconnectUnhealthySinks()).toEqual(["mqtt"]);
+    expect(second.topics()).toEqual(["a"]);
+    expect((await manager.getStatus()).sinks).toEqual([{ type: "mqtt", healthy: true }]);
+  });
+});
+
 describe("MqttSink availability and disconnect", () => {
   const topic = "moveet/adapter/availability";
   const statuses = (broker: Awaited<ReturnType<typeof startBroker>>) =>

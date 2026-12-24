@@ -16,6 +16,7 @@ import {
   type ConfigValidationReport,
 } from "./validation";
 import { HealthAggregator } from "./health-aggregator";
+import { NotConnectedSink, NotConnectedSource } from "./not-connected";
 import { Publisher, type DeliveryOptions } from "./publisher";
 import { RealismEngine } from "../realism/RealismEngine";
 import type { RealismConfig, RealismStatus } from "../realism/types";
@@ -108,9 +109,50 @@ export class PluginManager {
       }
     }
 
+    this.activateSource(type, source, pluginConfig);
+  }
+
+  private activateSource(type: string, source: DataSource, pluginConfig: PluginConfig): void {
     this.activeSource = source;
     this.config.activeSource = type;
     this.config.sourceConfig[type] = pluginConfig;
+  }
+
+  /**
+   * Set the configured source at startup. Unlike {@link setSource}, a source that
+   * cannot connect still becomes the active one, so it is reported as unhealthy
+   * and reading vehicles fails instead of returning an empty roster. Returns the
+   * connect error, or null when the source is connected.
+   */
+  async startSource(type: string, pluginConfig: PluginConfig = {}): Promise<Error | null> {
+    try {
+      await this.setSource(type, pluginConfig);
+      return null;
+    } catch (err) {
+      if (!this.registry.getSourceFactory(type)) throw err;
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.activateSource(type, new NotConnectedSource(type, error.message), pluginConfig);
+      return error;
+    }
+  }
+
+  /**
+   * Add a configured sink at startup. Unlike {@link addSink}, a sink that cannot
+   * connect still becomes active: it is reported as unhealthy, its publishes fail
+   * (and are buffered when the outbox is on), and the reconnect sweep retries it,
+   * exactly as for a sink that dies later. Returns the connect error, or null when
+   * the sink is connected.
+   */
+  async startSink(type: string, pluginConfig: PluginConfig = {}): Promise<Error | null> {
+    try {
+      await this.installSink(type, pluginConfig);
+      return null;
+    } catch (err) {
+      if (!this.registry.getSinkFactory(type)) throw err;
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.activateSink(type, new NotConnectedSink(type, error.message), pluginConfig);
+      return error;
+    }
   }
 
   async addSink(type: string, pluginConfig: PluginConfig = {}): Promise<void> {
@@ -147,15 +189,19 @@ export class PluginManager {
       return false;
     }
 
+    this.activateSink(type, sink, pluginConfig);
+
+    // Remove existing sink of same type (now safe because new one connected)
+    if (previous) await this.disconnectSink(type, previous);
+    return true;
+  }
+
+  private activateSink(type: string, sink: DataSink, pluginConfig: PluginConfig): void {
     this.activeSinks.set(type, sink);
     if (!this.config.activeSinks.includes(type)) {
       this.config.activeSinks.push(type);
     }
     this.config.sinkConfig[type] = pluginConfig;
-
-    // Remove existing sink of same type (now safe because new one connected)
-    if (previous) await this.disconnectSink(type, previous);
-    return true;
   }
 
   /**
@@ -196,8 +242,8 @@ export class PluginManager {
   /**
    * Start a periodic, health-driven reconnect loop for sinks.
    *
-   * Startup already skips a sink whose backend is down, but a broker that dies
-   * AFTER startup would otherwise stay broken forever (publishes report
+   * A sink whose backend is down at startup (see {@link startSink}), or dies
+   * later, would otherwise stay broken forever (publishes report
    * partial/failure indefinitely) until a manual re-add via the API. This loop
    * health-checks each active sink and re-`addSink`s any unhealthy one with its
    * last-known config, recovering automatically once the backend returns.
@@ -273,6 +319,9 @@ export class PluginManager {
           const fresh = this.activeSinks.get(type);
           if (fresh) await this.resumeSink(type, fresh, "sink reconnected");
         } catch (err) {
+          if (sink instanceof NotConnectedSink) {
+            sink.reason = err instanceof Error ? err.message : String(err);
+          }
           logger.warn(
             { sink: type, err: err instanceof Error ? err.message : err },
             "Sink reconnect attempt failed — will retry on the next sweep"

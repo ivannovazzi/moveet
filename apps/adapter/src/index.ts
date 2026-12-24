@@ -81,19 +81,16 @@ async function startup(): Promise<void> {
 
   // Wire the source resiliently: a source whose backend is unreachable at
   // startup (e.g. the fleet connector or a DB being down) must NOT take the
-  // adapter down. It is logged and left unset; it can be (re)configured via the
-  // API/UI once its backend is reachable.
-  try {
-    await pluginManager.setSource(config.source.type, config.source.config);
-    logger.info({ source: config.source.type }, "Source configured");
-  } catch (err) {
+  // adapter down. It is logged and reported as unhealthy; it can be
+  // (re)configured via the API/UI once its backend is reachable.
+  const sourceError = await pluginManager.startSource(config.source.type, config.source.config);
+  if (sourceError) {
     logger.error(
-      {
-        source: config.source.type,
-        err: err instanceof Error ? err.message : err,
-      },
-      "Source failed to connect at startup — continuing without it; configure it via the API/UI once its backend is reachable"
+      { source: config.source.type, err: sourceError.message },
+      "Source failed to connect at startup: continuing without it; configure it via the API/UI once its backend is reachable"
     );
+  } else {
+    logger.info({ source: config.source.type }, "Source configured");
   }
 
   // Apply startup realism config (starts the engine scheduler if enabled).
@@ -103,23 +100,23 @@ async function startup(): Promise<void> {
   // Wire sinks resiliently: a sink whose backend is unreachable at startup
   // (e.g. a Kafka broker that is down) must NOT take the whole adapter down,
   // otherwise the service — and the UI's adapter panel — become unreachable.
-  // The failed sink is skipped and logged; it can be (re)added via the API/UI
-  // once its backend is available.
+  // The failed sink is logged, reported as unhealthy, and retried by the
+  // reconnect loop below.
   for (const sink of config.sinks) {
-    try {
-      await pluginManager.addSink(sink.type, sink.config);
-      logger.info({ sink: sink.type }, "Sink configured");
-    } catch (err) {
+    const error = await pluginManager.startSink(sink.type, sink.config);
+    if (error) {
       logger.error(
-        { sink: sink.type, err: err instanceof Error ? err.message : err },
-        "Sink failed to connect at startup — skipping; add it via the API/UI once its backend is reachable"
+        { sink: sink.type, err: error.message },
+        "Sink failed to connect at startup: it stays unhealthy until a reconnect attempt succeeds"
       );
+    } else {
+      logger.info({ sink: sink.type }, "Sink configured");
     }
   }
 
-  // A sink whose broker dies AFTER startup would otherwise stay broken forever
-  // (publishes report partial/failure indefinitely). Periodically health-check
-  // active sinks and reconnect any that recover.
+  // A sink whose broker is down now, or dies later, would otherwise stay broken
+  // forever (publishes report partial/failure indefinitely). Periodically
+  // health-check active sinks and reconnect any that recover.
   pluginManager.startSinkReconnectLoop();
 
   // Replay/emit background job runner: fetches a recording from the simulator
