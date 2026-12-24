@@ -41,7 +41,12 @@ export class HeatZoneManager {
   /** Traffic profile the last `applyTimeOfDay` sampled its demand curve from. */
   private profile: TrafficProfile = DEFAULT_TRAFFIC_PROFILE;
 
-  constructor() {}
+  /** `now`: what new zones are stamped with. The server passes the simulated timeline. */
+  constructor(private now: () => number = Date.now) {}
+
+  setTimeSource(now: () => number): void {
+    this.now = now;
+  }
 
   /**
    * Gets all currently generated heat zones.
@@ -133,7 +138,7 @@ export class HeatZoneManager {
         properties: {
           id: crypto.randomUUID(),
           intensity,
-          timestamp: new Date().toISOString(),
+          timestamp: new Date(this.now()).toISOString(),
           radius,
         },
         geometry: {
@@ -188,7 +193,7 @@ export class HeatZoneManager {
       intensity: input.intensity,
       baseIntensity: input.intensity,
       origin: "manual",
-      timestamp: new Date().toISOString(),
+      timestamp: new Date(this.now()).toISOString(),
       radius: this.deriveRadius(input.polygon),
     };
     this.zones.push(zone);

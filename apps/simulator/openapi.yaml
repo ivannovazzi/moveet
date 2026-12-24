@@ -4523,6 +4523,7 @@ components:
               maximum: 1
             timestamp:
               type: string
+              description: Simulated time the zone was created at, as an ISO date
             radius:
               type: number
         geometry:
@@ -5623,6 +5624,9 @@ components:
           description: Ratio of optimal to actual distance (1.0 = perfect)
         timestamp:
           type: number
+          description: >
+            Simulated time as epoch ms, comparable with `clock.timeline` of
+            `GET /status`. In `GET /analytics/history`, the real time of the row.
 
     VehicleStats:
       type: object
@@ -5650,6 +5654,7 @@ components:
           type: number
         lastUpdated:
           type: number
+          description: Simulated time as epoch ms
 
     FleetAnalytics:
       type: object

@@ -22,7 +22,9 @@ export class AnalyticsAccumulator {
     private registry: VehicleRegistry,
     private fleetManager: FleetManager,
     /** Whether a vehicle is on its way, which one standing in a queue is too. */
-    private readonly isDriving: (vehicle: Vehicle) => boolean = (vehicle) => vehicle.speed > 0
+    private readonly isDriving: (vehicle: Vehicle) => boolean = (vehicle) => vehicle.speed > 0,
+    /** What the statistics are stamped with. The server passes the simulated timeline. */
+    private readonly now: () => number = Date.now
   ) {}
 
   // ─── Per-tick update ─────────────────────────────────────────────
@@ -34,7 +36,6 @@ export class AnalyticsAccumulator {
   updateVehicleStats(vehicle: Vehicle, deltaMs: number): void {
     const stats = this.getOrCreateStats(vehicle.id);
     const deltaSec = deltaMs / 1000;
-    const now = Date.now();
 
     const distanceDelta = this.odometer.read(vehicle, deltaMs) ?? 0; // km
     stats.distanceTraveled += distanceDelta;
@@ -55,7 +56,7 @@ export class AnalyticsAccumulator {
       stats.idleTime += deltaSec;
     }
 
-    stats.lastUpdated = now;
+    stats.lastUpdated = this.now();
   }
 
   // ─── Event handlers ──────────────────────────────────────────────
@@ -183,7 +184,7 @@ export class AnalyticsAccumulator {
       avgSpeed: speedCount > 0 ? speedSum / speedCount : 0,
       totalIdleTime,
       avgRouteEfficiency: efficiencyCount > 0 ? efficiencySum / efficiencyCount : 1,
-      timestamp: Date.now(),
+      timestamp: this.now(),
     };
   }
 
@@ -253,7 +254,7 @@ export class AnalyticsAccumulator {
         optimalDistance: 0,
         actualDistance: 0,
         waypointsReached: 0,
-        lastUpdated: Date.now(),
+        lastUpdated: this.now(),
       };
       this.stats.set(vehicleId, s);
     }

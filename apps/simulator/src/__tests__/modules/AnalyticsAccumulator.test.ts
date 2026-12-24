@@ -57,6 +57,24 @@ describe("AnalyticsAccumulator", () => {
     accumulator.updateVehicleStats(vehicle, 1000);
   };
 
+  it("stamps the summary and the vehicles with the clock it is given", () => {
+    let now = 1000;
+    const vehicle = makeVehicle();
+    accumulator = new AnalyticsAccumulator(
+      registry as any,
+      fleetManager as any,
+      undefined,
+      () => now
+    );
+    accumulator.onWaypointReached(vehicle.id);
+    expect(accumulator.getStats(vehicle.id)?.lastUpdated).toBe(1000);
+
+    now = 2000;
+    accumulator.updateVehicleStats(vehicle, 1000);
+    expect(accumulator.getStats(vehicle.id)?.lastUpdated).toBe(2000);
+    expect(accumulator.getSummary().timestamp).toBe(2000);
+  });
+
   describe("updateVehicleStats", () => {
     it("should accumulate active time and distance for moving vehicles", () => {
       const vehicle = makeVehicle({ id: "v1", speed: 60 });

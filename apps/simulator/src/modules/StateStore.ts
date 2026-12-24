@@ -631,10 +631,12 @@ export class StateStore {
     fleets: FleetAnalytics[];
     timestamp?: number;
   }): void {
-    const ts = new Date(snapshot.timestamp ?? Date.now()).toISOString();
+    // The history is kept, queried and bucketed by real time; the summary of a
+    // live snapshot is stamped with the simulated one.
+    const timestamp = snapshot.timestamp ?? Date.now();
     this.insertAnalyticsStmt.run(
-      ts,
-      JSON.stringify(snapshot.summary),
+      new Date(timestamp).toISOString(),
+      JSON.stringify({ ...snapshot.summary, timestamp }),
       JSON.stringify(snapshot.fleets)
     );
   }

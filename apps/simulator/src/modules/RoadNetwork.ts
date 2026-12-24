@@ -129,6 +129,7 @@ export class RoadNetwork extends EventEmitter {
   private lineStringFeatures: FeatureCollection;
 
   private heatZoneManager: HeatZoneManager = new HeatZoneManager();
+  private heatZoneClock: () => number = Date.now;
 
   // Worker-thread pathfinding pool (lazy-initialized)
   private pathfindingPool: PathfindingPool | null = null;
@@ -744,14 +745,21 @@ export class RoadNetwork extends EventEmitter {
       self[field] = that[field];
       that[field] = value;
     }
-    // Weather is a property of the world, not the map: carry it onto the
-    // incoming engine (and its pool, when one is already running).
+    // The clock and the weather are properties of the world, not the map: carry
+    // them onto the incoming graph (and its pool, when one is already running).
+    this.heatZoneManager.setTimeSource(this.heatZoneClock);
     this.pathfinding.setWeatherFactor(this.weatherFactor);
     this.pathfindingPool?.setWeatherFactor(this.weatherFactor);
     this.emit("heatzones", this.exportHeatZones());
   }
 
   // ─── Heat zones (HeatZoneManager) ───────────────────────────────────
+
+  /** What new heat zones are stamped with, on this map and the ones after it. */
+  public setHeatZoneClock(now: () => number): void {
+    this.heatZoneClock = now;
+    this.heatZoneManager.setTimeSource(now);
+  }
 
   public generateHeatedZones(
     options: {
