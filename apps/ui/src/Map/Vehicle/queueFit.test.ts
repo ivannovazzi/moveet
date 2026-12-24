@@ -8,9 +8,10 @@ const CAR = 4.5;
 function fleet(...vehicles: [east: number, north: number, heading: number][]): QueueSource {
   return {
     slots: vehicles.length,
-    lng: Float64Array.from(vehicles, ([east]) => east * M),
-    lat: Float64Array.from(vehicles, ([, north]) => north * M),
-    heading: Float64Array.from(vehicles, ([, , heading]) => heading),
+    roadLng: Float64Array.from(vehicles, ([east]) => east * M),
+    roadLat: Float64Array.from(vehicles, ([, north]) => north * M),
+    roadHeading: Float64Array.from(vehicles, ([, , heading]) => heading),
+    bumper: new Float32Array(vehicles.length),
   };
 }
 function scales(source: QueueSource, wanted: number, least = 1): number[] {
@@ -30,6 +31,12 @@ describe("QueueFit", () => {
     expect(second * CAR).toBeLessThan(7);
     // Nothing behind the last one.
     expect(last).toBe(4);
+  });
+
+  it("measures from bumper to bumper where vehicles are placed by their middle", () => {
+    // The one behind is a bus, whose middle is further back.
+    const source = { ...fleet([0, 0, 0], [0, -10.75, 0]), bumper: Float32Array.of(2.25, 6) };
+    expect(scales(source, 4)[0] * CAR).toBeCloseTo(7 * 0.88, 4);
   });
 
   it("never goes under true scale, nor under what can be seen", () => {

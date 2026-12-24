@@ -1053,12 +1053,20 @@ components:
         paths:
           type: array
           description: >-
-            The corners vehicles went around since `from`. One run of numbers per
+            The corners vehicles went around since `from`, as they are drawn, in their lanes. One run of numbers per
             vehicle: its position in the columns, the number of corners, then the
             latitude and longitude of each as an offset from the vehicle's position
             in this frame, in 1e-6 degrees.
           items:
             type: integer
+        lanes:
+          type: string
+          contentEncoding: base64
+          description: >-
+            `VehicleDTO.laneOffset` of the vehicles in the columns, without the
+            `outside` ones: three signed bytes each. Metres east and north in steps of
+            0.15, then degrees to add to the heading in steps of 1.5. An east of -128
+            marks a vehicle that has none.
         jumps:
           type: array
           description: Positions in the columns of vehicles that did not drive there from where they were last sent.

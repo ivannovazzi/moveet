@@ -134,26 +134,18 @@ describe("cutIntoStretches", () => {
     });
     expect([...cut(world).main].every((main) => main === 0)).toBe(true);
   });
-
-  it.each([
-    ["left", ["s", "w", "n", "e", "s"]],
-    ["right", ["s", "e", "n", "w", "s"]],
-  ])("tells that traffic keeps %s from how a roundabout turns", (side, ring) => {
-    const world = new TrafficWorld({
-      at: {
-        s: [0, -20],
-        e: [20, 0],
-        n: [0, 20],
-        w: [-20, 0],
-        far: [0, -300],
-      },
-      ways: [[["far", "s"]], [ring, { junction: "roundabout" }]],
-    });
-    expect(cut(world).driveSide).toBe(side);
-  });
 });
 
 describe("the state of a road", () => {
+  it("lies on the side the network keeps to, whichever way a roundabout turns", async () => {
+    const world = new TrafficWorld({
+      at: { s: [0, -20], e: [20, 0], n: [0, 20], w: [-20, 0], far: [0, -300] },
+      ways: [[["far", "s"]], [["s", "w", "n", "e", "s"], { junction: "roundabout" }]],
+    });
+    expect(world.network.driveSide).toBe("right");
+    expect((await world.vehicles.roadState.getSnapshot()).driveSide).toBe("right");
+  });
+
   it("is free on a main road without vehicles, and nothing on a small one", async () => {
     const roads = await (await new Watched().start()).roads();
     expect(levelAt(roads, 0, 3, 4)).toBe(1);

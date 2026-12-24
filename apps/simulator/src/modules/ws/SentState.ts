@@ -21,6 +21,9 @@ export class SentState {
   lng = new Float64Array(0);
   /** Speed sent with it, km/h. */
   speed = new Float32Array(0);
+  /** Lane offset sent with it, m. */
+  east = new Float32Array(0);
+  north = new Float32Array(0);
   /** 1 where that was the last fix of a silent device. */
   silent = new Uint8Array(0);
   /** Whether the client keeps up with the vehicle: one of {@link Following}. */
@@ -41,18 +44,24 @@ export class SentState {
     const lat = new Float64Array(capacity).fill(Number.NaN, from);
     const lng = new Float64Array(capacity).fill(Number.NaN, from);
     const speed = new Float32Array(capacity);
+    const east = new Float32Array(capacity);
+    const north = new Float32Array(capacity);
     const silent = new Uint8Array(capacity);
     const following = new Uint8Array(capacity);
     const revision = new Uint32Array(capacity);
     lat.set(this.lat);
     lng.set(this.lng);
     speed.set(this.speed);
+    east.set(this.east);
+    north.set(this.north);
     silent.set(this.silent);
     following.set(this.following);
     revision.set(this.revision);
     this.lat = lat;
     this.lng = lng;
     this.speed = speed;
+    this.east = east;
+    this.north = north;
     this.silent = silent;
     this.following = following;
     this.revision = revision;
@@ -63,6 +72,8 @@ export class SentState {
     copy.lat = this.lat.slice();
     copy.lng = this.lng.slice();
     copy.speed = this.speed.slice();
+    copy.east = this.east.slice();
+    copy.north = this.north.slice();
     copy.silent = this.silent.slice();
     copy.following = this.following.slice();
     copy.at = this.at;
@@ -82,6 +93,8 @@ export class SentState {
       if (
         this.lat[i] !== other.lat[i] ||
         this.lng[i] !== other.lng[i] ||
+        this.east[i] !== other.east[i] ||
+        this.north[i] !== other.north[i] ||
         this.silent[i] !== other.silent[i]
       ) {
         this.lat[i] = Number.NaN;

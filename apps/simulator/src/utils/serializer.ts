@@ -1,4 +1,4 @@
-import type { VehicleDirection } from "@moveet/shared-types";
+import type { LaneOffset, VehicleDirection } from "@moveet/shared-types";
 import type { Vehicle, VehicleDTO, Route, Edge, Node } from "../types";
 
 /**
@@ -12,7 +12,8 @@ import type { Vehicle, VehicleDTO, Route, Edge, Node } from "../types";
 export function serializeVehicle(
   vehicle: Vehicle,
   fleetId?: string,
-  etaSeconds?: number
+  etaSeconds?: number,
+  laneOffset?: LaneOffset
 ): VehicleDTO {
   const dto: VehicleDTO = {
     id: vehicle.id,
@@ -23,6 +24,7 @@ export function serializeVehicle(
     heading: vehicle.bearing,
     fleetId,
   };
+  if (laneOffset) dto.laneOffset = laneOffset;
   if (etaSeconds !== undefined) dto.etaSeconds = etaSeconds;
   return dto;
 }

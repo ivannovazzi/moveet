@@ -793,7 +793,9 @@ export class DeviceFaultManager extends EventEmitter {
       ...(skewMs !== undefined ? { skewMs } : {}),
     };
 
-    return { ...dto, position, speed, heading, timestamp, faults };
+    // It is drawn where it says it is, not in the lane it is really in.
+    const { laneOffset: _laneOffset, ...reported } = dto;
+    return { ...reported, position, speed, heading, timestamp, faults };
   }
 
   /**

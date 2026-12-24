@@ -28,6 +28,21 @@ const root = path.join(here, "..");
 // packages/cli bundles the workers into its own dist: node build-worker.mjs <outdir>
 const outDir = path.resolve(process.argv[2] ?? path.join(root, "dist", "workers"));
 
+/**
+ * npm packages stay external, as in the server bundle. The workspace packages are
+ * raw TypeScript, which plain node cannot run, so those are inlined.
+ */
+const externalizeNpmPackages = {
+  name: "externalize-npm-packages",
+  setup({ onResolve }) {
+    onResolve({ filter: /^[^./]/ }, ({ path: name, kind }) =>
+      kind === "entry-point" || name.startsWith("@moveet/")
+        ? undefined
+        : { path: name, external: true }
+    );
+  },
+};
+
 for (const name of ["pathfinding-worker", "graph-build-worker"]) {
   await build({
     entryPoints: [path.join(root, "src", "workers", `${name}.ts`)],
@@ -35,7 +50,7 @@ for (const name of ["pathfinding-worker", "graph-build-worker"]) {
     platform: "node",
     format: "cjs",
     target: "node26",
-    packages: "external",
+    plugins: [externalizeNpmPackages],
     outfile: path.join(outDir, `${name}.cjs`),
   });
   console.log(`Bundled dist/workers/${name}.cjs`);
@@ -65,7 +80,7 @@ await build({
 console.log("Bundled dist/workers/map-build-child.mjs");
 
 // The repeatable scenario run (modules/scenario/RepeatableRuns forks it): the
-// server's own modules, so npm packages stay external as in the server bundle.
+// server's own modules.
 await build({
   entryPoints: [path.join(root, "src", "workers", "scenario-run-child.ts")],
   bundle: true,
@@ -73,18 +88,6 @@ await build({
   format: "esm",
   target: "node26",
   outfile: path.join(outDir, "scenario-run-child.mjs"),
-  plugins: [
-    {
-      name: "externalize-npm-packages",
-      setup({ onResolve }) {
-        // The workspace packages are raw TypeScript, so those are inlined.
-        onResolve({ filter: /^[^./]/ }, ({ path: name, kind }) =>
-          kind === "entry-point" || name.startsWith("@moveet/")
-            ? undefined
-            : { path: name, external: true }
-        );
-      },
-    },
-  ],
+  plugins: [externalizeNpmPackages],
 });
 console.log("Bundled dist/workers/scenario-run-child.mjs");

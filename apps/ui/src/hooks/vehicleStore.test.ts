@@ -197,6 +197,33 @@ describe("vehicleStore: slots", () => {
   });
 });
 
+describe("vehicleStore: lanes", () => {
+  const M = 1 / 111_320;
+
+  it.each(["frame", "message"])("draws a vehicle in its lane, by %s, where it is", (how) => {
+    const dto = createVehicleDTO({ id: "v1", position: [0, 0], laneOffset: [3, -6, 0] });
+    if (how === "frame") vehicleStore.applyFrame(frameOf([dto]));
+    else vehicleStore.set(dto);
+    vehicleStore.motion.advance(performance.now());
+    const [lat, lng] = vehicleStore.getDrawnPosition("v1") as [number, number];
+    expect(lng / M).toBeCloseTo(3, 1);
+    expect(lat / M).toBeCloseTo(-6, 1);
+    // For everybody else it is on the middle of the road, as reported.
+    expect(vehicleStore.get("v1")?.position).toEqual([0, 0]);
+  });
+
+  it("forgets the lane of a vehicle that no longer has one", () => {
+    vehicleStore.set(createVehicleDTO({ id: "v1", position: [0, 0], laneOffset: [3, -6, 0] }));
+    const release = vehicleStore.retainTrails();
+    vehicleStore.set(createVehicleDTO({ id: "v1", position: [0, 0] }));
+    const [before, after] = vehicleStore.getTrail("v1");
+    release();
+    expect(before[0]).toBeCloseTo(-6 * M, 9);
+    expect(before[1]).toBeCloseTo(3 * M, 9);
+    expect(after).toEqual([0, 0]);
+  });
+});
+
 describe("vehicleStore: trails on demand", () => {
   it("records nothing until somebody wants trails", () => {
     vehicleStore.set(createVehicleDTO({ id: "v1", position: [1, 1] }));

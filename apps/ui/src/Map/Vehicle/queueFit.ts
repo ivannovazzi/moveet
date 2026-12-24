@@ -11,9 +11,12 @@
 /** The vehicle store, as far as this reads it. */
 export interface QueueSource {
   slots: number;
-  lat: ArrayLike<number>;
-  lng: ArrayLike<number>;
-  heading: ArrayLike<number>;
+  /** Where the vehicles are drawn, in their lanes, and the way they point. */
+  roadLat: ArrayLike<number>;
+  roadLng: ArrayLike<number>;
+  roadHeading: ArrayLike<number>;
+  /** How far the front bumper is ahead of that, metres. */
+  bumper: ArrayLike<number>;
 }
 
 const METERS_PER_DEGREE = 111_320;
@@ -54,30 +57,32 @@ export class QueueFit {
    * the length of the longest vehicle as drawn.
    */
   begin(store: QueueSource, visible: readonly number[], reach: number): void {
-    if (store.lat.length > this.room.length) {
-      this.room = new Float32Array(store.lat.length).fill(Number.POSITIVE_INFINITY);
-      const drawn = new Float32Array(store.lat.length);
+    const { roadLat, roadLng, roadHeading, bumper } = store;
+    if (roadLat.length > this.room.length) {
+      this.room = new Float32Array(roadLat.length).fill(Number.POSITIVE_INFINITY);
+      const drawn = new Float32Array(roadLat.length);
       drawn.set(this.drawn);
       this.drawn = drawn;
-      this.rows = new Float64Array(store.lat.length * ROW);
+      this.rows = new Float64Array(roadLat.length * ROW);
     }
     this.slots = visible.slice();
     this.next = 0;
     this.reach = reach;
     this.cells.clear();
     if (visible.length === 0) return;
-    const { lat, lng, heading } = store;
     const { rows } = this;
-    const lngMeters = METERS_PER_DEGREE * Math.cos((lat[visible[0]] * Math.PI) / 180);
+    const lngMeters = METERS_PER_DEGREE * Math.cos((roadLat[visible[0]] * Math.PI) / 180);
     for (let i = 0; i < visible.length; i++) {
       const slot = visible[i];
-      const angle = (heading[slot] * Math.PI) / 180;
-      const x = lng[slot] * lngMeters;
-      const y = lat[slot] * METERS_PER_DEGREE;
+      const angle = (roadHeading[slot] * Math.PI) / 180;
+      const east = Math.sin(angle);
+      const north = Math.cos(angle);
+      const x = roadLng[slot] * lngMeters + east * bumper[slot];
+      const y = roadLat[slot] * METERS_PER_DEGREE + north * bumper[slot];
       rows[i * ROW] = x;
       rows[i * ROW + 1] = y;
-      rows[i * ROW + 2] = Math.sin(angle);
-      rows[i * ROW + 3] = Math.cos(angle);
+      rows[i * ROW + 2] = east;
+      rows[i * ROW + 3] = north;
       const key = cellOf(Math.floor(x / reach), Math.floor(y / reach));
       const cell = this.cells.get(key);
       if (!cell) this.cells.set(key, [i]);

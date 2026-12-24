@@ -76,6 +76,32 @@ describe("vehicle frame codec", () => {
     });
   });
 
+  it("carries where on the road vehicles are, to a few centimetres", () => {
+    const vehicles = [
+      vehicle("a", { laneOffset: [2.3, -7.1, 0] }),
+      vehicle("b"),
+      vehicle("c", { laneOffset: [-15.9, 0, -178.4] }),
+      // Outside the area the client looks at, where nobody sees the lane.
+      vehicle("d", { laneOffset: [1, 1, 1] }),
+    ];
+    const definitions = vehicles.map(define);
+    const frame = encodeVehicleFrame(1, vehicles, [0, 1, 2, 3], definitions, { outside: 1 });
+    const read = new VehicleFrameReader().read(frame);
+    const [a, b, c, d] = (read ?? []).map((v) => v.laneOffset);
+    expect(b).toBeUndefined();
+    expect(d).toBeUndefined();
+    for (const [actual, expected] of [
+      [a, vehicles[0].laneOffset],
+      [c, vehicles[2].laneOffset],
+    ]) {
+      expect(Math.abs(actual![0] - expected![0])).toBeLessThan(0.08);
+      expect(Math.abs(actual![1] - expected![1])).toBeLessThan(0.08);
+      expect(Math.abs(actual![2] - expected![2])).toBeLessThan(0.8);
+    }
+    const bare = encodeVehicleFrame(1, [vehicle("b")], [1], []);
+    expect(decodeVehicleFrame(bare)?.lanes).toBeUndefined();
+  });
+
   it("says nothing of how they got there when that is not known", () => {
     const frame = decodeVehicleFrame(encodeAll([vehicle("a")]));
     expect(frame).toMatchObject({ times: undefined, paths: [], jumps: [], gone: [] });

@@ -7,7 +7,7 @@
  *
  *  - TURN PENALTIES: an expected-value time cost for the manoeuvre at a node,
  *    from the angle between the arriving and leaving edge, the drive side
- *    (`DRIVE_SIDE`), and whether the turn crosses oncoming traffic. Always
+ *    (`RoadNetwork.driveSide`), and whether the turn crosses oncoming traffic. Always
  *    >= 0 and applied during relaxation on top of the edge cost, never folded
  *    into the static base costs the ALT landmark tables are built from — so
  *    the landmark bound (a lower bound on base cost alone) stays admissible.

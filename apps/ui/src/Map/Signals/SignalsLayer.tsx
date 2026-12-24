@@ -70,7 +70,7 @@ export default function SignalsLayer() {
     client.getSignals().then(({ data }) => {
       if (stale) return;
       const signals = data?.signals ?? [];
-      setHeads(signalHeads(signals));
+      setHeads(data ? signalHeads(signals, data.driveSide) : NO_HEADS);
       setStates(new Map(signals.map(({ id, state }) => [id, state])));
       if (!data) setSignalsStatus("idle");
       else if (data.model !== "realistic") setSignalsStatus("simple");

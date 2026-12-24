@@ -90,6 +90,21 @@ describe("device fault egress — vehicle update stream", () => {
     expect(updates[0]!.timestamp).toBeGreaterThan(0);
   });
 
+  it("puts a vehicle in its lane only while its device tells the truth", () => {
+    const { id } = firstVehicle();
+    const listed = () => manager.getVehicles({ lanes: true }).find((v) => v.id === id)!;
+    expect(listed().laneOffset).toHaveLength(3);
+    // Who works with positions is not told of lanes.
+    expect(manager.getTrueVehicles()[0]).not.toHaveProperty("laneOffset");
+
+    manager.faults.configure({ enabled: true, seed: 3, default: { clockSkew: { offsetMs: 1 } } });
+    const updates: VehicleDTO[] = [];
+    manager.on("update", (dto: VehicleDTO) => updates.push(dto));
+    manager.gameLoop.emit("update", { ...dtoFor(firstVehicle()), laneOffset: [3, 0, 0] });
+    expect(updates[0]).not.toHaveProperty("laneOffset");
+    expect(listed()).not.toHaveProperty("laneOffset");
+  });
+
   it("fans one report out to several frames when the device duplicates", () => {
     manager.faults.configure({
       enabled: true,

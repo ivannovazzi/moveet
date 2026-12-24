@@ -11,6 +11,7 @@
  * garbage-collected — the built graph is the single source of truth at runtime.
  */
 
+import { roadLanes, roadWidthMeters } from "@moveet/shared-types";
 import type { Feature, FeatureCollection, LineString } from "geojson";
 import type { Node, Edge, EdgeControl, POI, HighwayType } from "../../types";
 import * as utils from "../../utils/helpers";
@@ -318,6 +319,8 @@ export class GraphBuilder {
         const rawLanes = parseInt(feature.properties?.lanes ?? "1", 10);
         const lanes = isNaN(rawLanes) || rawLanes < 1 ? 1 : rawLanes;
         const capacity = lanes * 1800; // HCM: 1800 veh/hour per lane
+        const drawnLanes = roadLanes(feature.properties ?? {});
+        const widthMeters = roadWidthMeters(feature.properties ?? {});
 
         // Initialize or get existing road
         if (!this.roads.has(streetName)) {
@@ -366,6 +369,8 @@ export class GraphBuilder {
               surface,
               oneway: effectiveOneway === "forward",
               lanes,
+              drawnLanes,
+              widthMeters,
               capacity,
               smoothnessFactor,
             };
@@ -390,6 +395,8 @@ export class GraphBuilder {
               surface,
               oneway: effectiveOneway === "reverse",
               lanes,
+              drawnLanes,
+              widthMeters,
               capacity,
               smoothnessFactor,
             };

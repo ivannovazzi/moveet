@@ -29,7 +29,7 @@ import type { BuiltNetwork, SpeedLimitSign } from "./GraphBuilder";
 import type { Road, Street } from "./types";
 
 /** Per-edge numeric fields, `EDGE_STRIDE` per edge in {@link PackedGraph.edgeNumbers}. */
-const EDGE_STRIDE = 8;
+const EDGE_STRIDE = 10;
 const NO_INDEX = -1;
 const EDGE_CONTROLS: ReadonlyArray<EdgeControl | undefined> = [
   undefined,
@@ -65,7 +65,10 @@ export interface PackedGraph {
   edgeName: Int32Array;
   edgeHighway: Int32Array;
   edgeSurface: Int32Array;
-  /** distance, bearing, maxSpeed, freeFlowSpeed, lanes, capacity, smoothnessFactor, nodeDelayH (NaN = unset). */
+  /**
+   * distance, bearing, maxSpeed, freeFlowSpeed, lanes, capacity, smoothnessFactor,
+   * nodeDelayH (NaN = unset), drawnLanes, widthMeters.
+   */
   edgeNumbers: Float64Array;
   edgeOneway: Uint8Array;
   /** Index into {@link EDGE_CONTROLS}; 0 = none. */
@@ -234,6 +237,8 @@ export function packGraph(built: BuiltNetwork): PackResult {
     edgeNumbers[o + 5] = edge.capacity!;
     edgeNumbers[o + 6] = edge.smoothnessFactor!;
     edgeNumbers[o + 7] = edge.nodeDelayH ?? NaN;
+    edgeNumbers[o + 8] = edge.drawnLanes!;
+    edgeNumbers[o + 9] = edge.widthMeters!;
     edgeOneway[i] = edge.oneway ? 1 : 0;
     edgeControl[i] = EDGE_CONTROLS.indexOf(edge.control);
   }
@@ -405,6 +410,8 @@ export function* unpackGraph(
       surface: strings[graph.edgeSurface[i]],
       oneway: graph.edgeOneway[i] === 1,
       lanes: num[o + 4],
+      drawnLanes: num[o + 8],
+      widthMeters: num[o + 9],
       capacity: num[o + 5],
       smoothnessFactor: num[o + 6],
     };

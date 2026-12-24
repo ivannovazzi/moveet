@@ -14,6 +14,22 @@ export type Position = [number, number];
 
 export type VehicleType = "car" | "truck" | "motorcycle" | "ambulance" | "bus";
 
+/** Vehicle lengths, m. */
+export const VEHICLE_LENGTH_M: Record<VehicleType, number> = {
+  car: 4.5,
+  truck: 8,
+  motorcycle: 2.2,
+  ambulance: 6,
+  bus: 12,
+};
+
+/**
+ * From a vehicle's position, which is its front bumper on the middle of the road,
+ * to the middle of the vehicle in its lane: metres east, metres north, and the
+ * degrees to add to its heading.
+ */
+export type LaneOffset = [east: number, north: number, turn: number];
+
 export interface VehicleDTO {
   id: string;
   name: string;
@@ -22,6 +38,13 @@ export interface VehicleDTO {
   speed: number;
   heading: number;
   fleetId?: string;
+  /**
+   * What to add to draw the vehicle in its lane. Positions are of the front
+   * bumper and on the middle of the road, for everyone who works with distances.
+   * Absent for a vehicle whose device has a fault profile: that is drawn where it
+   * says it is.
+   */
+  laneOffset?: LaneOffset;
   /**
    * Seconds until the vehicle reaches the end of its active route, as of this
    * sample. Absent when it has no route.
@@ -443,6 +466,9 @@ export interface Edge {
   oneway: boolean;
   lanes?: number; // OSM lanes count (default 1)
   capacity?: number; // lanes × 1800 veh/hour (HCM standard)
+  /** Lanes as the road is drawn, both directions together, and its width: see roadShape.ts. */
+  drawnLanes?: number;
+  widthMeters?: number;
   smoothnessFactor?: number; // 0.3–1.0 speed multiplier from OSM smoothness tag
   /**
    * Precomputed expected-value delay (hours) for arriving at `end` via this
@@ -486,6 +512,8 @@ export interface SignalDTO {
     /** Vehicles standing in its queue now, and the most so far. */
     queue: number;
     maxQueue: number;
+    /** Width of the road at the stop line, for both directions together. */
+    roadWidthMeters: number;
   }>;
 }
 
@@ -494,6 +522,8 @@ export interface SignalsDTO {
   model: TrafficModel;
   /** Simulated time (`ClockState.timeline`) of the states. */
   timeline: number;
+  /** The side of the road traffic keeps to. */
+  driveSide: "left" | "right";
   signals: SignalDTO[];
 }
 
@@ -922,6 +952,7 @@ export * from "./ws";
 // ─── Binary vehicle frames ──────────────────────────────────────────
 // The negotiated compact encoding of the `vehicles` message.
 export * from "./vehicleFrame";
+export * from "./roadShape";
 
 // ─── REST Response Contract ─────────────────────────────────────────
 // Shared simulator REST response/request DTOs live in ./rest.ts.

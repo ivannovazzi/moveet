@@ -4,6 +4,7 @@ import path from "path";
 import { vi } from "vitest";
 import { FleetManager } from "../../modules/FleetManager";
 import { RoadNetwork } from "../../modules/RoadNetwork";
+import type { DriveSide } from "../../modules/pathfinding/turns";
 import { SimulationClock } from "../../modules/SimulationClock";
 import { VehicleManager } from "../../modules/VehicleManager";
 import type { Edge, Node, Route, Vehicle, VehicleType } from "../../types";
@@ -62,10 +63,14 @@ export class TrafficWorld {
 
   constructor(
     private readonly map: WorldMap,
-    { seed = 1, config = {} }: { seed?: number; config?: Partial<AppConfig> } = {}
+    {
+      seed = 1,
+      config = {},
+      driveSide,
+    }: { seed?: number; config?: Partial<AppConfig>; driveSide?: DriveSide } = {}
   ) {
     const file = writeMap(map);
-    this.network = new RoadNetwork(file);
+    this.network = new RoadNetwork(file, { driveSide });
     fs.rmSync(path.dirname(file), { recursive: true });
     this.vehicles = new VehicleManager(this.network, new FleetManager(), {
       config: withOverrides({

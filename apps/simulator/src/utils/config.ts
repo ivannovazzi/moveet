@@ -420,11 +420,11 @@ const envObjectSchema = z.object({
     }),
 
   /**
-   * Which side of the road traffic drives on: `right` (default) or `left`.
-   * Turn penalties charge the far-side turn (left in right-hand traffic) extra
-   * for crossing oncoming traffic. Threaded to the graph and pathfinding workers.
+   * Which side of the road traffic drives on: `right` or `left`. Unset, it is
+   * told by where the map is. Decides which turns cross oncoming traffic (turn
+   * penalties), and on which half of the road vehicles and traffic colours are.
    */
-  DRIVE_SIDE: z.enum(["right", "left"]).default("right"),
+  DRIVE_SIDE: z.enum(["right", "left"]).optional(),
 
   /**
    * How vehicles drive. `realistic`: they stop at signals and signs, queue and

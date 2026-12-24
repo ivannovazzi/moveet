@@ -109,8 +109,8 @@ describe("envSchema / parseEnv", () => {
     expect(() => parseEnv({ SCENARIO_RUN_HISTORY_LIMIT: "0" })).toThrow();
   });
 
-  it("parses DRIVE_SIDE, defaulting to right-hand traffic", () => {
-    expect(parseEnv({}).DRIVE_SIDE).toBe("right");
+  it("parses DRIVE_SIDE, which the map decides when it is not set", () => {
+    expect(parseEnv({}).DRIVE_SIDE).toBeUndefined();
     expect(parseEnv(validEnv({ DRIVE_SIDE: "left" })).DRIVE_SIDE).toBe("left");
     expect(() => parseEnv(validEnv({ DRIVE_SIDE: "middle" }))).toThrow();
   });

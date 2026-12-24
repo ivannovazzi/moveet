@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render } from "@testing-library/react";
 import { drawnVehicles, type DrawnVehicle } from "@/test/vehicleLayers";
+import type { LaneOffset } from "@moveet/shared-types";
 import type { Fleet, VehicleType } from "@/types";
 
 // ── Capture registered layers ──────────────────────────────────────
@@ -70,6 +71,7 @@ interface Seed {
   type?: string;
   heading?: number;
   speed?: number;
+  laneOffset?: LaneOffset;
 }
 
 function seed(vehicles: Seed[]) {
@@ -81,6 +83,7 @@ function seed(vehicles: Seed[]) {
       position: [-1.28 + i * 0.001, 36.82],
       speed: v.speed ?? 30,
       heading: v.heading ?? 0,
+      laneOffset: v.laneOffset,
     }))
   );
 }
@@ -459,6 +462,16 @@ describe("VehiclesLayer 3D meshes", () => {
 
     it("covers less ground the further in the camera goes", () => {
       expect(scaleAt(17)).toBeLessThan(scaleAt(16));
+    });
+
+    it("draws a vehicle whose lane is known where the simulator says, at true scale", () => {
+      seed([{ id: "v1", type: "car", heading: 0, laneOffset: [3, -7, 0] }]);
+      ctx.zoom = 20;
+      renderLayer();
+      pumpFrames();
+      const [lng, lat] = meshData("car")[0].position;
+      expect((lat + 1.28) * 111_320).toBeCloseTo(-7, 0);
+      expect((lng - 36.82) * 111_320).toBeCloseTo(3, 0);
     });
 
     it("draws the body behind the reported position, which is the front bumper", () => {

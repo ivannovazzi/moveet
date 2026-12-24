@@ -14,7 +14,13 @@
 import {
   VEHICLE_FRAME_CENTI,
   VEHICLE_FRAME_DEGREE_SCALE,
+  VEHICLE_FRAME_LANE_DEGREES,
+  VEHICLE_FRAME_LANE_METERS,
+  VEHICLE_FRAME_LANE_SIZE,
   VEHICLE_FRAME_PATH_SCALE,
+  VEHICLE_LENGTH_M,
+  hasLaneOffset,
+  type LaneOffset,
   type VehicleDefinition,
   type VehicleFrame,
 } from "@moveet/shared-types";
@@ -42,6 +48,7 @@ const DEFAULT_TYPE: VehicleDTO["type"] = "car";
 type VehicleSample = Pick<VehicleDTO, "timestamp" | "faults">;
 
 const INITIAL_SLOTS = 256;
+const METERS_PER_DEGREE = 111_320;
 
 class VehicleStore {
   /** Position in degrees, speed in km/h, compass heading in degrees, by slot. */
@@ -49,6 +56,16 @@ class VehicleStore {
   lng = new Float64Array(INITIAL_SLOTS);
   speed = new Float64Array(INITIAL_SLOTS);
   heading = new Float64Array(INITIAL_SLOTS);
+  /**
+   * Where that is on the road: the middle of the vehicle in its lane, and the way
+   * it points there. The map draws vehicles there; everything else goes by the
+   * position. Without a lane it is the position, which is the front bumper.
+   */
+  roadLat = new Float64Array(INITIAL_SLOTS);
+  roadLng = new Float64Array(INITIAL_SLOTS);
+  roadHeading = new Float64Array(INITIAL_SLOTS);
+  /** How far the front bumper is ahead of that point, m. */
+  bumper = new Float32Array(INITIAL_SLOTS);
   /** Seconds to the end of the route; NaN without one. */
   eta = new Float64Array(INITIAL_SLOTS);
   /** Counts the vehicles a slot has held, to tell a reused slot from an update. */
@@ -112,7 +129,7 @@ class VehicleStore {
   private take(vehicle: VehicleDTO): void {
     const slot = this.write(vehicle);
     this.reportMotion(slot, false);
-    this.recordTrail(vehicle.id, vehicle.position[0], vehicle.position[1]);
+    this.recordTrail(vehicle.id, slot);
     this.version++;
   }
 
@@ -120,9 +137,9 @@ class VehicleStore {
     this.motion.report(
       slot,
       this.generation[slot],
-      this.lat[slot],
-      this.lng[slot],
-      this.heading[slot],
+      this.roadLat[slot],
+      this.roadLng[slot],
+      this.roadHeading[slot],
       this.speed[slot],
       jumped,
       this.corners,
@@ -168,6 +185,16 @@ class VehicleStore {
       this.speed[slot] = frame.speed[i] / VEHICLE_FRAME_CENTI;
       this.heading[slot] = frame.heading[i] / VEHICLE_FRAME_CENTI;
       this.eta[slot] = frame.eta[i];
+      const lane = i * VEHICLE_FRAME_LANE_SIZE;
+      if (frame.lanes && hasLaneOffset(frame.lanes, i)) {
+        this.placeOnRoad(slot, [
+          frame.lanes[lane] * VEHICLE_FRAME_LANE_METERS,
+          frame.lanes[lane + 1] * VEHICLE_FRAME_LANE_METERS,
+          frame.lanes[lane + 2] * VEHICLE_FRAME_LANE_DEGREES,
+        ]);
+      } else {
+        this.placeOnRoad(slot);
+      }
       if (i < inside) {
         this.readCorners(paths, pathAt + 2, cornerCount, slot);
         this.reportMotion(slot, jumped, cornerCount);
@@ -176,7 +203,7 @@ class VehicleStore {
       }
       this.dtos[slot] = undefined;
       if (this.samples.size > 0) this.samples.delete(slot);
-      this.recordTrail(definition.id, this.lat[slot], this.lng[slot]);
+      this.recordTrail(definition.id, slot);
     }
     for (const { index, timestamp, faults } of frame.samples) {
       const slot = this.slotByHandle[frame.handles[index]];
@@ -238,9 +265,9 @@ class VehicleStore {
       this.motion.settle(
         at,
         this.generation[at],
-        this.lat[at],
-        this.lng[at],
-        this.heading[at],
+        this.roadLat[at],
+        this.roadLng[at],
+        this.roadHeading[at],
         this.speed[at]
       );
     }
@@ -335,13 +362,14 @@ class VehicleStore {
   }
 
   private write(vehicle: VehicleDTO): number {
-    const { id, position, speed, heading, etaSeconds, timestamp, faults } = vehicle;
+    const { id, position, speed, heading, etaSeconds, timestamp, faults, laneOffset } = vehicle;
     const slot = this.place(vehicle);
     this.lat[slot] = position[0];
     this.lng[slot] = position[1];
     this.speed[slot] = speed ?? 0;
     this.heading[slot] = heading ?? 0;
     this.eta[slot] = etaSeconds ?? Number.NaN;
+    this.placeOnRoad(slot, laneOffset);
     if (timestamp !== undefined || faults) this.samples.set(slot, { timestamp, faults });
     else this.samples.delete(slot);
     const { name, type } = this.infos[slot] as VehicleInfo;
@@ -349,6 +377,18 @@ class VehicleStore {
     this.dtos[slot] = dto;
     this.dtoById.set(id, dto);
     return slot;
+  }
+
+  /** From where the vehicle is, on the middle of the road, to where it is drawn. */
+  private placeOnRoad(slot: number, lane?: LaneOffset): void {
+    const [east, north, turn] = lane ?? [0, 0, 0];
+    const type = this.infos[slot]?.type ?? DEFAULT_TYPE;
+    this.bumper[slot] = lane ? VEHICLE_LENGTH_M[type] / 2 : 0;
+    const lat = this.lat[slot];
+    const lng = this.lng[slot];
+    this.roadLat[slot] = lat + north / METERS_PER_DEGREE;
+    this.roadLng[slot] = lng + east / (METERS_PER_DEGREE * Math.cos((lat * Math.PI) / 180));
+    this.roadHeading[slot] = this.heading[slot] + turn;
   }
 
   private grow(): void {
@@ -363,6 +403,12 @@ class VehicleStore {
     this.speed = widen(this.speed);
     this.heading = widen(this.heading);
     this.eta = widen(this.eta);
+    this.roadLat = widen(this.roadLat);
+    this.roadLng = widen(this.roadLng);
+    this.roadHeading = widen(this.roadHeading);
+    const bumper = new Float32Array(size);
+    bumper.set(this.bumper);
+    this.bumper = bumper;
     const generation = new Uint32Array(size);
     generation.set(this.generation);
     this.generation = generation;
@@ -416,7 +462,7 @@ class VehicleStore {
     const entries = this.entries(); // applies what is queued before recording starts
     if (this.trailUsers++ === 0) {
       for (const [id, slot] of entries) {
-        this.recordTrail(id, this.lat[slot], this.lng[slot]);
+        this.recordTrail(id, slot);
       }
     }
     let released = false;
@@ -427,14 +473,14 @@ class VehicleStore {
     };
   }
 
-  private recordTrail(id: string, lat: number, lng: number): void {
+  private recordTrail(id: string, slot: number): void {
     if (this.trailUsers === 0) return;
     let trail = this.trails.get(id);
     if (!trail) {
       trail = { points: [], times: [] };
       this.trails.set(id, trail);
     }
-    trail.points.push([lat, lng]);
+    trail.points.push([this.roadLat[slot], this.roadLng[slot]]);
     trail.times.push(this.motion.reportedAt);
     this.trimTrail(trail);
   }
@@ -450,7 +496,7 @@ class VehicleStore {
   getDrawnPosition(vehicleId: string): Position | undefined {
     const slot = this.slotOf(vehicleId);
     if (slot === undefined) return undefined;
-    if (!this.motion.locate(slot)) return [this.lat[slot], this.lng[slot]];
+    if (!this.motion.locate(slot)) return [this.roadLat[slot], this.roadLng[slot]];
     return [this.motion.at[0], this.motion.at[1]];
   }
 

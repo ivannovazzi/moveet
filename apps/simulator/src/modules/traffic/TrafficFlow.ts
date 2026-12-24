@@ -1,4 +1,9 @@
-import type { SignalUpdate } from "@moveet/shared-types";
+import {
+  roadLanes,
+  roadWidthMeters,
+  VEHICLE_LENGTH_M,
+  type SignalUpdate,
+} from "@moveet/shared-types";
 import type { Edge, Node, Route, SignalDTO, Vehicle, VehicleType } from "../../types";
 import type { Rng } from "../../utils/rng";
 import type { SimulationStep, SimulationSystem } from "../SimulationEngine";
@@ -68,14 +73,6 @@ const HARD_GAP_M = 0.5;
 /** A stop line lies this far before the node. */
 const STOP_LINE_M = 0.5;
 const LINE_TOLERANCE_M = 0.1;
-/** Vehicle lengths, m. */
-const LENGTH_M: Record<VehicleType, number> = {
-  car: 4.5,
-  truck: 8,
-  motorcycle: 2.2,
-  ambulance: 6,
-  bus: 12,
-};
 const LONGEST_M = 12;
 /** Hardest braking a driver uses for a road feature, and at all. */
 const HARD_BRAKE = 4.5;
@@ -142,6 +139,15 @@ export function turnSpeed(angle: number): number {
 export function lanesAlong(edge: Edge): number {
   const lanes = edge.lanes ?? 1;
   return edge.oneway ? lanes : Math.max(1, Math.floor(lanes / 2));
+}
+
+/** The road as the map draws it. Edges that were not built from a map's data get their class's. */
+export function roadShapeOf(edge: Edge): { widthMeters: number; lanes: number } {
+  const tags = { highway: edge.highway, oneway: edge.oneway ? "yes" : undefined };
+  return {
+    widthMeters: edge.widthMeters ?? roadWidthMeters(tags),
+    lanes: edge.drawnLanes ?? roadLanes(tags),
+  };
 }
 
 /** An edge with the vehicles on it. */
@@ -495,6 +501,17 @@ export class TrafficFlow implements SimulationSystem {
     return next && next.edge.start === vehicle.currentEdge.end ? next.edge : undefined;
   }
 
+  /** The lane the vehicle is in, 0 being the one at the kerb; null while it is off the road. */
+  laneOf(vehicle: Vehicle): number | null {
+    const fv = this.vehicles.get(vehicle.id);
+    return fv?.inLane ? fv.lane : null;
+  }
+
+  /** The `k`-th edge a vehicle without a route takes after its own, if it has chosen one. */
+  wanderEdge(vehicle: Vehicle, k: number): Edge | undefined {
+    return this.vehicles.get(vehicle.id)?.wander[k]?.edge;
+  }
+
   /** Whether the vehicle is under way in this step, even if traffic holds it still. */
   isDriving(vehicle: Vehicle): boolean {
     return vehicle.dwellUntil === undefined && this.vehicles.get(vehicle.id)?.step === this.step;
@@ -709,7 +726,7 @@ export class TrafficFlow implements SimulationSystem {
 
   /** The vehicle on the road ahead that leaves too little room to join behind it. */
   private crowding(fv: FlowVehicle): FlowVehicle | null {
-    const needed = fv.length + 2 * QUEUE_GAP_M + LENGTH_M.car;
+    const needed = fv.length + 2 * QUEUE_GAP_M + VEHICLE_LENGTH_M.car;
     let distance = 0;
     let on = fv.on;
     let lane = fv.lane;
@@ -890,7 +907,7 @@ export class TrafficFlow implements SimulationSystem {
     const fv: FlowVehicle = {
       vehicle,
       driver: driverOf(vehicle.type),
-      length: LENGTH_M[vehicle.type],
+      length: VEHICLE_LENGTH_M[vehicle.type],
       on,
       lane: 0,
       x: vehicle.progress * on.length,
@@ -1177,6 +1194,7 @@ export class TrafficFlow implements SimulationSystem {
         phase: approach.phase,
         queue: approach.queue,
         maxQueue: this.overall.maxQueues.get(approach) ?? 0,
+        roadWidthMeters: roadShapeOf(approach.edge).widthMeters,
       })),
     }));
   }
