@@ -45,7 +45,7 @@ for (const name of ["pathfinding-worker", "graph-build-worker"]) {
 // directory. It is committed (see scripts/build-kernel.mjs), so this is a copy.
 fs.copyFileSync(
   path.join(root, "kernel", "pathfinding.wasm"),
-  path.join(root, "dist", "workers", "pathfinding-kernel.wasm")
+  path.join(outDir, "pathfinding-kernel.wasm")
 );
 console.log("Copied dist/workers/pathfinding-kernel.wasm");
 
