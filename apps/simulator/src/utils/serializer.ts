@@ -28,12 +28,23 @@ export function serializeVehicle(
 }
 
 /**
- * Lean wire copy of a route node: only the fields clients consume
- * (`id`, `coordinates`, optional `trafficSignal`) — NOT the `connections`
+ * The wire forms made so far, by graph node and edge. A route on a large map has
+ * hundreds of edges, and with a copy per route a large fleet does not fit into
+ * memory. An edge never changes once its graph is built, so all routes over it
+ * share one form, and the forms of a map that is gone go with it.
+ */
+const wireNodes = new WeakMap<Node, Node>();
+const wireEdges = new WeakMap<Edge, Edge>();
+
+/**
+ * Lean wire form of a route node: only the fields clients consume
+ * (`id`, `coordinates`, optional `trafficSignal`), NOT the `connections`
  * adjacency graph, which is circular and never serialized.
  */
 function serializeRouteNode(node: Node): Node {
-  const dto: Node = {
+  let dto = wireNodes.get(node);
+  if (dto) return dto;
+  dto = {
     id: node.id,
     coordinates: node.coordinates,
     // `connections` is required on Node but must be empty on the wire (the full
@@ -41,42 +52,40 @@ function serializeRouteNode(node: Node): Node {
     connections: [],
   };
   if (node.trafficSignal !== undefined) dto.trafficSignal = node.trafficSignal;
+  wireNodes.set(node, Object.freeze(dto));
+  return dto;
+}
+
+/** Lean wire form of a route edge, with {@link serializeRouteNode} endpoints. */
+function serializeRouteEdge(edge: Edge): Edge {
+  let dto = wireEdges.get(edge);
+  if (dto) return dto;
+  dto = {
+    id: edge.id,
+    streetId: edge.streetId,
+    start: serializeRouteNode(edge.start),
+    end: serializeRouteNode(edge.end),
+    distance: edge.distance,
+    bearing: edge.bearing,
+    highway: edge.highway,
+    maxSpeed: edge.maxSpeed,
+    surface: edge.surface,
+    oneway: edge.oneway,
+  };
+  if (edge.name !== undefined) dto.name = edge.name;
+  if (edge.lanes !== undefined) dto.lanes = edge.lanes;
+  if (edge.capacity !== undefined) dto.capacity = edge.capacity;
+  if (edge.smoothnessFactor !== undefined) dto.smoothnessFactor = edge.smoothnessFactor;
+  wireEdges.set(edge, Object.freeze(dto));
   return dto;
 }
 
 /**
- * Serializes a route's edges into a lean, non-circular wire form.
- *
- * Copies only the wire fields per edge plus lightweight endpoint-node copies
- * (id/coordinates/trafficSignal). It does NOT walk or copy the endpoint nodes'
- * `connections` adjacency graphs. This is the single-pass replacement for the
- * old `nonCircularRouteEdges` clone and is meant to be cached by callers and
- * invalidated on route change (see RouteManager), so repeated `/vehicles` polls
- * and `getStatus` calls don't re-serialize unchanged routes.
+ * A route in its lean, non-circular wire form. Its edges are shared with every
+ * other route over them and frozen: copy one before changing it.
  */
 export function serializeRoute(route: Route): Route {
-  const edges: Edge[] = new Array(route.edges.length);
-  for (let i = 0; i < route.edges.length; i++) {
-    const edge = route.edges[i];
-    const dto: Edge = {
-      id: edge.id,
-      streetId: edge.streetId,
-      start: serializeRouteNode(edge.start),
-      end: serializeRouteNode(edge.end),
-      distance: edge.distance,
-      bearing: edge.bearing,
-      highway: edge.highway,
-      maxSpeed: edge.maxSpeed,
-      surface: edge.surface,
-      oneway: edge.oneway,
-    };
-    if (edge.name !== undefined) dto.name = edge.name;
-    if (edge.lanes !== undefined) dto.lanes = edge.lanes;
-    if (edge.capacity !== undefined) dto.capacity = edge.capacity;
-    if (edge.smoothnessFactor !== undefined) dto.smoothnessFactor = edge.smoothnessFactor;
-    edges[i] = dto;
-  }
-  return { edges, distance: route.distance };
+  return { edges: route.edges.map(serializeRouteEdge), distance: route.distance };
 }
 
 /** The same direction without its route's edges, which are nearly all of its size. */

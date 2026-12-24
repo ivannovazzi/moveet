@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { get, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
 import express from "express";
 import request from "supertest";
 import { createVehicleRoutes } from "../../routes/vehicles";
@@ -37,6 +39,7 @@ function createMockContext(): RouteContext {
         },
       ]),
       getDirections: vi.fn().mockReturnValue([]),
+      eachDirection: vi.fn().mockReturnValue([]),
       getDirection: vi.fn(),
       hasVehicle: vi.fn().mockReturnValue(true),
     } as unknown as RouteContext["vehicleManager"],
@@ -102,17 +105,65 @@ describe("Vehicle routes", () => {
     it("should return directions", async () => {
       const res = await request(app).get("/directions");
       expect(res.status).toBe(200);
-      expect(Array.isArray(res.body)).toBe(true);
+      expect(res.type).toBe("application/json");
+      expect(res.body).toEqual([]);
     });
 
-    it("should return 500 if getDirections throws", async () => {
-      (ctx.vehicleManager.getDirections as ReturnType<typeof vi.fn>).mockImplementation(() => {
-        throw new Error("boom");
+    it("should return 500 if the first route cannot be read", async () => {
+      serving(function* () {
+        yield {
+          toJSON() {
+            throw new Error("boom");
+          },
+        };
       });
       const res = await request(app).get("/directions");
       expect(res.status).toBe(500);
     });
 
+    it("breaks the answer off if a later route cannot be read", async () => {
+      serving(function* () {
+        yield direction("v1");
+        throw new Error("boom");
+      });
+      await expect(request(app).get("/directions")).rejects.toThrow();
+    });
+
+    it("makes routes no faster than the client reads them, and stops when it leaves", async () => {
+      const total = 200;
+      let made = 0;
+      const stopped = new Promise<void>((resolve) => {
+        serving(function* () {
+          try {
+            for (; made < total; made++) yield { ...direction("v1"), padding: "x".repeat(1e6) };
+          } finally {
+            resolve();
+          }
+        });
+      });
+      const server = app.listen(0);
+      try {
+        const { port } = server.address() as AddressInfo;
+        const res = await new Promise<IncomingMessage>((resolve, reject) => {
+          get({ port, path: "/directions" }, resolve).on("error", reject);
+        });
+        res.on("error", () => {});
+        let seen = 0;
+        do {
+          seen = made;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        } while (seen === 0 || made !== seen);
+        expect(made).toBeLessThan(total);
+        res.destroy();
+        await stopped;
+        expect(made).toBeLessThan(total);
+      } finally {
+        server.close();
+      }
+    });
+
+    const serving = (routes: () => Generator) =>
+      (ctx.vehicleManager.eachDirection as ReturnType<typeof vi.fn>).mockImplementation(routes);
     const direction = (vehicleId: string) => ({
       vehicleId,
       route: { edges: [{ id: "e1" }, { id: "e2" }], distance: 1.5 },
@@ -125,10 +176,14 @@ describe("Vehicle routes", () => {
       ).getReplayDirections.mockReturnValue(new Map(ids.map((id) => [id, direction(id)])));
 
     it("asks for routes without edges only when the client does", async () => {
-      await request(app).get("/directions");
-      expect(ctx.vehicleManager.getDirections).toHaveBeenLastCalledWith({ edges: true });
-      await request(app).get("/directions?edges=true");
-      expect(ctx.vehicleManager.getDirections).toHaveBeenLastCalledWith({ edges: true });
+      serving(function* () {
+        yield direction("v1");
+        yield direction("v2");
+      });
+      for (const url of ["/directions", "/directions?edges=true"]) {
+        expect((await request(app).get(url)).body).toEqual([direction("v1"), direction("v2")]);
+      }
+      expect(ctx.vehicleManager.getDirections).not.toHaveBeenCalled();
       await request(app).get("/directions?edges=false");
       expect(ctx.vehicleManager.getDirections).toHaveBeenLastCalledWith({ edges: false });
     });
@@ -145,6 +200,7 @@ describe("Vehicle routes", () => {
       const lean = await request(app).get("/directions?edges=false");
       expect(lean.body).toEqual([{ ...direction("r1"), route: { edges: [], distance: 1.5 } }]);
       expect(ctx.vehicleManager.getDirections).not.toHaveBeenCalled();
+      expect(ctx.vehicleManager.eachDirection).not.toHaveBeenCalled();
     });
 
     it("returns one vehicle's route, or 404 when it has none", async () => {

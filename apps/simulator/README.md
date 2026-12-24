@@ -665,7 +665,7 @@ Connect to `ws://localhost:5010` for real-time updates.
 
 **Message Types** (non-exhaustive): `vehicle`/`vehicles`, `status`, `clock`, `options`, `heatzones`, `direction`, `traffic`, `signals` (only on request, see [Traffic model](#traffic-model)), `analytics`, `waypoint:reached`, `route:completed`, `vehicle:rerouted`, `incident:created`, `incident:cleared`, `geofence:event`, `geofences`, `fleet:created`/`fleet:deleted`/`fleet:assigned`, `scenario:*`, `replay:status`, `generate:progress`/`generate:complete`/`generate:error`, `faults:config`, `reset`.
 
-A `direction` message carries the whole route, about 50 kB of edges, and `reset` carries every route. A
+A `direction` message carries the whole route, 50 to 340 kB of edges depending on the map, and `reset` carries every route. A
 client that does not need them all can send `{"type":"subscribe","filter":{"routeEdges":false}}`: the
 messages then come with `edges` empty. Read one route from `GET /directions/:vehicleId`, and the list
 without edges from `GET /directions?edges=false`.
@@ -1184,6 +1184,9 @@ and from `.env`, if there is one. No map is needed: an empty library starts on t
 - Verify GeoJSON has valid road network
 
 ### High memory usage
+
+10,000 vehicles on a city map of 49 by 32 km with 294,000 nodes need about 1.4 GB of heap. Most of
+that is the map and the active routes, so a smaller map helps as much as fewer vehicles.
 
 - Reduce number of vehicles
 - Increase `UPDATE_INTERVAL`

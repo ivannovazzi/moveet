@@ -1,50 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  calculateBearing,
-  interpolatePosition,
-  calculateDistance,
-  nonCircularRouteEdges,
-} from "../utils/helpers";
-import type { Route, Edge, Node as RoadNode } from "../types";
-
-// ─── Helpers ────────────────────────────────────────────────────────
-
-function makeNode(id: string, lat: number, lng: number): RoadNode {
-  return { id, coordinates: [lat, lng], connections: [] };
-}
-
-function makeEdge(
-  startLat: number,
-  startLng: number,
-  endLat: number,
-  endLng: number,
-  distance: number = 1
-): Edge {
-  const start = makeNode("a", startLat, startLng);
-  const end = makeNode("b", endLat, endLng);
-  const edge: Edge = {
-    id: "e1",
-    streetId: "s1",
-    start,
-    end,
-    distance,
-    bearing: 0,
-    maxSpeed: 60,
-    name: "Test St",
-    oneway: false,
-    highway: "residential",
-    surface: "asphalt",
-  };
-  // Add edge to connections to create circular references that nonCircularRouteEdges strips
-  start.connections.push(edge);
-  end.connections.push(edge);
-  return edge;
-}
-
-function makeRoute(edges: Edge[]): Route {
-  return { edges, distance: edges.reduce((s, e) => s + e.distance, 0) };
-}
-
+import { calculateBearing, interpolatePosition, calculateDistance } from "../utils/helpers";
 // ─── calculateBearing ───────────────────────────────────────────────
 
 describe("calculateBearing", () => {
@@ -142,51 +97,5 @@ describe("calculateDistance", () => {
     const d = calculateDistance([0, 0], [1, 0]);
     expect(d).toBeGreaterThan(100);
     expect(d).toBeLessThan(120);
-  });
-});
-
-// ─── nonCircularRouteEdges ──────────────────────────────────────────
-
-describe("nonCircularRouteEdges", () => {
-  it("strips connections from start and end nodes", () => {
-    const edge = makeEdge(0, 0, 1, 1, 2);
-    expect(edge.start.connections.length).toBe(1); // has circular ref
-    expect(edge.end.connections.length).toBe(1);
-
-    const route = makeRoute([edge]);
-    const result = nonCircularRouteEdges(route);
-
-    expect(result.edges[0].start.connections).toEqual([]);
-    expect(result.edges[0].end.connections).toEqual([]);
-  });
-
-  it("preserves non-connection properties of nodes", () => {
-    const edge = makeEdge(10, 20, 30, 40, 5);
-    const route = makeRoute([edge]);
-    const result = nonCircularRouteEdges(route);
-
-    expect(result.edges[0].start.id).toBe("a");
-    expect(result.edges[0].start.coordinates).toEqual([10, 20]);
-    expect(result.edges[0].end.coordinates).toEqual([30, 40]);
-  });
-
-  it("does not mutate the original route", () => {
-    const edge = makeEdge(0, 0, 1, 1);
-    const route = makeRoute([edge]);
-    nonCircularRouteEdges(route);
-
-    // Original nodes should still have their connections
-    expect(route.edges[0].start.connections.length).toBe(1);
-  });
-
-  it("handles multiple edges", () => {
-    const edges = [makeEdge(0, 0, 1, 1, 1), makeEdge(1, 1, 2, 2, 2)];
-    const route = makeRoute(edges);
-    const result = nonCircularRouteEdges(route);
-
-    for (const e of result.edges) {
-      expect(e.start.connections).toEqual([]);
-      expect(e.end.connections).toEqual([]);
-    }
   });
 });
