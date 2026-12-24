@@ -172,6 +172,95 @@ describe("GeoFenceManager", () => {
     ]);
   });
 
+  describe("checkPaths", () => {
+    const NOON = Date.parse("2024-01-01T12:00:00.000Z");
+    const crossings = (points: [number, number][], ms = 1000) => {
+      const seen: [string, number][] = [];
+      const listener = (e: GeoFenceEvent) => seen.push([e.event, Date.parse(e.timestamp) - NOON]);
+      manager.on("geofence:event", listener);
+      const path = { vehicleId: "v1", vehicleName: "V1", points, from: NOON, to: NOON + ms };
+      manager.checkPaths([path]);
+      manager.off("geofence:event", listener);
+      return seen;
+    };
+
+    it("gives both events of a zone passed through whole, each at its own time", () => {
+      manager.addZone(makeFence());
+      expect(
+        crossings([
+          [0.5, -1],
+          [0.5, 3],
+        ])
+      ).toEqual([
+        ["enter", 250],
+        ["exit", 500],
+      ]);
+    });
+
+    it("follows the corners of the path", () => {
+      manager.addZone(makeFence());
+      // Around the zone: a straight line from end to end would cut through it.
+      expect(
+        crossings([
+          [0.5, -1],
+          [2, -1],
+          [2, 2],
+          [0.5, 2],
+        ])
+      ).toEqual([]);
+      // In and out again by way of a corner inside it.
+      expect(
+        crossings([
+          [-1, 0.5],
+          [0.5, 0.5],
+          [-1, 0.5],
+        ]).map(([event]) => event)
+      ).toEqual(["enter", "exit"]);
+    });
+
+    it("tells crossings of several vehicles in the order they happened", () => {
+      manager.addZone(makeFence());
+      const order: string[] = [];
+      manager.on("geofence:event", (e) => order.push(`${e.vehicleId} ${e.event}`));
+      const path = (vehicleId: string, start: number) => ({
+        vehicleId,
+        vehicleName: vehicleId,
+        points: [
+          [0.5, start],
+          [0.5, start + 4],
+        ] as [number, number][],
+        from: NOON,
+        to: NOON + 1000,
+      });
+      manager.checkPaths([path("late", -2), path("early", -1)]);
+      expect(order).toEqual(["early enter", "late enter", "early exit", "late exit"]);
+    });
+
+    it("carries on from one path to the next, also when one ends on the edge", () => {
+      manager.addZone(makeFence());
+      const first = crossings([
+        [0.5, -1],
+        [0.5, 0],
+      ]);
+      const second = crossings([
+        [0.5, 0],
+        [0.5, 0.5],
+      ]);
+      const third = crossings([
+        [0.5, 0.5],
+        [0.5, 0.8],
+      ]);
+      expect([...first, ...second, ...third].map(([event]) => event)).toEqual(["enter"]);
+    });
+
+    it("knows no vehicle any more once they were replaced", () => {
+      manager.addZone(makeFence());
+      expect(crossings([[0.5, 0.5]])).toEqual([["enter", 0]]);
+      manager.forgetVehicles();
+      expect(crossings([[5, 5]])).toEqual([]);
+    });
+  });
+
   describe("checkVehicles — ray-casting", () => {
     /*
      * SQUARE_POLYGON spans lng 0..1, lat 0..1.

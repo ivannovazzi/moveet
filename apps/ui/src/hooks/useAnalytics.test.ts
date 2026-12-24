@@ -153,7 +153,7 @@ describe("rowsToSeries", () => {
 
 describe("describeAggregation", () => {
   it("says nothing when the rows are verbatim samples", () => {
-    expect(describeAggregation("avgSpeed", null)).toBeUndefined();
+    expect(describeAggregation("currentSpeed", null)).toBeUndefined();
     expect(describeAggregation("totalDistanceTraveled", null)).toBeUndefined();
   });
 
@@ -166,7 +166,7 @@ describe("describeAggregation", () => {
   });
 
   it("calls a gauge a bucket mean", () => {
-    for (const measure of ["avgSpeed", "activeVehicles", "avgRouteEfficiency"] as const) {
+    for (const measure of ["currentSpeed", "activeVehicles", "avgRouteEfficiency"] as const) {
       const hint = describeAggregation(measure, BUCKET_META);
       expect(hint).toMatch(/mean of the samples in its 5m bucket/i);
       expect(hint).not.toMatch(/cumulative/i);

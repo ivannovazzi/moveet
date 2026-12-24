@@ -3,6 +3,7 @@ import client from "@/utils/client";
 import { onWorldChange } from "@/data/worldChange";
 import { loadAndResync } from "@/utils/loadAndResync";
 import { toast } from "@/lib/toast";
+import { paced } from "@/utils/paced";
 import { useFallingEdge } from "./useFallingEdge";
 import type { GeoFence, GeoFenceEvent, CreateGeoFenceRequest } from "@moveet/shared-types";
 
@@ -65,13 +66,25 @@ export function useGeofenceManager({
   const alertsRef = useRef(alerts);
   alertsRef.current = alerts;
   const liveAlerts = useRef<GeoFenceEvent[]>([]);
+  /** Crossings not shown yet, newest first. */
+  const waiting = useRef<GeoFenceEvent[]>([]);
+  const [showWaiting] = useState(() =>
+    paced(() => {
+      const fresh = waiting.current;
+      waiting.current = [];
+      if (fresh.length > 0) setAlerts((prev) => [...fresh, ...prev].slice(0, MAX_ALERTS));
+    })
+  );
   const cancelDrawingRef = useRef<(() => void) | null>(null);
   cancelDrawingRef.current = drawingActive ? onExitDrawing : null;
   useEffect(
     () =>
       onWorldChange((change) => {
+        const missed = waiting.current;
+        waiting.current = [];
+        showWaiting.cancel();
         if (change === "replay-started") {
-          liveAlerts.current = alertsRef.current;
+          liveAlerts.current = [...missed, ...alertsRef.current].slice(0, MAX_ALERTS);
           setAlerts([]);
           return;
         }
@@ -87,7 +100,7 @@ export function useGeofenceManager({
         setPendingPolygon(null);
         cancelDrawingRef.current?.();
       }),
-    []
+    [showWaiting]
   );
 
   // ─── Live alerts ──────────────────────────────────────────────────
@@ -95,16 +108,15 @@ export function useGeofenceManager({
     // Named handler so cleanup removes exactly this handler — offGeofenceEvent
     // without an argument would wipe handlers registered elsewhere.
     const handleGeofenceEvent = (event: GeoFenceEvent) => {
-      setAlerts((prev) => {
-        const next = [event, ...prev];
-        return next.length > MAX_ALERTS ? next.slice(0, MAX_ALERTS) : next;
-      });
+      waiting.current.unshift(event);
+      showWaiting();
     };
     client.onGeofenceEvent(handleGeofenceEvent);
     return () => {
       client.offGeofenceEvent(handleGeofenceEvent);
+      showWaiting.cancel();
     };
-  }, []);
+  }, [showWaiting]);
 
   // ─── Fence CRUD (optimistic) ──────────────────────────────────────
   const onFenceToggle = useCallback(

@@ -120,11 +120,7 @@ export function wireEvents(ctx: EventWiringContext): {
   } = ctx;
 
   // ─── Vehicle updates (batched by the broadcaster) ───────────────────
-  // Accumulate per-tick vehicle updates and run geofence checks once per flush
-  const vehicleBatch: Map<string, VehicleDTO> = new Map();
-
-  // Recording capture is batched separately from the geofence batch: a plain
-  // array (not a Map) preserves every emitted DTO in order so intermediate
+  // Recording capture is batched: a plain array (not a Map) preserves every emitted DTO in order so intermediate
   // positions within a flush window are not coalesced away (RecordingManager
   // applies its own delta dedup). captureVehicleSnapshot is called ONCE per
   // flush window instead of once per vehicle per tick (the prior behavior did
@@ -141,7 +137,6 @@ export function wireEvents(ctx: EventWiringContext): {
   vehicleManager.on("update", (data) => {
     broadcaster.queueVehicleUpdate(data);
     recordingBatch.push(data);
-    vehicleBatch.set(data.id, data);
   });
   // Every update of a tick is in: send them as one, with the time they are for.
   vehicleManager.on("step", (step) => broadcaster.flushStep(step));
@@ -167,6 +162,7 @@ export function wireEvents(ctx: EventWiringContext): {
     // Discard the previous vehicle set so the fan-out does not retain
     // stale entries across resets (would otherwise grow unbounded).
     broadcaster.clearVehicles();
+    geoFenceManager.forgetVehicles();
     // A reset rebuilds the vehicle roster, so every job assignment now points at
     // a vehicle that no longer exists. Clear the board rather than leave jobs
     // bound to ghosts; the UI refetches /jobs off the same `reset` frame.
@@ -210,7 +206,7 @@ export function wireEvents(ctx: EventWiringContext): {
     if (updates.length > 0) broadcaster.broadcast("eta", updates);
   });
 
-  // ─── Roads whose traffic changed + geofence checks every 2 seconds ──
+  // ─── Roads whose traffic changed, every 2 seconds ───────────────────
   vehicleManager.roadState.activate();
   network.on("heatzones", () => vehicleManager.roadState.forgetHeatZones());
   const broadcastTraffic = () => {
@@ -222,15 +218,7 @@ export function wireEvents(ctx: EventWiringContext): {
     vehicleManager.roadState.hide(mode === "replay");
     broadcastTraffic();
   });
-  const trafficBroadcastInterval = setInterval(() => {
-    broadcastTraffic();
-
-    // Run geofence checks against the vehicles accumulated since last tick
-    if (vehicleBatch.size > 0) {
-      geoFenceManager.checkVehicles(Array.from(vehicleBatch.values()));
-      vehicleBatch.clear();
-    }
-  }, 2000);
+  const trafficBroadcastInterval = setInterval(broadcastTraffic, 2000);
 
   // ─── Signals that changed colour, for clients that asked ────────────
   const shown = new Map<string, string>();

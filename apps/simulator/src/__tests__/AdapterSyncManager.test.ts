@@ -458,8 +458,8 @@ describe("AdapterSyncManager", () => {
       expect(syncManager.isEnabled()).toBe(false);
     });
 
-    it("should report connected when adapter is not configured (nothing to be down)", () => {
-      expect(syncManager.isConnected()).toBe(true);
+    it("should not report connected when adapter is not configured", () => {
+      expect(syncManager.isConnected()).toBe(false);
     });
 
     it("should report enabled when adapterURL is configured", () => {
@@ -468,10 +468,17 @@ describe("AdapterSyncManager", () => {
       expect(syncManager.isEnabled()).toBe(true);
     });
 
-    it("should report connected (optimistically) before any sync attempt has settled", () => {
+    it("should report connected once the roster was fetched, and not before", async () => {
       (config as any).adapterURL = STUB_ADAPTER_URL;
       syncManager = new AdapterSyncManager();
+      const get = vi.spyOn((syncManager as any).adapter, "get").mockResolvedValue([]);
+      expect(syncManager.isConnected()).toBe(false);
+      await syncManager.initFromAdapter(vi.fn(), vi.fn());
       expect(syncManager.isConnected()).toBe(true);
+
+      get.mockRejectedValue(new Error("adapter down"));
+      await syncManager.fetchAdapterVehicles();
+      expect(syncManager.isConnected()).toBe(false);
     });
 
     it("should report connected after a successful sync", async () => {

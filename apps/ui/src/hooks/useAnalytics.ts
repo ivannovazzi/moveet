@@ -161,7 +161,7 @@ export function readHistoryPayload(payload: AnalyticsHistoryPayload | undefined 
 /** Plotted measures, keyed the way `AnalyticsSummary` keys them. */
 export type BucketedMeasure =
   | "activeVehicles"
-  | "avgSpeed"
+  | "currentSpeed"
   | "totalDistanceTraveled"
   | "totalIdleTime"
   | "avgRouteEfficiency";
@@ -182,7 +182,7 @@ export const BUCKET_AGGREGATION = Object.fromEntries(
   (
     [
       "activeVehicles",
-      "avgSpeed",
+      "currentSpeed",
       "totalDistanceTraveled",
       "totalIdleTime",
       "avgRouteEfficiency",

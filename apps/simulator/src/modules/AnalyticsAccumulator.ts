@@ -3,6 +3,17 @@ import type { VehicleRegistry } from "./VehicleRegistry";
 import type { FleetManager } from "./FleetManager";
 import { Odometer } from "./Odometer";
 
+/** A trip under way: from being sent off to arriving, however often it is rerouted. */
+interface Trip {
+  /** Length of the way as first planned, km. */
+  planned: number;
+  driven: number;
+  arrived: boolean;
+}
+
+/** What the trips a vehicle finished add up to, km. */
+type FinishedTrips = Pick<Trip, "planned" | "driven">;
+
 /**
  * Incrementally accumulates per-vehicle analytics stats each game loop tick.
  *
@@ -14,6 +25,9 @@ export class AnalyticsAccumulator {
 
   /** Distance each vehicle really drove, whatever speed it reports. */
   private readonly odometer = new Odometer();
+
+  private readonly trips = new Map<string, Trip>();
+  private readonly finished = new Map<string, FinishedTrips>();
 
   /** Running sum of speed samples per vehicle, for rolling average. */
   private speedSamples: Map<string, { sum: number; count: number }> = new Map();
@@ -40,6 +54,7 @@ export class AnalyticsAccumulator {
     const distanceDelta = this.odometer.read(vehicle, deltaMs) ?? 0; // km
     stats.distanceTraveled += distanceDelta;
     stats.actualDistance += distanceDelta;
+    this.followTrip(vehicle.id, distanceDelta);
 
     // A vehicle held at a stop keeps its last speed, so that alone does not
     // make it a moving one. In the step it arrives in, it did move.
@@ -72,12 +87,72 @@ export class AnalyticsAccumulator {
   /**
    * Called when a direction/route is set for a vehicle.
    * Records the optimal (shortest-path) distance for efficiency tracking.
+   *
+   * `approach`: km the vehicle still drives before the route begins.
+   * `sameTrip`: a new way to the same destination, so what the trip was planned
+   * as stands and the detour counts against it.
    */
-  onDirectionSet(vehicleId: string, routeDistance: number): void {
+  onDirectionSet(
+    vehicleId: string,
+    routeDistance: number,
+    { approach = 0, sameTrip = false }: { approach?: number; sameTrip?: boolean } = {}
+  ): void {
     const stats = this.getOrCreateStats(vehicleId);
     stats.optimalDistance = routeDistance;
     // Reset actual distance for the new route segment
     stats.actualDistance = 0;
+    if (sameTrip && this.trips.has(vehicleId)) return;
+    this.trips.set(vehicleId, { planned: routeDistance + approach, driven: 0, arrived: false });
+  }
+
+  /**
+   * Called when a vehicle arrives, in the middle of the step it arrives in: what
+   * it drove in that step still belongs to the trip.
+   */
+  onTripFinished(vehicleId: string): void {
+    const trip = this.trips.get(vehicleId);
+    if (trip) trip.arrived = true;
+  }
+
+  private followTrip(vehicleId: string, km: number): void {
+    const trip = this.trips.get(vehicleId);
+    if (!trip) return;
+    trip.driven += km;
+    if (!trip.arrived) return;
+    this.trips.delete(vehicleId);
+    const total = this.finished.get(vehicleId) ?? { planned: 0, driven: 0 };
+    total.planned += trip.planned;
+    total.driven += trip.driven;
+    this.finished.set(vehicleId, total);
+  }
+
+  /**
+   * Planned length of the finished trips against the distance driven on them.
+   * Null before the first arrival: a trip under way has not driven its whole
+   * way yet, so it says nothing. At most 1, for a reroute can also be shorter.
+   */
+  private efficiencyOf(vehicleIds: Iterable<string>): number | null {
+    let planned = 0;
+    let driven = 0;
+    for (const id of vehicleIds) {
+      const trips = this.finished.get(id);
+      if (!trips) continue;
+      planned += trips.planned;
+      driven += trips.driven;
+    }
+    return driven > 0 ? Math.min(planned / driven, 1) : null;
+  }
+
+  /** Mean speed right now of the vehicles on their way; 0 when none is. */
+  private currentSpeedOf(vehicles: Iterable<Vehicle>): number {
+    let sum = 0;
+    let count = 0;
+    for (const vehicle of vehicles) {
+      if (vehicle.dwellUntil !== undefined || !this.isDriving(vehicle)) continue;
+      sum += vehicle.speed;
+      count += 1;
+    }
+    return count > 0 ? sum / count : 0;
   }
 
   // ─── Query methods ───────────────────────────────────────────────
@@ -102,11 +177,12 @@ export class AnalyticsAccumulator {
     let totalIdleTime = 0;
     let speedSum = 0;
     let speedCount = 0;
-    let efficiencySum = 0;
-    let efficiencyCount = 0;
     let activeCount = 0;
+    const vehicles: Vehicle[] = [];
 
     for (const vid of vehicleIds) {
+      const vehicle = this.registry.get(vid);
+      if (vehicle) vehicles.push(vehicle);
       const vs = this.stats.get(vid);
       if (!vs) continue;
       vehicleStatsList.push(vs);
@@ -116,15 +192,8 @@ export class AnalyticsAccumulator {
         speedSum += vs.avgSpeed;
         speedCount += 1;
       }
-      if (vs.optimalDistance > 0 && vs.actualDistance > 0) {
-        // Cap at 1.0: a vehicle mid-route has actual << optimal, which would
-        // otherwise explode the ratio. 1.0 = perfect (on-path so far).
-        efficiencySum += Math.min(vs.optimalDistance / vs.actualDistance, 1);
-        efficiencyCount += 1;
-      }
 
       // Consider vehicle active if it had recent activity
-      const vehicle = this.registry.get(vid);
       if (vehicle && this.isDriving(vehicle)) {
         activeCount += 1;
       }
@@ -136,8 +205,9 @@ export class AnalyticsAccumulator {
       activeCount,
       totalDistance,
       avgSpeed: speedCount > 0 ? speedSum / speedCount : 0,
+      currentSpeed: this.currentSpeedOf(vehicles),
       totalIdleTime,
-      routeEfficiency: efficiencyCount > 0 ? efficiencySum / efficiencyCount : 1,
+      routeEfficiency: this.efficiencyOf(vehicleIds),
       vehicles: vehicleStatsList,
     };
   }
@@ -153,8 +223,6 @@ export class AnalyticsAccumulator {
     let totalIdleTime = 0;
     let speedSum = 0;
     let speedCount = 0;
-    let efficiencySum = 0;
-    let efficiencyCount = 0;
 
     for (const [vid, vehicle] of allVehicles) {
       if (this.isDriving(vehicle)) {
@@ -169,12 +237,6 @@ export class AnalyticsAccumulator {
         speedSum += vs.avgSpeed;
         speedCount += 1;
       }
-      if (vs.optimalDistance > 0 && vs.actualDistance > 0) {
-        // Cap at 1.0: a vehicle mid-route has actual << optimal, which would
-        // otherwise explode the ratio. 1.0 = perfect (on-path so far).
-        efficiencySum += Math.min(vs.optimalDistance / vs.actualDistance, 1);
-        efficiencyCount += 1;
-      }
     }
 
     return {
@@ -182,8 +244,9 @@ export class AnalyticsAccumulator {
       activeVehicles,
       totalDistanceTraveled,
       avgSpeed: speedCount > 0 ? speedSum / speedCount : 0,
+      currentSpeed: this.currentSpeedOf(allVehicles.values()),
       totalIdleTime,
-      avgRouteEfficiency: efficiencyCount > 0 ? efficiencySum / efficiencyCount : 1,
+      avgRouteEfficiency: this.efficiencyOf(allVehicles.keys()),
       timestamp: this.now(),
     };
   }
@@ -215,6 +278,8 @@ export class AnalyticsAccumulator {
     this.stats.delete(vehicleId);
     this.odometer.forget(vehicleId);
     this.speedSamples.delete(vehicleId);
+    this.trips.delete(vehicleId);
+    this.finished.delete(vehicleId);
   }
 
   /**
@@ -239,6 +304,8 @@ export class AnalyticsAccumulator {
     this.stats.clear();
     this.odometer.reset();
     this.speedSamples.clear();
+    this.trips.clear();
+    this.finished.clear();
   }
 
   // ─── Helpers ─────────────────────────────────────────────────────

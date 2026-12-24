@@ -27,6 +27,11 @@ export function speedDescription(multiplier: number): string {
   return `${multiplier}× speed`;
 }
 
+/** A multiplier that was measured, not chosen: `87`, `4.2`. */
+export function formatMeasuredMultiplier(multiplier: number): string {
+  return multiplier >= 10 ? String(Math.round(multiplier)) : multiplier.toFixed(1);
+}
+
 export const SPEED_PRESETS = [1, 60, 360, 3600] as const;
 
 /** The next preset above or below `multiplier`, or itself at either end. */

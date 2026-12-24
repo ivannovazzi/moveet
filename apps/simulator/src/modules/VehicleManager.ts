@@ -102,6 +102,9 @@ export class VehicleManager extends EventEmitter {
 
   private options: StartOptions;
 
+  /** Told of every junction a vehicle drives over, in the middle of a step. */
+  public onNodePassed?: (vehicleId: string, position: [number, number]) => void;
+
   constructor(
     private network: RoadNetwork,
     private readonly fleetManager: FleetManager,
@@ -244,7 +247,10 @@ export class VehicleManager extends EventEmitter {
       this.emit("direction", data);
       // Track optimal distance when a route is set
       if (data.route?.distance != null) {
-        this.analytics.onDirectionSet(data.vehicleId, data.route.distance);
+        this.analytics.onDirectionSet(data.vehicleId, data.route.distance, {
+          approach: this.distanceToRoute(data.vehicleId),
+          sameTrip: data.reason === "reroute",
+        });
       }
     });
     this.routeManager.on("waypoint:reached", (data) => {
@@ -270,9 +276,26 @@ export class VehicleManager extends EventEmitter {
     this.gameLoop.on("step", (step: VehicleStep) => {
       this.emit("step", this.faults.isActive() ? this.withoutFaultedPaths(step) : step);
     });
-    this.routeManager.onNodePassed = (id, position) => this.gameLoop.passedNode(id, position);
+    this.routeManager.onNodePassed = (id, position) => {
+      this.gameLoop.passedNode(id, position);
+      this.onNodePassed?.(id, position);
+    };
+    this.routeManager.onTripFinished = (id) => this.analytics.onTripFinished(id);
 
     this.init();
+  }
+
+  /**
+   * Kilometres a vehicle drives before its active route begins. A route starts at
+   * the end of the road the vehicle is on, or with that road.
+   */
+  private distanceToRoute(vehicleId: string): number {
+    const vehicle = this.registry.get(vehicleId);
+    const first = this.routeManager.getRoute(vehicleId)?.edges[0];
+    if (!vehicle || !first) return 0;
+    const { currentEdge, progress } = vehicle;
+    const covered = first.start.id === currentEdge.start.id ? 0 : 1;
+    return (covered - progress) * currentEdge.distance;
   }
 
   // ─── Initialization ───────────────────────────────────────────────

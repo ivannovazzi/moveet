@@ -1015,6 +1015,7 @@ export class RouteManager extends EventEmitter {
         return null;
       } else {
         this.emit("route:completed", { vehicleId: vehicle.id });
+        this.onTripFinished?.(vehicle.id);
         this.clearWaypointState(vehicle);
         this.dwellAt(vehicle, waypoint);
         this.deleteRoute(vehicle.id);
@@ -1022,6 +1023,7 @@ export class RouteManager extends EventEmitter {
       }
     }
 
+    this.onTripFinished?.(vehicle.id);
     this.dwellAt(vehicle);
     this.deleteRoute(vehicle.id);
     return null;
@@ -1401,6 +1403,9 @@ export class RouteManager extends EventEmitter {
 
   /** Told of every junction a vehicle drives over, for whoever draws its path. */
   onNodePassed?: (vehicleId: string, position: [number, number]) => void;
+
+  /** Told when a vehicle reaches the end of its trip, in the middle of a step. */
+  onTripFinished?: (vehicleId: string) => void;
 
   /**
    * Set by the coordinator to provide clock hour for speed calculations.

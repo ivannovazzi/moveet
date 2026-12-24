@@ -225,6 +225,24 @@ function decodeRow(row: RawAnalyticsRow): AnalyticsHistoryRow {
   };
 }
 
+/** Running mean of a measure that some samples have no reading of. */
+class Mean {
+  private sum = 0;
+  private count = 0;
+
+  add(value: number | null | undefined): this {
+    if (value === null || value === undefined) return this;
+    this.sum += value;
+    this.count += 1;
+    return this;
+  }
+
+  /** Null when no sample had a reading. */
+  value(): number | null {
+    return this.count > 0 ? roundValue(this.sum / this.count) : null;
+  }
+}
+
 /** Running fold of one fleet inside one bucket. */
 interface FleetAccumulator {
   /** Newest sample seen for this fleet — the source of every "last" field. */
@@ -232,7 +250,8 @@ interface FleetAccumulator {
   samples: number;
   activeCount: number;
   avgSpeed: number;
-  routeEfficiency: number;
+  currentSpeed: Mean;
+  routeEfficiency: Mean;
 }
 
 /** Running fold of one time bucket. */
@@ -245,7 +264,8 @@ interface BucketAccumulator {
   sampleCount: number;
   activeVehicles: number;
   avgSpeed: number;
-  avgRouteEfficiency: number;
+  currentSpeed: Mean;
+  avgRouteEfficiency: Mean;
   fleets: Map<string, FleetAccumulator>;
 }
 
@@ -255,7 +275,8 @@ function accumulate(acc: BucketAccumulator, row: AnalyticsHistoryRow): void {
   acc.oldestTimestamp = row.timestamp;
   acc.activeVehicles += row.summary.activeVehicles ?? 0;
   acc.avgSpeed += row.summary.avgSpeed ?? 0;
-  acc.avgRouteEfficiency += row.summary.avgRouteEfficiency ?? 0;
+  acc.currentSpeed.add(row.summary.currentSpeed);
+  acc.avgRouteEfficiency.add(row.summary.avgRouteEfficiency);
 
   for (const fleet of row.fleets ?? []) {
     const existing = acc.fleets.get(fleet.fleetId);
@@ -263,7 +284,8 @@ function accumulate(acc: BucketAccumulator, row: AnalyticsHistoryRow): void {
       existing.samples += 1;
       existing.activeCount += fleet.activeCount ?? 0;
       existing.avgSpeed += fleet.avgSpeed ?? 0;
-      existing.routeEfficiency += fleet.routeEfficiency ?? 0;
+      existing.currentSpeed.add(fleet.currentSpeed);
+      existing.routeEfficiency.add(fleet.routeEfficiency);
     } else {
       // Rows arrive newest-first, so the first sighting of a fleet is its
       // newest sample and therefore the "last" value for this bucket.
@@ -272,7 +294,8 @@ function accumulate(acc: BucketAccumulator, row: AnalyticsHistoryRow): void {
         samples: 1,
         activeCount: fleet.activeCount ?? 0,
         avgSpeed: fleet.avgSpeed ?? 0,
-        routeEfficiency: fleet.routeEfficiency ?? 0,
+        currentSpeed: new Mean().add(fleet.currentSpeed),
+        routeEfficiency: new Mean().add(fleet.routeEfficiency),
       });
     }
   }
@@ -292,8 +315,9 @@ function finalizeBucket(acc: BucketAccumulator, durationMs: number): AnalyticsHi
       activeVehicles: roundValue(acc.activeVehicles / n),
       totalDistanceTraveled: last.summary.totalDistanceTraveled,
       avgSpeed: roundValue(acc.avgSpeed / n),
+      currentSpeed: acc.currentSpeed.value() ?? undefined,
       totalIdleTime: last.summary.totalIdleTime,
-      avgRouteEfficiency: roundValue(acc.avgRouteEfficiency / n),
+      avgRouteEfficiency: acc.avgRouteEfficiency.value(),
       timestamp: acc.key,
     },
     fleets: [...acc.fleets.values()].map((fleet) => ({
@@ -302,8 +326,9 @@ function finalizeBucket(acc: BucketAccumulator, durationMs: number): AnalyticsHi
       activeCount: roundValue(fleet.activeCount / fleet.samples),
       totalDistance: fleet.latest.totalDistance,
       avgSpeed: roundValue(fleet.avgSpeed / fleet.samples),
+      currentSpeed: fleet.currentSpeed.value() ?? undefined,
       totalIdleTime: fleet.latest.totalIdleTime,
-      routeEfficiency: roundValue(fleet.routeEfficiency / fleet.samples),
+      routeEfficiency: fleet.routeEfficiency.value(),
       vehicles: fleet.latest.vehicles,
     })),
     bucket: {
@@ -778,7 +803,8 @@ export class StateStore {
           sampleCount: 0,
           activeVehicles: 0,
           avgSpeed: 0,
-          avgRouteEfficiency: 0,
+          currentSpeed: new Mean(),
+          avgRouteEfficiency: new Mean(),
           fleets: new Map(),
         };
         accumulators.push(current);
