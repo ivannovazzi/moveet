@@ -41,6 +41,21 @@ describe("UI config validation", () => {
     vi.unstubAllEnvs();
   });
 
+  it("has no tokens by default and leaves the WebSocket URL alone", async () => {
+    const cfg = await importConfig();
+    expect(cfg.apiToken).toBe("");
+    expect(cfg.adapterApiToken).toBe("");
+  });
+
+  it("adds VITE_API_TOKEN to the WebSocket URL, where headers are not possible", async () => {
+    vi.stubEnv("VITE_API_TOKEN", "tok+1");
+    vi.stubEnv("VITE_WS_URL", "ws://custom-ws:9090/feed?x=1");
+    const cfg = await importConfig();
+    expect(cfg.apiToken).toBe("tok+1");
+    expect(cfg.wsUrl).toBe("ws://custom-ws:9090/feed?x=1&access_token=tok%2B1");
+    vi.unstubAllEnvs();
+  });
+
   it("throws on invalid VITE_API_URL", async () => {
     vi.stubEnv("VITE_API_URL", "not-a-url");
     await expect(importConfig()).rejects.toThrow(/Invalid URL for VITE_API_URL/);

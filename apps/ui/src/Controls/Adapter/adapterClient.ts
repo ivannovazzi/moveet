@@ -88,6 +88,13 @@ export class AdapterHttpError extends Error {
   }
 }
 
+/** The adapter's own `{ error }` text, which says what to correct, or nothing. */
+async function errorDetail(res: Response): Promise<string> {
+  const body: unknown = await res.json().catch(() => null);
+  const error = (body as { error?: unknown } | null)?.error;
+  return typeof error === "string" ? ` ${error}` : "";
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
@@ -95,11 +102,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const res = await fetch(`${BASE_URL}${path}`, {
       ...init,
       signal: controller.signal,
-      headers: { "Content-Type": "application/json", ...init?.headers },
+      headers: {
+        "Content-Type": "application/json",
+        ...(config.adapterApiToken && { Authorization: `Bearer ${config.adapterApiToken}` }),
+        ...init?.headers,
+      },
     });
     if (!res.ok)
       throw new AdapterHttpError(
-        `Adapter ${init?.method ?? "GET"} ${path}: ${res.status}`,
+        `Adapter ${init?.method ?? "GET"} ${path}: ${res.status}${await errorDetail(res)}`,
         res.status
       );
     return (await res.json()) as T;
