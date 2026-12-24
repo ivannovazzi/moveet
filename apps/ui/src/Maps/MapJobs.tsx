@@ -16,6 +16,7 @@ const STEP_LABEL: Record<string, string> = {
   export: "Exporting the road network",
   prune: "Pruning disconnected roads",
   validate: "Validating",
+  land: "Adding water and parks",
   buildings: "Building 3D footprints",
   finalize: "Finishing",
   activate: "Switching to the new map",

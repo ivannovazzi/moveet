@@ -9,6 +9,7 @@ describe("buildExtractArgs", () => {
       bbox: [36.65, -1.45, 37.1, -1.15],
     });
     expect(args[0]).toBe("extract");
+    expect(args).toContain("--strategy=smart");
     expect(args).toContain("--bbox");
     const bboxIdx = args.indexOf("--bbox");
     expect(args[bboxIdx + 1]).toMatch(/36\.65,-1\.45,37\.1,-1\.15/);

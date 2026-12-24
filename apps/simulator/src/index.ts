@@ -48,6 +48,7 @@ import {
   createSpeedProfileRoutes,
   createWeatherRoutes,
   createBuildingRoutes,
+  createLandRoutes,
   createMapRoutes,
   createMapBuildRoutes,
 } from "./routes";
@@ -321,6 +322,7 @@ if (speedProfiles) {
 }
 app.use(createWeatherRoutes(ctx));
 app.use(createBuildingRoutes({ dir: () => mapSwitcher.activeBuildingsDir() }));
+app.use(createLandRoutes({ file: () => mapSwitcher.activeLandPath() }));
 app.use(
   createMapBuildRoutes({
     builds: mapBuildManager,

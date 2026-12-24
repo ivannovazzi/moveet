@@ -157,6 +157,8 @@ Built for fleets of 10,000. A vehicle update creates no objects between the sock
 
 **Roads.** Drawn at a width in metres from their OSM class, `lanes` and `width`, with a minimum in pixels, so they stay visible zoomed out and hold their vehicles close in. From far out minor roads are drawn thin and faint. Lane markings and one-way arrows show close up, and tunnels are dimmer than bridges. Street names show from zoom 15, turned along the road and kept clear of each other by `src/lib/mapLabels.ts`.
 
+**Ground.** Water, parks, woods, business areas and airfields lie under the roads, when the map has them (`src/Map/Land/`, `GET /land`). Their colours stay close to the plain ground, which is all that a map without this data has.
+
 **Light.** One sun, which follows the simulated clock, lights vehicles and buildings (`src/components/Map/light.ts`). At night it is a dim, cool one, with lamps and windows lit.
 
 **Traffic.** Colours show how each direction of a road runs compared with free flow, in four steps that also get wider as they get worse. Main roads always have a colour: trunk and primary roads at every zoom, secondary ones from 11.5, tertiary ones from 13. Smaller roads show from zoom 14, and only while they are slow. The two directions part from zoom 14.25, each on its driving side. States come from `GET /traffic` and then the `traffic` WebSocket channel, which carries only the roads that changed. During a replay the roads have no colours, because a recording does not say how they ran.

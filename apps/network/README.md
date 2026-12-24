@@ -109,6 +109,17 @@ npx tsx apps/network/src/cli.ts validate --input apps/simulator/data/network.geo
 
 The same steps are exported for programs that build maps themselves: `buildMap()` from `@moveet/network/pipeline` runs download, extract, filter, export, prune, validate and (optionally) building tiles into one output directory, reporting `{ step, progress, bytesDownloaded?, totalBytes? }` as it goes, and `presetRegions()` from `@moveet/network/regions` returns `regions.json`. The simulator uses them for `POST /maps`, running `buildMap()` in a child process because every osmium step is synchronous.
 
+## Water, parks and land use (optional)
+
+The UI draws the ground under the roads: water, parks, woods, business areas and airfields. Maps that the simulator builds have it. For a network made with `prepare`, generate it separately:
+
+```bash
+# Reuses the cached country download
+npx tsx apps/network/src/cli.ts land nairobi
+```
+
+This writes `apps/simulator/data/land.geojson` (gitignored like `network.geojson`), which is imported together with `network.geojson` into the simulator's map library, or can be copied to `apps/simulator/data/maps/<id>/land.geojson`. The simulator serves the active map's file at `GET /land`, and a map without one keeps a plain ground. The file is a GeoJSON collection cut to the bounding box, simplified to about a metre, in the order to draw it. The sea is missing, because OpenStreetMap maps it as a coastline and not as an area.
+
 ## 3D buildings (optional)
 
 The UI can draw OSM building footprints as extruded 3D blocks (the Buildings key in the map's layer rail, off by default). The data is not produced by `prepare`; generate it separately when you want it:

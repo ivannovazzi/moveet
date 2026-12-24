@@ -52,15 +52,16 @@ Edit `.env` with your configuration. Nothing is required: road networks live in 
 data/maps/
   state.json              # { "activeId": "<id>" }, survives restarts
   <id>/network.geojson    # road network from apps/network
+  <id>/land.geojson       # optional water, parks and land use
   <id>/buildings/         # optional 3D building tiles
   <id>/meta.json          # id, label, bbox, source, sizes, counts, createdAt
 ```
 
-On first start with an empty library, an existing `./data/network.geojson` (plus `./data/buildings/`) is imported as the map `imported`; with nothing to import, the bundled default map (`assets/default-map/`, a compact Nairobi CBD network built with the pipeline below; OpenStreetMap data, ODbL) is used so the server always boots. A directory dropped into the library by hand gets its `meta.json` written on first listing.
+On first start with an empty library, an existing `./data/network.geojson` (plus `./data/land.geojson` and `./data/buildings/`) is imported as the map `imported`; with nothing to import, the bundled default map (`assets/default-map/`, a compact Nairobi CBD network built with the pipeline below; OpenStreetMap data, ODbL) is used so the server always boots. A directory dropped into the library by hand gets its `meta.json` written on first listing.
 
 ### Building maps at runtime
 
-`POST /maps` builds a new map from OpenStreetMap data and adds it to the library: the Geofabrik extract is downloaded, cut to the bbox, filtered to driveable roads, exported, pruned, validated and (unless `buildings: false`) tiled into 3D buildings. The body is `{ "preset": "<name>" }` (see `GET /maps/presets`) or `{ "label", "bbox": [w, s, e, n], "geofabrik": "<extract path>" }`, plus `buildings` (default true) and `activate` (default false). It answers 202 with the job.
+`POST /maps` builds a new map from OpenStreetMap data and adds it to the library: the Geofabrik extract is downloaded, cut to the bbox, filtered to driveable roads, exported, pruned, validated, given its water, parks and land use, and (unless `buildings: false`) tiled into 3D buildings. The body is `{ "preset": "<name>" }` (see `GET /maps/presets`) or `{ "label", "bbox": [w, s, e, n], "geofabrik": "<extract path>" }`, plus `buildings` (default true) and `activate` (default false). It answers 202 with the job.
 
 - The work runs in a child process (the `apps/network` pipeline, bundled into `dist/workers/map-build-child.mjs`), so the simulator stays responsive. It needs `osmium` on the PATH; the Docker image ships it.
 - One build runs at a time; up to `MAP_BUILD_MAX_QUEUED` more wait, beyond that 409. `DELETE /maps/jobs/:id` cancels (the process group, osmium included, is killed and partial output removed).
@@ -279,7 +280,7 @@ Get all points of interest.
 
 ### Map Library
 
-`/network`, `/roads`, `/pois` and `/buildings*` always serve the active map.
+`/network`, `/roads`, `/pois`, `/land` and `/buildings*` always serve the active map.
 
 #### `GET /maps`
 
@@ -669,7 +670,7 @@ client that does not need them all can send `{"type":"subscribe","filter":{"rout
 messages then come with `edges` empty. Read one route from `GET /directions/:vehicleId`, and the list
 without edges from `GET /directions?edges=false`.
 
-Beyond the endpoints shown above, the API also exposes incidents (`/incidents`), geofences (`/geofences`), fleets (`/fleets`), jobs (`/jobs`), device faults (`/faults`), analytics (`/analytics/*`), traffic (`/traffic`, `/traffic/signals`, `/traffic/stats`, `/traffic-profile`), clock (`/clock`), speed limits (`/speed-limits`), optional 3D building tiles (`/buildings`, `/buildings/:z/:x/:y`), recording, replay (`/replay/status`), scenarios, and state persistence (`/state/save`, `/state/restore`, `/state/snapshots`). See the OpenAPI/Scalar reference served by the app for the full set.
+Beyond the endpoints shown above, the API also exposes incidents (`/incidents`), geofences (`/geofences`), fleets (`/fleets`), jobs (`/jobs`), device faults (`/faults`), analytics (`/analytics/*`), traffic (`/traffic`, `/traffic/signals`, `/traffic/stats`, `/traffic-profile`), clock (`/clock`), speed limits (`/speed-limits`), water, parks and land use (`/land`), optional 3D building tiles (`/buildings`, `/buildings/:z/:x/:y`), recording, replay (`/replay/status`), scenarios, and state persistence (`/state/save`, `/state/restore`, `/state/snapshots`). See the OpenAPI/Scalar reference served by the app for the full set.
 
 ## API Specifications
 

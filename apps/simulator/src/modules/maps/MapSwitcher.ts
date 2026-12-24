@@ -105,6 +105,11 @@ export class MapSwitcher extends EventEmitter<{ map: [MapStatusPayload] }> {
     return meta;
   }
 
+  /** Water, parks and land use of the active map, or null when it has none. */
+  activeLandPath(): string | null {
+    return this.deps.library.landPath(this.activeId);
+  }
+
   /** Building tiles of the active map, or null when it has none. */
   activeBuildingsDir(): string | null {
     return this.deps.library.buildingsDir(this.activeId);

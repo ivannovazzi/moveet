@@ -147,6 +147,9 @@ describe("buildMap", () => {
       "extract",
       "filter",
       "export",
+      // The land, then the buildings.
+      "osmium tags-filter",
+      "osmium export",
       "osmium tags-filter",
       "osmium export",
     ]);
@@ -154,13 +157,14 @@ describe("buildMap", () => {
     expect(result.validation.passed).toBe(true);
     expect(fs.existsSync(path.join(dir, "out", "network.geojson"))).toBe(true);
     expect(fs.existsSync(path.join(dir, "out", "network.geojson.meta.json"))).toBe(false);
+    expect(fs.existsSync(path.join(dir, "out", "land.geojson"))).toBe(true);
     expect(fs.existsSync(path.join(dir, "out", "buildings", "index.json"))).toBe(true);
 
     const progress = seen.map((p) => p.progress);
     expect(progress).toEqual([...progress].sort((a, b) => a - b));
     expect(progress.at(-1)).toBe(1);
     expect(new Set(seen.map((p) => p.step))).toEqual(
-      new Set(["download", "extract", "filter", "export", "prune", "validate", "buildings"])
+      new Set(["download", "extract", "filter", "export", "prune", "validate", "land", "buildings"])
     );
     expect(seen.find((p) => p.bytesDownloaded !== undefined)).toMatchObject({
       bytesDownloaded: 50,
@@ -172,9 +176,9 @@ describe("buildMap", () => {
     const seen: BuildProgress[] = [];
     const result = await buildMap(options({ buildings: false, onProgress: (p) => seen.push(p) }));
     expect(result.buildingCount).toBeNull();
-    expect(calls).not.toContain("osmium export");
+    expect(calls.filter((c) => c === "osmium export")).toHaveLength(1);
     expect(fs.existsSync(path.join(dir, "out", "buildings"))).toBe(false);
-    expect(seen.at(-1)).toEqual({ step: "validate", progress: 1 });
+    expect(seen.at(-1)).toEqual({ step: "land", progress: 1 });
   });
 
   it("fails when the area has no roads", async () => {

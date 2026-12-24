@@ -593,6 +593,7 @@ export type MapJobStep =
   | "export"
   | "prune"
   | "validate"
+  | "land"
   | "buildings"
   | "finalize"
   | "activate";

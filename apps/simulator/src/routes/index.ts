@@ -17,6 +17,7 @@ export { createHealthRoutes } from "./health";
 export { createSpeedProfileRoutes } from "./speedProfiles";
 export { createWeatherRoutes } from "./weather";
 export { createBuildingRoutes } from "./buildings";
+export { createLandRoutes } from "./land";
 export { createMapRoutes } from "./maps";
 export { createMapBuildRoutes } from "./mapBuilds";
 export type { RouteContext } from "./types";

@@ -17,13 +17,15 @@ import {
   writeBuildingTiles,
 } from "./commands/buildings.js";
 import { BuildingTileBuilder } from "./commands/buildingTiles.js";
+import { buildLand, LAND_FILE } from "./commands/land.js";
 
 /**
  * The whole network pipeline as one call, for programs that build maps
  * themselves (the simulator's map build jobs) rather than through the CLI:
  *
  *   download (cached by ETag) -> extract bbox -> filter roads -> export
- *   GeoJSON, clipped to the bbox -> prune -> validate -> optional building tiles
+ *   GeoJSON, clipped to the bbox -> prune -> validate -> water, parks and land
+ *   use -> optional building tiles
  *
  * The result covers exactly the requested bbox: osmium's extract keeps whole
  * ways that cross the edge, and the export step cuts them back to it.
@@ -39,6 +41,7 @@ export const BUILD_STEPS = [
   "export",
   "prune",
   "validate",
+  "land",
   "buildings",
 ] as const;
 
@@ -52,7 +55,8 @@ const STEP_WEIGHTS: Record<BuildStep, number> = {
   export: 0.1,
   prune: 0.05,
   validate: 0.04,
-  buildings: 0.18,
+  land: 0.02,
+  buildings: 0.16,
 };
 
 export interface BuildProgress {
@@ -71,7 +75,7 @@ export interface BuildMapOptions {
   cacheDir: string;
   /** Scratch directory for this build's intermediate extracts; the caller removes it. */
   workDir: string;
-  /** Directory receiving `network.geojson` and, optionally, `buildings/`. */
+  /** Directory receiving `network.geojson`, `land.geojson` and, optionally, `buildings/`. */
   outDir: string;
   /** Region name stamped into the export metadata and building index. */
   regionName: string;
@@ -230,6 +234,14 @@ export async function buildMap(opts: BuildMapOptions): Promise<BuildMapResult> {
     const fc = JSON.parse(fs.readFileSync(output, "utf8")) as FeatureCollection;
     return { validation: report, stats: featureStats(fc) };
   });
+
+  await run("land", () =>
+    buildLand({
+      input: pbfExtracted,
+      output: path.join(opts.outDir, LAND_FILE),
+      bbox: opts.bbox,
+    })
+  );
 
   let buildingCount: number | null = null;
   if (withBuildings) {

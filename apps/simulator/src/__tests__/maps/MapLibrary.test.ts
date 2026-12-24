@@ -195,6 +195,23 @@ describe("MapLibrary", () => {
       expect(library.get("demo")?.label).toBe("Nairobi CBD (bundled)");
       expect(library.get("demo")?.attribution).toMatch(/OpenStreetMap contributors, ODbL/);
       expect(library.get("demo")?.featureCount).toBeGreaterThan(1000);
+      const land = JSON.parse(fs.readFileSync(library.landPath("demo") as string, "utf8"));
+      expect(land.features.length).toBeGreaterThan(100);
+    });
+
+    it("takes the land that lies beside an imported network, and does without", () => {
+      const dir = tmp();
+      fs.copyFileSync(SMALL, path.join(dir, "network.geojson"));
+      const without = new MapLibrary(tmp());
+      without.initialize({ legacyNetworkPath: path.join(dir, "network.geojson") });
+      expect(without.landPath("imported")).toBeNull();
+
+      fs.writeFileSync(path.join(dir, "land.geojson"), "{}");
+      const library = new MapLibrary(tmp());
+      library.initialize({ legacyNetworkPath: path.join(dir, "network.geojson") });
+      expect(library.landPath("imported")).toBe(
+        path.join(library.root, "imported", "land.geojson")
+      );
     });
 
     it("labels a bundled map without a readable meta.json generically", () => {
