@@ -1,3 +1,13 @@
+/** What a client can make of a vehicle's last position. */
+export const Following = {
+  /** It has not been told, but may show the vehicle from `GET /vehicles`. */
+  Unknown: 0,
+  /** It gets every move. */
+  Yes: 1,
+  /** Its filter leaves the vehicle out, and it knows. */
+  No: 2,
+} as const;
+
 /**
  * What a client has already been told, indexed by vehicle handle.
  *
@@ -6,9 +16,15 @@
  * instance on behalf of only some of its holders has to `clone()` it first.
  */
 export class SentState {
-  /** Last position sent. NaN means "nothing yet", which no comparison matches. */
+  /** Last position sent. NaN means "send it again", as no comparison matches it. */
   lat = new Float64Array(0);
   lng = new Float64Array(0);
+  /** Speed sent with it, km/h. */
+  speed = new Float32Array(0);
+  /** Whether the client keeps up with the vehicle: one of {@link Following}. */
+  following = new Uint8Array(0);
+  /** Step time (`VehicleStep.at`) of the last batch the client had its share of. */
+  at = 0;
   /** Revision of the vehicle definition last sent (binary clients); 0 = none. */
   revision = new Uint32Array(0);
   holders = 0;
@@ -22,12 +38,18 @@ export class SentState {
     const capacity = Math.max(size, from * 2);
     const lat = new Float64Array(capacity).fill(Number.NaN, from);
     const lng = new Float64Array(capacity).fill(Number.NaN, from);
+    const speed = new Float32Array(capacity);
+    const following = new Uint8Array(capacity);
     const revision = new Uint32Array(capacity);
     lat.set(this.lat);
     lng.set(this.lng);
+    speed.set(this.speed);
+    following.set(this.following);
     revision.set(this.revision);
     this.lat = lat;
     this.lng = lng;
+    this.speed = speed;
+    this.following = following;
     this.revision = revision;
   }
 
@@ -35,6 +57,9 @@ export class SentState {
     const copy = new SentState(this.epoch);
     copy.lat = this.lat.slice();
     copy.lng = this.lng.slice();
+    copy.speed = this.speed.slice();
+    copy.following = this.following.slice();
+    copy.at = this.at;
     copy.revision = this.revision.slice();
     return copy;
   }
@@ -46,11 +71,13 @@ export class SentState {
   intersect(other: SentState): void {
     this.reserve(other.lat.length);
     other.reserve(this.lat.length);
+    this.at = Math.max(this.at, other.at);
     for (let i = 0; i < this.lat.length; i++) {
       if (this.lat[i] !== other.lat[i] || this.lng[i] !== other.lng[i]) {
         this.lat[i] = Number.NaN;
         this.lng[i] = Number.NaN;
       }
+      if (this.following[i] !== other.following[i]) this.following[i] = Following.Unknown;
       if (this.revision[i] !== other.revision[i]) this.revision[i] = 0;
     }
   }

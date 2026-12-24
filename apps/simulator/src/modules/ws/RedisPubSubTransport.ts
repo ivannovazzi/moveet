@@ -3,6 +3,7 @@ import type { WsMessageMap, WsDataMessageType } from "@moveet/shared-types";
 import type { WebSocket } from "ws";
 import type { BroadcastTransport } from "./BroadcastTransport";
 import { encodeVehicles, encodeMessage } from "./wireEnvelope";
+import type { VehicleStep } from "./vehicleStep";
 import logger from "../../utils/logger";
 
 /**
@@ -84,9 +85,9 @@ export class RedisPubSubTransport implements BroadcastTransport {
     }
   }
 
-  publishVehicleUpdates(vehicles: VehicleDTO[]): void {
+  publishVehicleUpdates(vehicles: VehicleDTO[], step?: VehicleStep): void {
     if (vehicles.length === 0) return;
-    this.publishRaw(encodeVehicles(vehicles));
+    this.publishRaw(encodeVehicles(vehicles, step));
   }
 
   publishMessage<K extends WsDataMessageType>(type: K, data: WsMessageMap[K]): void {

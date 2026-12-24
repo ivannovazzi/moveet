@@ -142,8 +142,8 @@ describe("GameLoop when the machine cannot keep up", () => {
       clock,
       500
     );
-    vi.spyOn(loop, "emit").mockImplementation(() => {
-      updates++;
+    vi.spyOn(loop, "emit").mockImplementation((event) => {
+      if (event === "update") updates++;
       return true;
     });
     loop.getActiveVehicles().add("a");

@@ -1,4 +1,5 @@
 import type { Vehicle } from "../types";
+import type { VehicleStep } from "./ws/vehicleStep";
 import type { SimulationClock } from "./SimulationClock";
 import type { VehicleRegistry } from "./VehicleRegistry";
 import type { FleetManager } from "./FleetManager";
@@ -7,6 +8,7 @@ import { SimulationEngine, splitIntoSteps } from "./SimulationEngine";
 import { config } from "../utils/config";
 import { serializeVehicle } from "../utils/serializer";
 import { createThrottledLog } from "../utils/throttledLog";
+import { MAX_RAW_CORNERS, simplifyPath, type LatLng } from "../utils/simplifyPath";
 import { EventEmitter } from "events";
 import logger from "../utils/logger";
 
@@ -47,8 +49,10 @@ export type EtaProvider = (vehicle: Vehicle) => number | undefined;
  *
  * Every loop interval it runs the simulated time that interval is worth
  * (interval x speed multiplier) as a whole number of equal steps, then emits one
- * `update` (VehicleDTO) per active vehicle. So the multiplier changes how far
- * vehicles move between updates, not how many updates clients get.
+ * `update` (VehicleDTO) per active vehicle, and one `step` for all of them that
+ * says over what time and around which corners they got there. So the multiplier
+ * changes how far vehicles move between updates, not how many updates clients
+ * get.
  *
  * When the machine cannot keep up, steps are never made longer and never pile
  * up: a tick stops at its time budget and drops what is left. The simulation
@@ -57,7 +61,8 @@ export type EtaProvider = (vehicle: Vehicle) => number | undefined;
 export class GameLoop extends EventEmitter {
   readonly engine: SimulationEngine;
   private activeVehicles: Set<string> = new Set();
-  private gameLoopInterval: NodeJS.Timeout | null = null;
+  /** Fires the next tick. */
+  private gameLoopTimer: NodeJS.Timeout | null = null;
   private gameLoopIntervalMs: number;
   /** Runs without any active vehicle; see {@link hold}. */
   private held = false;
@@ -65,6 +70,12 @@ export class GameLoop extends EventEmitter {
   private lastTickAt: number = Date.now();
   /** Wall ms since the loop started that ticks have not accounted for yet. */
   private unaccountedMs = 0;
+  /** The time on the evenly advancing clock the last tick was reported at. */
+  private reportedAt = 0;
+  /** Where each vehicle was at the last tick, and the junctions it passed since. */
+  private readonly reported = new Map<string, LatLng>();
+  private readonly corners = new Map<string, LatLng[]>();
+  private stepping = false;
   /** Smoothed share of the asked-for simulated time that was actually run. */
   private achievedShare = 1;
   private readonly warnBehind = createThrottledLog((message) => logger.warn(message), 30_000);
@@ -113,21 +124,47 @@ export class GameLoop extends EventEmitter {
    */
   startGameLoop(intervalMs: number): void {
     this.gameLoopIntervalMs = intervalMs;
-    if (this.gameLoopInterval) return;
+    if (this.gameLoopTimer) return;
 
     // Time the loop was not running does not count.
     this.lastTickAt = Date.now();
     this.unaccountedMs = 0;
-    this.gameLoopInterval = setInterval(() => this.gameLoopTick(), intervalMs);
+    this.scheduleTick();
+  }
+
+  /**
+   * Aims the next tick at when it is due, not at one interval after this one ran.
+   * Timers fire a few ms late every time. Left to add up, as `setInterval` does,
+   * that made one tick in every forty or so stand for two intervals, and the
+   * whole fleet drive at twice its speed for half a second.
+   */
+  private scheduleTick(): void {
+    const late = this.unaccountedMs + (Date.now() - this.lastTickAt);
+    this.gameLoopTimer = setTimeout(
+      () => {
+        this.scheduleAfter(() => this.gameLoopTick());
+      },
+      Math.max(1, this.gameLoopIntervalMs - late)
+    );
+  }
+
+  /** Runs a tick and arms the next one, unless the tick ended the loop or restarted it. */
+  private scheduleAfter(tick: () => void): void {
+    const timer = this.gameLoopTimer;
+    try {
+      tick();
+    } finally {
+      if (timer !== null && this.gameLoopTimer === timer) this.scheduleTick();
+    }
   }
 
   /**
    * Stops the game loop.
    */
   stopGameLoop(): void {
-    if (this.gameLoopInterval) {
-      clearInterval(this.gameLoopInterval);
-      this.gameLoopInterval = null;
+    if (this.gameLoopTimer) {
+      clearTimeout(this.gameLoopTimer);
+      this.gameLoopTimer = null;
     }
   }
 
@@ -155,8 +192,71 @@ export class GameLoop extends EventEmitter {
 
   /** One loop interval: runs the steps it is worth, then reports every active vehicle. */
   gameLoopTick(): void {
-    this.runSteps(this.intervalsDue());
+    const intervals = this.intervalsDue();
+    const { timeline } = this.clock.getState();
+    this.stepping = true;
+    try {
+      this.runSteps(intervals);
+    } finally {
+      this.stepping = false;
+    }
     this.emitUpdates();
+    this.emitStep(intervals, this.clock.getState().timeline - timeline);
+  }
+
+  /**
+   * Told of every junction a vehicle drives over. Clients only get where vehicles
+   * are at the end of a tick, and a straight line from there to the next tick
+   * would take them through whatever stands at the corner.
+   */
+  passedNode(vehicleId: string, position: LatLng): void {
+    if (!this.stepping) return;
+    const corners = this.corners.get(vehicleId);
+    if (!corners) {
+      this.corners.set(vehicleId, [position]);
+      return;
+    }
+    corners.push(position);
+    // At thousands of times real speed one tick is a drive across the map.
+    if (corners.length > MAX_RAW_CORNERS) {
+      this.corners.set(
+        vehicleId,
+        corners.filter((_, i) => i % 2 === 0)
+      );
+    }
+  }
+
+  /** The vehicle was put somewhere else: what it drove before leads nowhere. */
+  forgetPath(vehicleId: string): void {
+    this.corners.delete(vehicleId);
+    this.reported.delete(vehicleId);
+  }
+
+  private emitStep(intervals: number, simMs: number): void {
+    const now = Date.now();
+    const span = intervals * this.gameLoopIntervalMs;
+    let at = this.reportedAt + span;
+    // The first tick, one after a pause, or one after a stall that was skipped.
+    if (Math.abs(at - now) > this.gameLoopIntervalMs) at = Math.max(now, this.reportedAt + 1);
+    const paths = new Map<string, readonly LatLng[]>();
+    const step: VehicleStep = {
+      at,
+      from: Math.max(this.reportedAt, at - span),
+      simMs,
+      paths,
+    };
+    this.reportedAt = at;
+    for (const { id, position } of this.movingVehicles()) {
+      const corners = this.corners.get(id);
+      const from = this.reported.get(id);
+      if (corners && from) {
+        const path = simplifyPath(from, corners, position);
+        if (path.length > 0) paths.set(id, path);
+      }
+      this.reported.set(id, position);
+    }
+    this.corners.clear();
+    this.emit("step", step);
   }
 
   /**
@@ -246,7 +346,7 @@ export class GameLoop extends EventEmitter {
   startVehicleMovement(vehicleId: string, intervalMs: number): void {
     this.activeVehicles.add(vehicleId);
 
-    if (!this.gameLoopInterval) {
+    if (!this.gameLoopTimer) {
       this.startGameLoop(intervalMs);
     } else if (intervalMs !== this.gameLoopIntervalMs) {
       this.restartGameLoop(intervalMs);
@@ -278,7 +378,7 @@ export class GameLoop extends EventEmitter {
   setGameLoopIntervalMs(intervalMs: number): void {
     const changed = intervalMs !== this.gameLoopIntervalMs;
     this.gameLoopIntervalMs = intervalMs;
-    if (changed && this.gameLoopInterval) {
+    if (changed && this.gameLoopTimer) {
       this.restartGameLoop(intervalMs);
     }
   }
@@ -290,7 +390,7 @@ export class GameLoop extends EventEmitter {
   }
 
   getGameLoopIntervalRef(): NodeJS.Timeout | null {
-    return this.gameLoopInterval;
+    return this.gameLoopTimer;
   }
 
   // ─── Reset ────────────────────────────────────────────────────────
@@ -299,6 +399,8 @@ export class GameLoop extends EventEmitter {
     this.held = false;
     this.stopGameLoop();
     this.activeVehicles.clear();
+    this.corners.clear();
+    this.reported.clear();
     this.engine.reset();
     this.achievedShare = 1;
   }

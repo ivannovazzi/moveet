@@ -340,96 +340,50 @@ describe("VehiclesLayer (deck.gl)", () => {
 });
 
 describe("VehiclesLayer teleport detection", () => {
-  /**
-   * After isNew has cleared, a small continuous-motion update should interpolate
-   * between the previous and new position (not snap).
-   */
-  it("interpolates small, plausible position changes", () => {
-    // Spawn
-    vehicleStore.replace([
-      { id: "v1", name: "V1", position: [36.82, -1.29], speed: 30, heading: 0 },
-    ]);
+  const at = (lat: number, speed = 30) => ({
+    id: "v1",
+    name: "V1",
+    position: [lat, -1.29] as [number, number],
+    speed,
+    heading: 0,
+  });
+
+  /** The latitudes drawn while the last update is played back. */
+  function played(): number[] {
+    return Array.from({ length: 90 }, () => {
+      act(() => {
+        vi.advanceTimersByTime(16);
+      });
+      return getVehiclesLayerData()[0].position[1];
+    });
+  }
+
+  it("drives through small, plausible position changes", () => {
+    vehicleStore.replace([at(36.8205)]);
     renderAndTick();
-
-    // First movement — clears isNew by snapping. Vehicle now at B.
-    vehicleStore.replace([
-      {
-        id: "v1",
-        name: "V1",
-        position: [36.8205, -1.29],
-        speed: 30,
-        heading: 0,
-      },
-    ]);
     act(() => {
-      vi.advanceTimersByTime(100);
+      vi.advanceTimersByTime(450);
     });
-
-    // Second small movement (~5m, plausible at 30 km/h) → should animate.
-    vehicleStore.replace([
-      {
-        id: "v1",
-        name: "V1",
-        position: [36.8206, -1.29],
-        speed: 30,
-        heading: 0,
-      },
-    ]);
-    // Tick briefly — should be mid-interpolation between 36.8205 and 36.8206.
-    act(() => {
-      vi.advanceTimersByTime(50);
-    });
-
-    const data = getVehiclesLayerData();
-    // position[1] is lat. Should be between prev and next (interpolation in progress).
-    expect(data[0].position[1]).toBeGreaterThanOrEqual(36.8205);
-    expect(data[0].position[1]).toBeLessThanOrEqual(36.8206);
+    // ~11 m in half a second, plausible at 30 km/h.
+    vehicleStore.set(at(36.8206));
+    const seen = played();
+    expect(seen).toEqual([...seen].sort((a, b) => a - b));
+    expect(seen.filter((lat) => lat > 36.82051 && lat < 36.82059).length).toBeGreaterThan(5);
+    expect(seen.at(-1)).toBeCloseTo(36.8206, 6);
   });
 
   /**
    * A position jump far exceeding `speed × elapsed` is a teleport
-   * (dispatch reposition, bulk reset, WS reconnect). Render should snap
-   * to the destination — not interpolate from the previous position.
+   * (dispatch reposition, seek in a replay). It is shown at the destination, and
+   * never on the way there.
    */
   it("snaps on large position jumps (teleport)", () => {
-    // Spawn
-    vehicleStore.replace([
-      { id: "v1", name: "V1", position: [36.82, -1.29], speed: 30, heading: 0 },
-    ]);
+    vehicleStore.replace([at(36.82)]);
     renderAndTick();
-
-    // First real move — clears isNew via the existing snap.
-    vehicleStore.replace([
-      {
-        id: "v1",
-        name: "V1",
-        position: [36.821, -1.29],
-        speed: 30,
-        heading: 0,
-      },
-    ]);
-    act(() => {
-      vi.advanceTimersByTime(100);
-    });
-
-    // Teleport ~1° of latitude away (~111 km) — far beyond any plausible
-    // motion at 30 km/h over 100 ms.
-    vehicleStore.replace([
-      {
-        id: "v1",
-        name: "V1",
-        position: [37.821, -1.29],
-        speed: 30,
-        heading: 0,
-      },
-    ]);
-    act(() => {
-      vi.advanceTimersByTime(50);
-    });
-
-    const data = getVehiclesLayerData();
-    // Should render at the destination, not somewhere between 36.821 and 37.821.
-    expect(data[0].position[1]).toBeCloseTo(37.821, 2);
+    vehicleStore.set(at(37.82)); // ~111 km
+    const seen = played();
+    expect(seen.filter((lat) => lat > 36.821 && lat < 37.819)).toEqual([]);
+    expect(seen.at(-1)).toBeCloseTo(37.82, 4);
   });
 
   /**
@@ -438,78 +392,28 @@ describe("VehiclesLayer teleport detection", () => {
    * allows small moves to still animate normally.
    */
   it("treats small moves as continuous even at speed=0 (floor)", () => {
-    vehicleStore.replace([
-      { id: "v1", name: "V1", position: [36.82, -1.29], speed: 0, heading: 0 },
-    ]);
+    vehicleStore.replace([at(36.8201, 0)]);
     renderAndTick();
-
-    // Move ~11 m (under the 50 m floor). isNew clears here via existing snap.
-    vehicleStore.replace([
-      {
-        id: "v1",
-        name: "V1",
-        position: [36.8201, -1.29],
-        speed: 0,
-        heading: 0,
-      },
-    ]);
     act(() => {
-      vi.advanceTimersByTime(100);
+      vi.advanceTimersByTime(450);
     });
-
-    // Another ~11 m move — should animate (not teleport-snap).
-    vehicleStore.replace([
-      {
-        id: "v1",
-        name: "V1",
-        position: [36.8202, -1.29],
-        speed: 0,
-        heading: 0,
-      },
-    ]);
-    act(() => {
-      vi.advanceTimersByTime(50);
-    });
-
-    const data = getVehiclesLayerData();
-    expect(data[0].position[1]).toBeGreaterThanOrEqual(36.8201);
-    expect(data[0].position[1]).toBeLessThanOrEqual(36.8202);
+    vehicleStore.set(at(36.8202, 0));
+    const seen = played();
+    expect(seen.filter((lat) => lat > 36.82011 && lat < 36.82019).length).toBeGreaterThan(5);
   });
 
   /**
    * Bulk replace (as used by onReset / reconnect resync) must not animate surviving
-   * vehicles across large distances — the heuristic catches this without needing
+   * vehicles across large distances: the heuristic catches this without needing
    * an explicit lifecycle signal.
    */
   it("snaps surviving vehicles on bulk replace with large deltas", () => {
-    vehicleStore.replace([
-      { id: "v1", name: "V1", position: [36.82, -1.29], speed: 30, heading: 0 },
-    ]);
+    vehicleStore.replace([at(36.82)]);
     renderAndTick();
-
-    // Normal progression to clear isNew.
-    vehicleStore.replace([
-      {
-        id: "v1",
-        name: "V1",
-        position: [36.821, -1.29],
-        speed: 30,
-        heading: 0,
-      },
-    ]);
-    act(() => {
-      vi.advanceTimersByTime(100);
-    });
-
-    // Simulated reset / reconnect: same vehicle ID reappears far away.
-    vehicleStore.replace([{ id: "v1", name: "V1", position: [36.9, -1.4], speed: 30, heading: 0 }]);
-    act(() => {
-      vi.advanceTimersByTime(50);
-    });
-
-    const data = getVehiclesLayerData();
-    expect(data[0].position[1]).toBeCloseTo(36.9, 2);
-    expect(data[0].position[0]).toBeCloseTo(-1.4, 2);
+    vehicleStore.replace([at(40)]);
+    const seen = played();
+    expect(seen.filter((lat) => lat > 36.821 && lat < 39.999)).toEqual([]);
+    expect(seen.at(-1)).toBeCloseTo(40, 4);
   });
 });
 
@@ -759,11 +663,9 @@ describe("VehiclesLayer binary attributes", () => {
 });
 
 describe("VehiclesLayer publish-path efficiency (fleetsim-all-utrr)", () => {
-  // The RAF loop treats a vehicle as "animating" (still mid-lerp) for
-  // DEFAULT_LERP_MS * MAX_T = 150 * 1.15 = 172.5ms after its last update.
-  // Tests must advance past that window before treating the scene as idle,
-  // otherwise the in-progress lerp itself (correctly) keeps publishing.
-  const SETTLE_TICKS = 12; // 12 * 16ms = 192ms > 172.5ms
+  // The map runs a little over one update interval (500 ms) behind what it is
+  // told. Tests must advance past that before treating the scene as idle.
+  const SETTLE_TICKS = 50; // 50 * 16ms = 800ms
 
   function advanceIdleTicks(count: number) {
     for (let i = 0; i < count; i++) {
@@ -818,9 +720,8 @@ describe("VehiclesLayer publish-path efficiency (fleetsim-all-utrr)", () => {
     vehicleStore.replace([
       { id: "v1", name: "V1", position: [36.83, -1.3], speed: 30, heading: 90 },
     ]);
-    act(() => {
-      vi.advanceTimersByTime(50);
-    });
+    // Longer: updates this far apart are taken to be a slow tick.
+    advanceIdleTicks(2 * SETTLE_TICKS);
 
     expect(registerCallCount.current).toBeGreaterThan(callsAfterSettling);
     const movedData = getVehiclesLayerData();
