@@ -7,7 +7,9 @@ import {
 } from "../modules/WebSocketBroadcaster";
 import { selectBroadcastTransport } from "../modules/ws/selectTransport";
 import { parseSubscribeFilter } from "@moveet/shared-types";
+import { createUpgradeVerifier, type AccessOptions } from "@moveet/server-kit";
 import { recordWsConnection, recordWsDisconnection } from "../metrics";
+import { config } from "../utils/config";
 import logger from "../utils/logger";
 
 export interface WebSocketSetupOptions {
@@ -17,6 +19,8 @@ export interface WebSocketSetupOptions {
    * which only broadcasts when it changes). Use `broadcaster.sendTo`.
    */
   onClientConnected?: (ws: WebSocket, broadcaster: WebSocketBroadcaster) => void;
+  /** Who may connect. Defaults to the configured origins and API token. */
+  access?: Pick<AccessOptions, "allowedOrigins" | "token">;
 }
 
 export interface WebSocketSetupResult {
@@ -35,7 +39,11 @@ export function setupWebSocket(
   server: Server,
   options: WebSocketSetupOptions = {}
 ): WebSocketSetupResult {
-  const wss = new WebSocketServer({ server });
+  const access = options.access ?? { allowedOrigins: config.corsOrigins, token: config.apiToken };
+  const wss = new WebSocketServer({
+    server,
+    verifyClient: createUpgradeVerifier({ ...access, logger }),
+  });
   const transport = selectBroadcastTransport(wss, {
     pingIntervalMs: DEFAULT_PING_INTERVAL_MS,
     pongTimeoutMs: DEFAULT_PONG_TIMEOUT_MS,

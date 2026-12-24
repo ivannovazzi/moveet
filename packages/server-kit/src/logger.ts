@@ -1,4 +1,5 @@
 import pino, { type Logger, type LoggerOptions } from "pino";
+import { redactUrlSecrets } from "./redactUrls";
 
 /**
  * The shared secret-redaction path set applied to EVERY server-kit logger.
@@ -39,6 +40,23 @@ export interface CreateLoggerOptions {
    * Optional; preserves the previous behavior when omitted.
    */
   base?: Record<string, unknown>;
+  /**
+   * Extra scrubber applied to every serialized line, after URL credentials have
+   * been removed. For secrets only the app knows, such as plugin credentials.
+   */
+  scrub?: (line: string) => string;
+}
+
+/**
+ * pino `streamWrite` hook. `redact` paths only match known field names, while a
+ * connection error carries its URL in a message or a stack, so the finished line
+ * is cleaned as well.
+ */
+export function createLogScrubHook(scrub?: (line: string) => string): (line: string) => string {
+  return (line) => {
+    const cleaned = redactUrlSecrets(line);
+    return scrub ? scrub(cleaned) : cleaned;
+  };
 }
 
 /**
@@ -50,11 +68,12 @@ export interface CreateLoggerOptions {
  * truth for those values while the logging output shape stays equivalent.
  */
 export function createLogger(options: CreateLoggerOptions = {}): Logger {
-  const { level = "info", pretty = false, redact = DEFAULT_REDACT_PATHS, base } = options;
+  const { level = "info", pretty = false, redact = DEFAULT_REDACT_PATHS, base, scrub } = options;
 
   const pinoOptions: LoggerOptions = {
     level,
     redact: [...redact],
+    hooks: { streamWrite: createLogScrubHook(scrub) },
     transport: pretty ? { target: "pino-pretty", options: { colorize: true } } : undefined,
   };
 

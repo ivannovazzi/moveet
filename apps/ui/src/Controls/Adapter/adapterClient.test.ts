@@ -202,6 +202,18 @@ describe("removeSink", () => {
   });
 });
 
+describe("error detail", () => {
+  it("shows why the adapter refused a request", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      jsonResponse({ error: '"url" changed; enter the secret values again' }, 400)
+    );
+
+    await expect(addSink("rest")).rejects.toThrow(
+      'Adapter POST /config/sinks: 400 "url" changed; enter the secret values again'
+    );
+  });
+});
+
 describe("setRealism", () => {
   it("posts to /config/realism with config body", async () => {
     const realismResponse = {

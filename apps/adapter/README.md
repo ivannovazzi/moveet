@@ -82,7 +82,10 @@ cp .env.example .env
 | Variable              | Default                         | Description                                                                                                                                                   |
 | --------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PORT`                | `5011`                          | Server port                                                                                                                                                   |
-| `CORS_ORIGINS`        | `*`                             | Allowed CORS origins. Use `*` to allow all origins, or a comma-separated list (e.g. `http://localhost:5010,http://localhost:5012`) to restrict.               |
+| `HOST`                | `127.0.0.1`                     | Interface to bind. `0.0.0.0` exposes the API to the network; set `API_TOKEN` too.                                                                             |
+| `CORS_ORIGINS`        | `http://localhost:5010,http://localhost:5012` | Browser origins that may read responses and send state-changing requests, comma-separated, or `*` for all. Clients that send no `Origin` are not affected. |
+| `API_TOKEN`           | --                              | When set, every request except `GET /health` needs `Authorization: Bearer <token>`. See [Access control](#access-control).                                    |
+| `SIMULATOR_API_TOKEN` | --                              | Token sent to the simulator when fetching recordings; set it to the simulator's `API_TOKEN`.                                                                  |
 | `API_URL`             | --                              | GraphQL API URL (GraphQL mode)                                                                                                                                |
 | `TOKEN`               | --                              | Auth token for GraphQL API (GraphQL mode)                                                                                                                     |
 | `USE_ALTERNATIVE_API` | `false`                         | Set to `true` for alternative mode                                                                                                                            |
@@ -91,6 +94,16 @@ cp .env.example .env
 | `REDPANDA_TOPIC`      | `dispatch.vehicle.positions`    | Kafka topic for vehicle position updates                                                                                                                      |
 | `REALISM_CONFIG`      | `` (off)                        | JSON config for the telemetry realism engine (GPS noise / dropouts / cadence jitter). Off unless `enabled:true`. See [Telemetry realism](#telemetry-realism). |
 | `ADAPTER_CONFIG_FILE` | --                              | Path to a JSON file holding `{ source, sinks, realism }` — a readable alternative to the JSON-in-env-var form. **Environment variables take precedence**: `SOURCE_TYPE` / `SINK_TYPES` override the file's type and sink list, and `SOURCE_CONFIG` / `SINK_<TYPE>_CONFIG` / `REALISM_CONFIG` are shallow-merged over the file's objects key by key. A broken file aborts startup. |
+
+## Access control
+
+The adapter holds credentials for other systems and can be reconfigured over HTTP, so it is closed to the network by default. It listens on `127.0.0.1` unless `HOST` says otherwise, answers `403` to a state-changing request from a browser origin that is not in `CORS_ORIGINS`, and, with `API_TOKEN` set, answers `401` to any request without the token except `GET /health`. The simulator sends no `Origin`, so it only needs the token: set its `ADAPTER_API_TOKEN` to the same value.
+
+### Secrets in `GET /config`
+
+Secrets are replaced by `••••••`: password fields, any key at any depth that looks like a secret (`token`, `apiKey`, ...), all header values except a few harmless ones such as `Content-Type`, and the credentials inside URLs and connection strings (`redis://••••••@cache:6379`). Error messages, health messages and log lines are cleaned of the same values.
+
+The redacted config can be edited and posted back to `POST /config/source` or `POST /config/sinks`: each placeholder is replaced by the stored secret. The request is refused with `400` when there is no stored secret for a placeholder, or when the destination (`url`, `host`, `port`, `brokers`, `connectionString`) changed, so that a stored secret is never sent to a different server. Enter the secret again in those cases.
 
 ## API Endpoints
 
@@ -102,7 +115,7 @@ cp .env.example .env
 
 ### Plugin Configuration Endpoints
 
-**`GET /config`** -- Returns the current plugin configuration and health status of all active sources/sinks.
+**`GET /config`** -- Returns the current plugin configuration, with [secrets redacted](#secrets-in-get-config), and health status of all active sources/sinks.
 
 **`POST /config/source`** -- Sets the active source plugin.
 
@@ -479,13 +492,13 @@ Build and run:
 
 ```bash
 docker build -t moveet-adapter .
-docker run -p 5011:5011 moveet-adapter
+docker run -p 127.0.0.1:5011:5011 moveet-adapter
 ```
 
 Override configuration with environment variables:
 
 ```bash
-docker run -p 5011:5011 \
+docker run -p 127.0.0.1:5011:5011 \
   -e USE_ALTERNATIVE_API=true \
   -e ALTERNATIVE_API_URL=http://host.docker.internal:4001/graphql \
   -e REDPANDA_BROKERS=host.docker.internal:19092 \

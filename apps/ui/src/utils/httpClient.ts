@@ -1,4 +1,5 @@
 import type { ApiResponse } from "@/types";
+import { config } from "./config";
 
 /**
  * The message to surface for a rejected request.
@@ -29,11 +30,24 @@ async function readErrorMessage(
 }
 
 export class HttpClient {
-  constructor(private baseUrl: string) {}
+  constructor(
+    private baseUrl: string,
+    private token: string = config.apiToken
+  ) {}
+
+  /** `fetch` against the base URL, with the API token when one is configured. */
+  private send(path: string, init?: RequestInit): Promise<Response> {
+    const url = `${this.baseUrl}${path}`;
+    if (this.token) {
+      const headers = { ...init?.headers, Authorization: `Bearer ${this.token}` };
+      return fetch(url, { ...init, headers });
+    }
+    return init ? fetch(url, init) : fetch(url);
+  }
 
   async get<T>(path: string): Promise<ApiResponse<T>> {
     try {
-      const res = await fetch(`${this.baseUrl}${path}`);
+      const res = await this.send(path);
       if (!res.ok)
         return {
           data: undefined,
@@ -50,7 +64,7 @@ export class HttpClient {
 
   async delete<T>(path: string): Promise<ApiResponse<T>> {
     try {
-      const res = await fetch(`${this.baseUrl}${path}`, { method: "DELETE" });
+      const res = await this.send(path, { method: "DELETE" });
       if (!res.ok) {
         return {
           data: undefined,
@@ -72,7 +86,7 @@ export class HttpClient {
 
   async post<TBody, TReturn = void>(path: string, body?: TBody): Promise<ApiResponse<TReturn>> {
     try {
-      const res = await fetch(`${this.baseUrl}${path}`, {
+      const res = await this.send(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: body ? JSON.stringify(body) : undefined,
@@ -93,7 +107,7 @@ export class HttpClient {
 
   async put<TBody, TReturn = void>(path: string, body?: TBody): Promise<ApiResponse<TReturn>> {
     try {
-      const res = await fetch(`${this.baseUrl}${path}`, {
+      const res = await this.send(path, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: body ? JSON.stringify(body) : undefined,
@@ -114,7 +128,7 @@ export class HttpClient {
 
   async patch<TBody, TReturn = void>(path: string, body?: TBody): Promise<ApiResponse<TReturn>> {
     try {
-      const res = await fetch(`${this.baseUrl}${path}`, {
+      const res = await this.send(path, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: body ? JSON.stringify(body) : undefined,

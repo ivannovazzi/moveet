@@ -214,7 +214,10 @@ async function request<T>(
     const res = await fetch(`${config.apiUrl}${path}`, {
       method,
       signal,
-      headers: options.body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      headers: {
+        ...(options.body !== undefined && { "Content-Type": "application/json" }),
+        ...(config.apiToken && { Authorization: `Bearer ${config.apiToken}` }),
+      },
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
     if (!res.ok) return { ok: false, status: res.status, error: await readError(res, label) };

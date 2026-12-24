@@ -36,9 +36,14 @@ export default class Adapter {
       // Forward the caller's correlation id as x-request-id so the adapter can
       // thread it into its telemetry envelope. The header name must be exactly
       // "x-request-id" to match the adapter's consumer.
-      const headers = correlationId
-        ? { ...(options.headers ?? {}), "x-request-id": correlationId }
-        : options.headers;
+      const extra = {
+        ...(correlationId ? { "x-request-id": correlationId } : {}),
+        ...(config.adapterApiToken ? { Authorization: `Bearer ${config.adapterApiToken}` } : {}),
+      };
+      const headers =
+        Object.keys(extra).length > 0
+          ? { ...(options.headers as Record<string, string> | undefined), ...extra }
+          : options.headers;
       const response = await fetch(`${config.adapterURL}${path}`, {
         ...options,
         headers,

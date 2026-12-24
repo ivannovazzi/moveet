@@ -2,6 +2,7 @@ import type { ExportVehicle, VehicleUpdate, Fleet } from "../types";
 import type {
   DataSource,
   DataSink,
+  ConfigField,
   PluginConfig,
   AdapterConfig,
   AdapterStatus,
@@ -12,6 +13,7 @@ import type {
 import { PluginRegistry } from "./registry";
 import {
   validatePluginSet,
+  type CandidatePlugin,
   type CandidatePluginSet,
   type ConfigValidationReport,
 } from "./validation";
@@ -21,6 +23,8 @@ import { Publisher, type DeliveryOptions } from "./publisher";
 import { RealismEngine } from "../realism/RealismEngine";
 import type { RealismConfig, RealismStatus } from "../realism/types";
 import { createLogger } from "../utils/logger";
+import { collectSecrets, restoreRedactedConfig } from "../utils/redact";
+import { registerSecrets, safeErrorMessage } from "../utils/secrets";
 
 const logger = createLogger("PluginManager");
 
@@ -99,7 +103,12 @@ export class PluginManager {
 
     const source = factory();
     this.registry.cacheSourceMeta(type, source);
-    await source.connect(pluginConfig);
+    const resolved = this.resolveConfig(
+      pluginConfig,
+      this.config.sourceConfig[type],
+      source.configSchema
+    );
+    await source.connect(resolved);
 
     if (this.activeSource) {
       try {
@@ -109,7 +118,7 @@ export class PluginManager {
       }
     }
 
-    this.activateSource(type, source, pluginConfig);
+    this.activateSource(type, source, resolved);
   }
 
   private activateSource(type: string, source: DataSource, pluginConfig: PluginConfig): void {
@@ -181,7 +190,12 @@ export class PluginManager {
 
     const sink = factory();
     this.registry.cacheSinkMeta(type, sink);
-    await sink.connect(pluginConfig);
+    const resolved = this.resolveConfig(
+      pluginConfig,
+      this.config.sinkConfig[type],
+      sink.configSchema
+    );
+    await sink.connect(resolved);
 
     const previous = this.activeSinks.get(type);
     if (replaces && previous !== replaces) {
@@ -189,7 +203,7 @@ export class PluginManager {
       return false;
     }
 
-    this.activateSink(type, sink, pluginConfig);
+    this.activateSink(type, sink, resolved);
 
     // Remove existing sink of same type (now safe because new one connected)
     if (previous) await this.disconnectSink(type, previous);
@@ -202,6 +216,21 @@ export class PluginManager {
       this.config.activeSinks.push(type);
     }
     this.config.sinkConfig[type] = pluginConfig;
+  }
+
+  /**
+   * Swap redaction placeholders for the stored secrets (a client may post back
+   * what `GET /config` returned), and register the resulting secrets so driver
+   * errors and log lines are cleaned of them, a failed connect included.
+   */
+  private resolveConfig(
+    posted: PluginConfig,
+    stored: PluginConfig | undefined,
+    schema: ConfigField[] = []
+  ): PluginConfig {
+    const resolved = restoreRedactedConfig(posted, stored, schema);
+    registerSecrets(collectSecrets(resolved, schema));
+    return resolved;
   }
 
   /**
@@ -411,7 +440,34 @@ export class PluginManager {
    * well-formed, and what would it activate?" — never "is the backend up?".
    */
   validateConfig(candidate: CandidatePluginSet): ConfigValidationReport {
-    return validatePluginSet(candidate, this.registry);
+    const resolve = (
+      plugin: CandidatePlugin,
+      stored: PluginConfig | undefined,
+      schema: ConfigField[]
+    ): CandidatePlugin => {
+      try {
+        return { ...plugin, config: restoreRedactedConfig(plugin.config ?? {}, stored, schema) };
+      } catch (err) {
+        const issue = { field: null, severity: "error" as const, message: safeErrorMessage(err) };
+        return { ...plugin, issues: [issue] };
+      }
+    };
+    const { source, sinks } = candidate;
+    return validatePluginSet(
+      {
+        source:
+          source &&
+          resolve(
+            source,
+            this.config.sourceConfig[source.type],
+            this.registry.getSourceSchema(source.type)
+          ),
+        sinks: sinks?.map((sink) =>
+          resolve(sink, this.config.sinkConfig[sink.type], this.registry.getSinkSchema(sink.type))
+        ),
+      },
+      this.registry
+    );
   }
 
   getConfig(): AdapterConfig {

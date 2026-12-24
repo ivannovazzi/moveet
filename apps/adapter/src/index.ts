@@ -1,6 +1,5 @@
 import express from "express";
 import compression from "compression";
-import cors from "cors";
 import { PluginManager } from "./plugins/manager";
 import { validateVehicleUpdates } from "./validation/vehicleUpdate";
 import { REALISM_SCHEMA } from "./realism/config";
@@ -8,9 +7,11 @@ import { loadConfig, logConfig } from "./utils/config";
 import { createConfigValidateHandler } from "./routes/configValidate";
 import { createLogger } from "./utils/logger";
 import { correlationIdMiddleware } from "./middleware/correlationId";
+import { accessControl } from "./middleware/accessControl";
 import { errorHandlerMiddleware } from "./middleware/errorHandler";
 import { EmitJobRunner } from "./replay/emitJob";
 import { metrics } from "./metrics";
+import { registerSecrets, safeErrorMessage } from "./utils/secrets";
 
 const logger = createLogger("index");
 
@@ -49,6 +50,7 @@ pluginManager.registerSink("mqtt", () => new MqttSink());
 
 async function startup(): Promise<void> {
   const config = loadConfig();
+  registerSecrets([config.apiToken, config.simulatorApiToken]);
   logConfig(config);
 
   // Malformed configuration is NOT a fail-soft condition. An unreachable
@@ -123,6 +125,7 @@ async function startup(): Promise<void> {
   // and re-emits it (back-dated) through the configured sinks.
   const emitJob = new EmitJobRunner({
     simulatorUrl: config.simulatorUrl,
+    apiToken: config.simulatorApiToken,
     publish: (updates) => pluginManager.publishToSinks(updates),
     realismConfig: config.realism,
   });
@@ -130,11 +133,7 @@ async function startup(): Promise<void> {
   let isReady = false;
 
   const app = express();
-  app.use(
-    cors({
-      origin: config.corsOrigins === "*" ? "*" : config.corsOrigins,
-    })
-  );
+  app.use(accessControl(config));
   app.use(compression());
   // Cap the request body. /sync carries one position update per fleet vehicle;
   // 1 MB comfortably holds thousands of updates while bounding memory and
@@ -277,7 +276,7 @@ async function startup(): Promise<void> {
       const status = await pluginManager.getStatus();
       res.json({ ok: true, status });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : "Unknown error";
+      const msg = safeErrorMessage(error);
       res.status(400).json({ error: msg });
     }
   });
@@ -297,7 +296,7 @@ async function startup(): Promise<void> {
       const status = await pluginManager.getStatus();
       res.json({ ok: true, status });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : "Unknown error";
+      const msg = safeErrorMessage(error);
       res.status(400).json({ error: msg });
     }
   });
@@ -308,7 +307,7 @@ async function startup(): Promise<void> {
       const status = await pluginManager.getStatus();
       res.json({ ok: true, status });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : "Unknown error";
+      const msg = safeErrorMessage(error);
       res.status(400).json({ error: msg });
     }
   });
@@ -329,7 +328,7 @@ async function startup(): Promise<void> {
         realism: { config: applied, status: pluginManager.getRealismStatus() },
       });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : "Unknown error";
+      const msg = safeErrorMessage(error);
       res.status(400).json({ error: msg });
     }
   });
@@ -374,8 +373,15 @@ async function startup(): Promise<void> {
   isReady = true;
   logger.info("All plugins initialized, server is ready");
 
-  const server = app.listen(config.port, () => {
-    logger.info({ port: config.port }, `Adapter listening on http://localhost:${config.port}`);
+  const server = app.listen(config.port, config.host, (err?: Error) => {
+    if (err) {
+      logger.error({ err }, `Failed to listen on ${config.host}:${config.port}`);
+      process.exit(1);
+    }
+    logger.info(
+      { host: config.host, port: config.port },
+      `Adapter listening on http://${config.host}:${config.port}`
+    );
   });
 
   /** Overall shutdown budget (HTTP drain + plugin shutdown combined) before we force-exit. */
