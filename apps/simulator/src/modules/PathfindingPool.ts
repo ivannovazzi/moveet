@@ -21,6 +21,7 @@ import os from "os";
 import { DEFAULT_LANDMARK_COUNT } from "./pathfinding/landmarks";
 import type { PathfindingWorkerData } from "../workers/pathfinding-worker";
 import type { HighwayType } from "../types";
+import type { PathfindingKernel } from "./pathfinding/routeKernel";
 import type { DriveSide } from "./pathfinding/turns";
 import type { SpeedOverrideTable } from "./speedprofiles/SpeedProfileStore";
 import logger from "../utils/logger";
@@ -137,6 +138,8 @@ export interface PathfindingPoolOptions {
   driveSide?: DriveSide;
   /** Learned speed profile ratio (null/absent = disabled); must match the main-thread graph's. */
   speedProfileRatio?: number | null;
+  /** `PATHFINDING_KERNEL`: the A* implementation the workers run. */
+  kernel?: PathfindingKernel;
 }
 
 /**
@@ -227,6 +230,7 @@ export class PathfindingPool {
   private finishedWaiters: Array<() => void> = [];
   private nextId = 0;
   private closed = false;
+  private kernelFallbackLogged = false;
   private environment: SearchEnvironment = FRESH_WORKER_ENVIRONMENT;
   private failure: PathfindingUnavailableError | null = null;
   /** Structured-clone form of an incident map, built once per map. */
@@ -260,6 +264,7 @@ export class PathfindingPool {
         freeFlowFactors: options.freeFlowFactors,
         driveSide: options.driveSide,
         speedProfileRatio: options.speedProfileRatio ?? null,
+        kernel: options.kernel,
       },
     };
 
@@ -459,12 +464,22 @@ export class PathfindingPool {
       this.finish(request, { route: msg.route });
       this.pump();
     });
+    worker.on("message", (msg: { type: string; reason?: string }) => {
+      if (msg.type === "kernelFallback") this.logKernelFallback(msg.reason);
+    });
     worker.on("error", (error: Error) => {
       this.workerDown(slot, worker, `Pathfinding worker ${slot.index} crashed: ${error.message}`);
     });
     worker.on("exit", (code: number) => {
       this.workerDown(slot, worker, `Pathfinding worker ${slot.index} exited with code ${code}`);
     });
+  }
+
+  /** Logs a Blood kernel fallback once per pool: every worker reports the same one. */
+  private logKernelFallback(reason: string | undefined): void {
+    if (this.kernelFallbackLogged) return;
+    this.kernelFallbackLogged = true;
+    logger.warn(`Blood pathfinding kernel not used, routing with TypeScript instead: ${reason}`);
   }
 
   /**

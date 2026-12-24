@@ -4,6 +4,10 @@ import path from "path";
 import { z } from "zod";
 import { apiTokenError, bindHost, parseAllowedOrigins, redactUrlSecrets } from "@moveet/server-kit";
 import { resolveLandmarkCount } from "../modules/pathfinding/landmarks";
+import {
+  DEFAULT_PATHFINDING_KERNEL,
+  PATHFINDING_KERNELS,
+} from "../modules/pathfinding/routeKernel";
 import { parseFreeFlowFactors } from "../modules/roadnetwork/types";
 import logger from "./logger";
 
@@ -331,6 +335,14 @@ const envObjectSchema = z.object({
     .transform((v) => resolveLandmarkCount(v)),
 
   /**
+   * Which A* implementation the pathfinding workers run: `blood` (WebAssembly,
+   * compiled from `kernel/search.blood`) or `typescript`. Both return the same
+   * routes. A worker that cannot load or run the WebAssembly one falls back to
+   * TypeScript, with one logged warning.
+   */
+  PATHFINDING_KERNEL: z.enum(PATHFINDING_KERNELS).default(DEFAULT_PATHFINDING_KERNEL),
+
+  /**
    * Maximum backoff delay (ms) between adapter sync attempts after
    * consecutive failures. Caps the exponential backoff in
    * AdapterSyncManager so an unhealthy adapter is still retried periodically.
@@ -606,6 +618,7 @@ function buildConfig(env: EnvConfig) {
     wsGatewayPort: env.WS_GATEWAY_PORT,
     pathfindCooldownMs: env.PATHFIND_COOLDOWN_MS,
     pathfindingLandmarks: env.PATHFINDING_LANDMARKS,
+    pathfindingKernel: env.PATHFINDING_KERNEL,
     maxSyncBackoffMs: env.MAX_SYNC_BACKOFF_MS,
     sectorsN: env.SECTORS_N,
     faultsEnabled: env.FAULTS_ENABLED,

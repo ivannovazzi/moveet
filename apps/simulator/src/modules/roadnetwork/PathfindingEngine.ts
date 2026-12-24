@@ -14,16 +14,18 @@
  * Extracted from RoadNetwork (architecture review #6). The static per-edge base
  * cost is precomputed at graph-build time (see GraphBuilder); this engine only
  * applies the dynamic incident/signal terms during the relaxation loop, exactly
- * as before. The cost/heap primitives are shared with the worker-thread A* via
- * `pathfinding/{cost,heap}` so the two implementations cannot drift.
+ * as before. The cost, turn, heuristic and heap-order rules are shared with the
+ * worker kernels (`pathfinding/routeKernel`), which run the same search over a
+ * packed copy of the graph. This one, over the object graph, is the reference
+ * they are tested against: the same request returns the same route everywhere.
  */
 
 import type { Node, Edge, Route } from "../../types";
-import * as utils from "../../utils/helpers";
 import { LRUCache, type CacheStats } from "../../utils/LRUCache";
 import { runSliced, runToEnd, SLICE_MASK } from "../../utils/sliced";
 import { applyDynamicCost, clampLearnedSpeed, clampWeatherFactor } from "../pathfinding/cost";
 import type { SpeedOverrideTable } from "../speedprofiles/SpeedProfileStore";
+import { chord, EARTH_RADIUS_KM, spherePoint } from "../pathfinding/geo";
 import { EdgeSearchScratch } from "../pathfinding/search";
 import {
   DEFAULT_DRIVE_SIDE,
@@ -614,9 +616,12 @@ export class PathfindingEngine {
   }
 
   private calculateHeuristic(from: Node, to: Node): number {
-    // Optimistic estimate: straight-line distance at max possible speed in this network.
-    const geographic =
-      utils.calculateDistance(from.coordinates, to.coordinates) / this.maxNetworkSpeed;
+    // Optimistic estimate: straight-line distance at max possible speed in this
+    // network, measured exactly as the worker kernels do (see pathfinding/geo.ts).
+    const radius = EARTH_RADIUS_KM / this.maxNetworkSpeed;
+    const [ax, ay, az] = spherePoint(from.coordinates[0], from.coordinates[1], radius);
+    const [bx, by, bz] = spherePoint(to.coordinates[0], to.coordinates[1], radius);
+    const geographic = chord(ax - bx, ay - by, az - bz);
     if (!this.altActive) return geographic;
 
     // The ALT triangle-inequality bound is usually far tighter than the

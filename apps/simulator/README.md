@@ -110,6 +110,7 @@ All config is parsed and validated through a single zod schema in `src/utils/con
 | `ADAPTER_SYNC_INTERVAL`       | How often (ms) vehicle positions are pushed to the adapter. 0 = follow `UPDATE_INTERVAL` | 0                      |
 | `SYNC_ADAPTER_TIMEOUT`        | Timeout (ms) for each adapter sync request                                               | 5000                   |
 | `PATHFIND_COOLDOWN_MS`        | Minimum time (ms) between pathfinding retries for an unrouted vehicle; grows up to 64 times on a road cut off from the main part of the map | 3000 |
+| `PATHFINDING_KERNEL`          | A* implementation of the pathfinding workers: `blood` (WebAssembly) or `typescript`      | blood                  |
 | `MAX_SYNC_BACKOFF_MS`         | Maximum backoff delay (ms) between adapter sync attempts after consecutive failures      | 60000                  |
 | `SECTORS_N`                   | Size (N x N) of the coarse sector grid for geographically-uniform spawn/POI selection    | 10                     |
 | `HEAT_ZONE_REGEN_INTERVAL_MS` | How often (ms) heat zones auto-regenerate                                                | 300000                 |
@@ -690,6 +691,30 @@ Node (and tsx, whose loader does not propagate into `worker_threads`) cannot res
 from raw `.ts`; bundling inlines them into one dependency-free CJS file. `build:worker` is
 chained into `build`, `predev`, and `pretest`, and both are always launched from the
 `.cjs` (dev, vitest, and prod).
+
+### Pathfinding Kernels (`PATHFINDING_KERNEL`)
+
+Each pathfinding worker packs the road graph into flat arrays
+(`src/modules/pathfinding/flatGraph.ts`) and searches them with one of two kernels:
+
+- `blood` (default): `kernel/search.blood`, written in Blood and compiled to WebAssembly.
+- `typescript`: `src/modules/pathfinding/flatSearch.ts`.
+
+Both return the same route, edge for edge, as the main-thread search, including which of
+several equally cheap routes is chosen. If the WebAssembly module cannot be loaded, or traps
+during a search, the worker carries on with the TypeScript kernel and the simulator logs one
+warning.
+
+Blood is a pre-alpha language, so the compiled `kernel/pathfinding.wasm` is committed and
+nobody needs its toolchain to build or run the simulator. `build:worker` copies it to
+`dist/workers/pathfinding-kernel.wasm`. To change the kernel, edit both implementations, then
+rebuild with the pinned compiler (Blood 0.0.19) and `wasm-ld` installed:
+
+```bash
+npm run build:kernel  # check, test and compile kernel/*.blood, update kernel/kernel.json
+npm run check:kernel  # verify the committed binary against its sources (also run by the tests)
+npm run bench:pathfinding -- data/nairobi.geojson  # race the implementations on a real map
+```
 
 ### WebSocket Gateway (optional, `WS_TRANSPORT=redis`)
 

@@ -1,0 +1,60 @@
+namespace pathfinding
+
+test "the frontier hands entries out by key, then edge index" (seed: u64, mut random: std.Tape) {
+    let keys: Vec<f64> = []
+    let ids: Vec<u32> = []
+    for _ in 0..64u64 { keys.push(0.0); ids.push(0) }
+    let open = Frontier { size: 0, held_key: INFINITE, held: 0 }
+    for id in 0..60u32 { offer(mut keys, mut ids, mut open, random.pick(7).to_f64(), id) }
+    offer(mut keys, mut ids, mut open, INFINITE, 60)
+    let taken: u64 = 0
+    let last_top: f64 = -1.0
+    while true {
+        let top = if open.held_key < INFINITE { open.held_key } else { INFINITE }
+        if open.size > 0 && keys[0] < top { top = keys[0] }
+        let id = take(mut keys, mut ids, mut open)
+        if id < 0 { break }
+        assert top >= last_top
+        last_top = top
+        taken += 1
+    }
+    assert taken == 60
+}
+
+test "equal keys come out in edge order" {
+    let keys: Vec<f64> = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let ids: Vec<u32> = [0, 0, 0, 0, 0, 0]
+    let open = Frontier { size: 0, held_key: INFINITE, held: 0 }
+    for id in [4u32, 1, 3, 0, 2] { offer(mut keys, mut ids, mut open, 1.0, id) }
+    for want in 0..5i32 { assert take(mut keys, mut ids, mut open) == want }
+    assert take(mut keys, mut ids, mut open) == -1
+}
+
+/// Nodes 0, 1, 2 in a row. Edge 0 goes 0 to 1; edges 1 and 2 are two ways from
+/// 1 to 2, the second quicker; edge 3 is the sentinel.
+fn chain(quick: f64) -> Vec<EdgeRecord> {
+    [
+        EdgeRecord { cost: 1.0, g: 0.0, mark: 0, prev: 0, end: 1, turns: 0 },
+        EdgeRecord { cost: 5.0, g: 0.0, mark: 0, prev: 0, end: 2, turns: 2 },
+        EdgeRecord { cost: quick, g: 0.0, mark: 0, prev: 0, end: 2 | (3u32 << NODE_BITS), turns: 2 },
+        EdgeRecord { cost: 0.0, g: 0.0, mark: 0, prev: 0, end: 0, turns: 2 },
+    ]
+}
+
+fn last_edge(quick: f64, target: u32, mask: u32) -> i32 {
+    let edges = chain(quick)
+    let turns = [TurnRecord { cost: 0.5, to: 1, pad: 0 }, TurnRecord { cost: 0.5, to: 2, pad: 0 }]
+    let nodes: Vec<f64> = []
+    for _ in 0..18u64 { nodes.push(0.0) }
+    let row: Vec<f64> = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let keys: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
+    let ids: Vec<u32> = [0, 0, 0, 0]
+    find(mut edges, turns, mut nodes, row, mut keys, mut ids, 0, 1, 0, 1, -1, target, mask).last
+}
+
+test "takes the quicker edge, unless it is closed or restricted" {
+    assert last_edge(2.0, 2, 0) == 2
+    assert last_edge(INFINITE, 2, 0) == 1
+    assert last_edge(2.0, 2, 8) == 1
+    assert last_edge(2.0, 7, 0) == -1
+}
