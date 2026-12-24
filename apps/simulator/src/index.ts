@@ -11,7 +11,12 @@ import { RecordingManager } from "./modules/RecordingManager";
 import { GenerationManager } from "./modules/GenerationManager";
 import { SimulationController } from "./modules/SimulationController";
 import { GeoFenceManager } from "./modules/GeoFenceManager";
-import { ScenarioManager } from "./modules/scenario";
+import {
+  MemoryScenarioRunStore,
+  ScenarioManager,
+  ScenarioRunRecorder,
+  SqliteScenarioRunStore,
+} from "./modules/scenario";
 import { StateStore } from "./modules/StateStore";
 import { PersistenceManager } from "./modules/PersistenceManager";
 import { config, verifyConfig, logConfig } from "./utils/config";
@@ -41,6 +46,7 @@ import {
   createMapBuildRoutes,
 } from "./routes";
 import { jsonBodyParser } from "./routes/speedProfiles";
+import { SCENARIO_BODY_LIMIT } from "./routes/scenarios";
 import { SpeedProfileManager } from "./modules/speedprofiles/SpeedProfileManager";
 import { WeatherManager } from "./modules/weather/WeatherManager";
 import { createGeofenceRoutes } from "./routes/geofences";
@@ -63,6 +69,7 @@ logConfig();
 const app = express();
 app.use(accessControl(config));
 app.use(compression());
+app.use("/scenarios", express.json({ limit: SCENARIO_BODY_LIMIT }));
 // The speed-profile import takes a whole profile file; every other route (and
 // that one too when speed profiles are disabled) keeps express's default limit.
 app.use(jsonBodyParser(config.speedProfilesEnabled));
@@ -209,6 +216,18 @@ const mapSwitcher = new MapSwitcher(
 );
 mapSwitcher.recordGraphStats(initialMapId, network);
 
+// ─── Scenario run grading ───────────────────────────────────────────
+
+// The live simulation is not seeded, so a run has no seed to record.
+scenarioManager.setRunRecorder(
+  new ScenarioRunRecorder({
+    vehicles: vehicleManager,
+    jobs: jobManager,
+    context: () => ({ map: mapSwitcher.getActiveId(), seed: null }),
+    timers,
+  })
+);
+
 // ─── Map builds (Geofabrik + osmium, in a child process) ─────────────
 
 const geofabrikIndex = new GeofabrikIndex({
@@ -245,6 +264,9 @@ const ctx: RouteContext = {
   recordingManager,
   simulationController,
   scenarioManager,
+  scenarioRuns: stateStore
+    ? new SqliteScenarioRunStore(stateStore, config.scenarioRunHistoryLimit)
+    : new MemoryScenarioRunStore(),
   generationManager,
   stateStore,
   weatherManager,

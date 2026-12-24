@@ -5,6 +5,7 @@ import { z } from "zod";
 import { scenarioSchema } from "../modules/scenario/types";
 import type { Scenario } from "../modules/scenario/types";
 import { config } from "../utils/config";
+import { scenarioWarnings } from "../modules/scenario/warnings";
 import { MapLibrary } from "../modules/maps/MapLibrary";
 import { ScenarioRunner } from "./ScenarioRunner";
 import type { ScenarioRunObserver, ScenarioRunReport } from "./ScenarioRunner";
@@ -258,6 +259,8 @@ export async function main(
   try {
     const scenarioPath = resolveScenarioPath(options.file);
     scenario = scenarioSchema.parse(JSON.parse(fs.readFileSync(scenarioPath, "utf-8")));
+    // On stderr, so that --json output stays parseable.
+    for (const { message } of scenarioWarnings(scenario)) console.error(`Warning: ${message}`);
   } catch (error) {
     const reason =
       error instanceof z.ZodError

@@ -110,6 +110,7 @@ All config is parsed and validated through a single zod schema in `src/utils/con
 | `PERSISTENCE_INTERVAL`        | Auto-save snapshot interval (seconds)                                                    | 30                     |
 | `RESTORE_STATE`               | Restore state from the latest snapshot on startup                                        | false                  |
 | `STATE_DB_PATH`               | Path to the SQLite state database                                                        | data/state.db          |
+| `SCENARIO_RUN_HISTORY_LIMIT`  | Finished scenario runs kept in the state database; the oldest are dropped                | 500                    |
 | `ANALYTICS_INTERVAL`          | How often (ms) the analytics snapshot is broadcast and persisted                         | 5000                   |
 | `LOG_LEVEL`                   | Pino log level (`fatal`/`error`/`warn`/`info`/`debug`/`trace`/`silent`)                  | info                   |
 | `WS_TRANSPORT`                | WebSocket fan-out transport: `inprocess` (default) or `redis`                            | inprocess              |
@@ -673,8 +674,32 @@ Assertion types (all optional fields have defaults):
 
 Every assertion also accepts `label` to override the generated description. Scenarios can
 dispatch work with the `create_job` action (pickup + dropoff + `strategy`), which is what the
-job assertions grade. Assertions are evaluated only by this harness — a scenario played live
-from the UI has no exit code to fail, so `ScenarioManager` ignores them there.
+job assertions grade.
+
+Scenario files are listed by `GET /scenarios` and saved by `POST /scenarios/files`, which takes a
+plain file name and answers 409 instead of replacing a file, unless `overwrite` is set.
+`GET /scenarios/schema` returns the format as JSON Schema and `POST /scenarios/validate` checks a
+draft without loading it, listing each problem with its path. A top-level `variables` object is
+accepted for older files but has no effect, since nothing in a scenario can refer to it: validating,
+listing or loading such a file returns a warning, and the harness prints one on stderr. Vehicles from
+`spawn_vehicles` get the ids `scenario-0`, `scenario-1` and so on, whatever else is on the map.
+`POST /scenarios/convert` turns a recording into a scenario: requested trips become `dispatch`
+events and incidents become `create_incident`. Vehicles are referred to by id and are not spawned,
+so run the result against a fleet with the same ids.
+
+A scenario played live from the UI is graded by the same evaluator. `GET /scenarios/status`
+reports the result under `run`, and the `scenario:completed` and `scenario:stopped` messages
+carry it. A run with no assertions, or one stopped early, is `not_graded`, never `passed`. A
+live run shares its world with whatever came before, so it is measured from its own start: only
+jobs the scenario created count, and speed and distance are what vehicles did during the run.
+As in the harness, it does not pass if an event or a route search failed while it ran.
+It is not seeded, so use the harness when you need the same numbers twice.
+
+Finished live runs are listed by `GET /scenarios/runs` with their verdict, map and start time;
+`GET /scenarios/runs/:id` adds metrics and assertion results, and `DELETE` removes one. With
+`PERSISTENCE_ENABLED=true` the newest `SCENARIO_RUN_HISTORY_LIMIT` runs (500 by default) are kept in
+the state database: each finished run drops whatever is over the limit. Without persistence the last
+50 are kept in memory until the simulator restarts.
 
 The run is reproducible: the same scenario, seed, network and options give a byte-identical
 report, however busy the machine is. Every simulation draws from its own seeded streams, starts

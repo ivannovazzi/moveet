@@ -91,6 +91,12 @@ describe("envSchema / parseEnv", () => {
     expect(() => parseEnv(validEnv({ PATHFINDING_KERNEL: "rust" }))).toThrow();
   });
 
+  it("parses SCENARIO_RUN_HISTORY_LIMIT, which always leaves room for a run", () => {
+    expect(parseEnv({}).SCENARIO_RUN_HISTORY_LIMIT).toBe(500);
+    expect(parseEnv({ SCENARIO_RUN_HISTORY_LIMIT: "20" }).SCENARIO_RUN_HISTORY_LIMIT).toBe(20);
+    expect(() => parseEnv({ SCENARIO_RUN_HISTORY_LIMIT: "0" })).toThrow();
+  });
+
   it("parses DRIVE_SIDE, defaulting to right-hand traffic", () => {
     expect(parseEnv({}).DRIVE_SIDE).toBe("right");
     expect(parseEnv(validEnv({ DRIVE_SIDE: "left" })).DRIVE_SIDE).toBe("left");
