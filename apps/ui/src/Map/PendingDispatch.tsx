@@ -33,7 +33,6 @@ interface PendingDispatchProps {
  *  interaction amber used for vehicle hover rings. */
 const DRAW_TOKEN = "var(--color-overlay-draw)";
 const HOVER_TOKEN = "var(--color-overlay-hover)";
-const LABEL_ALPHA = 180;
 const LINE_ALPHA = 120;
 /** Routes of sent vehicles: dimmer and thinner than the one route that is selected. */
 const ROUTE_ALPHA = 220;
@@ -536,7 +535,13 @@ export default memo(function PendingDispatch({
   }, [shapes, routes, hoverKey, dragKey, editable]);
 
   const labelLayers = useMemo<Layer[]>(() => {
-    const labelRgba = resolveMapColor(DRAW_TOKEN, LABEL_ALPHA);
+    // On a plate, like the distances of a route: routes and vehicles cross here.
+    const plate = {
+      getColor: resolveMapColor(LABEL_TOKEN),
+      background: true,
+      getBackgroundColor: resolveMapColor("var(--color-popover)", 220),
+      backgroundPadding: [6, 3] as [number, number],
+    };
     const result: Layer[] = [];
 
     const multi = multiLabels.filter((label) => visibleMulti.has(label.id));
@@ -548,7 +553,7 @@ export default memo(function PendingDispatch({
           data: multi,
           getPosition: (d) => d.position,
           getText: (d) => d.text,
-          getColor: labelRgba,
+          ...plate,
           getTextAnchor: "middle",
           getAlignmentBaseline: "bottom",
           getPixelOffset: MULTI_LABEL_OFFSET,
@@ -566,7 +571,7 @@ export default memo(function PendingDispatch({
           data: single,
           getPosition: (d) => d.position,
           getText: (d) => d.text,
-          getColor: labelRgba,
+          ...plate,
           getTextAnchor: "middle",
           getAlignmentBaseline: "bottom",
           getPixelOffset: SINGLE_LABEL_OFFSET,
