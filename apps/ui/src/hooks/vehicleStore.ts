@@ -1,20 +1,65 @@
 /**
- * Shared vehicle store — single source of truth for vehicle DTOs.
+ * Shared vehicle store: the single source of truth for live vehicles.
  *
  * Two consumers at different speeds:
- * - VehiclesLayer: reads directly from the store on every RAF frame (fast)
- * - React (control panel): subscribes to throttled snapshots (slow, 1s)
+ * - the map layers read the columns directly on every animation frame (fast)
+ * - React (control panel) copies out a throttled view, once a second (slow)
+ *
+ * Every vehicle occupies a slot, and what moves lives in one typed array per
+ * field, indexed by slot. That is the form binary WebSocket frames arrive in
+ * and the form the GPU buffers are filled from, so an update of 10,000 vehicles
+ * creates no objects on its way to the map. `VehicleDTO`s are only built for
+ * callers that ask for them.
  */
+import {
+  VEHICLE_FRAME_CENTI,
+  VEHICLE_FRAME_DEGREE_SCALE,
+  type VehicleDefinition,
+  type VehicleFrame,
+} from "@moveet/shared-types";
 import type { Position, VehicleDTO } from "@/types";
 
 type Listener = () => void;
 
+/** What a vehicle is, as opposed to where it is. Replaced on change, never mutated. */
+export type VehicleInfo = Pick<VehicleDTO, "id" | "name" | "type" | "fleetId">;
+
+/** Fields only vehicles with a device-fault profile report. */
+type VehicleSample = Pick<VehicleDTO, "timestamp" | "faults">;
+
+const INITIAL_SLOTS = 256;
+
 class VehicleStore {
-  private vehicles = new Map<string, VehicleDTO>();
+  /** Position in degrees, speed in km/h, compass heading in degrees, by slot. */
+  lat = new Float64Array(INITIAL_SLOTS);
+  lng = new Float64Array(INITIAL_SLOTS);
+  speed = new Float64Array(INITIAL_SLOTS);
+  heading = new Float64Array(INITIAL_SLOTS);
+  /** Seconds to the end of the route; NaN without one. */
+  eta = new Float64Array(INITIAL_SLOTS);
+  /** Counts the vehicles a slot has held, to tell a reused slot from an update. */
+  generation = new Uint32Array(INITIAL_SLOTS);
+
+  private slotById = new Map<string, number>();
+  private infos: (VehicleInfo | undefined)[] = [];
+  private samples = new Map<number, VehicleSample>();
+  private freeSlots: number[] = [];
+
+  /** DTOs handed out by `getAll`, by slot; undefined once out of date. */
+  private dtos: (VehicleDTO | undefined)[] = [];
+  private dtoById = new Map<string, VehicleDTO>();
+  private dtosStale = false;
+
+  /** Binary frames name vehicles by handle, which means something per epoch. */
+  private epoch: number | undefined;
+  private definitions: (VehicleDefinition | undefined)[] = [];
+  private slotByHandle: (number | undefined)[] = [];
+
   private listeners = new Set<Listener>();
   private version = 0;
   private trails = new Map<string, Position[]>();
   private trailCapacity = 60;
+  private trailUsers = 0;
   private pending: VehicleDTO[] = [];
 
   /**
@@ -34,27 +79,55 @@ class VehicleStore {
     for (const v of batch) this.set(v);
   }
 
-  /** Called from WS handler — fast, no React involvement. */
+  /** Apply one vehicle: fast, no React involvement. */
   set(vehicle: VehicleDTO): void {
-    this.vehicles.set(vehicle.id, vehicle);
+    this.write(vehicle);
+    this.recordTrail(vehicle.id, vehicle.position[0], vehicle.position[1]);
     this.version++;
+  }
 
-    // Append position to trail buffer (circular: drop oldest when at capacity)
-    const pos: Position = [vehicle.position[0], vehicle.position[1]];
-    let trail = this.trails.get(vehicle.id);
-    if (!trail) {
-      trail = [];
-      this.trails.set(vehicle.id, trail);
+  /** Apply a binary frame, straight from its columns into the store's. */
+  applyFrame(frame: VehicleFrame): void {
+    this.flushPending();
+    if (frame.epoch !== this.epoch) {
+      this.epoch = frame.epoch;
+      this.definitions = [];
+      this.slotByHandle = [];
     }
-    trail.push(pos);
-    if (trail.length > this.trailCapacity) {
-      trail.splice(0, trail.length - this.trailCapacity);
+    for (const definition of frame.definitions) {
+      this.definitions[definition.handle] = definition;
+      this.slotByHandle[definition.handle] = this.place(definition);
     }
+    for (let i = 0; i < frame.count; i++) {
+      const handle = frame.handles[i];
+      const definition = this.definitions[handle];
+      if (!definition) continue;
+      let slot = this.slotByHandle[handle];
+      // The vehicle may have left the store since (a reset, a map change).
+      if (slot === undefined || this.infos[slot]?.id !== definition.id) {
+        slot = this.place(definition);
+        this.slotByHandle[handle] = slot;
+      }
+      this.lat[slot] = frame.lat[i] / VEHICLE_FRAME_DEGREE_SCALE;
+      this.lng[slot] = frame.lng[i] / VEHICLE_FRAME_DEGREE_SCALE;
+      this.speed[slot] = frame.speed[i] / VEHICLE_FRAME_CENTI;
+      this.heading[slot] = frame.heading[i] / VEHICLE_FRAME_CENTI;
+      this.eta[slot] = frame.eta[i];
+      this.dtos[slot] = undefined;
+      if (this.samples.size > 0) this.samples.delete(slot);
+      this.recordTrail(definition.id, this.lat[slot], this.lng[slot]);
+    }
+    for (const { index, timestamp, faults } of frame.samples) {
+      const slot = this.slotByHandle[frame.handles[index]];
+      if (slot !== undefined) this.samples.set(slot, { timestamp, faults });
+    }
+    this.dtosStale = true;
+    this.version++;
   }
 
   /** Remove a single vehicle and its trail data (e.g. on despawn). */
   remove(id: string): void {
-    this.vehicles.delete(id);
+    this.release(id);
     this.trails.delete(id);
     this.version++;
   }
@@ -64,28 +137,210 @@ class VehicleStore {
     // Drop queued updates — they predate the replacement and would
     // otherwise be re-applied on the next read, overwriting fresh state.
     this.pending = [];
-    this.vehicles.clear();
     this.trails.clear();
-    for (const v of vehicles) this.vehicles.set(v.id, v);
+    // A vehicle that is still there keeps its slot, so the map carries on
+    // from where it drew it. The id index is rebuilt in the new order.
+    const kept = new Set(vehicles.map((v) => v.id));
+    for (const id of [...this.slotById.keys()]) {
+      if (!kept.has(id)) this.release(id);
+    }
+    const slots = this.slotById;
+    this.slotById = new Map();
+    this.dtoById.clear();
+    for (const v of vehicles) {
+      const slot = slots.get(v.id);
+      if (slot !== undefined) this.slotById.set(v.id, slot);
+      this.write(v);
+    }
     this.version++;
     this.notify();
   }
 
-  /** Direct access for D3 rendering (no copy). */
-  getAll(): Map<string, VehicleDTO> {
-    this.flushPending();
-    return this.vehicles;
+  // ─── Slots ────────────────────────────────────────────────────────
+
+  /** One past the highest slot in use. Free slots below it have no info. */
+  get slots(): number {
+    return this.infos.length;
   }
 
-  /** Snapshot as array for React state. */
-  snapshot(): VehicleDTO[] {
+  /** Number of vehicles. */
+  get size(): number {
     this.flushPending();
-    return Array.from(this.vehicles.values());
+    return this.slotById.size;
+  }
+
+  infoAt(slot: number): VehicleInfo | undefined {
+    return this.infos[slot];
+  }
+
+  /** The slot a vehicle occupies, or undefined when it is not in the store. */
+  slotOf(id: string): number | undefined {
+    this.flushPending();
+    return this.slotById.get(id);
+  }
+
+  /** Every `[id, slot]`, in the order the vehicles arrived. */
+  entries(): IterableIterator<[string, number]> {
+    this.flushPending();
+    return this.slotById.entries();
+  }
+
+  /** Copy a vehicle's current state into `target`, overwriting all of it. */
+  read(slot: number, target: VehicleDTO): void {
+    const info = this.infos[slot];
+    if (!info) return;
+    const sample = this.samples.get(slot);
+    target.id = info.id;
+    target.name = info.name;
+    target.type = info.type;
+    target.position[0] = this.lat[slot];
+    target.position[1] = this.lng[slot];
+    target.speed = this.speed[slot];
+    target.heading = this.heading[slot];
+    setOptional(target, "fleetId", info.fleetId);
+    setOptional(target, "etaSeconds", Number.isNaN(this.eta[slot]) ? undefined : this.eta[slot]);
+    setOptional(target, "timestamp", sample?.timestamp);
+    setOptional(target, "faults", sample?.faults);
+  }
+
+  private slotFor(id: string): number {
+    const known = this.slotById.get(id);
+    if (known !== undefined) return known;
+    const slot = this.freeSlots.pop() ?? this.infos.length;
+    if (slot >= this.lat.length) this.grow();
+    this.generation[slot]++;
+    this.slotById.set(id, slot);
+    return slot;
+  }
+
+  /** Seat a vehicle and note what it is. */
+  private place(info: VehicleInfo): number {
+    const slot = this.slotFor(info.id);
+    const known = this.infos[slot];
+    if (
+      known?.id !== info.id ||
+      known.name !== info.name ||
+      known.type !== info.type ||
+      known.fleetId !== info.fleetId
+    ) {
+      const { id, name, type, fleetId } = info;
+      this.infos[slot] = { id, name, type, fleetId };
+    }
+    return slot;
+  }
+
+  private release(id: string): void {
+    const slot = this.slotById.get(id);
+    if (slot === undefined) return;
+    this.slotById.delete(id);
+    this.dtoById.delete(id);
+    this.infos[slot] = undefined;
+    this.dtos[slot] = undefined;
+    this.samples.delete(slot);
+    this.freeSlots.push(slot);
+  }
+
+  private write(vehicle: VehicleDTO): void {
+    const { id, position, speed, heading, etaSeconds, timestamp, faults } = vehicle;
+    const slot = this.place(vehicle);
+    this.lat[slot] = position[0];
+    this.lng[slot] = position[1];
+    this.speed[slot] = speed ?? 0;
+    this.heading[slot] = heading ?? 0;
+    this.eta[slot] = etaSeconds ?? Number.NaN;
+    if (timestamp !== undefined || faults) this.samples.set(slot, { timestamp, faults });
+    else this.samples.delete(slot);
+    this.dtos[slot] = vehicle;
+    this.dtoById.set(id, vehicle);
+  }
+
+  private grow(): void {
+    const size = this.lat.length * 2;
+    const widen = (from: Float64Array) => {
+      const to = new Float64Array(size);
+      to.set(from);
+      return to;
+    };
+    this.lat = widen(this.lat);
+    this.lng = widen(this.lng);
+    this.speed = widen(this.speed);
+    this.heading = widen(this.heading);
+    this.eta = widen(this.eta);
+    const generation = new Uint32Array(size);
+    generation.set(this.generation);
+    this.generation = generation;
+  }
+
+  // ─── DTOs ─────────────────────────────────────────────────────────
+
+  /** One vehicle as a DTO. */
+  get(id: string): VehicleDTO | undefined {
+    const slot = this.slotOf(id);
+    return slot === undefined ? undefined : this.dtoAt(slot);
+  }
+
+  /**
+   * Every vehicle as a DTO, by id. Builds the ones that changed since the last
+   * call, so it is not for per-frame use: read the columns instead.
+   */
+  getAll(): Map<string, VehicleDTO> {
+    this.flushPending();
+    if (this.dtosStale) {
+      this.dtosStale = false;
+      for (const [id, slot] of this.slotById) this.dtoById.set(id, this.dtoAt(slot));
+    }
+    return this.dtoById;
+  }
+
+  private dtoAt(slot: number): VehicleDTO {
+    let dto = this.dtos[slot];
+    if (!dto) {
+      dto = { position: [0, 0] } as unknown as VehicleDTO;
+      this.read(slot, dto);
+      this.dtos[slot] = dto;
+    }
+    return dto;
   }
 
   getVersion(): number {
     this.flushPending();
     return this.version;
+  }
+
+  // ─── Trails ───────────────────────────────────────────────────────
+
+  /**
+   * Record trails until the returned function is called. Nothing is recorded
+   * while nobody asks: a trail is up to 120 positions per vehicle, which only
+   * the breadcrumb layer ever looks at. A trail starts at the vehicle's
+   * position when recording begins.
+   */
+  retainTrails(): () => void {
+    const entries = this.entries(); // applies what is queued before recording starts
+    if (this.trailUsers++ === 0) {
+      for (const [id, slot] of entries) {
+        this.recordTrail(id, this.lat[slot], this.lng[slot]);
+      }
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (--this.trailUsers === 0) this.trails.clear();
+    };
+  }
+
+  private recordTrail(id: string, lat: number, lng: number): void {
+    if (this.trailUsers === 0) return;
+    let trail = this.trails.get(id);
+    if (!trail) {
+      trail = [];
+      this.trails.set(id, trail);
+    }
+    trail.push([lat, lng]);
+    if (trail.length > this.trailCapacity) {
+      trail.splice(0, trail.length - this.trailCapacity);
+    }
   }
 
   /** Get trail positions for a specific vehicle. */
@@ -124,6 +379,15 @@ class VehicleStore {
   notify(): void {
     for (const l of this.listeners) l();
   }
+}
+
+/** Assign an optional field, without adding the key just to say it is absent. */
+function setOptional<K extends "fleetId" | "etaSeconds" | "timestamp" | "faults">(
+  target: VehicleDTO,
+  key: K,
+  value: VehicleDTO[K]
+): void {
+  if (value !== undefined || key in target) target[key] = value;
 }
 
 export const vehicleStore = new VehicleStore();

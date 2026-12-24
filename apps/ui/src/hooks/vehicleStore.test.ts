@@ -1,4 +1,6 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { decodeVehicleFrame, encodeVehicleFrame, type VehicleFrame } from "@moveet/shared-types";
+import type { VehicleDTO } from "@/types";
 import { vehicleStore } from "./vehicleStore";
 import { createVehicleDTO } from "@/test/mocks/types";
 
@@ -7,7 +9,169 @@ beforeEach(() => {
   vehicleStore.setTrailCapacity(60);
 });
 
+/** What the server would send for `vehicles`, handles counting from `first`. */
+function frameOf(vehicles: VehicleDTO[], { epoch = 1, first = 0, define = true } = {}) {
+  const definitions = vehicles.map((v, i) => ({
+    handle: first + i,
+    id: v.id,
+    name: v.name,
+    type: v.type,
+    fleetId: v.fleetId,
+  }));
+  return decodeVehicleFrame(
+    encodeVehicleFrame(
+      epoch,
+      vehicles,
+      definitions.map((d) => d.handle),
+      define ? definitions : []
+    )
+  ) as VehicleFrame;
+}
+
+describe("vehicleStore — binary frames", () => {
+  it("applies a frame so that it reads like the same vehicles sent as JSON", () => {
+    const vehicles = [
+      createVehicleDTO({ id: "v1", position: [-1.29, 36.82], speed: 12.5, heading: 45 }),
+      createVehicleDTO({
+        id: "v2",
+        fleetId: "f1",
+        etaSeconds: 30,
+        timestamp: 5,
+        faults: { active: ["duplicate"] },
+      }),
+    ];
+    vehicleStore.applyFrame(frameOf(vehicles));
+    expect([...vehicleStore.getAll().values()]).toEqual(vehicles);
+    expect(vehicleStore.get("v2")).toEqual(vehicles[1]);
+  });
+
+  it("updates vehicles by handle, without another definition", () => {
+    vehicleStore.applyFrame(frameOf([createVehicleDTO({ id: "v1", position: [1, 1] })]));
+    const before = vehicleStore.getVersion();
+    vehicleStore.applyFrame(
+      frameOf([createVehicleDTO({ id: "v1", position: [2, 2] })], { define: false })
+    );
+    expect(vehicleStore.getVersion()).toBeGreaterThan(before);
+    expect(vehicleStore.get("v1")?.position).toEqual([2, 2]);
+    expect(vehicleStore.getAll().get("v1")?.position).toEqual([2, 2]);
+  });
+
+  it("ignores handles nobody defined", () => {
+    vehicleStore.applyFrame(frameOf([createVehicleDTO({ id: "v1" })], { epoch: 8, define: false }));
+    expect(vehicleStore.size).toBe(0);
+  });
+
+  it("does not carry handles over to a new epoch", () => {
+    vehicleStore.applyFrame(frameOf([createVehicleDTO({ id: "old" })], { epoch: 1 }));
+    vehicleStore.applyFrame(
+      frameOf([createVehicleDTO({ id: "new", position: [9, 9] })], { epoch: 2, define: false })
+    );
+    expect(vehicleStore.get("old")?.position).not.toEqual([9, 9]);
+  });
+
+  it("brings a vehicle back that was dropped locally but is still being sent", () => {
+    const [a, b] = ["a", "b"].map((id) => createVehicleDTO({ id, position: [1, 1] }));
+    vehicleStore.applyFrame(frameOf([a, b]));
+    vehicleStore.replace([createVehicleDTO({ id: "c" })]); // may take over a freed slot
+    vehicleStore.applyFrame(frameOf([a, b], { define: false }));
+    expect([...vehicleStore.getAll().keys()].sort()).toEqual(["a", "b", "c"]);
+    expect(vehicleStore.get("a")?.position).toEqual([1, 1]);
+  });
+
+  it("applies queued JSON updates first, so the frame wins", () => {
+    vehicleStore.enqueue(createVehicleDTO({ id: "v1", position: [1, 1] }));
+    vehicleStore.applyFrame(frameOf([createVehicleDTO({ id: "v1", position: [2, 2] })]));
+    expect(vehicleStore.get("v1")?.position).toEqual([2, 2]);
+  });
+
+  it("drops the fault sample of a vehicle that reports clean again", () => {
+    const faulty = createVehicleDTO({ id: "v1", timestamp: 5, faults: { active: ["duplicate"] } });
+    vehicleStore.applyFrame(frameOf([faulty]));
+    vehicleStore.applyFrame(frameOf([createVehicleDTO({ id: "v1" })]));
+    expect(vehicleStore.get("v1")?.faults).toBeUndefined();
+  });
+});
+
+describe("vehicleStore — slots", () => {
+  it("keeps a vehicle's slot across updates and replacements", () => {
+    vehicleStore.replace(["a", "b"].map((id) => createVehicleDTO({ id })));
+    const slot = vehicleStore.slotOf("b") as number;
+    const generation = vehicleStore.generation[slot];
+    vehicleStore.replace([createVehicleDTO({ id: "b", position: [3, 4] })]);
+    expect(vehicleStore.slotOf("b")).toBe(slot);
+    expect(vehicleStore.generation[slot]).toBe(generation);
+    expect([vehicleStore.lat[slot], vehicleStore.lng[slot]]).toEqual([3, 4]);
+  });
+
+  it("marks a slot that was handed to another vehicle", () => {
+    vehicleStore.replace([createVehicleDTO({ id: "a" })]);
+    const slot = vehicleStore.slotOf("a") as number;
+    const generation = vehicleStore.generation[slot];
+    vehicleStore.replace([createVehicleDTO({ id: "b" })]);
+    expect(vehicleStore.slotOf("b")).toBe(slot);
+    expect(vehicleStore.generation[slot]).not.toBe(generation);
+    expect(vehicleStore.infoAt(slot)?.id).toBe("b");
+  });
+
+  it("grows past its initial size without losing anyone", () => {
+    const many = Array.from({ length: 1000 }, (_, i) =>
+      createVehicleDTO({ id: `v${i}`, position: [i, -i] })
+    );
+    vehicleStore.replace(many);
+    expect(vehicleStore.size).toBe(1000);
+    expect(vehicleStore.get("v0")?.position).toEqual([0, -0]);
+    expect(vehicleStore.get("v999")?.position).toEqual([999, -999]);
+  });
+
+  it("keeps the order of the last replacement", () => {
+    vehicleStore.replace(["a", "b", "c"].map((id) => createVehicleDTO({ id })));
+    vehicleStore.replace(["c", "a"].map((id) => createVehicleDTO({ id })));
+    expect([...vehicleStore.entries()].map(([id]) => id)).toEqual(["c", "a"]);
+    expect([...vehicleStore.getAll().keys()]).toEqual(["c", "a"]);
+  });
+});
+
+describe("vehicleStore — trails on demand", () => {
+  it("records nothing until somebody wants trails", () => {
+    vehicleStore.set(createVehicleDTO({ id: "v1", position: [1, 1] }));
+    vehicleStore.set(createVehicleDTO({ id: "v1", position: [2, 2] }));
+    expect(vehicleStore.getAllTrails().size).toBe(0);
+  });
+
+  it("starts a trail where the vehicle is and follows both kinds of update", () => {
+    vehicleStore.set(createVehicleDTO({ id: "v1", position: [1, 1] }));
+    const release = vehicleStore.retainTrails();
+    vehicleStore.set(createVehicleDTO({ id: "v1", position: [2, 2] }));
+    vehicleStore.applyFrame(frameOf([createVehicleDTO({ id: "v1", position: [3, 3] })]));
+    expect(vehicleStore.getTrail("v1")).toEqual([
+      [1, 1],
+      [2, 2],
+      [3, 3],
+    ]);
+    release();
+  });
+
+  it("stops and forgets once the last user lets go", () => {
+    const [first, second] = [vehicleStore.retainTrails(), vehicleStore.retainTrails()];
+    vehicleStore.set(createVehicleDTO({ id: "v1" }));
+    first();
+    first(); // releasing twice must not let go for somebody else
+    expect(vehicleStore.getTrail("v1")).toHaveLength(1);
+    second();
+    vehicleStore.set(createVehicleDTO({ id: "v1" }));
+    expect(vehicleStore.getAllTrails().size).toBe(0);
+  });
+});
+
 describe("vehicleStore — trail buffer", () => {
+  // The buffer only fills while a consumer such as the breadcrumb layer is
+  // mounted; hold it open the way that layer does.
+  let release: () => void;
+  beforeEach(() => {
+    release = vehicleStore.retainTrails();
+  });
+  afterEach(() => release());
+
   it("getTrail returns empty array for unknown vehicle", () => {
     expect(vehicleStore.getTrail("nonexistent")).toEqual([]);
   });

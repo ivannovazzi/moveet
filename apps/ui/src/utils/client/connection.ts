@@ -1,5 +1,5 @@
 import type { ClientDeps } from "./types";
-import type { ConnectionStateListener } from "../wsClient";
+import { VEHICLE_FRAME_CHANNEL, type ConnectionStateListener } from "../wsClient";
 import type {
   StartOptions,
   SimulationStatus,
@@ -9,7 +9,7 @@ import type {
   Heatzone,
 } from "@/types";
 import type { MapStatusPayload, ResetPayload } from "../wsTypes";
-import { isValidVehicleDTO, type MapJob } from "@moveet/shared-types";
+import { isValidVehicleDTO, type MapJob, type VehicleFrame } from "@moveet/shared-types";
 
 /**
  * WebSocket lifecycle + core real-time channels (vehicle/status/options/
@@ -81,7 +81,15 @@ export class ConnectionSegment {
     return this.deps.ws.onConnectionStateChange(listener);
   }
 
-  onVehicle(handler: (vehicle: VehicleDTO) => void): void {
+  /**
+   * Vehicle updates, one by one as they arrive in JSON messages and a batch at
+   * a time as they arrive in binary frames. Which of the two a server sends is
+   * its choice, so a consumer has to handle both.
+   */
+  onVehicle(
+    handler: (vehicle: VehicleDTO) => void,
+    frameHandler?: (frame: VehicleFrame) => void
+  ): void {
     // Guard the vehicle hot path: drop any vehicle with non-finite
     // position/speed/heading so NaN/Infinity never reaches the GL layer.
     // Log at most once per session to avoid console spam under a bad feed.
@@ -97,11 +105,14 @@ export class ConnectionSegment {
     this.deps.ws.on<VehicleDTO[]>("vehicles", (vehicles) => {
       for (const v of vehicles) safeHandle(v);
     });
+    // No such guard here: the frame's fields cannot hold a non-finite number.
+    if (frameHandler) this.deps.ws.on<VehicleFrame>(VEHICLE_FRAME_CHANNEL, frameHandler);
   }
 
   offVehicle(): void {
     this.deps.ws.off("vehicle");
     this.deps.ws.off("vehicles");
+    this.deps.ws.off(VEHICLE_FRAME_CHANNEL);
   }
 
   onStatus(handler: (status: SimulationStatus) => void): void {

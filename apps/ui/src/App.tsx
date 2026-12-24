@@ -399,10 +399,12 @@ export default function App() {
   // ─── Inspector selection ────────────────────────────────────────
   // Resolve the selected vehicle / POI objects from the existing selection
   // state (no new selection source) to feed the on-demand Inspector panel.
-  const selectedVehicle = useMemo(
-    () => (filters.selected ? vehicles.find((v) => v.id === filters.selected) : undefined),
-    [filters.selected, vehicles]
-  );
+  // Copied: the objects in `vehicles` are updated in place, and everything
+  // downstream of the selection is memoized on this one's identity.
+  const selectedVehicle = useMemo(() => {
+    const vehicle = filters.selected && vehicles.find((v) => v.id === filters.selected);
+    return vehicle ? { ...vehicle } : undefined;
+  }, [filters.selected, vehicles]);
   const selectedPoi = selectedItem && !isRoad(selectedItem) ? selectedItem : undefined;
 
   // ─── First-run start affordance ─────────────────────────────────

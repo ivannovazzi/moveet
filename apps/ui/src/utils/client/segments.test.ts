@@ -100,6 +100,18 @@ describe("ConnectionSegment", () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
+  it("passes binary vehicle frames to the frame handler, and stops when told", () => {
+    const [onVehicle, onFrame] = [vi.fn(), vi.fn()];
+    seg.onVehicle(onVehicle, onFrame);
+    const deliver = h.ws.on.mock.calls.find((c) => c[0] === "vehicles:binary")![1];
+    const frame = { count: 0 };
+    deliver(frame);
+    expect(onFrame).toHaveBeenCalledWith(frame);
+    expect(onVehicle).not.toHaveBeenCalled();
+    seg.offVehicle();
+    expect(h.ws.off).toHaveBeenCalledWith("vehicles:binary");
+  });
+
   it("registers and removes the remaining real-time channels", () => {
     const fn = vi.fn();
     seg.onStatus(fn);
