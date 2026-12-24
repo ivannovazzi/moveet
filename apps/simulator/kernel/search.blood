@@ -1,0 +1,239 @@
+/// Edge-based A* over the flat road graph, the WebAssembly twin of
+/// `src/modules/pathfinding/flatSearch.ts`. The memory layout is documented in
+/// `flatGraph.ts`; a state is "arrived at the end of this edge".
+///
+/// The two must stay in step: same relaxation order, same arithmetic, same heap
+/// order. That is what makes their routes identical, not merely equally cheap.
+/// Every slice access is bounds-checked, so a corrupt graph traps (and the worker
+/// falls back to TypeScript) instead of reading or writing past its block.
+namespace pathfinding
+
+@repr(C) @derive(Copy)
+pub struct EdgeRecord {
+    /// Hours to drive it now; infinite when it cannot be used.
+    cost: f64
+    /// Best known arrival cost, valid while `mark` belongs to this search.
+    g: f64
+    /// 2 x search = reached, 2 x search + 1 = expanded.
+    mark: u32
+    /// Edge before it on the best path, or -1.
+    prev: i32
+    /// End node index; highway class in the top 5 bits.
+    end: u32
+    /// First turn record; the next edge's `turns` ends the run.
+    turns: u32
+}
+
+@repr(C) @derive(Copy)
+pub struct TurnRecord { cost: f64, to: u32, pad: u32 }
+
+pub const NODE_BITS: u32 = 27
+pub const NODE_MASK: u32 = 0x7ffffff
+/// f64 slots of a node record before its landmark columns.
+pub const NODE_HEAD: u64 = 6
+pub const INFINITE: f64 = 1.0 / 0.0
+
+/// The frontier: a binary heap in `keys`/`ids`, plus the best new entry, held
+/// back. On a road graph the edge just reached is often the next to expand (a
+/// bend with one way on), and then it never touches the heap at all.
+@derive(Copy)
+pub struct Frontier { size: u64, held_key: f64, held: u32 }
+
+/// Whether entry `(a, i)` comes out before `(b, j)`. Equal keys go by edge index,
+/// so the order never depends on the shape of the heap.
+@inline(always)
+pub fn before(a: f64, i: u32, b: f64, j: u32) -> bool { a < b || (a == b && i < j) }
+
+@inline(always)
+pub fn push(mut keys: [f64], mut ids: [u32], size: u64, key: f64, id: u32) {
+    let i = size
+    while i > 0 {
+        let parent = (i - 1) >> 1
+        if !before(key, id, keys[parent], ids[parent]) { break }
+        keys[i] = keys[parent]
+        ids[i] = ids[parent]
+        i = parent
+    }
+    keys[i] = key
+    ids[i] = id
+}
+
+/// Fills the hole at the top of a heap of `size` entries with `(key, id)`.
+@inline(always)
+pub fn replace_top(mut keys: [f64], mut ids: [u32], size: u64, key: f64, id: u32) {
+    let i: u64 = 0
+    loop {
+        let child = i * 2 + 1
+        if child >= size { break }
+        let best = keys[child]
+        if child + 1 < size {
+            let other = keys[child + 1]
+            if before(other, ids[child + 1], best, ids[child]) {
+                child += 1
+                best = other
+            }
+        }
+        if !before(best, ids[child], key, id) { break }
+        keys[i] = best
+        ids[i] = ids[child]
+        i = child
+    }
+    keys[i] = key
+    ids[i] = id
+}
+
+@inline(always)
+pub fn offer(mut keys: [f64], mut ids: [u32], mut open: Frontier, key: f64, id: u32) {
+    // Infinite: the landmarks prove this edge cannot lead to the target.
+    if key == INFINITE { return }
+    if before(key, id, open.held_key, open.held) {
+        if open.held_key < INFINITE {
+            push(mut keys, mut ids, open.size, open.held_key, open.held)
+            open.size += 1
+        }
+        open.held_key = key
+        open.held = id
+    } else {
+        push(mut keys, mut ids, open.size, key, id)
+        open.size += 1
+    }
+}
+
+/// The next edge to expand, or -1 when the frontier is empty.
+@inline(always)
+pub fn take(mut keys: [f64], mut ids: [u32], mut open: Frontier) -> i32 {
+    if open.held_key < INFINITE {
+        let key = open.held_key
+        open.held_key = INFINITE
+        if open.size == 0 || before(key, open.held, keys[0], ids[0]) { return open.held.to_i32() }
+        let top = ids[0]
+        replace_top(mut keys, mut ids, open.size, key, open.held)
+        return top.to_i32()
+    }
+    if open.size == 0 { return -1 }
+    let top = ids[0]
+    open.size -= 1
+    if open.size > 0 { replace_top(mut keys, mut ids, open.size, keys[open.size], ids[open.size]) }
+    top.to_i32()
+}
+
+/// Lower bound on the hours from node `n` to the target, cached per search: the
+/// straight line at the network's top speed, or a landmark bound if larger.
+@inline(always)
+pub fn heuristic(mut nodes: [f64], row: [f64], n: u32, columns: u64, search: f64) -> f64 {
+    let stride = row.len()
+    let at = n.to_u64() * stride
+    if nodes[at + 1] == search { return nodes[at] }
+    let dx = nodes[at + 2] - row[2]
+    let dy = nodes[at + 3] - row[3]
+    let dz = nodes[at + 4] - row[4]
+    let best: f64 = (dx * dx + dy * dy + dz * dz).sqrt()
+    if columns > 0 {
+        let top = std.simd.f64x2.splat(best)
+        let to = NODE_HEAD + (stride - NODE_HEAD) / 2
+        let l: u64 = 0
+        while l < columns {
+            let a = std.simd.f64x2.load_slice(row, NODE_HEAD + l) - std.simd.f64x2.load_slice(nodes, at + NODE_HEAD + l)
+            top = std.simd.f64x2.select(a > top, a, top)
+            let b = std.simd.f64x2.load_slice(nodes, at + to + l) - std.simd.f64x2.load_slice(row, to + l)
+            top = std.simd.f64x2.select(b > top, b, top)
+            l += 2
+        }
+        let x = top.lane(0)
+        let y = top.lane(1)
+        best = if x > y { x } else { y }
+    }
+    nodes[at + 1] = search
+    nodes[at] = best
+    best
+}
+
+/// Whether this vehicle may not use an edge with this `end` word.
+@inline(always)
+pub fn restricted(mask: u32, end: u32) -> bool { mask != 0 && ((mask >> (end >> NODE_BITS)) & 1) != 0 }
+
+/// The final edge of the best route (-1: unreachable) and the edges expanded.
+/// The route itself is read back through `prev`.
+@derive(Copy)
+pub struct Outcome { last: i32, expanded: i32 }
+
+/// Finds the cheapest way from a node to `target`. The start is the edge range
+/// `first..last` leaving it, or, when `arrival` is not -1, the turns off the edge
+/// the vehicle arrives on. `columns` is 0 when no landmark bounds the target.
+@inline(always)
+pub fn find(mut edges: [EdgeRecord], turns: [TurnRecord], mut nodes: [f64], row: [f64], mut keys: [f64], mut ids: [u32], columns: u32, number: u32, first: u32, last: u32, arrival: i32, target: u32, mask: u32) -> Outcome {
+    let reached = number * 2
+    let done = reached + 1
+    let stamp = number.to_f64()
+    let cols = columns.to_u64()
+    let open = Frontier { size: 0, held_key: INFINITE, held: 0 }
+    let expanded: i32 = 0
+
+    if arrival < 0 {
+        for e in first..last {
+            let i = e.to_u64()
+            let edge = edges[i]
+            if edge.cost == INFINITE || restricted(mask, edge.end) { continue }
+            edges[i].mark = reached
+            edges[i].g = edge.cost
+            edges[i].prev = -1
+            let h = heuristic(mut nodes, row, edge.end & NODE_MASK, cols, stamp)
+            offer(mut keys, mut ids, mut open, edge.cost + h, e)
+        }
+    } else {
+        let from = arrival.to_u64()
+        for t in edges[from].turns..edges[from + 1].turns {
+            let turn = turns[t.to_u64()]
+            let i = turn.to.to_u64()
+            let edge = edges[i]
+            let cost = edge.cost + turn.cost
+            if cost == INFINITE || restricted(mask, edge.end) { continue }
+            edges[i].mark = reached
+            edges[i].g = cost
+            edges[i].prev = -1
+            let h = heuristic(mut nodes, row, edge.end & NODE_MASK, cols, stamp)
+            offer(mut keys, mut ids, mut open, cost + h, turn.to)
+        }
+    }
+
+    loop {
+        let current = take(mut keys, mut ids, mut open)
+        if current < 0 { break }
+        let c = current.to_u64()
+        let edge = edges[c]
+        // Lazy deletion: a stale duplicate of an edge that is already expanded.
+        if edge.mark == done { continue }
+        expanded += 1
+        if edge.end & NODE_MASK == target { return Outcome { last: current, expanded } }
+        edges[c].mark = done
+        let stop = edges[c + 1].turns
+        for t in edge.turns..stop {
+            let turn = turns[t.to_u64()]
+            let i = turn.to.to_u64()
+            let next = edges[i]
+            if next.mark == done { continue }
+            let cost = edge.g + next.cost + turn.cost
+            // Strictly better only: ties keep the predecessor found first.
+            let known = if next.mark == reached { next.g } else { INFINITE }
+            if !(cost < known) || restricted(mask, next.end) { continue }
+            edges[i].mark = reached
+            edges[i].g = cost
+            edges[i].prev = current
+            let h = heuristic(mut nodes, row, next.end & NODE_MASK, cols, stamp)
+            offer(mut keys, mut ids, mut open, cost + h, turn.to)
+        }
+    }
+    Outcome { last: -1, expanded }
+}
+
+/// `find` for the worker: the slices are sections of the graph block in linear
+/// memory, and the outcome goes to `out`.
+@export("search")
+pub fn search(mut edges: [EdgeRecord], turns: [TurnRecord], mut nodes: [f64], row: [f64], mut keys: [f64], mut ids: [u32], mut out: [i32], columns: u32, number: u32, first: u32, last: u32, arrival: i32, target: u32, mask: u32) {
+    let found = find(mut edges, turns, mut nodes, row, mut keys, mut ids, columns, number, first, last, arrival, target, mask)
+    out[0] = found.last
+    out[1] = found.expanded
+}
+
+/// Entry point; the export is what the worker calls.
+pub fn root() -> u32 { 0 }

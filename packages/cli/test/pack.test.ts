@@ -57,6 +57,15 @@ describe("the packed CLI", () => {
     expect(installed).toEqual(["@moveet"]);
   });
 
+  it("ships the compiled pathfinding kernel next to the worker that loads it", () => {
+    const workers = path.join(project, "node_modules", "@moveet", "cli", "dist", "workers");
+    expect(readdirSync(workers).sort()).toEqual([
+      "graph-build-worker.cjs",
+      "pathfinding-kernel.wasm",
+      "pathfinding-worker.cjs",
+    ]);
+  });
+
   it("runs on the bundled map and prints nothing but the JSON report with --json", () => {
     writeScenario("ok.json", [{ type: "fleet_avg_speed", atLeastKph: 0 }]);
     // Another project's .env must not reach the simulator.

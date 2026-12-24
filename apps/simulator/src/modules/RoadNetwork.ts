@@ -17,6 +17,7 @@ import { buildGraphOffThread, type BuildOffThreadOptions } from "./roadnetwork/b
 import { SpatialIndex } from "./roadnetwork/SpatialIndex";
 import { PathfindingEngine } from "./roadnetwork/PathfindingEngine";
 import type { Road } from "./roadnetwork/types";
+import type { PathfindingKernel } from "./pathfinding/routeKernel";
 import type { DriveSide } from "./pathfinding/turns";
 import type { SpeedOverrideTable } from "./speedprofiles/SpeedProfileStore";
 import EventEmitter from "events";
@@ -57,6 +58,11 @@ export interface RoadNetworkOptions {
    */
   speedProfileRatio?: number | null;
   /**
+   * A* implementation of the pool workers. Defaults to `config.pathfindingKernel`
+   * (the parsed `PATHFINDING_KERNEL`). The main-thread search has only one.
+   */
+  pathfindingKernel?: PathfindingKernel;
+  /**
    * Hold every asynchronous route until {@link RoadNetwork.settleRouting}, which
    * delivers them in the order they were asked for. Set by the headless runs;
    * nothing is ever delivered without that call.
@@ -78,6 +84,7 @@ function resolveGraphSettings(options?: RoadNetworkOptions) {
         : config.speedProfilesEnabled
           ? config.speedProfileMaxSpeedRatio
           : null,
+    pathfindingKernel: options?.pathfindingKernel ?? config.pathfindingKernel,
   };
 }
 
@@ -136,6 +143,7 @@ export class RoadNetwork extends EventEmitter {
   private freeFlowFactors: Record<HighwayType, number>;
   private driveSide: DriveSide;
   private speedProfileRatio: number | null;
+  private pathfindingKernel: PathfindingKernel;
   /** Last applied learned-speed table, replayed to the pool when it starts. */
   private speedOverrides: SpeedOverrideTable | null = null;
   /**
@@ -170,6 +178,7 @@ export class RoadNetwork extends EventEmitter {
     this.freeFlowFactors = settings.freeFlowFactors;
     this.driveSide = settings.driveSide;
     this.speedProfileRatio = settings.speedProfileRatio;
+    this.pathfindingKernel = settings.pathfindingKernel;
     this.lockstepRouting = options?.lockstepRouting ?? false;
     this.createWorker = options?.createWorker;
 
@@ -598,6 +607,7 @@ export class RoadNetwork extends EventEmitter {
         freeFlowFactors: this.freeFlowFactors,
         driveSide: this.driveSide,
         speedProfileRatio: this.speedProfileRatio,
+        kernel: this.pathfindingKernel,
         holdResults: this.lockstepRouting,
         createWorker: this.createWorker,
       });
