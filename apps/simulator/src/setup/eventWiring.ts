@@ -45,6 +45,37 @@ export interface EventWiringContext {
 }
 
 /**
+ * Records the discrete events a replay needs to redraw a run (routes, waypoints,
+ * incidents, heat zones). Shared with the headless scenario recorder, so a
+ * recording saved in CI replays like one captured live.
+ */
+export function wireRecordingEvents({
+  network,
+  vehicleManager,
+  incidentManager,
+  recordingManager,
+}: Pick<
+  EventWiringContext,
+  "network" | "vehicleManager" | "incidentManager" | "recordingManager"
+>): void {
+  vehicleManager.on("direction", (data) => recordingManager.recordEvent("direction", data));
+  vehicleManager.on("waypoint:reached", (data) => recordingManager.recordEvent("waypoint", data));
+  vehicleManager.on("route:completed", (data) =>
+    recordingManager.recordEvent("route:completed", data)
+  );
+  vehicleManager.on("vehicle:rerouted", (data) =>
+    recordingManager.recordEvent("vehicle:rerouted", data)
+  );
+  network.on("heatzones", (data) => recordingManager.recordEvent("heatzone", data));
+  incidentManager.on("incident:created", (data) =>
+    recordingManager.recordEvent("incident", { action: "created", ...data })
+  );
+  incidentManager.on("incident:cleared", (data) =>
+    recordingManager.recordEvent("incident", { action: "cleared", ...data })
+  );
+}
+
+/**
  * Wire all domain events to the WebSocket broadcaster and recording manager.
  *
  * Returns cleanup intervals that callers should clear on shutdown.
@@ -177,21 +208,7 @@ export function wireEvents(ctx: EventWiringContext): {
   }, 2000);
 
   // ─── Recording events ──────────────────────────────────────────────
-  vehicleManager.on("direction", (data) => recordingManager.recordEvent("direction", data));
-  vehicleManager.on("waypoint:reached", (data) => recordingManager.recordEvent("waypoint", data));
-  vehicleManager.on("route:completed", (data) =>
-    recordingManager.recordEvent("route:completed", data)
-  );
-  vehicleManager.on("vehicle:rerouted", (data) =>
-    recordingManager.recordEvent("vehicle:rerouted", data)
-  );
-  network.on("heatzones", (data) => recordingManager.recordEvent("heatzone", data));
-  incidentManager.on("incident:created", (data) =>
-    recordingManager.recordEvent("incident", { action: "created", ...data })
-  );
-  incidentManager.on("incident:cleared", (data) =>
-    recordingManager.recordEvent("incident", { action: "cleared", ...data })
-  );
+  wireRecordingEvents(ctx);
   // Geofence crossings are point-in-time ticks with no live-state to fold, but
   // they are a headline feature: without them a recording loses geofencing
   // entirely and cannot be used to demo or regression-test it.
