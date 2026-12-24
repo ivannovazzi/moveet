@@ -91,6 +91,24 @@ describe("vehicleStore: binary frames", () => {
     expect(vehicleStore.getAll().get("v1")?.position).toEqual([2, 2]);
   });
 
+  it("keeps listing a vehicle outside the area, and does not draw it there", () => {
+    const [near, far] = ["near", "far"].map((id) => createVehicleDTO({ id, position: [1, 1] }));
+    vehicleStore.replace([near, far]);
+    const moved = [
+      { ...near, position: [1.001, 1] as [number, number] },
+      { ...far, position: [2, 2] as [number, number], speed: 7 },
+    ];
+    vehicleStore.applyFrame({ ...frameOf(moved), outside: 1 });
+    expect(vehicleStore.get("far")).toMatchObject({ position: [2, 2], speed: 7 });
+    const isDrawn = (id: string) => vehicleStore.motion.locate(vehicleStore.slotOf(id) as number);
+    expect([isDrawn("near"), isDrawn("far")]).toEqual([true, false]);
+
+    // Nor when the whole fleet is read again.
+    vehicleStore.replace([near, far]);
+    vehicleStore.applyFrame(frameOf([far], { define: false, first: 1 }));
+    expect(isDrawn("far")).toBe(true);
+  });
+
   it("ignores handles nobody defined", () => {
     vehicleStore.applyFrame(frameOf([createVehicleDTO({ id: "v1" })], { epoch: 8, define: false }));
     expect(vehicleStore.size).toBe(0);

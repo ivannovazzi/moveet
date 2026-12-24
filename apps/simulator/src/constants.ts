@@ -70,8 +70,20 @@ export const WS_BROADCASTER = {
   BACKPRESSURE_THRESHOLD: 64 * 1024, // 64 KB
   /** Number of consecutive skipped flushes before a slow client is disconnected. */
   MAX_DROPPED_FLUSHES: 50,
-  /** Minimum position change (in degrees) to trigger a delta update for a vehicle. ~1.1 meters. */
+  /** Position change (degrees) below which a recording leaves a vehicle out. ~1.1 meters. */
   POSITION_DELTA_THRESHOLD: 0.00001,
+  /** Position change (degrees) below which clients are told nothing. ~10 cm, too little to see. */
+  STANDING_DELTA_THRESHOLD: 0.000001,
+  /** The same for the speed, km/h. */
+  SPEED_DELTA_THRESHOLD: 0.5,
+  /**
+   * A client that also wants vehicles outside its bbox gets each of them every
+   * this many flushes: often enough for a list, a quarter of the traffic.
+   */
+  OUTSIDE_TURNS: 4,
+  /** A vehicle that got further than this speed and slack allow was put there, not driven. */
+  JUMP_SPEED_MPS: 60,
+  JUMP_MIN_METERS: 30,
   /** Default flush interval in milliseconds. */
   DEFAULT_FLUSH_INTERVAL_MS: 100,
 } as const;

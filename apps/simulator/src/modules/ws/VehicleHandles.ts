@@ -41,6 +41,11 @@ export class VehicleHandles {
     return handle;
   }
 
+  /** The handle of a vehicle that was resolved before. */
+  of(id: string): number | undefined {
+    return this.byId.get(id);
+  }
+
   definition(handle: number): VehicleDefinition {
     return this.definitions[handle];
   }

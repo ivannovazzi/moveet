@@ -1,6 +1,7 @@
 import type { VehicleDTO, SubscribeFilter } from "../../types";
 import type { WsMessageMap, WsDataMessageType } from "@moveet/shared-types";
 import type { WebSocket } from "ws";
+import type { VehicleStep } from "./vehicleStep";
 
 /**
  * The egress seam between the simulation thread and however broadcast messages
@@ -27,9 +28,10 @@ export interface BroadcastTransport {
   /**
    * Publish a flushed batch of (already deduplicated) vehicle updates. For the
    * in-process transport this is the hot per-client fan-out; for Redis it is a
-   * single serialize-and-publish.
+   * single serialize-and-publish. `step` says how the vehicles got there, when
+   * that is known.
    */
-  publishVehicleUpdates(vehicles: VehicleDTO[]): void;
+  publishVehicleUpdates(vehicles: VehicleDTO[], step?: VehicleStep): void;
 
   /** Publish a single non-vehicle message to every client. */
   publishMessage<K extends WsDataMessageType>(type: K, data: WsMessageMap[K]): void;
