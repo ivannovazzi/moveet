@@ -11,6 +11,8 @@
     "start": "NODE_ENV=production node ./dist/index.js",
     "start:gateway": "NODE_ENV=production node ./dist/ws-gateway.js",
     "build:worker": "node scripts/build-worker.mjs",
+    "build:kernel": "node scripts/build-kernel.mjs",
+    "check:kernel": "node scripts/build-kernel.mjs --check",
     "prescenario": "npm run build:worker",
     "scenario": "tsx src/headless/scenario-cli.ts",
     "build": "tsc && npm run build:worker",
@@ -20,6 +22,7 @@
     "pretest:ci": "npm run build:worker",
     "test:ci": "vitest run --coverage",
     "test:watch": "vitest watch",
+    "bench:pathfinding": "tsx scripts/bench-pathfinding.ts",
     "test:bench": "vitest bench --run src/__tests__/PerfBudget.bench.ts"
   },
   "author": "Ivan Novazzi",
