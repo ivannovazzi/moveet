@@ -2,11 +2,20 @@ import dotenv from "dotenv";
 import fs from "fs";
 import path from "path";
 import { z } from "zod";
+import { apiTokenError, bindHost, parseAllowedOrigins, redactUrlSecrets } from "@moveet/server-kit";
 import { resolveLandmarkCount } from "../modules/pathfinding/landmarks";
 import { parseFreeFlowFactors } from "../modules/roadnetwork/types";
 import logger from "./logger";
 
 dotenv.config();
+
+/** Optional API token: blank turns it off, anything unusable in a header is an error. */
+function parseApiToken(value: string, ctx: z.RefinementCtx): string {
+  const token = value.trim();
+  const message = apiTokenError(token);
+  if (message) ctx.addIssue({ code: "custom", message });
+  return token;
+}
 
 /**
  * Zod schema for all simulator environment variables.
@@ -15,6 +24,31 @@ dotenv.config();
 const envObjectSchema = z.object({
   /** HTTP server port */
   PORT: z.coerce.number().int().min(1).max(65535).default(5010),
+
+  /**
+   * Interface the HTTP/WebSocket servers bind to. Loopback by default, so the
+   * API is reachable from this machine only; containers set 0.0.0.0. Blank
+   * means the default, never "every interface".
+   */
+  HOST: z.string().optional().transform(bindHost),
+
+  /**
+   * Browser origins allowed to call the REST API and open WebSockets, comma
+   * separated, or "*" for any. Defaults to the local UI and this server's own
+   * /api-docs page. Clients that send no Origin header are not affected.
+   */
+  CORS_ORIGINS: z
+    .string()
+    .default(
+      "http://localhost:5012,http://127.0.0.1:5012,http://localhost:5010,http://127.0.0.1:5010"
+    )
+    .transform(parseAllowedOrigins),
+
+  /** Token required on every REST request and WebSocket upgrade (empty = off). */
+  API_TOKEN: z.string().default("").transform(parseApiToken),
+
+  /** Token sent to the adapter; set it to the adapter's own API_TOKEN (empty = none). */
+  ADAPTER_API_TOKEN: z.string().default("").transform(parseApiToken),
 
   /** Simulation tick interval in ms */
   UPDATE_INTERVAL: z.coerce.number().int().min(1).default(500),
@@ -435,6 +469,10 @@ export function parseEnv(env: Record<string, string | undefined> = process.env):
 function buildConfig(env: EnvConfig) {
   return {
     port: env.PORT,
+    host: env.HOST,
+    corsOrigins: env.CORS_ORIGINS,
+    apiToken: env.API_TOKEN,
+    adapterApiToken: env.ADAPTER_API_TOKEN,
     updateInterval: env.UPDATE_INTERVAL,
     minSpeed: env.MIN_SPEED,
     maxSpeed: env.MAX_SPEED,
@@ -549,6 +587,10 @@ export function logConfig(): void {
   const redacted = {
     ...config,
     adapterURL: config.adapterURL ? "••••••" : "(disabled)",
+    apiToken: config.apiToken ? "••••••" : "(disabled)",
+    adapterApiToken: config.adapterApiToken ? "••••••" : "(none)",
+    redisUrl: redactUrlSecrets(config.redisUrl),
+    nominatimUrl: redactUrlSecrets(config.nominatimUrl),
   };
   logger.info({ config: redacted }, "Simulator config");
 }

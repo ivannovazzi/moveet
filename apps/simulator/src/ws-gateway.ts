@@ -17,6 +17,7 @@
 import http from "http";
 import { WebSocketServer } from "ws";
 import { parseSubscribeFilter } from "@moveet/shared-types";
+import { createUpgradeVerifier } from "@moveet/server-kit";
 import { ClientFanout } from "./modules/ws/ClientFanout";
 import { decodeEnvelope } from "./modules/ws/wireEnvelope";
 import { DEFAULT_PING_INTERVAL_MS, DEFAULT_PONG_TIMEOUT_MS } from "./modules/WebSocketBroadcaster";
@@ -46,7 +47,14 @@ export async function startGateway(): Promise<GatewayHandle> {
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ status: "ok", clients: fanout.clientCount }));
   });
-  const wss = new WebSocketServer({ server });
+  const wss = new WebSocketServer({
+    server,
+    verifyClient: createUpgradeVerifier({
+      allowedOrigins: config.corsOrigins,
+      token: config.apiToken,
+      logger,
+    }),
+  });
   const fanout = new ClientFanout(wss, {
     pingIntervalMs: DEFAULT_PING_INTERVAL_MS,
     pongTimeoutMs: DEFAULT_PONG_TIMEOUT_MS,
@@ -109,9 +117,11 @@ export async function startGateway(): Promise<GatewayHandle> {
   await subscriber.subscribe(config.wsPubSubChannel);
   logger.info(`Gateway subscribed to ${config.wsPubSubChannel}`);
 
-  await new Promise<void>((resolve) => {
-    server.listen(config.wsGatewayPort, () => {
-      logger.info(`WS gateway listening on port ${config.wsGatewayPort}`);
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(config.wsGatewayPort, config.host, () => {
+      server.off("error", reject);
+      logger.info(`WS gateway listening on ${config.host}:${config.wsGatewayPort}`);
       resolve();
     });
   });

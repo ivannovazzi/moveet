@@ -1,4 +1,5 @@
 import type { DataSource, DataSink, AdapterStatus, PluginInfo } from "./types";
+import { safeErrorMessage, scrubSecrets } from "../utils/secrets";
 
 /**
  * HealthAggregator — coordinates health checks across source and sink plugins.
@@ -29,10 +30,10 @@ export class HealthAggregator {
       return {
         type: source.type,
         healthy: result.healthy,
-        message: result.message,
+        message: result.message && scrubSecrets(result.message),
       };
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = safeErrorMessage(err);
       return { type: source.type, healthy: false, message };
     }
   }
@@ -42,9 +43,13 @@ export class HealthAggregator {
       Array.from(sinks.entries()).map(async ([type, sink]) => {
         try {
           const result = await sink.healthCheck();
-          return { type, healthy: result.healthy, message: result.message };
+          return {
+            type,
+            healthy: result.healthy,
+            message: result.message && scrubSecrets(result.message),
+          };
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
+          const message = safeErrorMessage(err);
           return { type, healthy: false, message };
         }
       })

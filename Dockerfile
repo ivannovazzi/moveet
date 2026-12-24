@@ -84,7 +84,10 @@ RUN node scripts/bundle-app.mjs apps/simulator/src/index.ts apps/simulator/dist/
  && node apps/simulator/scripts/build-worker.mjs
 # Maps live in a library under MAPS_DIR (mount a volume there to keep them).
 # An empty library is seeded from the bundled demo map in assets/default-map.
+# HOST: the app binds loopback by default, which nothing outside the container
+# can reach. Restrict access where the port is published instead.
 ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
     PORT=3000 \
     MAPS_DIR=/data/maps
 EXPOSE 3000
@@ -98,6 +101,7 @@ CMD ["node", "dist/index.js"]
 FROM source AS ws-gateway
 RUN node scripts/bundle-app.mjs apps/simulator/src/ws-gateway.ts apps/simulator/dist/ws-gateway.js
 ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
     WS_GATEWAY_PORT=5020
 EXPOSE 5020
 WORKDIR /repo/apps/simulator
@@ -107,6 +111,7 @@ CMD ["node", "dist/ws-gateway.js"]
 FROM source AS adapter
 RUN node scripts/bundle-app.mjs apps/adapter/src/index.ts apps/adapter/dist/index.js
 ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
     PORT=5011
 EXPOSE 5011
 WORKDIR /repo/apps/adapter
@@ -125,6 +130,11 @@ CMD ["node", "dist/index.js"]
 FROM source AS ui-build
 ARG BUILD_ID
 ENV BUILD_ID=${BUILD_ID}
+# Only for servers that set API_TOKEN. Readable by anyone who can load the UI.
+ARG VITE_API_TOKEN
+ARG VITE_ADAPTER_API_TOKEN
+ENV VITE_API_TOKEN=${VITE_API_TOKEN} \
+    VITE_ADAPTER_API_TOKEN=${VITE_ADAPTER_API_TOKEN}
 RUN npm run build -w @moveet/ui
 
 FROM caddy:2-alpine AS ui

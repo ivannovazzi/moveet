@@ -71,7 +71,10 @@ function makeConsoleSink(): DataSink {
 function startupConfig(overrides: Partial<StartupConfig> = {}): StartupConfig {
   return {
     port: 5011,
+    host: "127.0.0.1",
     corsOrigins: "*",
+    apiToken: "",
+    simulatorApiToken: "",
     source: { type: "rest", config: { url: "http://roster" } },
     sinks: [{ type: "redpanda", config: { brokers: "b:9092" } }],
     realism: {},
