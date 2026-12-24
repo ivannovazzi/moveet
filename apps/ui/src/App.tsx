@@ -55,6 +55,7 @@ import { useSimulationConnection } from "./hooks/useSimulationConnection";
 import { useMapInteractions } from "./hooks/useMapInteractions";
 import ContextMenu from "./components/ContextMenu";
 import MapContextMenu from "./components/MapContextMenu";
+import SendAllDialog from "./components/SendAllDialog";
 import ConnectionStatus from "./components/ConnectionStatus";
 import { useConnectionState } from "./hooks/useConnectionState";
 import ErrorBoundary, { SectionErrorFallback } from "./components/ErrorBoundary";
@@ -297,8 +298,12 @@ export default function App() {
     onContextMenuAddWaypoint,
     onCreateIncident,
     onDestinationClick,
-    onPointDestinationClick,
     onPointDestinationSingleClick,
+    onSendAllClick,
+    confirmSendAll,
+    cancelSendAll,
+    sendAllCount,
+    sending,
     onFindRoadClick,
   } = useMapInteractions({
     dispatch,
@@ -730,7 +735,10 @@ export default function App() {
       // The map context menu or the CreateZoneDialog is open — those own
       // Escape/Enter themselves, so the global dispatcher stands down.
       overlayOpen:
-        contextMenuXY !== null || geofences.pendingPolygon !== null || guard.pending !== null,
+        contextMenuXY !== null ||
+        geofences.pendingPolygon !== null ||
+        guard.pending !== null ||
+        sendAllCount !== null,
     },
     {
       onExitMode: exitActiveMode,
@@ -968,6 +976,8 @@ export default function App() {
                   <Region open={!mapLoading && interaction.mode.kind === "browse"} justify="center">
                     <SearchBar
                       selectedItem={selectedItem}
+                      selectedVehicleName={selectedVehicle?.name}
+                      sending={sending}
                       onDestinationClick={onDestinationClick}
                       onItemSelect={onSelectItemFromList}
                       onItemUnselect={() => setSelectedItem(null)}
@@ -1218,15 +1228,22 @@ export default function App() {
         <ContextMenu position={contextMenuXY} onClose={closeContextMenu}>
           <MapContextMenu
             state={dispatch.dispatchState}
-            onFindDirections={onPointDestinationClick}
             onFindRoad={onFindRoadClick}
             onSendVehicle={onPointDestinationSingleClick}
+            onSendAll={onSendAllClick}
             onAddWaypoint={onContextMenuAddWaypoint}
             onCreateIncident={onCreateIncident}
-            hasSelectedVehicle={!!filters.selected}
+            selectedVehicleName={selectedVehicle?.name}
+            vehicleCount={vehicles.length}
             hasDispatchSelection={dispatch.selectedForDispatch.length > 0}
           />
         </ContextMenu>
+        <SendAllDialog
+          count={sendAllCount}
+          sending={sending}
+          onConfirm={confirmSendAll}
+          onClose={cancelSendAll}
+        />
         {/* Position lives in the component: one place decides where the app
             talks, so it can't drift per call site. */}
         <Toaster />

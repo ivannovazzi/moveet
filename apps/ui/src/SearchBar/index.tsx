@@ -102,6 +102,11 @@ function buildRows(vehicles: Vehicle[], roads: Road[], pois: POI[], query: strin
 
 interface SearchBarProps {
   selectedItem: Road | POI | null;
+  /** The vehicle the send button would move, if one is selected. */
+  selectedVehicleName?: string;
+  /** A send is on its way; the button waits for it. */
+  sending?: boolean;
+  /** Sends the selected vehicle to the selected item. */
   onDestinationClick: () => void;
   onItemSelect: (item: Road | POI) => void;
   onItemUnselect: () => void;
@@ -111,6 +116,8 @@ interface SearchBarProps {
 
 export default function SearchBar({
   selectedItem,
+  selectedVehicleName,
+  sending = false,
   onDestinationClick,
   onItemSelect,
   onItemUnselect,
@@ -196,6 +203,14 @@ export default function SearchBar({
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
   }, []);
+
+  // Said on the button itself, so a disabled one explains what it is missing.
+  const place = selectedItem ? selectedItem.name || "this place" : null;
+  const sendLabel = !selectedVehicleName
+    ? `Select a vehicle to send it ${place ? `to ${place}` : "to a road or place"}`
+    : place
+      ? `Send ${selectedVehicleName} to ${place}`
+      : `Pick a road or place to send ${selectedVehicleName} there`;
 
   let rowIndex = -1;
 
@@ -298,10 +313,10 @@ export default function SearchBar({
             type="button"
             variant="ghost"
             onClick={onDestinationClick}
-            isDisabled={!selectedItem}
-            className="h-full w-14 shrink-0 rounded-none border-0 border-l border-border text-muted-foreground hover:text-foreground [&_svg]:size-[18px]"
-            aria-label="Get directions"
-            title="Get directions to the selected place"
+            isDisabled={!selectedItem || !selectedVehicleName || sending}
+            className="h-full w-14 disabled:pointer-events-auto disabled:cursor-not-allowed shrink-0 rounded-none border-0 border-l border-border text-muted-foreground hover:text-foreground [&_svg]:size-[18px]"
+            aria-label={sendLabel}
+            title={sendLabel}
           >
             <Directions />
           </Button>
