@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { Suspense, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import ErrorBoundary from "@/components/ErrorBoundary";
 import { preloadable } from "./preloadable";
 
 function Panel({ name }: { name: string }) {
@@ -52,6 +53,34 @@ describe("preloadable", () => {
     expect(screen.getByText("Jobs 1")).toBe(button);
     expect(button).toHaveFocus();
     expect(loader).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the error of a failed load, and loads again on Retry", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    const loader = load();
+    loader.mockRejectedValueOnce(new Error("offline"));
+    const Lazy = preloadable(loader);
+    render(
+      <ErrorBoundary
+        fallback={({ error, reset }) => (
+          <button type="button" onClick={reset}>
+            Retry after {error?.message}
+          </button>
+        )}
+      >
+        <Suspense fallback="wait">
+          <Lazy name="Fleet" />
+        </Suspense>
+      </ErrorBoundary>
+    );
+    const retry = await screen.findByText("Retry after offline");
+    expect(loader).toHaveBeenCalledTimes(1);
+
+    now.mockReturnValue(3000);
+    act(() => retry.click());
+    expect(await screen.findByText("Fleet 0")).toBeInTheDocument();
+    vi.restoreAllMocks();
   });
 
   it("tries again after a load that failed", async () => {
