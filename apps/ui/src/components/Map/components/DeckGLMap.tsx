@@ -26,6 +26,7 @@ import { webgl2Adapter } from "@luma.gl/webgl";
 import { PathLayer } from "@deck.gl/layers";
 import type { Position, RoadNetwork } from "@/types";
 import { useResizeObserver } from "@/hooks/useResizeObserver";
+import { isPlainClick, noteContextMenu, notePress } from "../pointerPress";
 import { resolveCursor, type DeckCursorState } from "../resolveCursor";
 import { useDeckViewState } from "../hooks/useDeckViewState";
 import { useDeckLayerManager, DeckLayersContext } from "../hooks/useDeckLayers";
@@ -347,7 +348,7 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
   // Map click handler: convert pixel to geo coordinates
   const handleClick = useCallback(
     (info: { coordinate?: number[] | null }, event: { srcEvent: MouseEvent }) => {
-      if (!onClick || !info.coordinate) return;
+      if (!onClick || !info.coordinate || !isPlainClick(event)) return;
       const [lng, lat] = info.coordinate;
       onClick(event.srcEvent as unknown as React.MouseEvent, [lng, lat]);
     },
@@ -357,6 +358,7 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
   // Context menu: deck.gl doesn't have a built-in onContextMenu, so we attach to the container
   const handleContextMenu = useCallback(
     (evt: React.MouseEvent) => {
+      noteContextMenu();
       if (!onContextClick || !viewport) return;
       evt.preventDefault();
       const rect = (evt.currentTarget as HTMLElement).getBoundingClientRect();
@@ -452,6 +454,7 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
                 outline: "none",
               }}
               className="focus-visible:ring-inset focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              onPointerDownCapture={notePress}
               onContextMenu={handleContextMenu}
               tabIndex={0}
             >
