@@ -239,7 +239,14 @@ async function runCase(dist: string, view: string, vehicles: number): Promise<Ca
       mkdirSync(args.shots, { recursive: true });
       writeFileSync(join(args.shots, `${view}-${vehicles}.png`), await chrome.screenshot());
     }
-    return { view, vehicles, mapFps: ((draws - 1) / drawSpanMs) * 1000, ...analyse(events, seconds), heapMb, renderer };
+    return {
+      view,
+      vehicles,
+      mapFps: ((draws - 1) / drawSpanMs) * 1000,
+      ...analyse(events, seconds),
+      heapMb,
+      renderer,
+    };
   } finally {
     await chrome.close();
     await server.close();
