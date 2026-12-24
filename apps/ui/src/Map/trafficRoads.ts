@@ -3,10 +3,8 @@
  * on the road.
  */
 import type { TrafficLevel, TrafficRoad, TrafficSnapshot } from "@moveet/shared-types";
-import { roadWidthMeters } from "@/components/Map/components/roadStyle";
+import { isOneWay, roadWidthMeters } from "@/components/Map/components/roadStyle";
 import type { RoadNetwork } from "@/types";
-
-type RoadFeature = RoadNetwork["features"][number];
 
 /** The levels that are drawn, best first. The legend lists the same. */
 export const TRAFFIC_LEVELS = [
@@ -64,6 +62,18 @@ export function laneSpread(zoom: number): number {
   return Math.round(Math.min(1, Math.max(0, share)) * 10) / 10;
 }
 
+/** Between these zooms the colour gives way to the lanes, once those can be told apart. */
+const LANES_SHOW_FROM_ZOOM = 16.5;
+const LANES_SHOWN_AT_ZOOM = 18.5;
+const CLOSE_WIDTH = 0.45;
+
+/** What the width of the colour is scaled by at a zoom, in twentieths. */
+export function colorScale(zoom: number): number {
+  const share = (zoom - LANES_SHOW_FROM_ZOOM) / (LANES_SHOWN_AT_ZOOM - LANES_SHOW_FROM_ZOOM);
+  const scale = 1 - (1 - CLOSE_WIDTH) * Math.min(1, Math.max(0, share));
+  return Math.round(scale * 20) / 20;
+}
+
 /** One piece of road to draw. */
 export interface TrafficLine {
   path: [number, number][];
@@ -75,21 +85,10 @@ export interface TrafficLine {
   fromZoom: number;
 }
 
-/** Whether traffic has the whole width of a way to itself, by its OSM tags. */
-function isOneWay({ properties }: RoadFeature): boolean {
-  const { oneway, junction } = properties as {
-    oneway?: string;
-    junction?: string;
-  };
-  return (
-    junction === "roundabout" || ["yes", "1", "true", "-1", "reverse"].includes(String(oneway))
-  );
-}
-
 /** The line for a piece of road, or null if the network has no such piece. */
 export function trafficLine(
   [way, from, to, level]: TrafficRoad,
-  features: readonly RoadFeature[],
+  features: RoadNetwork["features"],
   driveSide: TrafficSnapshot["driveSide"]
 ): TrafficLine | null {
   const feature = features[way];
@@ -99,13 +98,16 @@ export function trafficLine(
   if (from > to) path.reverse();
 
   const { highway } = feature.properties;
-  const oneWay = isOneWay(feature);
+  const oneWay = isOneWay(feature.properties);
   const share = WIDTH_SHARE[level] * (oneWay ? ONE_WAY_SCALE : 1);
-  const toRight = oneWay ? 0 : HALF_MIDDLE / share;
+  const road = roadWidthMeters(feature.properties);
+  // Many lanes make a road wide, not its colour: that is a line, not a carpet.
+  const widthMeters = Math.min(road, roadWidthMeters({ highway })) * share;
+  const toRight = oneWay ? 0 : (HALF_MIDDLE * road) / widthMeters;
   return {
     path,
     level,
-    widthMeters: roadWidthMeters(highway) * share,
+    widthMeters,
     offset: driveSide === "right" ? toRight : -toRight,
     fromZoom: trafficFromZoom(highway),
   };

@@ -5,6 +5,8 @@ import {
   MESH_PITCHED_MIN_ZOOM,
   MESH_TOP_DOWN_MIN_ZOOM,
   MESH_ZOOM_HYSTERESIS,
+  SPRITE_MIN_ZOOM,
+  nextRepresentation,
   nextUse3D,
 } from "./vehicleRenderMode";
 
@@ -92,5 +94,25 @@ describe("nextUse3D", () => {
 
   it("treats a non-finite pitch as flat", () => {
     expect(nextUse3D(false, MESH_PITCHED_MIN_ZOOM, Number.NaN)).toBe(false);
+  });
+});
+
+describe("nextRepresentation", () => {
+  it("goes from dots over sprites to meshes on the way in", () => {
+    expect(nextRepresentation("dots", SPRITE_MIN_ZOOM - 0.1, 0)).toBe("dots");
+    expect(nextRepresentation("dots", SPRITE_MIN_ZOOM, 0)).toBe("sprites");
+    expect(nextRepresentation("sprites", MESH_TOP_DOWN_MIN_ZOOM, 0)).toBe("meshes");
+    expect(nextRepresentation("sprites", MESH_PITCHED_MIN_ZOOM, PITCHED)).toBe("meshes");
+  });
+
+  it("does not flicker between dots and sprites on the threshold", () => {
+    expect(nextRepresentation("sprites", SPRITE_MIN_ZOOM - 0.1, 0)).toBe("sprites");
+    expect(nextRepresentation("sprites", SPRITE_MIN_ZOOM - 0.5, 0)).toBe("dots");
+  });
+
+  it("skips the sprites when the camera jumps", () => {
+    expect(nextRepresentation("dots", 19, 0)).toBe("meshes");
+    expect(nextRepresentation("meshes", 11, 0)).toBe("dots");
+    expect(nextRepresentation("meshes", Number.NaN, 0)).toBe("meshes");
   });
 });

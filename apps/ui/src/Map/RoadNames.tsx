@@ -4,7 +4,6 @@ import type { Layer } from "@deck.gl/core";
 import type { RoadNetwork } from "@/types";
 import { useMapContext } from "@/components/Map/hooks";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
-import { FLAT_ON_GROUND } from "@/components/Map/flatOnGround";
 import { resolveMapColor } from "@/lib/mapColor";
 import {
   LABEL_PRIORITY,
@@ -60,8 +59,9 @@ export default function RoadNames({ network }: { network: RoadNetwork }) {
   const active = getZoom() >= ROAD_NAMES_MIN_ZOOM;
   const zoom = Math.max(settledZoom, ROAD_NAMES_MIN_ZOOM);
   const area = useArea(active, zoom);
-  // In steps: a name only ever flips over, so it need not follow every degree.
-  const bearing = Math.round((viewState?.bearing ?? 0) / 15) * 15;
+  // In whole degrees: the names turn with the map, but not for less than shows.
+  const bearing = Math.round(viewState?.bearing ?? 0);
+  const pitch = Math.round(viewState?.pitch ?? 0);
 
   const index = useMemo(
     () => (active ? new RoadNameIndex(network.features) : null),
@@ -79,9 +79,9 @@ export default function RoadNames({ network }: { network: RoadNetwork }) {
         text: name.text,
         size: ROAD_NAME_SIZE,
         priority: name.major ? LABEL_PRIORITY.majorRoadName : LABEL_PRIORITY.roadName,
-        angle: name.angle + bearing,
+        angle: uprightAngle(name.angle, bearing, pitch),
       })),
-    [names, bearing]
+    [names, bearing, pitch]
   );
   const visible = useVisibleLabels("road-names", items, viewport, settledZoom);
 
@@ -90,22 +90,24 @@ export default function RoadNames({ network }: { network: RoadNetwork }) {
     return [
       new TextLayer<RoadName>({
         ...mapLabelProps(ROAD_NAME_SIZE),
-        ...FLAT_ON_GROUND,
         id: "road-names",
         data: names.filter(({ id }) => visible.has(id)),
         getPosition: (name) => name.position,
         getText: (name) => name.text,
-        getAngle: (name) => uprightAngle(name.angle, bearing),
+        getAngle: (name) => uprightAngle(name.angle, bearing, pitch),
         getColor: resolveMapColor(LABEL_TOKEN, NAME_ALPHA),
         getTextAnchor: "middle",
         getAlignmentBaseline: "center",
-        // On the ground, turned with the map.
-        billboard: false,
+        // Facing the viewer, turned to run along the road. Lying on the ground, a
+        // tilted map squeezed them to a third of their height: the halo closed
+        // over the letters and left a black smear. A building does not hide them.
+        billboard: true,
+        parameters: { depthCompare: "always", depthWriteEnabled: false },
         pickable: false,
-        updateTriggers: { getAngle: bearing },
+        updateTriggers: { getAngle: [bearing, pitch] },
       }),
     ];
-  }, [names, visible, bearing]);
+  }, [names, visible, bearing, pitch]);
 
   useRegisterLayers("road-names", layers);
 

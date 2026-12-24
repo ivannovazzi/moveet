@@ -1,17 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { WebMercatorViewport } from "@deck.gl/core";
-import { iconSizeForZoom, metersPerPixelAt } from "./vehicleAppearance";
+import { carPxForZoom, metersPerPixelAt, vehicleScale } from "./vehicleAppearance";
 
-describe("iconSizeForZoom", () => {
-  it("keeps a vehicle big enough to spot when a whole city is on screen", () => {
-    // The body fills three quarters of the sprite's length and a third of its width.
-    expect(iconSizeForZoom(9)).toBeGreaterThanOrEqual(14);
-    expect(iconSizeForZoom(13)).toBeGreaterThanOrEqual(14);
+describe("vehicleScale", () => {
+  const scaleAt = (length: number, zoom: number) =>
+    vehicleScale(length, zoom, metersPerPixelAt(zoom, 0));
+  const pxAt = (length: number, zoom: number) =>
+    (length * scaleAt(length, zoom)) / metersPerPixelAt(zoom, 0);
+
+  it("is the true size where that can be seen, and never less", () => {
+    expect(scaleAt(4.5, 20)).toBe(1);
+    for (let zoom = 13; zoom <= 20; zoom++) expect(scaleAt(4.5, zoom)).toBeGreaterThanOrEqual(1);
   });
 
-  it("grows with the map from there on, up to a limit", () => {
-    expect(iconSizeForZoom(17)).toBeGreaterThan(iconSizeForZoom(16));
-    expect(iconSizeForZoom(30)).toBe(iconSizeForZoom(25));
+  it("keeps a car visible further out, growing gently with the map", () => {
+    expect(pxAt(4.5, 13)).toBeGreaterThanOrEqual(8);
+    for (let zoom = 13; zoom < 19; zoom++) {
+      expect(pxAt(4.5, zoom + 1)).toBeGreaterThanOrEqual(pxAt(4.5, zoom));
+    }
+    expect(carPxForZoom(15, metersPerPixelAt(15, 0))).toBeCloseTo(pxAt(4.5, 15), 5);
+  });
+
+  it("keeps a bus longer than a car without covering the block", () => {
+    const longer = pxAt(12, 14) / pxAt(4.5, 14);
+    expect(longer).toBeGreaterThan(1.3);
+    expect(longer).toBeLessThan(12 / 4.5);
   });
 });
 

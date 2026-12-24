@@ -80,10 +80,19 @@
   --color-map-casing: oklch(0.12 0.01 255);
   --color-map-label: oklch(0.95 0.005 255);
 
-  /* Optional 3D buildings (Map/Buildings). A neutral a step above the ground
-     and well under the label ink, drawn slightly translucent, so the city
-     fabric reads as context and never competes with roads, routes or units. */
-  --color-map-building: oklch(0.4 0.012 258);
+  /* Optional 3D buildings (Map/Buildings). A neutral, before the
+     light on it: well under the label ink, so the city fabric reads as context and never competes with roads, routes or units. */
+  --color-map-building: oklch(0.47 0.014 258);
+
+  /* Roads (components/Map), in four steps of importance, with the dark casing
+     that sets them off from the ground, and close up their kerb and markings. */
+  --color-map-road-minor: oklch(0.32 0.013 260);
+  --color-map-road-street: oklch(0.355 0.014 260);
+  --color-map-road-major: oklch(0.4 0.016 258);
+  --color-map-road-highway: oklch(0.45 0.018 256);
+  --color-map-road-casing: oklch(0.155 0.012 258);
+  --color-map-road-kerb: oklch(0.56 0.012 258);
+  --color-map-road-marking: oklch(0.76 0.01 258);
 
   /* New map area picker (Maps/picker): the world map's sea, land and borders,
      and the searched place's outline. A quiet ground a step off the map

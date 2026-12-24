@@ -315,6 +315,21 @@ export interface LabelViewport {
   longitude?: number;
   latitude?: number;
   zoom?: number;
+  pitch?: number;
+}
+
+/**
+ * Labels shrink into the distance of a tilted map with everything else. Below
+ * this share of their size nobody can read them, and they are only grit.
+ */
+const MIN_LABEL_SCALE = 0.68;
+/** Where deck.gl puts the camera, in screen heights from the centre of the map. */
+const CAMERA_HEIGHTS = 1.5;
+
+/** How large things on the ground appear at `y` on screen, 1 at the centre. */
+export function groundScale(y: number, height: number, pitch: number): number {
+  const up = (height / 2 - y) / (CAMERA_HEIGHTS * height);
+  return 1 - up * Math.tan((pitch * Math.PI) / 180);
 }
 
 /**
@@ -343,7 +358,8 @@ function viewKey(viewport: LabelViewport | null): string {
   const lng = Math.round((viewport.longitude ?? 0) * 1e4) / 1e4;
   const lat = Math.round((viewport.latitude ?? 0) * 1e4) / 1e4;
   const zoom = Math.round((viewport.zoom ?? 0) * 10) / 10;
-  return `${lng}|${lat}|${zoom}|${viewport.width ?? 0}|${viewport.height ?? 0}`;
+  const pitch = Math.round((viewport.pitch ?? 0) / 5) * 5;
+  return `${lng}|${lat}|${zoom}|${pitch}|${viewport.width ?? 0}|${viewport.height ?? 0}`;
 }
 
 /**
@@ -433,6 +449,9 @@ export function useVisibleLabels(
       // A label behind the camera or at a degenerate coordinate projects to
       // NaN/Infinity; it has no box, so it can neither be placed nor block one.
       if (!Number.isFinite(projected?.[0]) || !Number.isFinite(projected?.[1])) continue;
+      if (vp.height && groundScale(projected[1], vp.height, vp.pitch ?? 0) < MIN_LABEL_SCALE) {
+        continue;
+      }
       const [dx, dy] = item.pixelOffset ?? [0, 0];
       const { w, h } = turnedSize(estimateLabelSize(item.text, item.size), item.angle);
       const x = projected[0] + dx;

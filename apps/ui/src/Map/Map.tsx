@@ -245,8 +245,7 @@ export default function Map({
       <Suspense fallback={null}>
         <DeckGLMap
           data={network}
-          strokeOpacity={modifiers.showDirections ? 0.5 : 0}
-          strokeColor="#667184"
+          showRoads={modifiers.showDirections}
           onClick={onMapClick}
           onContextClick={onMapContextClick}
           cursor={cursor}
@@ -337,7 +336,6 @@ export default function Map({
           )}
           {modifiers.showVehicles && (
             <HoverVehiclesLayer
-              scale={1.5}
               vehicleFleetMap={vehicleFleetMap}
               hiddenFleetIds={hiddenFleetIds}
               hiddenVehicleTypes={hiddenVehicleTypes}
@@ -349,6 +347,7 @@ export default function Map({
               // not select the vehicle and silently swallow the click.
               selectable={!placing}
               conditionMarks={conditionMarks}
+              seeThrough={modifiers.showBuildings}
             />
           )}
           {/* Mounted while placing too, so the first click's pickup marker shows

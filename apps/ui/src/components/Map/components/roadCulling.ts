@@ -1,13 +1,11 @@
-// Pure viewport-culling + zoom-LOD helpers for the road PathLayers.
+// Which roads are near the view, and from where on in full detail. Kept free of
+// dependencies and side effects so it can be tested directly.
 //
-// A large city network can be ~160k LineString features. Binding the full
-// arrays as PathLayer.data forces deck.gl to keep all geometry resident and
-// re-tessellate on changes, which saturates GPU/CPU on every pan/zoom. We
-// instead bind only the features that (a) intersect the current viewport plus
-// a margin and (b) survive the zoom level-of-detail filter. The logic here is
-// kept dependency-free and side-effect-free so it can be unit tested directly.
+// A large city network can be ~160k LineString features. Bound whole, they
+// would saturate GPU and CPU on every pan and zoom, so only those around the
+// view are (see `cullRegion`), and from far out the minor ones in a coarse form
+// (see `roadsByLevel`).
 import type { RoadNetwork } from "@/types";
-import { MAJOR_HIGHWAY_CLASSES } from "./roadStyle";
 
 type RoadFeature = RoadNetwork["features"][number];
 
@@ -18,17 +16,9 @@ export type FeatureBounds = [number, number, number, number];
 export type ViewportBox = [[number, number], [number, number]];
 
 /**
- * Fraction of the viewport span added as a margin on every side before
- * culling, so roads just off-screen are already bound when the user pans into
- * them. Matches the vehicle layer's 25% margin for consistent behaviour.
- */
-export const CULL_MARGIN = 0.25;
-
-/**
- * Below this zoom the network is so dense on screen that minor classes are
- * visual noise and a tessellation tax, so we render only the major arterials
- * (see MAJOR_HIGHWAY_CLASSES). At or above it, every class is rendered, so a
- * fully zoomed-in view never drops a road.
+ * Below this zoom the minor classes are drawn coarse and faint: there are tens
+ * of thousands of them in a metropolis. They are never left out, or the vehicles
+ * on them drive across nothing.
  */
 export const LOD_MIN_ZOOM_FOR_MINOR_ROADS = 13;
 
@@ -36,14 +26,12 @@ export const LOD_MIN_ZOOM_FOR_MINOR_ROADS = 13;
 const SMALL_NETWORK_FIT_ZOOM = 12;
 
 /**
- * The zoom from which this network's minor roads are drawn, given the zoom it
- * fits the screen at (null while that is unknown).
+ * The zoom from which this network's minor roads are drawn in full, given the
+ * zoom it fits the screen at (null while that is unknown).
  *
- * The threshold above was chosen for a metropolis. A small network is fitted
- * close to it and dropped below it by one step out, although it has few roads:
- * its minor roads disappeared and their vehicles drove on nothing. So a small
- * network keeps all its roads, and a large one gets them two levels in from the
- * fitted view when that comes sooner.
+ * The threshold above was chosen for a metropolis. A small network has few
+ * roads and is fitted close to it, so it shows them all at every zoom, and a
+ * large one from two levels in from the fitted view when that comes sooner.
  */
 export function minorRoadZoom(fittedZoom: number | null): number {
   if (fittedZoom === null) return LOD_MIN_ZOOM_FOR_MINOR_ROADS;
@@ -72,67 +60,22 @@ export function computeFeatureBounds(features: readonly RoadFeature[]): FeatureB
   return out;
 }
 
-/** True when the zoom level is high enough that minor road classes render. */
-export function shouldRenderMinorRoads(
-  zoom: number,
-  minorFrom: number = LOD_MIN_ZOOM_FOR_MINOR_ROADS
-): boolean {
-  return zoom >= minorFrom;
-}
-
-/** True when this feature passes the zoom LOD filter (major always; minor only zoomed in). */
-function passesLod(feature: RoadFeature, renderMinor: boolean): boolean {
-  if (renderMinor) return true;
-  const cls = feature.properties.highway;
-  return cls !== undefined && MAJOR_HIGHWAY_CLASSES.has(cls);
-}
-
 /**
- * Returns the subset of `features` that should be bound to a PathLayer at the
- * given viewport + zoom: those whose precomputed bounds intersect the viewport
- * (expanded by CULL_MARGIN) and that survive the zoom LOD filter.
- *
- * A degenerate viewport (zero/negative span, e.g. before the first layout)
- * disables culling and returns the LOD-filtered full set so nothing is hidden.
- * With nothing to drop it returns `features` itself: deck.gl uploads the roads
- * again for every new array.
+ * The features whose bounds touch `box`. A box without extent (before the first
+ * layout) keeps them all, and so does one around the whole network: then it is
+ * `features` itself, as deck.gl uploads the roads again for every new array.
  *
  * `bounds[i]` must correspond to `features[i]` (see computeFeatureBounds).
  */
 export function cullRoadFeatures(
   features: readonly RoadFeature[],
   bounds: readonly FeatureBounds[],
-  viewport: ViewportBox,
-  zoom: number,
-  margin: number = CULL_MARGIN,
-  minorFrom: number = LOD_MIN_ZOOM_FOR_MINOR_ROADS
+  [[west, south], [east, north]]: ViewportBox
 ): readonly RoadFeature[] {
-  const renderMinor = shouldRenderMinorRoads(zoom, minorFrom);
-  const [[west, south], [east, north]] = viewport;
-
-  const spanLng = east - west;
-  const spanLat = north - south;
-  const cullEnabled = spanLng > 1e-9 && spanLat > 1e-9;
-
-  const marginLng = spanLng * margin;
-  const marginLat = spanLat * margin;
-  const minLng = west - marginLng;
-  const maxLng = east + marginLng;
-  const minLat = south - marginLat;
-  const maxLat = north + marginLat;
-
-  const out: RoadFeature[] = [];
-  for (let i = 0; i < features.length; i++) {
-    const f = features[i];
-    if (!passesLod(f, renderMinor)) continue;
-    if (cullEnabled) {
-      const [fMinLng, fMinLat, fMaxLng, fMaxLat] = bounds[i];
-      // Reject when the feature bbox is entirely outside the padded viewport.
-      if (fMaxLng < minLng || fMinLng > maxLng || fMaxLat < minLat || fMinLat > maxLat) {
-        continue;
-      }
-    }
-    out.push(f);
-  }
+  if (east - west <= 1e-9 || north - south <= 1e-9) return features;
+  const out = features.filter((_, i) => {
+    const [minLng, minLat, maxLng, maxLat] = bounds[i];
+    return maxLng >= west && minLng <= east && maxLat >= south && minLat <= north;
+  });
   return out.length === features.length ? features : out;
 }

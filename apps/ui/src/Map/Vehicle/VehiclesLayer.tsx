@@ -7,18 +7,19 @@ import { isPlainClick } from "../../components/Map/pointerPress";
 import type { VehicleMark } from "../../lib/conditions";
 import { measureCrowding, type Crowding } from "./crowding";
 import { densityGate } from "./densityGate";
+import { currentMapLight, onMapLight } from "../../components/Map/light";
 import {
-  MIN_SIZE_PX,
+  DOT_PX,
   VEHICLE_TYPE_COLORS,
-  iconSizeForZoom,
-  meshPxForZoom,
-  meshSizeScaleForZoom,
   metersPerPixelAt,
   resolveCSSColor,
+  vehicleScale,
 } from "./vehicleAppearance";
-import { VehicleIconAtlasManager } from "./vehicleIconAtlas";
+import { DOT_CELL_SHARE, SPRITE_CELL_SHARE, VehicleIconAtlasManager } from "./vehicleIconAtlas";
 import { ICON_DEF_SIZE, MeshInstances, SpriteInstances } from "./vehicleInstances";
+import { QueueFit } from "./queueFit";
 import {
+  DOTS_LAYER_ID,
   VEHICLES_LAYER_ID,
   conditionLayers,
   highlightLayers,
@@ -30,14 +31,13 @@ import {
   type PickedVehicle,
   type VehicleHandlers,
 } from "./vehicleLayers";
-import { MESH_VEHICLE_TYPES } from "./vehicleMeshes";
-import { nextUse3D } from "./vehicleRenderMode";
+import { MESH_VEHICLE_TYPES, VEHICLE_MESHES } from "./vehicleMeshes";
+import { nextRepresentation, type Representation } from "./vehicleRenderMode";
 import { VehicleStyles, type StyleInputs } from "./vehicleStyles";
 
-export { MESH_PAINTS, MIN_MESH_PX } from "./vehicleAppearance";
+export { MESH_PAINTS } from "./vehicleAppearance";
 
 interface VehiclesLayerProps {
-  scale: number;
   vehicleFleetMap: Map<string, Fleet>;
   hiddenFleetIds: Set<string>;
   hiddenVehicleTypes: Set<VehicleType>;
@@ -64,20 +64,44 @@ interface VehiclesLayerProps {
    * the loop and a re-publish, never a restart of it.
    */
   conditionMarks?: ReadonlyMap<string, VehicleMark>;
+  /** Buildings are shown: outline the vehicles they hide. */
+  seeThrough?: boolean;
 }
 
 /**
  * Publish at most this often. Below one 60Hz frame, so a frame that starts a
  * millisecond early is not skipped, and above one 120Hz frame, so fast displays
- * settle at 60 and do not upload twice as often for the same motion.
+ * settle at 60 and do not upload twice as often for the same motion. Measured
+ * between the times the browser gives its frames: when the callbacks run varies
+ * by more than the difference, and a frame after a late one would be skipped.
  */
 const PUBLISH_INTERVAL_MS = 12;
+
+/** How long one representation of the fleet takes to give way to the next. */
+const FADE_MS = 180;
+
+/** How often the room between vehicles is measured. */
+const QUEUES_INTERVAL_MS = 400;
+/** For how many vehicles a frame, so that a large fleet is no pause. */
+const QUEUES_PER_FRAME = 400;
+/** Further out than this a queue is a few pixels long: nothing would fit it. */
+const QUEUES_MIN_ZOOM = 14.5;
+/** A vehicle in a queue is not drawn shorter than a car this long, in pixels, unless that is its true size. */
+const QUEUED_CAR_PX = 7;
+
+/** How much larger the selected vehicle is drawn, as long as it is not at true scale. */
+const SELECTED_GROWTH = 0.35;
+
+const METERS_PER_DEGREE = 111_320;
+/** By index into `MESH_VEHICLE_TYPES`. */
+const LENGTHS = MESH_VEHICLE_TYPES.map((type) => VEHICLE_MESHES[type].length);
 
 /** How often the crowding on screen is measured, for the density view's own decision. */
 const CROWDING_INTERVAL_MS = 500;
 
 /**
- * Draws the fleet: sprites, or lit 3D meshes close in.
+ * Draws the fleet: dots across a city, sprites in its streets, lit 3D meshes
+ * close in. One fades into the next.
  *
  * Everything per-frame happens in one animation frame loop and none of it in
  * React. The loop looks up where each vehicle is by now on its way from one
@@ -104,6 +128,8 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
     const { motion } = vehicleStore;
     let lastCount = 0;
     const styles = new VehicleStyles();
+    const queues = new QueueFit();
+    const dots = new SpriteInstances();
     const sprites = new SpriteInstances();
     const meshes = MESH_VEHICLE_TYPES.map(() => new MeshInstances());
 
@@ -111,14 +137,15 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
     // (and renders instantly) before the first fleet-colored vehicle arrives.
     for (const [type, color] of Object.entries(VEHICLE_TYPE_COLORS)) {
       atlasManager.register(type, resolveCSSColor(color));
+      atlasManager.register("dot", resolveCSSColor(color));
     }
     let atlas = atlasManager.build();
     let iconDefs = new Map<string, Float32Array>();
-    const iconKeyOf = (slot: number) =>
+    const spriteKeyOf = (slot: number) =>
       atlasManager.register(vehicleStore.infoAt(slot)?.type || "car", styles.colorOf(slot));
-    /** A vehicle's row in the atlas, laid out as deck.gl's `instanceIconDefs`. */
-    const iconDefOf = (slot: number) => {
-      const key = iconKeyOf(slot);
+    const dotKeyOf = (slot: number) => atlasManager.register("dot", styles.colorOf(slot));
+    /** A row in the atlas, laid out as deck.gl's `instanceIconDefs`. */
+    const iconDefOf = (key: string) => {
       let def = iconDefs.get(key);
       if (!def) {
         def = new Float32Array(ICON_DEF_SIZE); // centred anchor, no mask
@@ -133,6 +160,7 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
       return (index: number): PickedVehicle | undefined =>
         vehicleStore.infoAt(instances.slots[index]);
     };
+    const dotAt = pickFrom(dots);
     const spriteAt = pickFrom(sprites);
     const meshAt = meshes.map(pickFrom);
     const handlers: VehicleHandlers = {
@@ -160,6 +188,9 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
     // dropped when the publish gate skips the frame it was detected on.
     let structureChanged = false;
     let restyled = false;
+    // Counts the changes of the vehicles' looks: each representation compares it
+    // with what its buffers were written for.
+    let revision = 0;
     let moved = false;
     // What the last publish showed, to skip publishing the same picture again
     // (e.g. a stationary fleet still streaming position updates).
@@ -176,12 +207,20 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
     let lastAggregated = false;
     let crowding: Crowding = { vehicles: 0, perSpot: 0 };
     let lastCrowding = Number.NEGATIVE_INFINITY;
-    let use3D = false;
+    let lastLight = currentMapLight();
+    let lastSeeThrough: boolean | undefined;
+    let shown: Representation = "sprites";
+    // The representation being left, on its way out.
+    let leaving: Representation | null = null;
+    let leftAt = 0;
+    let lastQueues = Number.NEGATIVE_INFINITY;
+    const visible: number[] = [];
+    const lengthOf = (slot: number) => LENGTHS[styles.mesh[slot]];
 
-    const render = () => {
+    const render = (frame: number) => {
       rafId = requestAnimationFrame(render);
       const now = performance.now();
-      const { selectedId, hoveredId, densityMode, ...rest } = propsRef.current;
+      const { selectedId, hoveredId, densityMode, seeThrough = false, ...rest } = propsRef.current;
       const zoom = mapRef.current.getZoom();
       const version = vehicleStore.getVersion();
 
@@ -222,10 +261,11 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
         crowding = measureCrowding(vehicleStore, styles.hidden, { west, south, east, north }, zoom);
       }
       const aggregated = densityGate.update(densityMode, zoom, vehicleStore.size, crowding);
-      // Sprites or meshes. Pitch alone can flip this (zoom unchanged), so a
-      // change is its own dirty reason; otherwise pitching the camera never
+      // Dots, sprites or meshes. Pitch alone can flip this (zoom unchanged), so
+      // a change is its own dirty reason; otherwise pitching the camera never
       // triggers a publish.
-      const nextIs3D = nextUse3D(use3D, zoom, mapRef.current.getPitch());
+      const next = nextRepresentation(shown, zoom, mapRef.current.getPitch());
+      const light = currentMapLight();
 
       const isDirty =
         structureChanged ||
@@ -239,15 +279,24 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
         selectedId !== lastSelected ||
         hoveredId !== lastHovered ||
         aggregated !== lastAggregated ||
-        nextIs3D !== use3D;
-      if (!isDirty || now - lastPublish < PUBLISH_INTERVAL_MS) return;
+        light !== lastLight ||
+        seeThrough !== lastSeeThrough ||
+        leaving !== null ||
+        next !== shown;
+      if (!isDirty || frame - lastPublish < PUBLISH_INTERVAL_MS) return;
 
-      // Coming back from the other representation, whose publishes consumed
-      // the restyle flag, the buffers here may hold stale looks.
-      const looksChanged = restyled || nextIs3D !== use3D || aggregated !== lastAggregated;
+      if (restyled) revision++;
+      // The first publish has nothing to fade from.
+      if (next !== shown && lastPublish !== Number.NEGATIVE_INFINITY) {
+        leaving = shown;
+        leftAt = now;
+      }
+      shown = next;
+      const faded = leaving === null ? 1 : (now - leftAt) / FADE_MS;
+      if (faded >= 1) leaving = null;
       structureChanged = false;
       restyled = false;
-      lastPublish = now;
+      lastPublish = frame;
       lastZoom = zoom;
       lastWest = west;
       lastSouth = south;
@@ -256,7 +305,8 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
       lastSelected = selectedId;
       lastHovered = hoveredId;
       lastAggregated = aggregated;
-      use3D = nextIs3D;
+      lastLight = light;
+      lastSeeThrough = seeThrough;
 
       moved = false;
       motion.beginDrawing();
@@ -278,34 +328,70 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
       const minLat = south - marginLat;
       const maxLat = north + marginLat;
 
-      if (use3D) for (const instances of meshes) instances.begin(slots);
-      else sprites.begin(slots);
+      const drawn = (representation: Representation) =>
+        representation === shown || representation === leaving;
+      const asDots = drawn("dots");
+      const asSprites = drawn("sprites");
+      const asMeshes = drawn("meshes");
+      if (asDots) dots.begin(slots);
+      if (asSprites) sprites.begin(slots);
+      if (asMeshes) for (const instances of meshes) instances.begin(slots);
+
+      const latitude = (south + north) / 2;
+      const metersPerPixel = metersPerPixelAt(zoom, latitude);
+      const lngMeters = METERS_PER_DEGREE * Math.cos((latitude * Math.PI) / 180);
+      const scales = LENGTHS.map((length) => vehicleScale(length, zoom, metersPerPixel));
+      const leastScale = (QUEUED_CAR_PX * metersPerPixel) / LENGTHS[0];
+      // At true scale nothing overlaps.
+      const isEnlarged = zoom >= QUEUES_MIN_ZOOM && scales.some((scale) => scale > 1);
+      const measureQueues =
+        isEnlarged && !queues.isMeasuring && now - lastQueues >= QUEUES_INTERVAL_MS;
+      visible.length = 0;
 
       for (let slot = 0; slot < slots && !aggregated; slot++) {
         const info = vehicleStore.infoAt(slot);
         if (!info || styles.hidden[slot]) continue;
         if (vehicleStore.lat[slot] === 0 && vehicleStore.lng[slot] === 0) continue; // not placed yet
         if (!motion.locate(slot)) continue;
-        const drawnLat = motion.at[0];
-        const drawnLng = motion.at[1];
+        const frontLat = motion.at[0];
+        const frontLng = motion.at[1];
         const isSelected = slot === selectedSlot;
         const isHovered = slot === hoveredSlot;
         if (
           cull &&
           !isSelected &&
           !isHovered &&
-          (drawnLng < minLng || drawnLng > maxLng || drawnLat < minLat || drawnLat > maxLat)
+          (frontLng < minLng || frontLng > maxLng || frontLat < minLat || frontLat > maxLat)
         ) {
           continue;
         }
 
         motion.turn(slot);
         const heading = motion.at[2];
+        // A vehicle's position is its front bumper. Drawn around that point it
+        // would stand over the stop line, and in the one it queues behind.
+        const type = styles.mesh[slot];
+        let scale = isEnlarged ? queues.scale(slot, scales[type], leastScale) : scales[type];
+        // Larger than its neighbours where they are all larger than life.
+        if (isSelected) scale += SELECTED_GROWTH * Math.min(scale, scales[type] - 1);
+        const length = shown === "dots" ? 0 : LENGTHS[type] * scale;
+        let drawnLat = frontLat;
+        let drawnLng = frontLng;
+        if (length > 0) {
+          const course = (heading * Math.PI) / 180;
+          drawnLat -= (Math.cos(course) * length) / 2 / METERS_PER_DEGREE;
+          drawnLng -= (Math.sin(course) * length) / 2 / lngMeters;
+        }
+        if (measureQueues) visible.push(slot);
         // Heading is compass degrees (0 = north, CW); both deck.gl's icon
         // rotation and the mesh's yaw turn CCW, so the same negated value
         // drives either representation.
-        const instances = use3D ? meshes[styles.mesh[slot]] : sprites;
-        instances.add(slot, drawnLng, drawnLat, -heading);
+        if (asDots) dots.add(slot, drawnLng, drawnLat, 0, DOT_PX / DOT_CELL_SHARE);
+        if (asSprites) {
+          const px = (LENGTHS[type] * scale) / metersPerPixel;
+          sprites.add(slot, drawnLng, drawnLat, -heading, px / SPRITE_CELL_SHARE);
+        }
+        if (asMeshes) meshes[type].add(slot, drawnLng, drawnLat, -heading, scale);
 
         const mark = styles.mark[slot] as VehicleMark;
         if (isSelected || isHovered || mark !== 0) {
@@ -315,53 +401,76 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
             isSelected,
             isHovered,
             mark,
+            size: shown === "dots" ? DOT_PX : length / metersPerPixel,
           };
           if (isSelected || isHovered) highlighted.push(datum);
           if (mark !== 0) marked.push(datum);
         }
       }
 
-      const iconPx = iconSizeForZoom(zoom);
-      const metersPerPixel = metersPerPixelAt(zoom, (south + north) / 2);
-      // Base size the selection/hover rings scale from: the sprite size, or the
-      // mesh's on-screen length in 3D so a ring hugs a 14px model rather than
-      // circling empty road sized for a 24px sprite.
-      const ringSize = use3D ? Math.max(meshPxForZoom(metersPerPixel), MIN_SIZE_PX) : iconPx;
+      if (measureQueues) {
+        lastQueues = now;
+        queues.begin(
+          vehicleStore,
+          visible,
+          Math.max(...LENGTHS.map((length, i) => length * scales[i]))
+        );
+      }
+      if (queues.isMeasuring) queues.measure(QUEUES_PER_FRAME, lengthOf);
+
       // Resolved on the first publish, when the stylesheet is applied.
       markColors ??= resolveMarkColors();
       const layers = [
-        ...highlightLayers(highlighted, ringSize, markColors),
-        ...conditionLayers(marked, ringSize, markColors),
+        ...highlightLayers(highlighted, markColors),
+        ...conditionLayers(marked, markColors),
       ];
 
-      if (use3D) {
+      const drawSprites = (representation: "dots" | "sprites", opacity: number) => {
+        const instances = representation === "dots" ? dots : sprites;
+        const keyOf = representation === "dots" ? dotKeyOf : spriteKeyOf;
+        // Rebuild the atlas only when a new (type, color) combo appeared
+        if (instances.needsLooks(revision)) {
+          for (let i = 0; i < instances.count; i++) keyOf(instances.slots[i]);
+        }
+        if (atlasManager.isDirty) {
+          atlas = atlasManager.build();
+          iconDefs = new Map();
+          revision++;
+        }
+        const data = instances.data(styles, revision, (slot) => iconDefOf(keyOf(slot)));
+        const [id, at] =
+          representation === "dots"
+            ? ([DOTS_LAYER_ID, dotAt] as const)
+            : ([VEHICLES_LAYER_ID, spriteAt] as const);
+        layers.push(spriteLayer(id, data, atlas, opacity, at, handlers));
+      };
+      const drawMeshes = (opacity: number) => {
         // One mesh layer per vehicle type present: a mesh layer draws a single
         // geometry, so the five shapes cost five instanced draw calls rather
         // than one, and a fleet of nothing but cars still issues one call.
-        const sizeScale = meshSizeScaleForZoom(metersPerPixel);
+        const look = { opacity, light, seeThrough };
         MESH_VEHICLE_TYPES.forEach((type, i) => {
           if (meshes[i].count === 0) return;
-          const data = meshes[i].data(styles, looksChanged);
-          layers.push(meshLayer(type, data, sizeScale, meshAt[i], handlers));
+          const data = meshes[i].data(styles, revision);
+          layers.push(meshLayer(type, data, look, meshAt[i], handlers));
         });
-      } else {
-        // Rebuild the sprite atlas only when a new (type, color) combo appeared
-        if (looksChanged || sprites.isReordered) {
-          for (let i = 0; i < sprites.count; i++) iconKeyOf(sprites.slots[i]);
-        }
-        const atlasGrew = atlasManager.isDirty;
-        if (atlasGrew) {
-          atlas = atlasManager.build();
-          iconDefs = new Map();
-        }
-        const data = sprites.data(styles, looksChanged || atlasGrew, iconDefOf);
-        layers.push(spriteLayer(data, atlas, iconPx, spriteAt, handlers));
+      };
+      // The new representation is there at once and the old one fades off it, so
+      // that no vehicle is ever half transparent in between.
+      for (const representation of [shown, leaving]) {
+        if (representation === null) continue;
+        const opacity = representation === leaving ? 1 - faded : 1;
+        if (representation === "meshes") drawMeshes(opacity);
+        else drawSprites(representation, opacity);
       }
       publish(layers);
     };
 
+    // The loop reads the light every frame; this keeps it following the clock.
+    const stopLight = onMapLight(() => {});
     rafId = requestAnimationFrame(render);
     return () => {
+      stopLight();
       cancelAnimationFrame(rafId);
       densityGate.reset();
     };

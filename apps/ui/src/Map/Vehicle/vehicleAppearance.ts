@@ -50,23 +50,6 @@ export function defaultColorForType(vehicleType: string): string {
   return DEFAULT_TYPE_COLORS[vehicleType] ?? DEFAULT_FILL;
 }
 
-/**
- * Zoom-dependent vehicle sizing. Vehicles grow when zooming in and shrink
- * when zooming out, but at a reduced rate (exponent < 1) so they remain
- * visible at overview zoom levels instead of becoming sub-pixel.
- *
- * BASE_SIZE_PX is the icon size at REFERENCE_ZOOM, chosen to match the
- * on-screen footprint of the previous geographic polygon shapes (which grew
- * on screen at rate 2^((zoom - 16) * 0.4), geographic scaling 2^(zoom - 16)
- * damped by the old 0.6 shrink exponent).
- */
-const REFERENCE_ZOOM = 16;
-const SIZE_ZOOM_EXPONENT = 0.4;
-const BASE_SIZE_PX = 24;
-/** The body covers about a third of this across and three quarters along. */
-export const MIN_SIZE_PX = 14;
-const MAX_SIZE_PX = 72;
-
 // Idle vs. moving tint — below this speed a vehicle reads as stopped rather
 // than just moving slowly, so it's dimmed to visually separate it from
 // actively-moving traffic without a new status enum.
@@ -81,36 +64,37 @@ export const MOVING_ICON_ALPHA = 255;
 export const METERS_PER_PIXEL_AT_Z0 = 78271.51696;
 
 /**
- * Smallest a vehicle is allowed to get on screen, in pixels.
- *
- * Below this the models stop being shapes and start being specks, so the floor
- * takes over from true scale. See `meshSizeScaleForZoom`.
+ * How long a car is drawn when its true length is too short to see, in pixels,
+ * by zoom. Rising gently, so that vehicles still grow on the way in; where a
+ * real car covers more than this (from about zoom 18 on) true scale takes over.
  */
-export const MIN_MESH_PX = 14;
+const MIN_CAR_PX: readonly (readonly [zoom: number, px: number])[] = [
+  [13, 11],
+  [16, 15],
+];
+
+/** Dots, further out than the shape of a vehicle can be made out. */
+export const DOT_PX = 7;
+
+function minCarPx(zoom: number): number {
+  const [[z0, px0], [z1, px1]] = MIN_CAR_PX;
+  const t = Math.min(1, Math.max(0, (zoom - z0) / (z1 - z0)));
+  return px0 + (px1 - px0) * t;
+}
 
 /**
- * How much to scale the models by, given the camera.
+ * How many times its true size a vehicle of `length` metres is drawn: 1 where
+ * that can be seen, more further out.
  *
- * `SimpleMeshLayer` measures its geometry in metres on the ground and the
- * models are authored at life size, so **1 is true scale** and that is what
- * this returns wherever it can. An earlier pass instead scaled them to match
- * the sprite's pixel footprint, which made a car about 57 metres long at zoom
- * 16 — most of the width of a city block, and the reason the fleet looked
- * enormous against the street grid.
- *
- * True scale alone does not work at every zoom: a 4.4m car is under four pixels
- * at zoom 16, too small to make out. So the return is clamped to a floor of
- * `MIN_MESH_PX` on screen. The two regimes meet at about zoom 18, where a
- * real car finally covers 14 pixels; from there in, the scale is honest, and
- * further out vehicles hold at a legible minimum instead of vanishing.
- *
- * Takes the ground resolution from `metersPerPixelAt`, which folds in the
- * latitude (Web Mercator's metres-per-pixel depends on it) for one cosine per
- * publish.
+ * The enlargement is smaller for longer vehicles, by the square root of their
+ * length. A bus at the scale that makes a car visible would cover a city block;
+ * this keeps it clearly longer than a car and no more than that. The same
+ * number sizes the sprites and the models, so one takes over from the other
+ * without a jump.
  */
-export function meshSizeScaleForZoom(metersPerPixel: number): number {
-  const floor = (MIN_MESH_PX * metersPerPixel) / MESH_REFERENCE_LENGTH_M;
-  return Math.max(1, floor);
+export function vehicleScale(length: number, zoom: number, metersPerPixel: number): number {
+  const minPx = minCarPx(zoom) * Math.sqrt(length / MESH_REFERENCE_LENGTH_M);
+  return Math.max(1, (minPx * metersPerPixel) / length);
 }
 
 /** Web Mercator ground resolution at `latitude`, metres per screen pixel. */
@@ -118,13 +102,9 @@ export function metersPerPixelAt(zoom: number, latitude: number): number {
   return (METERS_PER_PIXEL_AT_Z0 * Math.cos((latitude * Math.PI) / 180)) / 2 ** zoom;
 }
 
-/**
- * On-screen length of a reference vehicle mesh, in pixels: true scale, or the
- * `MIN_MESH_PX` floor where true scale would be smaller. Same two regimes as
- * `meshSizeScaleForZoom`, read back in pixels for the selection ring.
- */
-export function meshPxForZoom(metersPerPixel: number): number {
-  return Math.max(MIN_MESH_PX, MESH_REFERENCE_LENGTH_M / metersPerPixel);
+/** On-screen length of a car at `zoom`, in pixels. */
+export function carPxForZoom(zoom: number, metersPerPixel: number): number {
+  return Math.max(minCarPx(zoom), MESH_REFERENCE_LENGTH_M / metersPerPixel);
 }
 
 /**
@@ -133,9 +113,12 @@ export function meshPxForZoom(metersPerPixel: number): number {
  * Sprites signal idle by dropping alpha, which a mesh cannot borrow: a
  * semi-transparent solid still writes depth, so its own far faces blend over
  * its near ones in whatever order the index buffer happens to be in, and the
- * vehicle turns inside out. Meshes stay fully opaque and dim instead.
+ * vehicle turns inside out. Meshes stay fully opaque and dim a little instead,
+ * with their brake lamps on.
  */
-const IDLE_MESH_DIM = 0.74;
+const IDLE_MESH_DIM = 0.86;
+/** Marks a standing vehicle for the shader, which lights its brake lamps. Drawn opaque. */
+const IDLE_MESH_ALPHA = 254;
 
 /**
  * The neutral paints a vehicle can be finished in.
@@ -175,13 +158,11 @@ export function paintForId(id: string): readonly [number, number, number] {
  * How far towards the chosen paint the fleet colour is pulled.
  *
  * A vehicle rendered in a saturated fleet colour reads as a marker shaped like
- * a car, not as a car. A lit 3D body also needs far less colour than a flat
- * sprite does to stay distinguishable. What is left of the hue is enough to
- * tell two fleets apart side by side, while the fleet colour stays at full
- * strength everywhere it actually carries meaning: the sprites, the legend and
- * the selection ring.
+ * a car, not as a car, and a white one is what most cars are. But the colour is
+ * also how a type or a fleet is found again after the change from sprites, so
+ * it keeps the larger part.
  */
-const MESH_PAINT_MIX = 0.72;
+const MESH_PAINT_MIX = 0.4;
 
 /**
  * Intern the [r,g,b,a] tuple a mesh instance is coloured with.
@@ -215,12 +196,12 @@ export function meshColorFor(
   const dim = idle ? IDLE_MESH_DIM : 1;
   const mix = (channel: number, neutral: number) =>
     Math.round((neutral * MESH_PAINT_MIX + channel * (1 - MESH_PAINT_MIX)) * dim);
-  const value: RGBA = [mix(r, paint[0]), mix(g, paint[1]), mix(b, paint[2]), 255];
+  const value: RGBA = [
+    mix(r, paint[0]),
+    mix(g, paint[1]),
+    mix(b, paint[2]),
+    idle ? IDLE_MESH_ALPHA : 255,
+  ];
   meshColorCache.set(key, value);
   return value;
-}
-
-export function iconSizeForZoom(zoom: number): number {
-  const size = BASE_SIZE_PX * 2 ** ((zoom - REFERENCE_ZOOM) * SIZE_ZOOM_EXPONENT);
-  return Math.min(Math.max(size, MIN_SIZE_PX), MAX_SIZE_PX);
 }

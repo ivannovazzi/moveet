@@ -231,10 +231,14 @@ function pointAt(points: LngLat[], along: number[], meters: number): LngLat {
 }
 
 /**
- * The angle to write at so that text along a road reads left to right on a map
- * turned by `bearing`: along the road, or the opposite way.
+ * The angle on screen to write at so that text runs along a road and reads left
+ * to right, on a map turned by `bearing` and leaned back by `pitch`: a road
+ * leading away from the viewer is foreshortened, and so runs flatter.
  */
-export function uprightAngle(along: number, bearing: number): number {
-  const onScreen = ((((along + bearing) % 360) + 540) % 360) - 180;
-  return Math.abs(onScreen) > 90 ? along + 180 : along;
+export function uprightAngle(along: number, bearing: number, pitch = 0): number {
+  const turned = ((along + bearing) * Math.PI) / 180;
+  const away = Math.sin(turned) * Math.cos((pitch * Math.PI) / 180);
+  const onScreen = (Math.atan2(away, Math.cos(turned)) * 180) / Math.PI;
+  if (onScreen > 90) return onScreen - 180;
+  return onScreen < -90 ? onScreen + 180 : onScreen;
 }

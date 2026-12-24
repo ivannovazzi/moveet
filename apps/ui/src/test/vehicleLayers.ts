@@ -15,6 +15,8 @@ export interface DrawnVehicle {
   position: [number, number];
   /** Degrees counterclockwise, within a turn below zero. */
   angle: number;
+  /** A sprite's cell in pixels, a mesh's multiple of its true size. */
+  size: number;
   /** Atlas key; undefined for a mesh. */
   icon: string | undefined;
   color: number[];
@@ -34,9 +36,12 @@ function row(data: BinaryData, name: string, index: number): number[] | undefine
   return [...value.subarray(index * size, (index + 1) * size)];
 }
 
-export function drawnVehicles(layers: unknown[], layerId = "vehicles"): DrawnVehicle[] {
+/** Without a `layerId`: the sprites, or the dots where those stand in for them. */
+export function drawnVehicles(layers: unknown[], layerId?: string): DrawnVehicle[] {
   const all = layers as LayerLike[];
-  const layer = all.find((l) => l.id === layerId);
+  const layer = layerId
+    ? all.find((l) => l.id === layerId)
+    : (all.find((l) => l.id === "vehicles") ?? all.find((l) => l.id === "vehicles-dots"));
   if (!layer) return [];
   const data = layer.props.data as BinaryData;
   const vehicleAt = layer.props.vehicleAt as (index: number) => { id: string };
@@ -61,6 +66,7 @@ export function drawnVehicles(layers: unknown[], layerId = "vehicles"): DrawnVeh
       id,
       position: [lng, lat],
       angle,
+      size: matrix ? Math.hypot(matrix[0], matrix[1]) : (row(data, "instanceSizes", i)?.[0] ?? 0),
       icon: icon && mapping.find(([, cell]) => cell.x === icon[2] && cell.y === icon[3])?.[0],
       color: row(data, "instanceColors", i) as number[],
       isSelected: mark?.isSelected ?? false,

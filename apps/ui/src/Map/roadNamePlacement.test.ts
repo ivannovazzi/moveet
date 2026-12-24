@@ -126,12 +126,18 @@ describe("uprightAngle", () => {
     for (let bearing = -180; bearing <= 180; bearing += 15) {
       for (let along = -180; along <= 180; along += 15) {
         const angle = uprightAngle(along, bearing);
-        const onScreen = ((((angle + bearing) % 360) + 540) % 360) - 180;
-        expect(Math.abs(onScreen)).toBeLessThanOrEqual(90);
-        // Still on the road: the same direction, or its opposite.
-        expect(Math.abs(Math.round(angle - along)) % 180).toBe(0);
+        expect(Math.abs(angle)).toBeLessThanOrEqual(90);
+        // Still on the road: the direction it has on screen, or its opposite.
+        expect(Math.abs(Math.round(angle - along - bearing)) % 180).toBe(0);
       }
     }
+  });
+
+  it("runs flatter with the road on a map that leans back", () => {
+    expect(uprightAngle(45, 0, 60)).toBeCloseTo((Math.atan(0.5) * 180) / Math.PI, 5);
+    // Across the view nothing is foreshortened, and straight away still reads upright.
+    expect(uprightAngle(0, 0, 60)).toBeCloseTo(0, 5);
+    expect(Math.abs(uprightAngle(90, 0, 60))).toBeCloseTo(90, 5);
   });
 });
 

@@ -7,7 +7,7 @@
  * divided into spots the size of one sprite, and the measure is how many
  * vehicles share an occupied spot. At 1 every vehicle can be told apart.
  */
-import { iconSizeForZoom } from "./vehicleAppearance";
+import { carPxForZoom, metersPerPixelAt } from "./vehicleAppearance";
 
 /** The vehicle store, as far as this reads it. */
 export interface CrowdingSource {
@@ -30,6 +30,9 @@ interface Box {
   east: number;
   north: number;
 }
+
+/** A car with the room around it that keeps it apart from the next one. */
+const SPOT_CAR_LENGTHS = 1.3;
 
 /** deck.gl's world is 512 pixels wide at zoom 0. */
 const WORLD_PX = 512;
@@ -54,7 +57,8 @@ export function measureCrowding(
   zoom: number
 ): Crowding {
   const cull = east - west > 1e-9 && north - south > 1e-9;
-  const spotsPerLng = (WORLD_PX * 2 ** zoom) / 360 / iconSizeForZoom(zoom);
+  const spotPx = SPOT_CAR_LENGTHS * carPxForZoom(zoom, metersPerPixelAt(zoom, (south + north) / 2));
+  const spotsPerLng = (WORLD_PX * 2 ** zoom) / 360 / spotPx;
   // Mercator stretches latitude; over one screen, by as good as one factor.
   const spotsPerLat = spotsPerLng / Math.cos((((south + north) / 2) * Math.PI) / 180);
 

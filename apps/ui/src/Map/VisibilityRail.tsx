@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useId, useState } from "react";
+import { Fragment, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { HideNamesIcon, ShowNamesIcon, ZoomOut } from "@/components/Icons";
 import { Range } from "@/components/Inputs";
+import { clearInset, setInset } from "@/components/Map/mapInsets";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import { useLayerNames } from "@/hooks/useLayerNames";
@@ -70,6 +71,37 @@ function densityTitle(mode: boolean | undefined, autoOn: boolean): string {
   return autoOn ? "Density on by itself (press for off)" : "Density automatic (press for on)";
 }
 
+/** Air between the rail and what the camera is fitted to. */
+const RAIL_GAP = 12;
+
+/**
+ * Tells the camera what the column of keys covers of the map's left side. The
+ * legends beside it are left out: they come and go, and what they cover is a
+ * corner.
+ */
+function useReportRailInset(railRef: RefObject<HTMLDivElement | null>): void {
+  useEffect(() => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const measure = () => {
+      const map = rail.closest("[data-shell-grid]")?.getBoundingClientRect();
+      const { right, width } = rail.getBoundingClientRect();
+      if (!map || !width) return;
+      const left = Math.round(right - map.left + RAIL_GAP);
+      // On a phone the keys are a panel across the map, and beside it is no room.
+      if (left > map.width / 2) clearInset("visibility-rail");
+      else setInset("visibility-rail", { left });
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(rail);
+    return () => {
+      observer?.disconnect();
+      clearInset("visibility-rail");
+    };
+  }, [railRef]);
+}
+
 export interface VisibilityRailProps {
   modifiers: Modifiers;
   onChangeModifiers: <T extends keyof Modifiers>(name: T) => (value: Modifiers[T]) => void;
@@ -136,6 +168,8 @@ export default function VisibilityRail({
   const badge = named ? cn(BADGE_CLASS, BADGE_NAMED) : BADGE_CLASS;
   const [trailOpen, setTrailOpen] = useState(false);
   const trailsOn = modifiers.showBreadcrumbs;
+  const railRef = useRef<HTMLDivElement>(null);
+  useReportRailInset(railRef);
 
   // Turning trails off takes its slider with it, rather than leaving a popover
   // open over a layer that is no longer drawn.
@@ -145,6 +179,7 @@ export default function VisibilityRail({
 
   return (
     <div
+      ref={railRef}
       role="group"
       aria-label="Layer visibility"
       // Takes the focus when the keys open on a phone (see `MapInstruments`).

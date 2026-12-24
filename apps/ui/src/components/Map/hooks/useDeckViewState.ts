@@ -26,7 +26,7 @@ const ZOOM_STEP = 1;
 const MIN_ZOOM_MARGIN = 1;
 
 /** Air left around a fitted bounding box, on top of whatever the chrome claims. */
-const FIT_PADDING = 40;
+const FIT_PADDING = 24;
 
 /**
  * How far the camera may lean back (degrees). deck.gl's own ceiling is 60; past
@@ -114,9 +114,9 @@ type Bounds = [Position, Position];
 function cameraForBounds(bounds: Bounds, width: number, height: number) {
   const { longitude, latitude, zoom } = new WebMercatorViewport({ width, height }).fitBounds(
     bounds,
-    // The first fit is the whole network, so it keeps plain padding: the
-    // chrome's bands would squeeze the city into whatever strip is left.
-    { padding: FIT_PADDING }
+    // Clear of the chrome, as every other fit: the edges of the city ran under
+    // the search bar and the dock, and "Fit network" then moved the camera.
+    { padding: fitPadding(width, height, getInsets(), FIT_PADDING) }
   );
   return { longitude, latitude, zoom };
 }
@@ -171,6 +171,12 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
   useEffect(() => {
     viewStateRef.current = viewState;
   }, [viewState]);
+
+  // The map's size, for the camera controls. They are handed out through a module
+  // ref (`useMapControls`), and a holder that does not render when the console
+  // opens beside the map would go on fitting to the width there was before.
+  const sizeRef = useRef({ width, height });
+  sizeRef.current = { width, height };
 
   const boundsRef = useRef<Bounds | null>(null);
   const movingRef = useRef(false);
@@ -279,20 +285,18 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
     }));
   }, []);
 
-  const panTo = useCallback(
-    (lng: number, lat: number, options: PanToOptions) => {
-      announceMapTarget();
-      followingRef.current = options?.follow === true;
-      setViewState((prev) => ({
-        ...prev,
-        ...centreForTarget(lng, lat, prev.zoom ?? DEFAULT_ZOOM, width, height),
-        transitionDuration: options?.duration ?? 300,
-        transitionInterpolator: new FlyToInterpolator(),
-        transitionEasing: easeInOutCubic,
-      }));
-    },
-    [width, height]
-  );
+  const panTo = useCallback((lng: number, lat: number, options: PanToOptions) => {
+    announceMapTarget();
+    followingRef.current = options?.follow === true;
+    const { width, height } = sizeRef.current;
+    setViewState((prev) => ({
+      ...prev,
+      ...centreForTarget(lng, lat, prev.zoom ?? DEFAULT_ZOOM, width, height),
+      transitionDuration: options?.duration ?? 300,
+      transitionInterpolator: new FlyToInterpolator(),
+      transitionEasing: easeInOutCubic,
+    }));
+  }, []);
 
   const setZoom = useCallback((zoom: number) => {
     setViewState((prev) => ({ ...prev, zoom }));
@@ -325,70 +329,64 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
     setPitch(getPitch() > 0 ? 0 : TILT_PITCH);
   }, [setPitch, getPitch]);
 
-  const setBounds = useCallback(
-    (bounds: [Position, Position]) => {
-      if (!width || !height) return;
-      announceMapTarget();
-      followingRef.current = false;
-      const [[x0, y0], [x1, y1]] = bounds;
-      const vp = new WebMercatorViewport({ width, height });
-      const fit = vp.fitBounds(
-        [
-          [x0, y0],
-          [x1, y1],
-        ],
-        // Per-side padding, so a box fitted while the Fleet panel is open sits
-        // in the strip of map the panel leaves rather than behind it.
-        { padding: fitPadding(width, height, getInsets(), FIT_PADDING) }
-      );
-      setViewState((prev) => ({
-        ...prev,
-        longitude: fit.longitude,
-        latitude: fit.latitude,
-        zoom: fit.zoom,
-      }));
-    },
-    [width, height]
-  );
+  const setBounds = useCallback((bounds: [Position, Position]) => {
+    const { width, height } = sizeRef.current;
+    if (!width || !height) return;
+    announceMapTarget();
+    followingRef.current = false;
+    const [[x0, y0], [x1, y1]] = bounds;
+    const vp = new WebMercatorViewport({ width, height });
+    const fit = vp.fitBounds(
+      [
+        [x0, y0],
+        [x1, y1],
+      ],
+      // Per-side padding, so a box fitted while the Fleet panel is open sits
+      // in the strip of map the panel leaves rather than behind it.
+      { padding: fitPadding(width, height, getInsets(), FIT_PADDING) }
+    );
+    setViewState((prev) => ({
+      ...prev,
+      longitude: fit.longitude,
+      latitude: fit.latitude,
+      zoom: fit.zoom,
+    }));
+  }, []);
 
-  const focusOn = useCallback(
-    (lng: number, lat: number, zoom: number, options: PanToOptions) => {
-      announceMapTarget();
-      followingRef.current = options?.follow === true;
-      setViewState((prev) => ({
-        ...prev,
-        ...centreForTarget(lng, lat, zoom, width, height),
-        zoom,
-        transitionDuration: options?.duration ?? 500,
-        transitionInterpolator: new FlyToInterpolator(),
-        transitionEasing: easeInOutCubic,
-      }));
-    },
-    [width, height]
-  );
+  const focusOn = useCallback((lng: number, lat: number, zoom: number, options: PanToOptions) => {
+    announceMapTarget();
+    followingRef.current = options?.follow === true;
+    const { width, height } = sizeRef.current;
+    setViewState((prev) => ({
+      ...prev,
+      ...centreForTarget(lng, lat, zoom, width, height),
+      zoom,
+      transitionDuration: options?.duration ?? 500,
+      transitionInterpolator: new FlyToInterpolator(),
+      transitionEasing: easeInOutCubic,
+    }));
+  }, []);
 
-  const keepInView = useCallback(
-    (lng: number, lat: number) => {
-      if (!followingRef.current || movingRef.current || !width || !height) return;
-      const camera = viewStateRef.current;
-      const [x, y] = new WebMercatorViewport({ ...camera, width, height }).project([lng, lat]);
-      const { top, right, bottom, left } = getInsets();
-      const inside =
-        x >= left + EDGE_PX &&
-        x <= width - right - EDGE_PX &&
-        y >= top + EDGE_PX &&
-        y <= height - bottom - EDGE_PX;
-      if (inside) return;
-      setViewState((prev) => ({
-        ...prev,
-        ...centreForTarget(lng, lat, prev.zoom ?? DEFAULT_ZOOM, width, height),
-        transitionDuration: 500,
-        transitionInterpolator: new FlyToInterpolator(),
-        transitionEasing: easeInOutCubic,
-      }));
-    },
-    [width, height]
-  );
+  const keepInView = useCallback((lng: number, lat: number) => {
+    const { width, height } = sizeRef.current;
+    if (!followingRef.current || movingRef.current || !width || !height) return;
+    const camera = viewStateRef.current;
+    const [x, y] = new WebMercatorViewport({ ...camera, width, height }).project([lng, lat]);
+    const { top, right, bottom, left } = getInsets();
+    const inside =
+      x >= left + EDGE_PX &&
+      x <= width - right - EDGE_PX &&
+      y >= top + EDGE_PX &&
+      y <= height - bottom - EDGE_PX;
+    if (inside) return;
+    setViewState((prev) => ({
+      ...prev,
+      ...centreForTarget(lng, lat, prev.zoom ?? DEFAULT_ZOOM, width, height),
+      transitionDuration: 500,
+      transitionInterpolator: new FlyToInterpolator(),
+      transitionEasing: easeInOutCubic,
+    }));
+  }, []);
 
   const controls: DeckViewStateControls = {
     zoomIn,
