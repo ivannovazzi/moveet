@@ -15,7 +15,8 @@ import type {
   TrafficProfile,
   VehicleDTO,
 } from "../types";
-import { config } from "../utils/config";
+import { config, type AppConfig } from "../utils/config";
+import { wallTimers, type TimerHandle } from "../utils/timers";
 import EventEmitter from "events";
 
 type EventEmitterMap = {
@@ -37,6 +38,18 @@ type EventEmitterMap = {
   clock: [ClockState];
 };
 
+/**
+ * Simulated ms between checks for expired incidents. One engine step at most, so
+ * an incident ends within a step of its authored duration.
+ */
+const INCIDENT_CLEANUP_INTERVAL_MS = 1_000;
+
+/**
+ * Real ms between `clock` broadcasts while running, so clients can count down
+ * simulated deadlines. Between two of them they extrapolate.
+ */
+const CLOCK_BROADCAST_INTERVAL_MS = 2_000;
+
 export class SimulationController extends EventEmitter<EventEmitterMap> {
   private _ready = false;
   private incidentManager?: IncidentManager;
@@ -46,18 +59,20 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
 
   // Bound listener references for proper cleanup on stop/reset
   private _onIncidentCreated?: (incident: Incident) => void;
-  private _onIncidentCleared?: () => void;
+  private _onIncidentCleared?: (cleared: { id: string }) => void;
   private _onClockHourChanged?: (hour: number, timeOfDay: string) => void;
+  private clockBroadcast?: TimerHandle;
 
   constructor(
     private vehicleManager: VehicleManager,
-    incidentManager?: IncidentManager
+    incidentManager?: IncidentManager,
+    private readonly settings: Pick<AppConfig, "adapterURL"> = config
   ) {
     super();
     this.incidentManager = incidentManager;
     // When no adapter is configured, vehicles are loaded synchronously
     // in the VehicleManager constructor, so we're immediately ready.
-    if (!config.adapterURL) {
+    if (!this.settings.adapterURL) {
       this._ready = true;
     }
   }
@@ -99,6 +114,8 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
         speedMultiplier: clockState.speedMultiplier,
         hour: clockState.hour,
         timeOfDay: clockState.timeOfDay,
+        timeline: clockState.timeline,
+        achievedMultiplier: this.vehicleManager.getAchievedMultiplier(),
       },
     };
   }
@@ -155,47 +172,25 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
   async start(options: Partial<StartOptions>): Promise<void> {
     this.vehicleManager.setOptions(options);
 
-    // Clean up any listeners from a previous start() to prevent accumulation
-    if (this.incidentManager) {
-      if (this._onIncidentCreated) {
-        this.incidentManager.removeListener("incident:created", this._onIncidentCreated);
-        this._onIncidentCreated = undefined;
-      }
-      if (this._onIncidentCleared) {
-        this.incidentManager.removeListener("incident:cleared", this._onIncidentCleared);
-        this._onIncidentCleared = undefined;
-      }
-    }
-    if (this._onClockHourChanged) {
-      this.vehicleManager.clock.removeListener("hour:changed", this._onClockHourChanged);
-      this._onClockHourChanged = undefined;
-    }
+    // Clean up any listener from a previous start() to prevent accumulation
+    this.stopClockBroadcast();
 
     const intervalMs = this.vehicleManager.getOptions().updateInterval;
 
     for (const v of this.vehicleManager.getVehicles()) {
       this.vehicleManager.startVehicleMovement(v.id, intervalMs);
     }
+    // Simulated time runs even with an empty roster: a scenario may be about to
+    // spawn one.
+    this.vehicleManager.holdLoop(intervalMs);
 
-    if (config.adapterURL) {
+    if (this.settings.adapterURL) {
       this.vehicleManager.startLocationUpdates(
         this.vehicleManager.getOptions().adapterSyncInterval
       );
     }
 
-    // Start incident cleanup and wire event listeners
-    if (this.incidentManager) {
-      this.incidentManager.startCleanup();
-      this._onIncidentCreated = (incident: Incident) => {
-        this.rebuildIncidentEdges();
-        this.vehicleManager.handleIncidentCreated(incident);
-      };
-      this._onIncidentCleared = () => {
-        this.rebuildIncidentEdges();
-      };
-      this.incidentManager.on("incident:created", this._onIncidentCreated);
-      this.incidentManager.on("incident:cleared", this._onIncidentCleared);
-    }
+    this.connectIncidents();
 
     // Heat zones are fully manual/API-driven: the simulation starts with none,
     // and zones appear only via the /heatzones REST endpoints. There is no
@@ -209,8 +204,66 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
       if (clock) this.emit("clock", clock);
     };
     this.vehicleManager.clock.on("hour:changed", this._onClockHourChanged);
+    this.clockBroadcast = wallTimers.setInterval(() => {
+      const { clock } = this.getStatus();
+      if (clock) this.emit("clock", clock);
+    }, CLOCK_BROADCAST_INTERVAL_MS);
 
     this.emit("updateStatus", this.getStatus());
+  }
+
+  private stopClockBroadcast(): void {
+    if (this._onClockHourChanged) {
+      this.vehicleManager.clock.removeListener("hour:changed", this._onClockHourChanged);
+      this._onClockHourChanged = undefined;
+    }
+    if (this.clockBroadcast) wallTimers.clear(this.clockBroadcast);
+    this.clockBroadcast = undefined;
+  }
+
+  /**
+   * Makes incidents act on the simulation: routing avoids them, vehicles on
+   * them slow down, vehicles heading for them reroute, and they expire. Those
+   * already active take effect too. Called by {@link start}; a headless run,
+   * which never starts the live loop, calls it directly.
+   */
+  public connectIncidents(): void {
+    const { incidentManager } = this;
+    if (!incidentManager) return;
+    this.disconnectIncidents();
+
+    this._onIncidentCreated = (incident: Incident) => {
+      this.rebuildIncidentEdges();
+      this.vehicleManager.handleIncidentCreated(incident);
+    };
+    this._onIncidentCleared = ({ id }) => {
+      this.rebuildIncidentEdges();
+      this.vehicleManager.handleIncidentCleared(id);
+    };
+    incidentManager.on("incident:created", this._onIncidentCreated);
+    incidentManager.on("incident:cleared", this._onIncidentCleared);
+
+    // Created (or cleared) while nothing was listening, or restored at startup.
+    this.rebuildIncidentEdges();
+    this.vehicleManager.forgetIncidents();
+    for (const incident of incidentManager.getActiveIncidents()) {
+      this.vehicleManager.handleIncidentCreated(incident);
+    }
+    incidentManager.startCleanup(INCIDENT_CLEANUP_INTERVAL_MS);
+  }
+
+  private disconnectIncidents(): void {
+    const { incidentManager } = this;
+    if (!incidentManager) return;
+    incidentManager.stopCleanup();
+    if (this._onIncidentCreated) {
+      incidentManager.removeListener("incident:created", this._onIncidentCreated);
+      this._onIncidentCreated = undefined;
+    }
+    if (this._onIncidentCleared) {
+      incidentManager.removeListener("incident:cleared", this._onIncidentCleared);
+      this._onIncidentCleared = undefined;
+    }
   }
 
   /**
@@ -280,28 +333,15 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
    */
   public stop(): void {
     // Remove event listeners registered by start() to prevent accumulation
-    if (this.incidentManager) {
-      this.incidentManager.stopCleanup();
-      if (this._onIncidentCreated) {
-        this.incidentManager.removeListener("incident:created", this._onIncidentCreated);
-        this._onIncidentCreated = undefined;
-      }
-      if (this._onIncidentCleared) {
-        this.incidentManager.removeListener("incident:cleared", this._onIncidentCleared);
-        this._onIncidentCleared = undefined;
-      }
-    }
+    this.disconnectIncidents();
 
-    // Remove clock listener registered by start()
-    if (this._onClockHourChanged) {
-      this.vehicleManager.clock.removeListener("hour:changed", this._onClockHourChanged);
-      this._onClockHourChanged = undefined;
-    }
+    this.stopClockBroadcast();
 
     // Stop all vehicle updates
     for (const v of this.vehicleManager.getVehicles()) {
       this.vehicleManager.stopVehicleMovement(v.id);
     }
+    this.vehicleManager.releaseLoop();
     // Stop location updates
     this.vehicleManager.stopLocationUpdates();
 

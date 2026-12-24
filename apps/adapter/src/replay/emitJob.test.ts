@@ -100,6 +100,27 @@ describe("EmitJobRunner", () => {
     expect(runner.getStatus().state).toBe("done");
   });
 
+  it("reports error state, not done, when the sinks failed", async () => {
+    const runner = new EmitJobRunner({
+      simulatorUrl: "http://sim.test:5010",
+      fetchFn: (async () => fixtureResponse()) as unknown as typeof fetch,
+      realismConfig: {},
+      publish: async () => ({
+        status: "failure",
+        sinks: [{ type: "mqtt", success: false, error: "broker down" }],
+      }),
+    });
+
+    runner.start({ recordingId: 7, realism: "off" });
+    await waitSettled(runner);
+
+    expect(runner.getStatus()).toMatchObject({
+      state: "error",
+      emitted: 3,
+      error: "3 of 3 batches were not fully delivered (mqtt: 3). First error: broker down",
+    });
+  });
+
   it("reports error state on fetch failure", async () => {
     const runner = new EmitJobRunner({
       simulatorUrl: "http://sim.test:5010",

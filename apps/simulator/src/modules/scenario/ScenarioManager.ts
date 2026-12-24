@@ -22,16 +22,20 @@ import {
   type RemoveConditionAction,
   type RelocateVehicleAction,
 } from "./types";
+import type { ScenarioRunResult } from "@moveet/shared-types";
 import type { ConditionDTO, ConditionSpec, VehicleType } from "../../types";
+import type { ScenarioRunRecorder } from "./ScenarioRunRecorder";
 import { createLogger } from "../../utils/logger";
+import { wallTimers, type TimerHandle, type Timers } from "../../utils/timers";
 
 const log = createLogger("scenario");
 
 /**
  * Which clock drives event execution.
  *
- * `wall` is the operator-facing mode: `setTimeout`s fire against real time so a
- * scenario plays out in the UI at the speed it was authored at. `manual` is the
+ * `wall` is the operator-facing mode: timers fire on the injected
+ * {@link Timers}. The server passes the simulation's, so at 10x a scenario plays
+ * ten times faster and it waits while the simulation is stopped. `manual` is the
  * headless mode: no timers exist and the caller advances simulated time in
  * explicit steps, exactly like {@link VehicleManager.advance}. The two never mix
  * — `start()` selects one, `startManual()` the other.
@@ -50,14 +54,16 @@ export class ScenarioManager extends EventEmitter {
    */
   private scenarioConditions = new Set<string>();
   private watchingConditions = false;
-  private startTime: number = 0; // wall-clock ms when scenario started
+  private startTime: number = 0; // timers' ms when scenario started
   private pausedAt: number = 0; // elapsed ms when paused
   private eventIndex: number = 0; // next event to execute
   private eventsExecuted: number = 0;
-  private pendingTimer: ReturnType<typeof setTimeout> | null = null;
-  private completionTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingTimer: TimerHandle | null = null;
+  private completionTimer: TimerHandle | null = null;
   private clockMode: ClockMode = "wall";
   private manualElapsed = 0; // elapsed simulated ms, manual mode only
+  /** Grades live runs. Absent in headless runs, which grade themselves. */
+  private recorder: ScenarioRunRecorder | null = null;
 
   constructor(
     private vehicleManager: VehicleManager,
@@ -73,12 +79,22 @@ export class ScenarioManager extends EventEmitter {
      * Optional, same reasoning as `jobManager`; a scenario carrying
      * `set_weather` events needs it (see {@link handleSetWeather}).
      */
-    private weatherManager?: WeatherManager
+    private weatherManager?: WeatherManager,
+    private timers: Timers = wallTimers
   ) {
     super();
   }
 
   // ─── Public API ──────────────────────────────────────────────────
+
+  /**
+   * Attaches the recorder that measures and grades live runs. Its result is
+   * reported by {@link getStatus} and on `scenario:completed`/`scenario:stopped`,
+   * and the full record is emitted as `scenario:run` just before either.
+   */
+  setRunRecorder(recorder: ScenarioRunRecorder): void {
+    this.recorder = recorder;
+  }
 
   /**
    * Validates and stores a scenario. Does not start execution.
@@ -87,9 +103,7 @@ export class ScenarioManager extends EventEmitter {
   loadScenario(scenario: Scenario): void {
     // Re-validate to be safe (scenario may have been constructed in code)
     const parsed = scenarioSchema.parse(scenario);
-    parsed.events.sort((a, b) => a.at - b.at);
-    this.scenario = parsed;
-    this.resetState();
+    this.replaceScenario(parsed);
   }
 
   /**
@@ -98,10 +112,17 @@ export class ScenarioManager extends EventEmitter {
    */
   loadScenarioFromJSON(json: unknown): Scenario {
     const parsed = scenarioSchema.parse(json);
-    parsed.events.sort((a, b) => a.at - b.at);
-    this.scenario = parsed;
-    this.resetState();
+    this.replaceScenario(parsed);
     return parsed;
+  }
+
+  /** A scenario still in progress is stopped, so its clients and its run hear about it. */
+  private replaceScenario(scenario: Scenario): void {
+    if (this.state !== "idle") this.stop();
+    scenario.events.sort((a, b) => a.at - b.at);
+    this.scenario = scenario;
+    this.resetState();
+    this.recorder?.clear();
   }
 
   /**
@@ -116,10 +137,13 @@ export class ScenarioManager extends EventEmitter {
       throw new Error("Scenario is already running");
     }
 
+    // Starting over from a pause ends the paused run.
+    if (this.state === "paused") this.stop();
     this.resetState();
     this.state = "running";
     this.clockMode = "wall";
-    this.startTime = Date.now();
+    this.startTime = this.timers.now();
+    this.recorder?.begin(this.scenario, () => this.elapsed());
 
     this.emit("scenario:started", {
       name: this.scenario.name,
@@ -186,7 +210,7 @@ export class ScenarioManager extends EventEmitter {
       try {
         await this.executeEvent(event);
       } catch (error) {
-        this.emitEventError(event, error);
+        this.emitEventError(event, error, this.eventIndex);
       }
       this.eventIndex++;
       this.eventsExecuted++;
@@ -210,6 +234,7 @@ export class ScenarioManager extends EventEmitter {
     }
 
     this.pausedAt = this.elapsed();
+    this.recorder?.suspend();
     this.clearTimers();
     this.state = "paused";
 
@@ -225,8 +250,9 @@ export class ScenarioManager extends EventEmitter {
   resume(): void {
     if (this.state !== "paused") return;
 
-    this.startTime = Date.now() - this.pausedAt;
+    this.startTime = this.timers.now() - this.pausedAt;
     this.state = "running";
+    this.recorder?.unsuspend();
 
     this.emit("scenario:resumed", {
       elapsed: this.pausedAt,
@@ -250,6 +276,7 @@ export class ScenarioManager extends EventEmitter {
     const name = this.scenario?.name ?? "";
     const executed = this.eventsExecuted;
 
+    const run = this.finishRun("stopped");
     this.clearTimers();
     this.clearScenarioWeather();
     this.clearScenarioConditions();
@@ -264,6 +291,7 @@ export class ScenarioManager extends EventEmitter {
     this.emit("scenario:stopped", {
       name,
       eventsExecuted: executed,
+      ...(run ? { run } : {}),
     });
   }
 
@@ -286,21 +314,37 @@ export class ScenarioManager extends EventEmitter {
             name: this.scenario.name,
             duration: this.scenario.duration,
             eventCount: this.scenario.events.length,
+            description: this.scenario.description,
+            assertionCount: this.scenario.assertions?.length ?? 0,
           }
         : null,
       elapsed: this.state === "idle" ? 0 : this.elapsed() / 1000,
       eventIndex: this.eventIndex,
       eventsExecuted: this.eventsExecuted,
       upcomingEvents: upcoming,
+      simulationRunning: this.vehicleManager.isRunning(),
+      run: this.recorder?.result() ?? null,
     };
   }
 
   // ─── Internal ────────────────────────────────────────────────────
 
+  /**
+   * Ends the run in progress, if any: announces its record (before the caller
+   * announces the end, so whoever stores records has it by the time a client
+   * reacts) and returns its grade.
+   */
+  private finishRun(outcome: "completed" | "stopped"): ScenarioRunResult | null {
+    const record = this.recorder?.finish(outcome, this.eventsExecuted);
+    if (!record) return null;
+    this.emit("scenario:run", record);
+    return this.recorder?.result() ?? null;
+  }
+
   private elapsed(): number {
     if (this.clockMode === "manual") return this.manualElapsed;
     if (this.state === "paused") return this.pausedAt;
-    if (this.state === "running") return Date.now() - this.startTime;
+    if (this.state === "running") return this.timers.now() - this.startTime;
     return 0;
   }
 
@@ -318,11 +362,11 @@ export class ScenarioManager extends EventEmitter {
 
   private clearTimers(): void {
     if (this.pendingTimer !== null) {
-      clearTimeout(this.pendingTimer);
+      this.timers.clear(this.pendingTimer);
       this.pendingTimer = null;
     }
     if (this.completionTimer !== null) {
-      clearTimeout(this.completionTimer);
+      this.timers.clear(this.completionTimer);
       this.completionTimer = null;
     }
   }
@@ -343,16 +387,19 @@ export class ScenarioManager extends EventEmitter {
     const elapsedMs = this.elapsed();
     const delay = Math.max(0, eventTimeMs - elapsedMs);
 
-    this.pendingTimer = setTimeout(() => {
+    this.pendingTimer = this.timers.setTimeout(() => {
       this.pendingTimer = null;
       if (this.state !== "running") return;
+      const index = this.eventIndex;
+      const runId = this.recorder?.runId;
       try {
         const result = this.executeEvent(event);
         // An async action's rejection arrives after this tick; without the catch
         // it would surface as an unhandled rejection.
-        if (result) void result.catch((error: unknown) => this.emitEventError(event, error));
+        if (result)
+          void result.catch((error: unknown) => this.emitEventError(event, error, index, runId));
       } catch (error) {
-        this.emitEventError(event, error);
+        this.emitEventError(event, error, index, runId);
       }
       this.eventIndex++;
       this.eventsExecuted++;
@@ -361,11 +408,17 @@ export class ScenarioManager extends EventEmitter {
   }
 
   /** Logs and announces an action that threw, without stopping the scenario. */
-  private emitEventError(event: ScenarioEvent, error: unknown): void {
+  private emitEventError(
+    event: ScenarioEvent,
+    error: unknown,
+    index: number,
+    runId?: string
+  ): void {
     const message = error instanceof Error ? error.message : String(error);
     log.error(`Scenario action ${event.action.type} at ${event.at}s failed: ${message}`);
+    this.recorder?.addError(runId, { at: event.at, action: event.action.type, error: message });
     this.emit("scenario:event-error", {
-      index: this.eventIndex,
+      index,
       at: event.at,
       action: event.action.type,
       error: message,
@@ -382,7 +435,7 @@ export class ScenarioManager extends EventEmitter {
     if (remaining <= 0) {
       this.handleCompleted();
     } else {
-      this.completionTimer = setTimeout(() => {
+      this.completionTimer = this.timers.setTimeout(() => {
         this.completionTimer = null;
         if (this.state === "running") {
           this.handleCompleted();
@@ -396,6 +449,7 @@ export class ScenarioManager extends EventEmitter {
     const executed = this.eventsExecuted;
     const elapsedMs = this.elapsed();
 
+    const run = this.finishRun("completed");
     this.clearTimers();
     // The run is over, so nothing owns its conditions any more. Its weather
     // override is deliberately left in place, as before.
@@ -406,6 +460,7 @@ export class ScenarioManager extends EventEmitter {
       name,
       eventsExecuted: executed,
       elapsed: elapsedMs / 1000,
+      ...(run ? { run } : {}),
     });
   }
 
@@ -467,8 +522,7 @@ export class ScenarioManager extends EventEmitter {
 
     if (vehicleTypes && Object.keys(vehicleTypes).length > 0) {
       // Spawn vehicles by type distribution
-      const existingCount = this.vehicleManager.getVehicles().length;
-      let idx = existingCount;
+      let idx = this.nextSpawnIndex();
       for (const [type, count] of Object.entries(vehicleTypes)) {
         for (let i = 0; i < (count as number); i++) {
           this.spawnOne(idx, type as VehicleType);
@@ -477,9 +531,9 @@ export class ScenarioManager extends EventEmitter {
       }
     } else {
       // Spawn count vehicles of default type
-      const existingCount = this.vehicleManager.getVehicles().length;
+      const first = this.nextSpawnIndex();
       for (let i = 0; i < action.count; i++) {
-        this.spawnOne(existingCount + i, "car");
+        this.spawnOne(first + i, "car");
       }
     }
   }
@@ -494,23 +548,24 @@ export class ScenarioManager extends EventEmitter {
       edgeIds = node.connections.map((edge) => edge.id);
     }
 
-    if (edgeIds && edgeIds.length > 0) {
-      const position = action.position
-        ? ([action.position.lat, action.position.lng] as [number, number])
-        : undefined;
-
-      this.incidentManager.createIncident(
-        edgeIds,
-        action.incidentType,
-        action.duration * 1000,
-        action.severity ?? 0.5,
-        position
-      );
+    if (!edgeIds || edgeIds.length === 0) {
+      throw new Error("create_incident: no road found; set a position or edgeIds");
     }
+    const position = action.position
+      ? ([action.position.lat, action.position.lng] as [number, number])
+      : undefined;
+
+    this.incidentManager.createIncident(
+      edgeIds,
+      action.incidentType,
+      action.duration * 1000,
+      action.severity ?? 0.5,
+      position
+    );
   }
 
   private async handleDispatch(action: DispatchAction): Promise<void> {
-    await this.simulationController.setDirections([
+    const [result] = await this.simulationController.setDirections([
       {
         id: action.vehicleId,
         lat: action.waypoints[0].lat,
@@ -518,6 +573,10 @@ export class ScenarioManager extends EventEmitter {
         waypoints: action.waypoints,
       },
     ]);
+    // A refusal comes back as a result, not as an exception.
+    if (result?.status === "error") {
+      throw new Error(`dispatch: vehicle "${action.vehicleId}": ${result.error ?? "refused"}`);
+    }
   }
 
   private handleSetTrafficProfile(action: SetTrafficProfileAction): void {
@@ -549,6 +608,18 @@ export class ScenarioManager extends EventEmitter {
     }
     this.weatherManager.setOverride({ condition: action.condition, factor: action.factor });
     this.weatherOverridden = true;
+  }
+
+  /**
+   * Scenario vehicles are numbered on their own, not after the rest of the
+   * fleet: a file that spawns five and dispatches `scenario-4` must mean the
+   * same on an empty map and next to vehicles that were already there.
+   */
+  private nextSpawnIndex(): number {
+    return this.vehicleManager.getVehicles().reduce((next, { id }) => {
+      const match = /^scenario-(\d+)$/.exec(id);
+      return match ? Math.max(next, Number(match[1]) + 1) : next;
+    }, 0);
   }
 
   /**
@@ -629,12 +700,15 @@ export class ScenarioManager extends EventEmitter {
       );
     }
 
-    await this.jobManager.createJob({
-      pickup: action.pickup,
-      dropoff: action.dropoff,
-      strategy: action.strategy,
-      vehicleId: action.vehicleId,
-      slaSeconds: action.slaSeconds,
-    });
+    const jobManager = this.jobManager;
+    const create = () =>
+      jobManager.createJob({
+        pickup: action.pickup,
+        dropoff: action.dropoff,
+        strategy: action.strategy,
+        vehicleId: action.vehicleId,
+        slaSeconds: action.slaSeconds,
+      });
+    await (this.recorder ? this.recorder.captureJobs(create) : create());
   }
 }

@@ -11,7 +11,12 @@ import { RecordingManager } from "./modules/RecordingManager";
 import { GenerationManager } from "./modules/GenerationManager";
 import { SimulationController } from "./modules/SimulationController";
 import { GeoFenceManager } from "./modules/GeoFenceManager";
-import { ScenarioManager } from "./modules/scenario";
+import {
+  MemoryScenarioRunStore,
+  ScenarioManager,
+  ScenarioRunRecorder,
+  SqliteScenarioRunStore,
+} from "./modules/scenario";
 import { StateStore } from "./modules/StateStore";
 import { PersistenceManager } from "./modules/PersistenceManager";
 import { config, verifyConfig, logConfig } from "./utils/config";
@@ -41,6 +46,7 @@ import {
   createMapBuildRoutes,
 } from "./routes";
 import { jsonBodyParser } from "./routes/speedProfiles";
+import { SCENARIO_BODY_LIMIT } from "./routes/scenarios";
 import { SpeedProfileManager } from "./modules/speedprofiles/SpeedProfileManager";
 import { WeatherManager } from "./modules/weather/WeatherManager";
 import { createGeofenceRoutes } from "./routes/geofences";
@@ -63,6 +69,7 @@ logConfig();
 const app = express();
 app.use(accessControl(config));
 app.use(compression());
+app.use("/scenarios", express.json({ limit: SCENARIO_BODY_LIMIT }));
 // The speed-profile import takes a whole profile file; every other route (and
 // that one too when speed profiles are disabled) keeps express's default limit.
 app.use(jsonBodyParser(config.speedProfilesEnabled));
@@ -90,8 +97,10 @@ logger.info(`Active map: ${initialMapId}`);
 
 const network = new RoadNetwork(mapLibrary.networkPath(initialMapId));
 const fleetManager = new FleetManager();
-const incidentManager = new IncidentManager();
 const vehicleManager = new VehicleManager(network, fleetManager);
+// Incidents, jobs and scenarios run on simulated time, like the vehicles.
+const { timers } = vehicleManager;
+const incidentManager = new IncidentManager(vehicleManager.clock, { timers });
 const simulationController = new SimulationController(vehicleManager, incidentManager);
 const recordingManager = new RecordingManager();
 // Headless generation runs on the active map unless the request names a file.
@@ -99,7 +108,7 @@ const generationManager = new GenerationManager(() =>
   mapLibrary.networkPath(mapSwitcher.getActiveId())
 );
 const geoFenceManager = new GeoFenceManager();
-const jobManager = new JobManager(vehicleManager);
+const jobManager = new JobManager(vehicleManager, undefined, { timers });
 
 // ─── Weather (fleetsim-all-1ajn.5) ───────────────────────────────────
 
@@ -129,7 +138,8 @@ const scenarioManager = new ScenarioManager(
   incidentManager,
   simulationController,
   jobManager,
-  weatherManager
+  weatherManager,
+  timers
 );
 
 // ─── Learned speed profiles (optional) ──────────────────────────────
@@ -206,6 +216,18 @@ const mapSwitcher = new MapSwitcher(
 );
 mapSwitcher.recordGraphStats(initialMapId, network);
 
+// ─── Scenario run grading ───────────────────────────────────────────
+
+// The live simulation is not seeded, so a run has no seed to record.
+scenarioManager.setRunRecorder(
+  new ScenarioRunRecorder({
+    vehicles: vehicleManager,
+    jobs: jobManager,
+    context: () => ({ map: mapSwitcher.getActiveId(), seed: null }),
+    timers,
+  })
+);
+
 // ─── Map builds (Geofabrik + osmium, in a child process) ─────────────
 
 const geofabrikIndex = new GeofabrikIndex({
@@ -242,6 +264,9 @@ const ctx: RouteContext = {
   recordingManager,
   simulationController,
   scenarioManager,
+  scenarioRuns: stateStore
+    ? new SqliteScenarioRunStore(stateStore, config.scenarioRunHistoryLimit)
+    : new MemoryScenarioRunStore(),
   generationManager,
   stateStore,
   weatherManager,

@@ -521,8 +521,10 @@ describe("ScenarioSegment", () => {
     await seg.loadScenarioByName("rush hour.json");
     await seg.startScenario();
     await seg.pauseScenario();
+    await seg.resumeScenario();
     await seg.stopScenario();
     await seg.getScenarioStatus();
+    expect(h.http.post).toHaveBeenCalledWith("/scenarios/resume");
     expect(h.http.get).toHaveBeenCalledWith("/scenarios");
     // file name must be URL-encoded into the path
     expect(h.http.post).toHaveBeenCalledWith("/scenarios/load/rush%20hour.json");
@@ -532,12 +534,47 @@ describe("ScenarioSegment", () => {
     expect(h.http.get).toHaveBeenCalledWith("/scenarios/status");
   });
 
+  it("reads, saves and converts scenario documents", async () => {
+    const scenario = { name: "s", duration: 1, events: [] };
+    await seg.getScenarioFile("rush hour.json");
+    await seg.saveScenarioFile("a", scenario);
+    await seg.saveScenarioFile("a", scenario, true);
+    await seg.convertRecording({ file: "r.ndjson", name: "n" });
+    expect(h.http.get).toHaveBeenCalledWith("/scenarios/files/rush%20hour.json");
+    expect(h.http.post.mock.calls).toEqual([
+      ["/scenarios/files", { fileName: "a", scenario, overwrite: false }],
+      ["/scenarios/files", { fileName: "a", scenario, overwrite: true }],
+      ["/scenarios/convert", { file: "r.ndjson", name: "n" }],
+    ]);
+  });
+
+  it("reads the scenario schema and validates a draft", async () => {
+    const draft = { name: "d", duration: 1, events: [] };
+    await seg.getScenarioSchema();
+    await seg.validateScenario(draft);
+    expect(h.http.get).toHaveBeenCalledWith("/scenarios/schema");
+    await seg.loadScenario(draft);
+    expect(h.http.post.mock.calls).toEqual([
+      ["/scenarios/validate", draft],
+      ["/scenarios/load", draft],
+    ]);
+  });
+
+  it("lists, reads and deletes scenario runs", async () => {
+    await seg.getScenarioRuns();
+    await seg.getScenarioRun("a/b");
+    await seg.deleteScenarioRun("a/b");
+    expect(h.http.get.mock.calls).toEqual([["/scenarios/runs"], ["/scenarios/runs/a%2Fb"]]);
+    expect(h.http.delete).toHaveBeenCalledWith("/scenarios/runs/a%2Fb");
+  });
+
   it("subscribes/unsubscribes the full consolidated scenario event set", () => {
     const fn = vi.fn();
     seg.onScenarioEvent(fn);
     seg.offScenarioEvent();
     const events = [
       "scenario:event",
+      "scenario:event-error",
       "scenario:started",
       "scenario:completed",
       "scenario:paused",
@@ -545,8 +582,12 @@ describe("ScenarioSegment", () => {
       "scenario:stopped",
     ];
     for (const e of events) {
-      expect(h.ws.on).toHaveBeenCalledWith(e, fn);
+      const call = h.ws.on.mock.calls.find(([type]) => type === e);
+      // The payload does not carry its message type, so the segment adds it.
+      call?.[1]({ name: "s" });
+      expect(fn).toHaveBeenLastCalledWith({ name: "s", type: e });
       expect(h.ws.off).toHaveBeenCalledWith(e);
     }
+    expect(fn).toHaveBeenCalledTimes(events.length);
   });
 });

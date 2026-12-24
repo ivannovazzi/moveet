@@ -2668,6 +2668,231 @@ paths:
                 items:
                   $ref: "#/components/schemas/ScenarioFile"
 
+  /scenarios/files:
+    post:
+      operationId: saveScenarioFile
+      summary: Save a scenario to a file
+      description: >
+        Writes the scenario into the folder listed by GET /scenarios. An
+        existing file is only replaced when `overwrite` is true.
+      tags: [Scenarios]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fileName, scenario]
+              properties:
+                fileName:
+                  type: string
+                  description: >
+                    Letters, digits, spaces, dots, dashes and underscores, up to
+                    100 characters. `.json` is added when missing.
+                scenario:
+                  $ref: "#/components/schemas/ScenarioInput"
+                overwrite:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: The file was written with `overwrite`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioFile"
+        "201":
+          description: The file was created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioFile"
+        "400":
+          description: Invalid scenario or file name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "409":
+          description: A file of that name exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /scenarios/files/{fileName}:
+    get:
+      operationId: getScenarioFile
+      summary: Read a scenario file as written
+      description: The file is not checked against the scenario schema, so one with a mistake can be opened and repaired.
+      tags: [Scenarios]
+      parameters:
+        - name: fileName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Scenario JSON filename from GET /scenarios
+      responses:
+        "200":
+          description: The scenario
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioInput"
+        "400":
+          description: Not a scenario file name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Scenario file not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: The file is not valid JSON
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /scenarios/schema:
+    get:
+      operationId: getScenarioSchema
+      summary: The scenario format as JSON Schema
+      description: Generated from the schema the simulator validates with, so an editor can build its forms from it.
+      tags: [Scenarios]
+      responses:
+        "200":
+          description: A JSON Schema (draft 2020-12) document
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /scenarios/validate:
+    post:
+      operationId: validateScenario
+      summary: Check a scenario without loading or saving it
+      tags: [Scenarios]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Any JSON object
+      responses:
+        "200":
+          description: Whether it is valid, and every problem when it is not
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valid, issues, warnings]
+                properties:
+                  valid:
+                    type: boolean
+                  issues:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ScenarioIssue"
+                  warnings:
+                    type: array
+                    description: What a valid scenario holds that will be ignored
+                    items:
+                      $ref: "#/components/schemas/ScenarioIssue"
+
+  /scenarios/runs:
+    get:
+      operationId: listScenarioRuns
+      summary: List finished scenario runs, newest first
+      description: >
+        With persistence enabled the newest SCENARIO_RUN_HISTORY_LIMIT runs (500
+        by default) are kept in the state database. Otherwise the
+        last 50 are kept in memory and `persistent` is false.
+      tags: [Scenarios]
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        "200":
+          description: The runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [persistent, total, runs]
+                properties:
+                  persistent:
+                    type: boolean
+                  total:
+                    type: integer
+                    description: Runs kept, which can be more than the list holds
+                  runs:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ScenarioRunSummary"
+        "400":
+          description: Invalid limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /scenarios/runs/{id}:
+    get:
+      operationId: getScenarioRun
+      summary: Read a finished run with its metrics and assertion results
+      tags: [Scenarios]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioRunRecord"
+        "404":
+          description: Scenario run not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    delete:
+      operationId: deleteScenarioRun
+      summary: Delete a finished run
+      tags: [Scenarios]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Scenario run not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /scenarios/load:
     post:
       operationId: loadScenario
@@ -2686,13 +2911,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [status, scenario]
+                required: [status, scenario, warnings]
                 properties:
                   status:
                     type: string
                     enum: [loaded]
                   scenario:
                     $ref: "#/components/schemas/ScenarioSummary"
+                  warnings:
+                    type: array
+                    description: What the simulator will ignore
+                    items:
+                      $ref: "#/components/schemas/ScenarioIssue"
         "400":
           description: Validation error
           content:
@@ -2719,19 +2949,36 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [status, scenario]
+                required: [status, scenario, warnings]
                 properties:
                   status:
                     type: string
                     enum: [loaded]
                   scenario:
                     $ref: "#/components/schemas/ScenarioSummary"
+                  warnings:
+                    type: array
+                    description: What the simulator will ignore
+                    items:
+                      $ref: "#/components/schemas/ScenarioIssue"
+        "400":
+          description: Not a scenario file name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: Scenario file not found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: The file is not valid JSON or not a valid scenario
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
 
   /scenarios/start:
     post:
@@ -2766,6 +3013,25 @@ paths:
                 $ref: "#/components/schemas/ScenarioStatus"
         "409":
           description: No scenario is running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /scenarios/resume:
+    post:
+      operationId: resumeScenario
+      summary: Resume the paused scenario from where it stopped
+      tags: [Scenarios]
+      responses:
+        "200":
+          description: Scenario status after resuming
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioStatus"
+        "409":
+          description: The scenario is not paused
           content:
             application/json:
               schema:
@@ -2835,8 +3101,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                description: A full Scenario object
+                $ref: "#/components/schemas/ScenarioInput"
         "400":
           description: Missing or invalid file parameter
           content:
@@ -2845,6 +3110,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: Recording file not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: The file is not a readable recording, or holds something a scenario cannot
           content:
             application/json:
               schema:
@@ -3594,6 +3865,16 @@ components:
         timeOfDay:
           type: string
           enum: [morning_rush, midday, evening_rush, night]
+        timeline:
+          type: number
+          description: >-
+            Simulated timestamp (epoch ms) that only moves forward and stands still while
+            the simulation is stopped. Incident, job and condition times are measured on it.
+        achievedMultiplier:
+          type: number
+          description: >-
+            Speed the simulation really runs at. Below speedMultiplier when the machine
+            cannot keep up. Sent in status and clock messages.
 
     # ─── Directions ──────────────────────────────────────────────────
     DirectionRequest:
@@ -5056,6 +5337,39 @@ components:
         modifiedAt:
           type: string
           format: date-time
+        name:
+          type: string
+        description:
+          type: string
+        duration:
+          type: number
+          description: Scenario duration in seconds
+        eventCount:
+          type: integer
+        assertionCount:
+          type: integer
+        warnings:
+          type: array
+          description: What the simulator will ignore
+          items:
+            $ref: "#/components/schemas/ScenarioIssue"
+        error:
+          type: string
+          description: Why the file cannot be used. The scenario fields are then absent.
+
+    ScenarioIssue:
+      type: object
+      required: [path, message]
+      properties:
+        path:
+          type: array
+          description: Keys and indexes leading to the place in the document
+          items:
+            oneOf:
+              - type: string
+              - type: integer
+        message:
+          type: string
 
     ScenarioInput:
       type: object
@@ -5077,6 +5391,8 @@ components:
           default: 1
         variables:
           type: object
+          deprecated: true
+          description: Accepted but has no effect. Answered with a warning when not empty.
           additionalProperties:
             oneOf:
               - type: string
@@ -5097,6 +5413,18 @@ components:
                   type:
                     type: string
                     enum: [spawn_vehicles, create_incident, dispatch, set_traffic_profile, clear_incidents, set_options, create_job, set_weather, add_condition, remove_condition, relocate_vehicle]
+        assertions:
+          type: array
+          description: What a run is graded on. Without any, a run is not graded.
+          items:
+            type: object
+            required: [type]
+            properties:
+              type:
+                type: string
+                enum: [all_jobs_completed, job_completion_rate, job_failures, job_eta_percentile, no_stranded_vehicles, fleet_avg_speed]
+              label:
+                type: string
 
     ScenarioSummary:
       type: object
@@ -5108,6 +5436,188 @@ components:
           type: number
         eventCount:
           type: integer
+        description:
+          type: string
+        assertionCount:
+          type: integer
+          description: 0 means a run of this scenario cannot be graded
+
+    ScenarioVerdict:
+      type: string
+      enum: [pending, passed, failed, not_graded]
+      description: >
+        `pending` while the run is going. `not_graded` when the scenario has no
+        assertions or the run was stopped early; it is never a pass.
+
+    ScenarioAssertionResult:
+      type: object
+      required: [type, label, state, expected, actual]
+      properties:
+        type:
+          type: string
+          enum: [all_jobs_completed, job_completion_rate, job_failures, job_eta_percentile, no_stranded_vehicles, fleet_avg_speed]
+        label:
+          type: string
+        state:
+          type: string
+          enum: [pending, passed, failed, skipped]
+          description: "`skipped` when the run was stopped before it could be judged"
+        expected:
+          type: string
+        actual:
+          type: string
+          description: What the run produced, or has produced so far while `pending`
+        detail:
+          type: string
+
+    ScenarioRunError:
+      type: object
+      required: [at, action, error]
+      description: A scenario action that threw. A run with one cannot pass.
+      properties:
+        at:
+          type: number
+          description: Seconds from scenario start
+        action:
+          type: string
+        error:
+          type: string
+
+    ScenarioRunResult:
+      type: object
+      required: [runId, outcome, verdict, assertions, eventErrors, routing]
+      properties:
+        runId:
+          type: string
+          format: uuid
+        outcome:
+          type: string
+          enum: [running, completed, stopped]
+        verdict:
+          $ref: "#/components/schemas/ScenarioVerdict"
+        assertions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScenarioAssertionResult"
+        eventErrors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScenarioRunError"
+        routing:
+          $ref: "#/components/schemas/ScenarioRunRouting"
+
+    ScenarioRunRouting:
+      type: object
+      required: [failed]
+      description: Route searches that broke down during the run. A run with any cannot pass.
+      properties:
+        failed:
+          type: integer
+        lastError:
+          type: string
+          description: Message of the latest one
+
+    ScenarioRunSummary:
+      type: object
+      required: [id, scenario, seed, map, startedAt, endedAt, outcome, verdict, assertionsPassed, eventErrorCount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        scenario:
+          $ref: "#/components/schemas/ScenarioSummary"
+        seed:
+          type: integer
+          nullable: true
+          description: Null for a live run, which is not seeded
+        map:
+          type: string
+          nullable: true
+          description: Id of the map the run took place on
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+        outcome:
+          type: string
+          enum: [completed, stopped]
+        verdict:
+          $ref: "#/components/schemas/ScenarioVerdict"
+        assertionsPassed:
+          type: integer
+        eventErrorCount:
+          type: integer
+
+    ScenarioRunRecord:
+      allOf:
+        - $ref: "#/components/schemas/ScenarioRunSummary"
+        - type: object
+          required: [eventsExecuted, elapsedSeconds, metrics, assertions, eventErrors, routing]
+          properties:
+            eventsExecuted:
+              type: integer
+            elapsedSeconds:
+              type: number
+              description: Scenario time the run covered, pauses excluded
+            metrics:
+              type: object
+              description: What the run was graded on
+              required: [simSeconds, jobs, vehicles]
+              properties:
+                simSeconds:
+                  type: number
+                jobs:
+                  type: object
+                  properties:
+                    total:
+                      type: integer
+                    complete:
+                      type: integer
+                    failed:
+                      type: integer
+                    cancelled:
+                      type: integer
+                    unfinished:
+                      type: integer
+                    slaBreached:
+                      type: integer
+                    etaToPickupSeconds:
+                      type: array
+                      items:
+                        type: number
+                    etaToDropoffSeconds:
+                      type: array
+                      items:
+                        type: number
+                    errors:
+                      type: array
+                      items:
+                        type: string
+                vehicles:
+                  type: object
+                  properties:
+                    count:
+                      type: integer
+                    avgSpeedKph:
+                      type: number
+                    totalDistanceKm:
+                      type: number
+                    maxIdleSecondsById:
+                      type: object
+                      additionalProperties:
+                        type: number
+            assertions:
+              type: array
+              items:
+                $ref: "#/components/schemas/ScenarioAssertionResult"
+            eventErrors:
+              type: array
+              items:
+                $ref: "#/components/schemas/ScenarioRunError"
+            routing:
+              $ref: "#/components/schemas/ScenarioRunRouting"
 
     ScenarioStatus:
       type: object
@@ -5138,6 +5648,14 @@ components:
                 type: number
               type:
                 type: string
+        simulationRunning:
+          type: boolean
+          description: False when simulated time stands still, and with it a running scenario
+        run:
+          nullable: true
+          description: The current run, or the last one since the scenario was loaded
+          allOf:
+            - $ref: "#/components/schemas/ScenarioRunResult"
 
     # ─── Device Fault Injection ──────────────────────────────────────
     DeviceFaultKind:

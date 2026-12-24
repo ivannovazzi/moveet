@@ -300,6 +300,7 @@ const PICK_LABEL: Record<MapPickPurpose["kind"], string> = {
   "start-point": "Add start point",
   "start-point-move": "Move start point",
   "start-destination": "Set destination",
+  "scenario-point": "Pick scenario point",
 };
 
 function describePick(ctx: ModeContext["pick"]): ModeDescriptor {

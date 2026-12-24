@@ -5,7 +5,7 @@ import { TrafficManager } from "../modules/TrafficManager";
 import { FleetManager } from "../modules/FleetManager";
 import { RoadNetwork } from "../modules/RoadNetwork";
 import { config } from "../utils/config";
-import type { Vehicle, Route, StartOptions } from "../types";
+import type { Incident, Vehicle, Route, StartOptions } from "../types";
 import path from "path";
 import logger from "../utils/logger";
 import * as metrics from "../metrics";
@@ -28,6 +28,20 @@ const DEFAULT_OPTIONS: StartOptions = {
   heatZoneSpeedFactor: 0.5,
   adapterSyncInterval: 1000,
 };
+
+function incidentOn(edgeId: string, id = "i1"): Incident {
+  return {
+    id,
+    edgeIds: [edgeId],
+    type: "accident",
+    severity: 0.8,
+    speedFactor: 0.1,
+    startTime: Date.now(),
+    duration: 60000,
+    autoClears: true,
+    position: [0, 0],
+  };
+}
 
 describe("RouteManager", () => {
   let network: RoadNetwork;
@@ -471,9 +485,13 @@ describe("RouteManager", () => {
 
     it("an incident reroute passes currentEdge as the arrival", async () => {
       const vehicle = firstVehicle();
-      routeManager.setRoute(vehicle.id, { edges: [vehicle.currentEdge], distance: 1 });
+      while (network.getConnectedEdges(vehicle.currentEdge).length === 0) {
+        vehicle.currentEdge = network.getRandomEdge();
+      }
+      const [ahead] = network.getConnectedEdges(vehicle.currentEdge);
+      routeManager.setRoute(vehicle.id, { edges: [vehicle.currentEdge, ahead], distance: 1 });
       const spy = vi.spyOn(network, "findRouteAsync").mockResolvedValue(null);
-      (routeManager as any).dispatchReroute(vehicle.id, "inc-1");
+      routeManager.handleIncidentCreated(incidentOn(ahead.id));
       await flush();
       expect(spy.mock.calls[0][0]).toBe(vehicle.currentEdge.end);
       expect(spy.mock.calls[0][3]).toBe(vehicle.currentEdge);
@@ -509,17 +527,7 @@ describe("RouteManager", () => {
   describe("handleIncidentCreated", () => {
     it("should not crash when no routes exist", () => {
       expect(() => {
-        routeManager.handleIncidentCreated({
-          id: "i1",
-          edgeIds: ["e1"],
-          type: "accident",
-          severity: 0.8,
-          speedFactor: 0.1,
-          startTime: Date.now(),
-          duration: 60000,
-          autoClears: true,
-          position: [0, 0],
-        });
+        routeManager.handleIncidentCreated(incidentOn("e1"));
       }).not.toThrow();
     });
   });
@@ -557,7 +565,7 @@ describe("RouteManager", () => {
 
       // Drive PATHFIND_COOLDOWN + 1 retries by advancing lastPathfindAttempt
       // into the past before each call, bypassing real timers.
-      const cooldown = (RouteManager as any).PATHFIND_COOLDOWN as number;
+      const cooldown = config.pathfindCooldownMs;
       const attempts = UNROUTED_LOG_SAMPLE_RATE + 1;
       for (let i = 0; i < attempts; i++) {
         (routeManager as any).lastPathfindAttempt.set(vehicle.id, Date.now() - cooldown - 1);
@@ -593,8 +601,7 @@ describe("RouteManager", () => {
       expect(gaugeSpy).toHaveBeenLastCalledWith(1);
 
       // Let the mocked pathfind promise settle.
-      await Promise.resolve();
-      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
       expect(findRouteSpy).toHaveBeenCalled();
       expect(gaugeSpy).toHaveBeenLastCalledWith(0);

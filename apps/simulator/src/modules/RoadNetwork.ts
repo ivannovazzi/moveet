@@ -6,7 +6,12 @@ import { config } from "../utils/config";
 import type { TrafficProfile } from "../utils/trafficProfiles";
 import type { CacheStats } from "../utils/LRUCache";
 import { HeatZoneManager } from "./HeatZoneManager";
-import { PathfindingPool } from "./PathfindingPool";
+import {
+  PathfindingPool,
+  type PathfindingWorkerFactory,
+  type RouteRequestOptions,
+} from "./PathfindingPool";
+import type { Rng } from "../utils/rng";
 import { GraphBuilder, type BuiltNetwork, type SpeedLimitSign } from "./roadnetwork/GraphBuilder";
 import { buildGraphOffThread, type BuildOffThreadOptions } from "./roadnetwork/buildOffThread";
 import { SpatialIndex } from "./roadnetwork/SpatialIndex";
@@ -15,6 +20,13 @@ import type { Road } from "./roadnetwork/types";
 import type { DriveSide } from "./pathfinding/turns";
 import type { SpeedOverrideTable } from "./speedprofiles/SpeedProfileStore";
 import EventEmitter from "events";
+
+/**
+ * Speed left on a closed road for a vehicle that is already on it. Routing never
+ * enters a closure, but one caught inside has to be able to creep out: at zero it
+ * would stay there until the incident cleared.
+ */
+const CLOSURE_CRAWL_FACTOR = 0.1;
 
 /** Construction-time knobs for {@link RoadNetwork}. */
 export interface RoadNetworkOptions {
@@ -44,6 +56,14 @@ export interface RoadNetworkOptions {
    * (`SPEED_PROFILES_ENABLED`); threaded to the pool workers too.
    */
   speedProfileRatio?: number | null;
+  /**
+   * Hold every asynchronous route until {@link RoadNetwork.settleRouting}, which
+   * delivers them in the order they were asked for. Set by the headless runs;
+   * nothing is ever delivered without that call.
+   */
+  lockstepRouting?: boolean;
+  /** Starts the pathfinding workers; tests replace it. */
+  createWorker?: PathfindingWorkerFactory;
 }
 
 /** {@link RoadNetworkOptions} graph settings with the config defaults applied. */
@@ -125,6 +145,11 @@ export class RoadNetwork extends EventEmitter {
    * the pool.
    */
   private weatherFactor = 1;
+  private readonly lockstepRouting: boolean;
+  private readonly createWorker?: PathfindingWorkerFactory;
+  /** Incident factors as of {@link incidentSnapshotVersion}, never mutated once handed out. */
+  private incidentSnapshot: Map<string, number> | undefined;
+  private incidentSnapshotOf: { engine: PathfindingEngine; version: number } | null = null;
   /** Called before every route request so a profile can follow the sim clock. */
   private routeRequestHook: (() => void) | null = null;
 
@@ -145,6 +170,8 @@ export class RoadNetwork extends EventEmitter {
     this.freeFlowFactors = settings.freeFlowFactors;
     this.driveSide = settings.driveSide;
     this.speedProfileRatio = settings.speedProfileRatio;
+    this.lockstepRouting = options?.lockstepRouting ?? false;
+    this.createWorker = options?.createWorker;
 
     // Parse the raw GeoJSON into a local — NOT a field — so the only reference
     // is dropped when the constructor returns and the blob can be GC'd.
@@ -211,16 +238,17 @@ export class RoadNetwork extends EventEmitter {
     return this.spatial.getBoundingBox();
   }
 
-  public getRandomEdge(): Edge {
-    return this.spatial.getRandomEdge();
+  /** The samplers draw from `rng`, or from the ambient source without one. */
+  public getRandomEdge(rng?: Rng): Edge {
+    return this.spatial.getRandomEdge(rng);
   }
 
-  public getRandomNode(): Node {
-    return this.spatial.getRandomNode();
+  public getRandomNode(rng?: Rng): Node {
+    return this.spatial.getRandomNode(rng);
   }
 
-  public getRandomPOINode(): Node | null {
-    return this.spatial.getRandomPOINode();
+  public getRandomPOINode(rng?: Rng): Node | null {
+    return this.spatial.getRandomPOINode(rng);
   }
 
   public getPOINodes(): Node[] {
@@ -400,6 +428,11 @@ export class RoadNetwork extends EventEmitter {
     this.routeRequestHook = hook;
   }
 
+  /** Puts the route cache's expiry on the simulation's clock. */
+  public setTimeSource(now: () => number): void {
+    this.pathfinding.setTimeSource(now);
+  }
+
   /** Clear all cached routes. */
   public clearRouteCache(): void {
     this.pathfinding.clearRouteCache();
@@ -413,6 +446,32 @@ export class RoadNetwork extends EventEmitter {
   /** Clear all incident edge data. Cache invalidation is handled by the fingerprint key. */
   public clearIncidentEdges(): void {
     this.pathfinding.clearIncidentEdges();
+  }
+
+  /** Bumped whenever {@link setIncidentEdges} or {@link clearIncidentEdges} runs. */
+  public get incidentVersion(): number {
+    return this.pathfinding.incidentVersion;
+  }
+
+  /**
+   * How much an incident slows a vehicle driving on this edge, in (0, 1]; 1 when
+   * there is none. A closure leaves a crawl; see {@link CLOSURE_CRAWL_FACTOR}.
+   */
+  public incidentSpeedFactor(edgeId: string): number {
+    const { incidents } = this.pathfinding;
+    if (incidents.size === 0) return 1;
+    const factor = incidents.get(edgeId);
+    return factor === undefined ? 1 : Math.max(factor, CLOSURE_CRAWL_FACTOR);
+  }
+
+  private incidentsForRequest(): Map<string, number> | undefined {
+    const engine = this.pathfinding;
+    const of = this.incidentSnapshotOf;
+    if (of?.engine !== engine || of.version !== engine.incidentVersion) {
+      this.incidentSnapshotOf = { engine, version: engine.incidentVersion };
+      this.incidentSnapshot = engine.incidents.size > 0 ? new Map(engine.incidents) : undefined;
+    }
+    return this.incidentSnapshot;
   }
 
   /**
@@ -458,59 +517,98 @@ export class RoadNetwork extends EventEmitter {
    * The cache check and route reconstruction happen on the main thread;
    * only the graph traversal runs off-thread.
    *
-   * Falls back to synchronous findRoute if the worker pool is unavailable.
+   * Requests queue by `request.priority` and can be withdrawn through
+   * `request.signal`. Rejects when they are, or when the workers fail.
    */
   public async findRouteAsync(
     start: Node,
     end: Node,
     restrictedHighways?: string[],
-    arrival?: Edge | null
+    arrival?: Edge | null,
+    request?: RouteRequestOptions
   ): Promise<Route | null> {
     this.routeRequestHook?.();
-    const from = this.pathfinding.validArrival(start, arrival);
+    // Held for the whole search: a map switch meanwhile must not have this
+    // route rebuilt from, or cached in, the other graph.
+    const engine = this.pathfinding;
+    const graphEdges = this.edges;
+    const from = engine.validArrival(start, arrival);
     // Check cache first — keyed identically to the sync path, plus the
     // restricted-highway profile (a different profile yields a different route)
     // and the arrival edge (it changes which first turns are legal / cost).
     const highwayKey = restrictedHighways?.length ? restrictedHighways.join(",") : "";
-    const cacheKey = `${start.id}|${end.id}|${this.pathfinding.costFingerprint()}|${highwayKey}${PathfindingEngine.arrivalKey(from)}`;
-    const cached = this.pathfinding.getCachedRoute(cacheKey);
+    const cacheKey = `${start.id}|${end.id}|${engine.costFingerprint()}|${highwayKey}${PathfindingEngine.arrivalKey(from)}`;
+    const cached = engine.getCachedRoute(cacheKey);
     if (cached) return cached;
-
-    // Lazy-init the pool on first async call
-    if (!this.pathfindingPool) {
-      this.pathfindingPool = new PathfindingPool(this.geojsonPath, {
-        landmarkCount: this.landmarkCount,
-        freeFlowFactors: this.freeFlowFactors,
-        driveSide: this.driveSide,
-        speedProfileRatio: this.speedProfileRatio,
-      });
-      if (this.speedOverrides) this.pathfindingPool.setSpeedOverrides(this.speedOverrides);
-      if (this.weatherFactor !== 1) this.pathfindingPool.setWeatherFactor(this.weatherFactor);
-    }
 
     // Turn restrictions are NOT sent per request: each worker resolves them
     // from the same GeoJSON at build time.
-    const incidentEdges = this.pathfinding.incidents;
-    const result = await this.pathfindingPool.findRoute(
+    const result = await this.ensurePool().findRoute(
       start.id,
       end.id,
-      incidentEdges.size > 0 ? incidentEdges : undefined,
+      this.incidentsForRequest(),
       restrictedHighways,
-      from ? { edgeId: from.id, startId: from.start.id } : undefined
+      from ? { edgeId: from.id, startId: from.start.id } : undefined,
+      request
     );
     if (!result) return null;
 
     // Reconstruct Route using main thread's Edge objects
     const edges: Edge[] = [];
     for (const edgeId of result.edgeIds) {
-      const edge = this.edges.get(edgeId);
+      const edge = graphEdges.get(edgeId);
       if (!edge) return null; // safety: edge map mismatch
       edges.push(edge);
     }
 
     const route = { edges, distance: result.distance };
-    this.pathfinding.setCachedRoute(cacheKey, route);
+    engine.setCachedRoute(cacheKey, route);
     return { edges: [...route.edges], distance: route.distance };
+  }
+
+  /** The worker pool, started on first use. Throws when no worker can run. */
+  private ensurePool(): PathfindingPool {
+    if (!this.pathfindingPool) {
+      this.pathfindingPool = new PathfindingPool(this.geojsonPath, {
+        landmarkCount: this.landmarkCount,
+        freeFlowFactors: this.freeFlowFactors,
+        driveSide: this.driveSide,
+        speedProfileRatio: this.speedProfileRatio,
+        holdResults: this.lockstepRouting,
+        createWorker: this.createWorker,
+      });
+      if (this.speedOverrides) this.pathfindingPool.setSpeedOverrides(this.speedOverrides);
+      if (this.weatherFactor !== 1) this.pathfindingPool.setWeatherFactor(this.weatherFactor);
+    }
+    return this.pathfindingPool;
+  }
+
+  /**
+   * Starts the workers now and throws if routing cannot work at all. A headless
+   * run calls it first, so a missing worker bundle ends the run with a message
+   * instead of leaving a fleet that never gets a route.
+   */
+  public assertRoutingAvailable(): void {
+    const { unavailable } = this.ensurePool();
+    if (unavailable) throw unavailable;
+  }
+
+  /**
+   * Runs all outstanding route searches to completion, including the ones their
+   * results lead to (the next leg of a trip, a second try), delivering them in
+   * request order. When it resolves, every route asked for before the call has
+   * been applied. No time limit: slow workers make a run slower, never different.
+   */
+  public async settleRouting(): Promise<void> {
+    for (;;) {
+      // One turn of the event loop runs every promise callback already due, so
+      // requests made from them are in the pool before it is looked at.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const pool = this.pathfindingPool;
+      if (!pool || pool.pendingCount === 0) return;
+      await pool.settle();
+      if (pool.unavailable) throw pool.unavailable;
+    }
   }
 
   /**

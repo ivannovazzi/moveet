@@ -7,7 +7,7 @@ import type { RecordingManager } from "../modules/RecordingManager";
 import type { SimulationController } from "../modules/SimulationController";
 import type { WebSocketBroadcaster } from "../modules/WebSocketBroadcaster";
 import type { GeoFenceManager } from "../modules/GeoFenceManager";
-import type { ScenarioManager } from "../modules/scenario";
+import type { ScenarioManager, ScenarioRunStore } from "../modules/scenario";
 import type { StateStore } from "../modules/StateStore";
 import type { GenerationManager } from "../modules/GenerationManager";
 import type { WeatherManager } from "../modules/weather/WeatherManager";
@@ -21,6 +21,8 @@ import type {
   IncidentClearedPayload,
   WaypointReachedPayload,
   RouteCompletedPayload,
+  ScenarioRunError,
+  ScenarioRunRecord,
   VehicleReroutedPayload,
 } from "@moveet/shared-types";
 import { config } from "../utils/config";
@@ -37,11 +39,44 @@ export interface EventWiringContext {
   broadcaster: WebSocketBroadcaster;
   geoFenceManager: GeoFenceManager;
   scenarioManager: ScenarioManager;
+  /** Where finished scenario runs are kept. */
+  scenarioRuns?: ScenarioRunStore;
   generationManager: GenerationManager;
   /** Optional — only present when PERSISTENCE_ENABLED=true */
   stateStore?: StateStore;
   /** Optional so existing wiring/tests are unaffected; index.ts always provides it in production. */
   weatherManager?: WeatherManager;
+}
+
+/**
+ * Records the discrete events a replay needs to redraw a run (routes, waypoints,
+ * incidents, heat zones). Shared with the headless scenario recorder, so a
+ * recording saved in CI replays like one captured live.
+ */
+export function wireRecordingEvents({
+  network,
+  vehicleManager,
+  incidentManager,
+  recordingManager,
+}: Pick<
+  EventWiringContext,
+  "network" | "vehicleManager" | "incidentManager" | "recordingManager"
+>): void {
+  vehicleManager.on("direction", (data) => recordingManager.recordEvent("direction", data));
+  vehicleManager.on("waypoint:reached", (data) => recordingManager.recordEvent("waypoint", data));
+  vehicleManager.on("route:completed", (data) =>
+    recordingManager.recordEvent("route:completed", data)
+  );
+  vehicleManager.on("vehicle:rerouted", (data) =>
+    recordingManager.recordEvent("vehicle:rerouted", data)
+  );
+  network.on("heatzones", (data) => recordingManager.recordEvent("heatzone", data));
+  incidentManager.on("incident:created", (data) =>
+    recordingManager.recordEvent("incident", { action: "created", ...data })
+  );
+  incidentManager.on("incident:cleared", (data) =>
+    recordingManager.recordEvent("incident", { action: "cleared", ...data })
+  );
 }
 
 /**
@@ -73,6 +108,7 @@ export function wireEvents(ctx: EventWiringContext): {
     broadcaster,
     geoFenceManager,
     scenarioManager,
+    scenarioRuns,
     generationManager,
     stateStore,
     weatherManager,
@@ -177,21 +213,7 @@ export function wireEvents(ctx: EventWiringContext): {
   }, 2000);
 
   // ─── Recording events ──────────────────────────────────────────────
-  vehicleManager.on("direction", (data) => recordingManager.recordEvent("direction", data));
-  vehicleManager.on("waypoint:reached", (data) => recordingManager.recordEvent("waypoint", data));
-  vehicleManager.on("route:completed", (data) =>
-    recordingManager.recordEvent("route:completed", data)
-  );
-  vehicleManager.on("vehicle:rerouted", (data) =>
-    recordingManager.recordEvent("vehicle:rerouted", data)
-  );
-  network.on("heatzones", (data) => recordingManager.recordEvent("heatzone", data));
-  incidentManager.on("incident:created", (data) =>
-    recordingManager.recordEvent("incident", { action: "created", ...data })
-  );
-  incidentManager.on("incident:cleared", (data) =>
-    recordingManager.recordEvent("incident", { action: "cleared", ...data })
-  );
+  wireRecordingEvents(ctx);
   // Geofence crossings are point-in-time ticks with no live-state to fold, but
   // they are a headline feature: without them a recording loses geofencing
   // entirely and cannot be used to demo or regression-test it.
@@ -295,9 +317,23 @@ export function wireEvents(ctx: EventWiringContext): {
   );
   simulationController.on("replay:status", (data) => broadcaster.broadcast("replay:status", data));
 
+  // ─── Scenario run history ─────────────────────────────────────────
+  scenarioManager.on("scenario:run", (run: ScenarioRunRecord) => {
+    try {
+      scenarioRuns?.save(run);
+    } catch (err) {
+      logger.error(`Failed to store scenario run ${run.id}: ${err}`);
+    }
+  });
+
   // ─── Scenario events → WS broadcaster ─────────────────────────────
   scenarioManager.on("scenario:started", (data) => broadcaster.broadcast("scenario:started", data));
   scenarioManager.on("scenario:event", (data) => broadcaster.broadcast("scenario:event", data));
+  scenarioManager.on(
+    "scenario:event-error",
+    ({ action, ...data }: ScenarioRunError & { index: number }) =>
+      broadcaster.broadcast("scenario:event-error", { ...data, action: { type: action } })
+  );
   scenarioManager.on("scenario:paused", (data) => broadcaster.broadcast("scenario:paused", data));
   scenarioManager.on("scenario:resumed", (data) => broadcaster.broadcast("scenario:resumed", data));
   scenarioManager.on("scenario:completed", (data) =>

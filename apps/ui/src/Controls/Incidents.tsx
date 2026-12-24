@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { IncidentDTO } from "@/types";
 import { Switch, SquaredButton } from "@/components/Inputs";
 import { cn } from "@/lib/utils";
+import { simulatedNow } from "@/lib/simulatedTime";
 import { AlertIcon } from "@/components/Icons";
 import { LList, LRow, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
 import {
@@ -37,7 +38,7 @@ function formatSeverity(severity: number): string {
 
 function formatTimeRemaining(expiresAt: number): string {
   if (!Number.isFinite(expiresAt)) return "—";
-  const remaining = Math.max(0, expiresAt - Date.now());
+  const remaining = Math.max(0, expiresAt - simulatedNow());
   const totalSeconds = Math.floor(remaining / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;

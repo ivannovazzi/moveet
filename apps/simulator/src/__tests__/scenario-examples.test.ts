@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { scenarioPositions } from "../headless/scenarioArea";
+import { geoJsonStats } from "../modules/maps/MapLibrary";
 import { scenarioSchema } from "../modules/scenario/types";
 
 // ─── Load all scenario JSON files from data/scenarios/ ──────────────────
@@ -120,6 +122,27 @@ describe("built-in example scenarios", () => {
       it(`should have at least ${expected.minEvents} events`, () => {
         expect(data.events.length).toBeGreaterThanOrEqual(expected.minEvents);
       });
+    }
+  });
+});
+
+// ─── The CI gate runs on the bundled map ────────────────────────────────
+
+describe("dispatch-regression.json", () => {
+  it("fits the bundled demo map, the only one available in CI", () => {
+    const { data } = scenarios.find((s) => s.file === "dispatch-regression.json")!;
+    const positions = scenarioPositions(scenarioSchema.parse(data));
+    const network = JSON.parse(
+      readFileSync(join(__dirname, "../../assets/default-map/network.geojson"), "utf-8")
+    );
+    const [west, south, east, north] = geoJsonStats(network).bbox!;
+
+    expect(positions.length).toBeGreaterThan(0);
+    for (const { lat, lng } of positions) {
+      expect(lat).toBeGreaterThan(south);
+      expect(lat).toBeLessThan(north);
+      expect(lng).toBeGreaterThan(west);
+      expect(lng).toBeLessThan(east);
     }
   });
 });

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { useConditions } from "./useConditions";
 import client from "@/utils/client";
+import { anchorSimulatedTime, resetSimulatedTime } from "@/lib/simulatedTime";
 import { toast } from "@/lib/toast";
 import type { ConditionDTO } from "@moveet/shared-types";
 
@@ -48,6 +49,7 @@ describe("useConditions", () => {
   });
 
   afterEach(() => {
+    resetSimulatedTime();
     vi.useRealTimers();
   });
 
@@ -125,6 +127,28 @@ describe("useConditions", () => {
     });
     expect(result.current.conditions).toEqual([]);
     expect(toast.success).toHaveBeenCalledWith("Cleared 2 conditions");
+  });
+
+  it("follows the simulator's timeline: frozen while stopped, faster above 1x", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(500_000);
+    const reading = (timeline: number, speedMultiplier: number) =>
+      ({ timeline, speedMultiplier, currentTime: "", hour: 7, timeOfDay: "midday" }) as const;
+    vi.mocked(client.getConditions).mockResolvedValue({
+      data: [condition({ state: "scheduled", startsAt: 61_000 })],
+    });
+    const { result } = renderHook(() => useConditions());
+    await act(async () => anchorSimulatedTime(reading(1_000, 1), false));
+    expect(result.current.clock).toBe(1_000);
+
+    await act(async () => vi.advanceTimersByTime(120_000));
+    expect(result.current.clock).toBeLessThan(61_000);
+
+    await act(async () => anchorSimulatedTime(reading(1_000, 10), true));
+    await act(async () => vi.advanceTimersByTime(5_000));
+    expect(result.current.clock).toBeLessThan(61_000);
+    await act(async () => vi.advanceTimersByTime(1_100));
+    expect(result.current.clock).toBeGreaterThanOrEqual(61_000);
   });
 
   it("ticks its clock when a delayed condition starts on its own", async () => {

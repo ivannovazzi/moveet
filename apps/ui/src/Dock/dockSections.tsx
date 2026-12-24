@@ -25,7 +25,7 @@ export type MonitorTabId =
   | "heatzones"
   | "faults"
   | "conditions";
-export type SessionTabId = "recordings" | "scenarios" | "maps" | "start-points";
+export type SessionTabId = "recordings" | "scenarios" | "runs" | "maps" | "start-points";
 export type SettingsTabId = "source" | "sinks" | "realism" | "advanced";
 export type InspectTabId = "detail";
 
@@ -78,6 +78,7 @@ export const DOCK_SECTIONS: DockSection[] = [
     tabs: [
       { id: "recordings", label: "Recordings" },
       { id: "scenarios", label: "Scenarios" },
+      { id: "runs", label: "Runs" },
       { id: "maps", label: "Maps" },
       { id: "start-points", label: "Start points" },
     ],

@@ -564,3 +564,50 @@ describe("RestSource getVehicles timeout", () => {
     );
   });
 });
+
+describe("RestSource null coordinates and string config", () => {
+  let source: RestSource;
+
+  beforeEach(() => {
+    source = new RestSource();
+    mockHttpFetch.mockReset();
+  });
+
+  it("treats null coordinates as absent rather than 0,0", async () => {
+    mockHttpFetch.mockResolvedValue(
+      new Response(JSON.stringify({ vehicles: [{ id: "v1", name: "A", lat: null, lng: null }] }))
+    );
+    await source.connect({ url: "http://example.com/vehicles" });
+    expect(await source.getVehicles()).toEqual([{ id: "v1", name: "A" }]);
+  });
+
+  it("accepts json fields supplied as JSON strings", async () => {
+    mockHttpFetch.mockResolvedValue(
+      new Response(JSON.stringify({ vehicles: [{ vid: "v1", name: "A", kind: "gps" }] }))
+    );
+    await source.connect({
+      url: "http://example.com/vehicles",
+      method: "POST",
+      headers: '{"X-Key":"k"}',
+      body: '{"limit":5}',
+      fieldMap: '{"id":"vid"}',
+      metadataMap: '{"deviceType":"kind"}',
+    });
+    expect(await source.getVehicles()).toEqual([
+      { id: "v1", name: "A", metadata: { deviceType: "gps" } },
+    ]);
+    expect(mockHttpFetch).toHaveBeenCalledWith(
+      "http://example.com/vehicles",
+      expect.objectContaining({
+        headers: { "Content-Type": "application/json", "X-Key": "k" },
+        body: '{"limit":5}',
+      })
+    );
+  });
+
+  it("is healthy when the endpoint answers that HEAD is not supported", async () => {
+    mockHttpFetch.mockRejectedValue(new HttpClientError("HTTP 405 Method Not Allowed", 405));
+    await source.connect({ url: "http://example.com/vehicles", method: "POST" });
+    expect((await source.healthCheck()).healthy).toBe(true);
+  });
+});
