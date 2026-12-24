@@ -1,4 +1,4 @@
-import { mulberry32, setAmbientRng } from "../utils/rng";
+import { setAmbientRng, toRng, type Rng } from "../utils/rng";
 
 /**
  * Installs a seeded mulberry32 stream for the duration of a headless run and
@@ -10,9 +10,11 @@ import { mulberry32, setAmbientRng } from "../utils/rng";
  *
  * Shared by `HeadlessRunner` (recording generation) and `ScenarioRunner` (the
  * assertion harness) — both only mean anything if they are reproducible.
+ *
+ * Pass an `Rng` instead of a seed to continue an existing stream.
  */
-export function installSeededRandom(seed: number): () => void {
-  const stream = mulberry32(seed);
+export function installSeededRandom(seed: number | Rng): () => void {
+  const stream = toRng(seed);
   const restoreAmbient = setAmbientRng(stream);
   const original = Math.random;
   Math.random = () => stream.next();

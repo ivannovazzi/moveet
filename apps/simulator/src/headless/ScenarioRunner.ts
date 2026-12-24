@@ -11,6 +11,7 @@ import type { AssertionResult, ScenarioMetrics } from "../modules/scenario/asser
 import type { Scenario } from "../modules/scenario/types";
 import { config } from "../utils/config";
 import { createLogger } from "../utils/logger";
+import { mulberry32 } from "../utils/rng";
 import { installSeededRandom } from "./seededRandom";
 import { TERMINAL_JOB_STATUSES } from "@moveet/shared-types";
 
@@ -46,6 +47,25 @@ async function settlePathfinding(roadNetwork: RoadNetwork, drainMs: number): Pro
   }
 }
 
+/** The live modules of a run, as handed to its observers. */
+export interface ScenarioRunModules {
+  roadNetwork: RoadNetwork;
+  vehicleManager: VehicleManager;
+  incidentManager: IncidentManager;
+}
+
+/**
+ * Watches a run without steering it (recording, telemetry push). The run waits
+ * for each hook, so an observer can pace it, and random draws made inside a hook
+ * come from a separate stream: a watched run grades exactly like an unwatched one.
+ */
+export interface ScenarioRunObserver {
+  /** Before the first step. Throwing here aborts the run. */
+  onStart?(modules: ScenarioRunModules): void | Promise<void>;
+  /** After every step, with the simulated milliseconds covered so far. */
+  onStep?(simMs: number): void | Promise<void>;
+}
+
 export interface ScenarioRunnerOptions {
   /** The parsed, validated scenario to run. */
   scenario: Scenario;
@@ -79,6 +99,7 @@ export interface ScenarioRunnerOptions {
    * `0` disables the drain — faster on a large fleet, but no longer deterministic.
    */
   drainPathfindingMs?: number;
+  observers?: ScenarioRunObserver[];
 }
 
 /** An action that threw while the timeline ran. */
@@ -154,6 +175,17 @@ export class ScenarioRunner {
 
     const wallStart = Date.now();
     const restoreRandom = installSeededRandom(seed);
+    const observers = this.opts.observers ?? [];
+    const observerRandom = mulberry32(seed);
+    const notify = async (hook: (o: ScenarioRunObserver) => void | Promise<void>) => {
+      if (observers.length === 0) return;
+      const restore = installSeededRandom(observerRandom);
+      try {
+        for (const observer of observers) await hook(observer);
+      } finally {
+        restore();
+      }
+    };
 
     // Synthetic, deterministic fleet: an empty adapterURL makes the
     // VehicleManager constructor seed `vehicleCount` vehicles locally.
@@ -209,6 +241,9 @@ export class ScenarioRunner {
         completed = true;
       });
 
+      const modules = { roadNetwork, vehicleManager, incidentManager };
+      await notify((o) => o.onStart?.(modules));
+
       // The synthetic fleet asks for its first routes inside the VehicleManager
       // constructor. Settling them before the timeline starts means step 1 sees a
       // routed fleet in every run, instead of a fleet whose routes may or may not
@@ -237,6 +272,7 @@ export class ScenarioRunner {
           vehicleManager.advance(stepMs);
           if (drainMs > 0) await settlePathfinding(roadNetwork, drainMs);
           this.sampleIdle(vehicleManager, stepMs);
+          await notify((o) => o.onStep?.((step + 1) * stepMs));
 
           sinceSweepMs += stepMs;
           if (sinceSweepMs >= sweepEveryMs) {
