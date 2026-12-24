@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import express from "express";
 import request from "supertest";
+import path from "path";
+import SwaggerParser from "@apidevtools/swagger-parser";
 import { Readable } from "stream";
 import { createRecordingRoutes } from "../../routes/recording";
 import type { RouteContext } from "../../routes/types";
@@ -37,6 +39,11 @@ vi.mock("fs", async (importOriginal) => {
     },
   };
 });
+
+interface Schema {
+  required: string[];
+  properties: Record<string, { type: string; format?: string }>;
+}
 
 function createMockContext(withStateStore = false): RouteContext {
   const ctx: RouteContext = {
@@ -179,6 +186,48 @@ describe("Recording routes", () => {
       expect(res.body[0].eventCount).toBe(100);
       expect(res.body[0].vehicleCount).toBe(5);
       expect(ctx.stateStore!.getRecordings).toHaveBeenCalled();
+    });
+
+    // The console calls string methods on fileName, so a listing without it
+    // took the whole panel down.
+    it.each([
+      ["the filesystem", false],
+      ["the database", true],
+    ])("lists recordings from %s as openapi.yaml describes them", async (_source, persisted) => {
+      const spec = await SwaggerParser.dereference(
+        path.resolve(__dirname, "../../../openapi.yaml")
+      );
+      const { RecordingFile } = (spec as { components: { schemas: Record<string, Schema> } })
+        .components.schemas;
+
+      const { body } = await request(createApp(createMockContext(persisted))).get("/recordings");
+
+      expect(body).toHaveLength(1);
+      for (const file of body as Record<string, unknown>[]) {
+        expect(Object.keys(file)).toEqual(expect.arrayContaining(RecordingFile.required));
+        for (const [key, value] of Object.entries(file)) {
+          const property = RecordingFile.properties[key];
+          expect(property, `${key} is not in openapi.yaml`).toBeDefined();
+          expect(typeof value, key).toBe(property.type === "integer" ? "number" : property.type);
+          if (property.format === "date-time") {
+            expect(new Date(value as string).toISOString(), key).toBe(value);
+          }
+        }
+        expect(file.filePath).toBe(`recordings/${file.fileName}`);
+      }
+    });
+
+    it("marks recordings of the historical generator", async () => {
+      ctx = createMockContext(true);
+      const [row] = ctx.stateStore!.getRecordings();
+      vi.mocked(ctx.stateStore!.getRecordings).mockReturnValue([
+        row,
+        { ...row, id: 2, file_path: "recordings/moveet-generated-2026-03-16-5v.ndjson" },
+      ]);
+
+      const { body } = await request(createApp(ctx)).get("/recordings");
+
+      expect(body.map((file: { generated: boolean }) => file.generated)).toEqual([false, true]);
     });
   });
 

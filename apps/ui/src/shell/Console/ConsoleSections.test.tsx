@@ -17,8 +17,11 @@ vi.mock("@/utils/client", async () => {
       offGenerateError: vi.fn(),
       getScenarios: vi.fn().mockResolvedValue({ data: [] }),
       getScenarioStatus: vi.fn().mockResolvedValue({ data: undefined }),
-      onScenarioEvent: vi.fn(),
-      offScenarioEvent: vi.fn(),
+      onScenarioEvent: vi.fn(() => () => {}),
+      onRepeatableRun: vi.fn(() => () => {}),
+      onConnectionStateChange: vi.fn(() => () => {}),
+      getStartChoices: vi.fn().mockResolvedValue({ data: undefined }),
+      getRepeatableRun: vi.fn().mockResolvedValue({ data: undefined }),
     },
   };
 });

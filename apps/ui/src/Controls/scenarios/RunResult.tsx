@@ -21,9 +21,9 @@ function AssertionRow({ assertion }: { assertion: ScenarioAssertionResult }) {
             "mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 break-words text-meta text-muted-foreground"
           )}
         >
-          <dt className="text-muted-foreground/70">expected</dt>
+          <dt className="text-muted-foreground">expected</dt>
           <dd className="min-w-0">{assertion.expected}</dd>
-          <dt className="text-muted-foreground/70">
+          <dt className="text-muted-foreground">
             {assertion.state === "pending" ? "so far" : "actual"}
           </dt>
           <dd className={cn("min-w-0", assertion.state === "failed" && "text-status-error")}>
@@ -31,7 +31,7 @@ function AssertionRow({ assertion }: { assertion: ScenarioAssertionResult }) {
           </dd>
         </dl>
         {assertion.detail && assertion.state !== "passed" && (
-          <p className="mt-1 break-words text-meta text-muted-foreground/70">{assertion.detail}</p>
+          <p className="mt-1 break-words text-meta text-muted-foreground">{assertion.detail}</p>
         )}
       </div>
       <Tag tone={tone}>{label}</Tag>
@@ -69,7 +69,7 @@ export default function RunResult({ run }: { run: ScenarioRunResult }) {
           <ul className="flex flex-col gap-1" aria-label="Events that failed">
             {run.eventErrors.map((e, i) => (
               <li key={`${e.at}-${i}`} className="flex gap-2 text-meta">
-                <span className={cn(mono, "text-muted-foreground/70")}>{formatClock(e.at)}</span>
+                <span className={cn(mono, "text-muted-foreground")}>{formatClock(e.at)}</span>
                 <span className="min-w-0 break-words text-muted-foreground">
                   <span className="text-foreground">{humanize(e.action)}</span> {e.error}
                 </span>

@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import client from "@/utils/client";
-import { humanize } from "@/lib/scenarioRuns";
+import { describeSetup, humanize, loadFailure } from "@/lib/scenarioRuns";
+import { useReconnect } from "@/hooks/useReconnect";
+import { useRepeatableRun } from "@/hooks/useRepeatableRun";
 import { useScenarioRun } from "@/hooks/useScenarioRun";
-import type { ScenarioDocument, ScenarioFile } from "@/types";
+import type { ScenarioDocument, ScenarioFile, ScenarioStartChoices } from "@/types";
 import {
   PanelBadge,
   PanelBody,
   PanelEmptyState,
+  PanelErrorState,
   PanelHeader,
+  PanelLoadingState,
   PanelSectionLabel,
 } from "./PanelPrimitives";
 import RunResult from "./scenarios/RunResult";
+import StartForm from "./scenarios/StartForm";
+import { liveOptions, repeatableOptions, useStartForm } from "./scenarios/startOptions";
 import { Button } from "@/components/Inputs";
 import { Play, Pause, Stop, ScenarioIcon } from "@/components/Icons";
 import { LList, Tag, mono } from "@/Dock/DockPanelKit";
@@ -66,18 +72,37 @@ export interface ScenariosPanelProps {
 }
 
 export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) {
-  const { status, log, start, pause, resume, stop, load, run } = useScenarioRun();
+  const { status, log, ended, start, pause, resume, stop, load, run } = useScenarioRun();
+  const repeatable = useRepeatableRun();
+  const form = useStartForm();
   const { draft, open: editing, selected } = useDraft();
-  const [scenarios, setScenarios] = useState<ScenarioFile[]>([]);
+  /** `null` until the simulator answered once. */
+  const [files, setFiles] = useState<ScenarioFile[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
+  /** `null` with a simulator that does not say; it then only knows a plain start. */
+  const [choices, setChoices] = useState<ScenarioStartChoices | null>(null);
 
   const fetchScenarios = useCallback(() => {
     client.getScenarios().then((res) => {
-      if (res.data) setScenarios(res.data);
+      setListError(res.data ? null : loadFailure("scenarios", res));
+      if (res.data) setFiles(res.data);
+    });
+  }, []);
+  const fetchChoices = useCallback(() => {
+    client.getStartChoices().then((res) => {
+      if (res.data) setChoices(res.data);
     });
   }, []);
 
   useEffect(() => fetchScenarios(), [fetchScenarios]);
+  // A run can leave vehicles behind, and the form says how many there are.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `ended` counts the runs
+  useEffect(() => fetchChoices(), [fetchChoices, ended, status.scenario?.name]);
+  useReconnect(() => {
+    fetchScenarios();
+    fetchChoices();
+  });
 
   const loadScenario = async (fileName: string) => {
     setLoading(fileName);
@@ -105,12 +130,23 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
     if (await run(doc)) hideDraft();
   };
 
+  const scenarios = files ?? [];
   const hasScenario = status.scenario !== null;
   const isRunning = status.state === "running";
   const isPaused = status.state === "paused";
   const isActive = isRunning || isPaused;
   const duration = status.scenario?.duration ?? 0;
   const progress = duration > 0 ? Math.min((status.elapsed / duration) * 100, 100) : 0;
+
+  const isRepeating = repeatable.status.state === "running";
+  const repeats = !isActive && choices !== null && form.mode === "repeatable";
+  const suggestedVehicles = status.scenario?.ownFleet ? 0 : (choices?.vehicles ?? 0);
+  // The last repeatable run may have been of another scenario.
+  const ownRepeat = repeatable.status.scenario === status.scenario?.name;
+  const startRun = () =>
+    repeats
+      ? repeatable.start(repeatableOptions(form, suggestedVehicles))
+      : start(liveOptions(form));
 
   if (draft && editing) {
     return (
@@ -168,9 +204,31 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
               </div>
             </div>
 
-            <div className="flex gap-2 py-1">
-              {status.state === "idle" && (
-                <Button variant="default" onClick={start} aria-label="Start scenario">
+            {!isActive && choices && !(repeats && isRepeating) && (
+              <StartForm
+                choices={choices}
+                suggestedVehicles={suggestedVehicles}
+                ownFleet={status.scenario?.ownFleet ?? false}
+                onStart={startRun}
+              />
+            )}
+            {repeats && isRepeating && (
+              <div className="flex flex-col gap-2">
+                <RunProgress
+                  label="Repeatable run progress"
+                  percent={repeatable.status.progress * 100}
+                  left={`${repeatable.status.scenario}, seed ${repeatable.status.seed}`}
+                  right={`${Math.round(repeatable.status.progress * 100)}%`}
+                />
+                <Button size="sm" className="self-start" onClick={() => void repeatable.cancel()}>
+                  Cancel run
+                </Button>
+              </div>
+            )}
+
+            <div className="flex gap-2 py-1 empty:hidden">
+              {status.state === "idle" && !choices && (
+                <Button variant="default" onClick={() => void start()} aria-label="Start scenario">
                   <Play className={controlIconClass} />
                   Start
                 </Button>
@@ -199,7 +257,7 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
               )}
             </div>
 
-            {status.simulationRunning === false && (
+            {status.simulationRunning === false && !repeats && (
               <p
                 className="rounded-md border border-status-warn/30 bg-status-warn/10 px-2.5 py-1.5 text-meta text-foreground"
                 role="status"
@@ -210,33 +268,28 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
 
             {/* ── Progress bar ── */}
             {isActive && (
-              <div className="flex flex-col gap-2">
-                <div className="flex justify-between font-mono text-xs tabular-nums text-muted-foreground">
-                  <span>
-                    {formatSeconds(status.elapsed)} / {formatSeconds(duration)}
-                  </span>
-                  <span>
-                    {status.eventsExecuted} / {status.scenario!.eventCount} events
-                  </span>
-                </div>
-                <div
-                  className="h-[5px] overflow-hidden rounded-full bg-muted"
-                  role="progressbar"
-                  aria-label="Scenario progress"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={Math.round(progress)}
-                >
-                  <div
-                    className="h-full rounded-full bg-accent transition-[width] duration-normal ease-standard"
-                    style={{ width: `${progress}%` }}
-                  />
-                </div>
-              </div>
+              <RunProgress
+                label="Scenario progress"
+                percent={progress}
+                left={`${formatSeconds(status.elapsed)} / ${formatSeconds(duration)}`}
+                right={`${status.eventsExecuted} / ${status.scenario!.eventCount} events`}
+              />
             )}
 
-            {/* ── Pass or fail ── */}
-            {status.run && <RunResult run={status.run} />}
+            {/* ── Pass or fail, of the kind of run the form is set to ── */}
+            {!repeats && status.run && <RunResult run={status.run} />}
+            {repeats && ownRepeat && repeatable.record && (
+              <>
+                <RunResult run={{ runId: repeatable.record.id, ...repeatable.record }} />
+                <p className="text-meta text-muted-foreground">
+                  {describeSetup(repeatable.record).join(", ")}. Kept under Runs, to compare with
+                  another.
+                </p>
+              </>
+            )}
+            {repeats && ownRepeat && repeatable.status.state === "failed" && (
+              <PanelErrorState>The run could not finish: {repeatable.status.error}</PanelErrorState>
+            )}
 
             {/* ── Upcoming events ── */}
             {isActive && status.upcomingEvents.length > 0 && (
@@ -251,7 +304,7 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
                       <span className="min-w-10 font-mono tabular-nums text-muted-foreground">
                         {formatSeconds(ev.at)}
                       </span>
-                      <span className="text-foreground">{ev.type}</span>
+                      <span className="text-foreground">{humanize(ev.type)}</span>
                     </div>
                   ))}
                 </div>
@@ -259,7 +312,7 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
             )}
 
             {/* ── Event log ── */}
-            {log.length > 0 && (
+            {!repeats && log.length > 0 && (
               <>
                 <PanelSectionLabel>Event Log</PanelSectionLabel>
                 <div
@@ -293,9 +346,15 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
             New scenario
           </Button>
         </div>
-        {scenarios.length === 0 ? (
-          <PanelEmptyState icon={<ScenarioIcon />}>No scenarios found</PanelEmptyState>
-        ) : (
+        {listError && <PanelErrorState onRetry={fetchScenarios}>{listError}</PanelErrorState>}
+        {files === null && !listError && <PanelLoadingState>Reading scenarios…</PanelLoadingState>}
+        {files?.length === 0 && !listError && (
+          <PanelEmptyState icon={<ScenarioIcon />}>
+            <span className="block">No scenarios found</span>
+            <span className="block">Make one with New scenario, or save a recording as one.</span>
+          </PanelEmptyState>
+        )}
+        {scenarios.length > 0 && (
           <LList>
             {scenarios.map((file) => {
               const isLoading = loading === file.fileName;
@@ -345,7 +404,7 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
                       <div
                         className={cn(
                           mono,
-                          "mt-0.5 flex flex-wrap gap-x-2 text-micro text-muted-foreground/70"
+                          "mt-0.5 flex flex-wrap gap-x-2 text-micro text-muted-foreground"
                         )}
                         title={`${formatFileSize(file.fileSize)}, saved ${formatDate(file.modifiedAt)}`}
                       >
@@ -377,6 +436,40 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
         )}
       </PanelBody>
     </>
+  );
+}
+
+function RunProgress({
+  label,
+  percent,
+  left,
+  right,
+}: {
+  label: string;
+  percent: number;
+  left: string;
+  right: string;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex justify-between gap-3 font-mono text-xs tabular-nums text-muted-foreground">
+        <span className="min-w-0 truncate">{left}</span>
+        <span className="shrink-0">{right}</span>
+      </div>
+      <div
+        className="h-[5px] overflow-hidden rounded-full bg-muted"
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(percent)}
+      >
+        <div
+          className="h-full rounded-full bg-accent transition-[width] duration-normal ease-standard"
+          style={{ width: `${percent}%` }}
+        />
+      </div>
+    </div>
   );
 }
 

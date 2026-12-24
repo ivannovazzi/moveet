@@ -741,7 +741,7 @@ export default function PickerMap({
 
       <fieldset
         aria-label="Map overlays"
-        className="absolute bottom-2 left-2 z-20 flex flex-col gap-0.5 rounded-md border border-border surface-glass glass-frost px-2 py-1.5 text-micro text-muted-foreground shadow-elevated"
+        className="absolute bottom-2 left-2 z-20 flex flex-col rounded-md border border-border surface-glass glass-frost px-2 py-0.5 text-micro text-muted-foreground shadow-elevated"
       >
         {OVERLAYS.map((o) => {
           const disabled = o.id === "regions" && regionsUnavailable;
@@ -749,7 +749,8 @@ export default function PickerMap({
             <label
               key={o.id}
               className={cn(
-                "flex cursor-pointer items-center gap-1.5",
+                // The label is the target, so it is as tall as a pointer needs.
+                "flex min-h-6 cursor-pointer items-center gap-1.5",
                 disabled && "cursor-not-allowed opacity-50"
               )}
               title={disabled ? "Geofabrik regions could not be loaded" : undefined}

@@ -4,9 +4,12 @@ import fs from "fs";
 import path from "path";
 import { z } from "zod";
 import type {
+  RepeatableRunOptions,
   ScenarioIssue,
   ScenarioLoadResponse,
   ScenarioRunList,
+  ScenarioStartChoices,
+  ScenarioStartOptions,
   ScenarioSummary,
   ScenarioValidation,
 } from "@moveet/shared-types";
@@ -15,6 +18,7 @@ import { asyncHandler } from "./helpers";
 import { validateBody } from "../middleware/validate";
 import {
   MemoryScenarioRunStore,
+  RepeatableRuns,
   ScenarioLibrary,
   ScenarioLibraryError,
   describeIssues,
@@ -22,6 +26,8 @@ import {
   scenarioWarnings,
   type Scenario,
 } from "../modules/scenario";
+import { MAX_RUN_VEHICLES, startLiveRun } from "../modules/scenario/liveRun";
+import { RUN_STRATEGIES } from "../headless/dispatchArgs";
 import { convertRecordingToScenario, parseRecording } from "../modules/scenario/convertRecording";
 
 const SCENARIOS_DIR = path.resolve("data/scenarios");
@@ -43,6 +49,25 @@ const scenarioFileSaveSchema = z.object({
   overwrite: z.boolean().optional(),
 });
 
+const vehiclesSchema = z.number().int().min(0).max(MAX_RUN_VEHICLES).optional();
+
+/** Strict, so that a `seed` for a live run is refused and not ignored. */
+const startSchema = z
+  .strictObject({
+    strategy: z.enum(RUN_STRATEGIES).optional(),
+    vehicles: vehiclesSchema,
+    speedMultiplier: z.number().positive().optional(),
+  })
+  .default({});
+
+const repeatableRunSchema = z
+  .strictObject({
+    strategy: z.enum(RUN_STRATEGIES).optional(),
+    vehicles: vehiclesSchema,
+    seed: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  })
+  .default({});
+
 function summarize(scenario: Scenario): ScenarioSummary {
   return {
     name: scenario.name,
@@ -50,6 +75,7 @@ function summarize(scenario: Scenario): ScenarioSummary {
     duration: scenario.duration,
     eventCount: scenario.events.length,
     assertionCount: scenario.assertions?.length ?? 0,
+    ownFleet: scenario.events.some((event) => event.action.type === "spawn_vehicles"),
   };
 }
 
@@ -77,6 +103,13 @@ export function createScenarioRoutes(
   const { scenarioManager } = ctx;
   const library = new ScenarioLibrary(dirs.scenarios);
   const runs = ctx.scenarioRuns ?? new MemoryScenarioRunStore();
+  const repeatableRuns =
+    ctx.repeatableRuns ??
+    new RepeatableRuns({
+      map: () => {
+        throw new Error("Repeatable runs are not set up");
+      },
+    });
 
   // ─── List available scenario files ────────────────────────────────
   router.get(
@@ -204,11 +237,23 @@ export function createScenarioRoutes(
   );
 
   // ─── Start loaded scenario ────────────────────────────────────────
+  router.get("/scenarios/start-options", (_req, res) => {
+    const { jobManager, vehicleManager } = ctx;
+    res.json({
+      strategies: RUN_STRATEGIES.filter((name) => name !== "external" || jobManager.hasExternal),
+      defaultStrategy: jobManager.defaultStrategy,
+      vehicles: vehicleManager.getVehicles().length,
+      fleetSource: vehicleManager.adapterSync.isEnabled() ? "adapter" : "simulator",
+      maxVehicles: MAX_RUN_VEHICLES,
+    } satisfies ScenarioStartChoices);
+  });
+
   router.post(
     "/scenarios/start",
-    asyncHandler(async (_req, res) => {
+    validateBody(startSchema),
+    asyncHandler(async (req, res) => {
       try {
-        scenarioManager.start();
+        await startLiveRun(ctx, req.body as ScenarioStartOptions);
         res.json(scenarioManager.getStatus());
       } catch (err) {
         const message = err instanceof Error ? err.message : "Failed to start scenario";
@@ -216,6 +261,38 @@ export function createScenarioRoutes(
       }
     })
   );
+
+  // ─── Repeatable run: from a seed, next to the live simulation ─────
+  router.get("/scenarios/repeatable-run", (_req, res) => {
+    res.json(repeatableRuns.status());
+  });
+
+  router.post(
+    "/scenarios/repeatable-run",
+    validateBody(repeatableRunSchema),
+    asyncHandler(async (req, res) => {
+      const options = req.body as RepeatableRunOptions;
+      const scenario = scenarioManager.getScenario();
+      if (!scenario) {
+        res.status(409).json({ error: "No scenario loaded" });
+        return;
+      }
+      if (options.strategy === "external" && !ctx.jobManager.hasExternal) {
+        res.status(409).json({ error: "No external dispatcher is configured" });
+        return;
+      }
+      try {
+        res.status(202).json(repeatableRuns.start(scenario, options));
+      } catch (err) {
+        res.status(409).json({ error: err instanceof Error ? err.message : String(err) });
+      }
+    })
+  );
+
+  router.delete("/scenarios/repeatable-run", (_req, res) => {
+    if (repeatableRuns.cancel()) res.json(repeatableRuns.status());
+    else res.status(409).json({ error: "No repeatable run is in progress" });
+  });
 
   // ─── Pause running scenario ───────────────────────────────────────
   router.post(

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { RecordingFile, ReplayStatus } from "@/types";
 import {
   PanelBadge,
   PanelBody,
   PanelEmptyState,
+  PanelErrorState,
   PanelHeader,
   PanelSectionLabel,
 } from "./PanelPrimitives";
@@ -28,6 +29,8 @@ interface RecordReplayProps {
   onStartReplay: (file: string, speed?: number) => Promise<void>;
   /** Refresh the recordings list (e.g. after a generation completes). */
   onRefreshRecordings?: () => void | Promise<void>;
+  /** Why the list may be missing or out of date. */
+  listError?: string | null;
 }
 
 /** Recordings smaller than this are header-only (no events). */
@@ -61,7 +64,7 @@ function parseVehicleCount(fileName: string): number | null {
 function formatLabel(file: RecordingFile): string {
   const count = file.vehicleCount ?? parseVehicleCount(file.fileName);
   const date = formatDate(file.modifiedAt);
-  return count ? `${count} vehicles — ${date}` : date;
+  return count ? `${count} vehicles, ${date}` : date;
 }
 
 /** Local-datetime-input value (YYYY-MM-DDТHH:mm) one week before now, in local time. */
@@ -88,7 +91,9 @@ export default function RecordReplay({
   replayStatus,
   onStartReplay,
   onRefreshRecordings,
+  listError = null,
 }: RecordReplayProps) {
+  const noEmitId = useId();
   const isReplayMode = replayStatus.mode === "replay";
   const isPaused = replayStatus.paused ?? false;
   // Server returns path like "recordings/file.ndjson", recordings list has just "file.ndjson"
@@ -200,6 +205,79 @@ export default function RecordReplay({
       />
 
       <PanelBody className="gap-4">
+        {/* ── Saved recordings ── */}
+        <div className="flex items-center">
+          <PanelSectionLabel>Saved</PanelSectionLabel>
+        </div>
+
+        {listError && (
+          <PanelErrorState onRetry={() => void onRefreshRecordings?.()}>
+            {listError}
+          </PanelErrorState>
+        )}
+        {playableRecordings.length === 0 && !listError && (
+          <PanelEmptyState icon={<RecordCircleIcon />}>No recordings yet</PanelEmptyState>
+        )}
+        {playableRecordings.some((file) => file.id == null) && (
+          <p id={noEmitId} className="text-meta text-muted-foreground">
+            Emit to sinks needs recordings kept in the simulator's database. Start the simulator
+            with
+            <code className={cn(mono, "mx-1 text-foreground")}>PERSISTENCE_ENABLED=true</code>
+            and record again.
+          </p>
+        )}
+        {playableRecordings.length > 0 && (
+          <LList>
+            {playableRecordings.map((file) => {
+              const isActive = isReplayMode && activeFile === file.fileName;
+
+              return (
+                <div
+                  key={file.fileName}
+                  className={cn(
+                    "flex flex-col gap-2 border-t border-border-soft px-2 py-[9px] first:border-t-0",
+                    isActive && "bg-accent/[0.06]"
+                  )}
+                >
+                  <button
+                    type="button"
+                    className="grid w-full grid-cols-[3px_1fr_auto] items-center gap-2.5 rounded-[2px] text-left transition-colors duration-fast ease-standard hover:bg-foreground/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent disabled:cursor-default"
+                    onClick={() => !isActive && onStartReplay(file.fileName, 1)}
+                    disabled={isActive}
+                    aria-label={`Play recording ${formatLabel(file)}`}
+                  >
+                    <span
+                      className={cn(
+                        "h-[26px] w-[3px] rounded-[2px]",
+                        isActive ? "bg-accent" : "bg-border"
+                      )}
+                    />
+                    <div className="min-w-0">
+                      <div
+                        className="truncate text-label font-medium text-foreground"
+                        title={file.fileName}
+                      >
+                        {formatLabel(file)}
+                      </div>
+                      <div className={cn(mono, "mt-0.5 truncate text-micro text-muted-foreground")}>
+                        {formatFileSize(file.fileSize)}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {file.generated && <Tag tone="accent">Gen</Tag>}
+                      {isActive && (
+                        <Tag tone={isPaused ? "warn" : "ok"}>{isPaused ? "Paused" : "Playing"}</Tag>
+                      )}
+                    </div>
+                  </button>
+                  <EmitControl recording={file} reasonId={noEmitId} />
+                  <RecordingToScenario fileName={file.fileName} />
+                </div>
+              );
+            })}
+          </LList>
+        )}
+
         {/* ── Generate historical ── */}
         <PanelSectionLabel>Generate historical</PanelSectionLabel>
         <div className="flex flex-col gap-3 rounded-md border border-border-soft bg-white/[0.03] p-3">
@@ -300,67 +378,6 @@ export default function RecordReplay({
 
           {generateError && <div className="text-xs text-status-error">{generateError}</div>}
         </div>
-
-        {/* ── Saved recordings ── */}
-        <div className="flex items-center">
-          <PanelSectionLabel>Saved</PanelSectionLabel>
-        </div>
-
-        {playableRecordings.length === 0 ? (
-          <PanelEmptyState icon={<RecordCircleIcon />}>No recordings yet</PanelEmptyState>
-        ) : (
-          <LList>
-            {playableRecordings.map((file) => {
-              const isActive = isReplayMode && activeFile === file.fileName;
-
-              return (
-                <div
-                  key={file.fileName}
-                  className={cn(
-                    "flex flex-col gap-2 border-t border-border-soft px-2 py-[9px] first:border-t-0",
-                    isActive && "bg-accent/[0.06]"
-                  )}
-                >
-                  <button
-                    type="button"
-                    className="grid w-full grid-cols-[3px_1fr_auto] items-center gap-2.5 rounded-[2px] text-left transition-colors duration-fast ease-standard hover:bg-foreground/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent disabled:cursor-default"
-                    onClick={() => !isActive && onStartReplay(file.fileName, 1)}
-                    disabled={isActive}
-                    aria-label={`Play recording ${formatLabel(file)}`}
-                  >
-                    <span
-                      className={cn(
-                        "h-[26px] w-[3px] rounded-[2px]",
-                        isActive ? "bg-accent" : "bg-border"
-                      )}
-                    />
-                    <div className="min-w-0">
-                      <div
-                        className="truncate text-label font-medium text-foreground"
-                        title={file.fileName}
-                      >
-                        {formatLabel(file)}
-                      </div>
-                      <div
-                        className={cn(mono, "mt-0.5 truncate text-micro text-muted-foreground/70")}
-                      >
-                        {formatFileSize(file.fileSize)}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {file.generated && <Tag tone="accent">Gen</Tag>}
-                      {isActive && (
-                        <Tag tone={isPaused ? "warn" : "ok"}>{isPaused ? "Paused" : "Playing"}</Tag>
-                      )}
-                    </div>
-                  </button>
-                  <EmitControl recording={file} />
-                  <RecordingToScenario fileName={file.fileName} />
-                </div>
-              );
-            })}
-          </LList>
-        )}
       </PanelBody>
     </>
   );
@@ -368,10 +385,12 @@ export default function RecordReplay({
 
 interface EmitControlProps {
   recording: RecordingFile;
+  /** Id of the text that says why a recording without an id cannot be emitted. */
+  reasonId: string;
 }
 
 /** Per-row "Emit to sinks" action with a realism toggle + polled progress. */
-function EmitControl({ recording }: EmitControlProps) {
+function EmitControl({ recording, reasonId }: EmitControlProps) {
   const [realism, setRealism] = useState(true);
   const [emitting, setEmitting] = useState(false);
   const [status, setStatus] = useState<EmitStatus | null>(null);
@@ -453,6 +472,7 @@ function EmitControl({ recording }: EmitControlProps) {
         onClick={handleEmit}
         isDisabled={emitting || !canEmit}
         aria-label={`Emit recording ${recording.fileName} to sinks`}
+        aria-describedby={canEmit ? undefined : reasonId}
       >
         {emitting ? "Emitting…" : "Emit to sinks"}
       </Button>
