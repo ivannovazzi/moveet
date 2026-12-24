@@ -1,6 +1,6 @@
 {
   "name": "Delivery Day",
-  "description": "A day of deliveries compressed into two hours, made to compare dispatch strategies: 48 jobs with different loads, time windows and service times of three to six minutes, in two rushes with a steady trickle around them, for 8 vans that can carry several at once. Sending the nearest free van to each job makes about a quarter of them late. No job names a strategy, so `npm run benchmark -- delivery-day` runs all of them on it. Every stop lies inside the bundled demo map.",
+  "description": "A day of deliveries compressed into two hours, made to compare dispatch strategies: 48 jobs with different loads, time windows and service times of three to six minutes, in two rushes with a steady trickle around them, for 8 vans that can carry several at once. Sending the nearest free van to each job makes about a quarter of them late. No job names a strategy, so the one chosen at the start applies to all of them. Every stop lies inside the bundled demo map.",
   "city": "nairobi",
   "version": 1,
   "trafficModel": "realistic",

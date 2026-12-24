@@ -7,6 +7,7 @@ import type {
   AnalyticsSummary,
   DirectionResult,
   FleetAnalytics,
+  JobAssignmentStrategy,
   Position,
   TrafficModel,
   TrafficStatsDTO,
@@ -76,6 +77,8 @@ export interface ScenarioSummary {
   description?: string;
   /** 0 (or absent, from an older simulator) means the run cannot be graded. */
   assertionCount?: number;
+  /** Whether it spawns vehicles itself, so that it can start with none. */
+  ownFleet?: boolean;
 }
 
 export interface ScenarioFile {
@@ -216,6 +219,72 @@ export interface ScenarioRunMetrics {
   };
 }
 
+/** Strategies that can decide a whole run. `manual` cannot: it names a vehicle per job. */
+export type ScenarioRunStrategy = Exclude<JobAssignmentStrategy, "manual">;
+
+/** What a run was started with. */
+export interface ScenarioRunSetup {
+  /**
+   * `live` runs in the simulation on the map and shares it with everything else
+   * there. `repeatable` runs on its own, from a seed: the same seed, scenario,
+   * map and simulator settings give the same result.
+   */
+  mode: "live" | "repeatable";
+  /** What decided the jobs: all of them when `forced`, else those that name none. */
+  strategy: JobAssignmentStrategy;
+  /** Whether `strategy` replaced what the scenario's jobs ask for. */
+  forced: boolean;
+  /** Vehicles before the first event. The scenario may add its own. */
+  vehicles: number;
+}
+
+/** Body of POST /scenarios/start. */
+export interface ScenarioStartOptions {
+  /** Dispatch every job by this, whatever the scenario says. */
+  strategy?: ScenarioRunStrategy;
+  /** Start with a fresh fleet of this size. Absent: the vehicles on the map stay. */
+  vehicles?: number;
+  /** Tempo for the run. The one from before is put back when the run ends. */
+  speedMultiplier?: number;
+}
+
+/** Body of POST /scenarios/repeatable-run. */
+export interface RepeatableRunOptions {
+  strategy?: ScenarioRunStrategy;
+  /** Vehicles before the first event. Default 0. */
+  vehicles?: number;
+  /** Default 1. */
+  seed?: number;
+}
+
+/** What a run can be started with (GET /scenarios/start-options). */
+export interface ScenarioStartChoices {
+  strategies: ScenarioRunStrategy[];
+  /** Decides jobs that name no strategy when none is chosen. */
+  defaultStrategy: JobAssignmentStrategy;
+  /** Vehicles on the map now. */
+  vehicles: number;
+  /** With `adapter`, a live run cannot set the fleet size. */
+  fleetSource: "simulator" | "adapter";
+  maxVehicles: number;
+}
+
+/** The repeatable run in progress, or the last one since the server started. */
+export interface RepeatableRunStatus {
+  state: "idle" | "running" | "completed" | "failed" | "cancelled";
+  /** Name of the scenario. */
+  scenario?: string;
+  setup?: ScenarioRunSetup;
+  seed?: number;
+  /** Share of the simulated time covered, 0 to 1. */
+  progress: number;
+  /** Once completed: the run in the history, and its grade. */
+  runId?: string;
+  verdict?: ScenarioVerdict;
+  /** Why it failed to run. */
+  error?: string;
+}
+
 /** A finished run, as listed. */
 export interface ScenarioRunSummary {
   id: string;
@@ -230,6 +299,8 @@ export interface ScenarioRunSummary {
   verdict: ScenarioVerdict;
   assertionsPassed: number;
   eventErrorCount: number;
+  /** Absent from runs of an older simulator. */
+  setup?: ScenarioRunSetup;
 }
 
 export interface ScenarioRunList {

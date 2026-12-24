@@ -5,7 +5,7 @@ import type { JobManager } from "../modules/JobManager";
 import type { IncidentManager } from "../modules/IncidentManager";
 import type { RecordingManager } from "../modules/RecordingManager";
 import type { SimulationController } from "../modules/SimulationController";
-import type { ScenarioManager, ScenarioRunStore } from "../modules/scenario";
+import type { RepeatableRuns, ScenarioManager, ScenarioRunStore } from "../modules/scenario";
 import type { StateStore } from "../modules/StateStore";
 import type { GenerationManager } from "../modules/GenerationManager";
 import type { WeatherManager } from "../modules/weather/WeatherManager";
@@ -23,6 +23,8 @@ export interface RouteContext {
   recordingManager: RecordingManager;
   simulationController: SimulationController;
   scenarioManager: ScenarioManager;
+  /** Runs scenarios from a seed, away from the live simulation. */
+  repeatableRuns?: RepeatableRuns;
   /** Finished scenario runs; in memory when persistence is off. */
   scenarioRuns?: ScenarioRunStore;
   /** Owns the async headless-generation job. */

@@ -67,8 +67,10 @@ execFileSync(
   [path.join(simulator, "scripts", "build-worker.mjs"), path.join(dist, "workers")],
   { stdio: "inherit" }
 );
-// Only the server builds maps.
-rmSync(path.join(dist, "workers", "map-build-child.mjs"), { force: true });
+// Only the server builds maps and starts runs next to a live simulation.
+for (const child of ["map-build-child.mjs", "scenario-run-child.mjs"]) {
+  rmSync(path.join(dist, "workers", child), { force: true });
+}
 
 cpSync(path.join(simulator, "assets", "default-map"), path.join(dist, "assets", "default-map"), {
   recursive: true,

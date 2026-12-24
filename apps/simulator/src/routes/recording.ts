@@ -1,11 +1,45 @@
 import { Router } from "express";
 import fs from "fs";
 import path from "path";
+import type { RecordingFile } from "@moveet/shared-types";
+import { GENERATED_RECORDING_PREFIX } from "../constants";
+import type { RecordingRow } from "../modules/StateStore";
 import type { RouteContext } from "./types";
 import { asyncHandler } from "./helpers";
 
 /** Default sim ms advanced per step when a request omits `stepMs`. */
 const DEFAULT_STEP_MS = 1000;
+
+/** What GET /recordings says of a file, wherever the listing comes from. */
+function describeFile(
+  filePath: string,
+  fileSize: number,
+  modifiedAt: string,
+  indexed: Partial<RecordingFile> = {}
+): RecordingFile {
+  const fileName = path.basename(filePath);
+  return {
+    ...indexed,
+    fileName,
+    filePath,
+    fileSize,
+    modifiedAt,
+    generated: fileName.startsWith(GENERATED_RECORDING_PREFIX),
+  };
+}
+
+/** SQLite's `datetime('now')` is UTC without saying so. */
+const toIso = (sqlite: string) => new Date(`${sqlite.replace(" ", "T")}Z`).toISOString();
+
+/** The fields of a recording only the database knows. */
+const indexedFields = (row: RecordingRow) => ({
+  id: row.id,
+  duration: row.duration,
+  eventCount: row.event_count,
+  vehicleCount: row.vehicle_count,
+  startTime: row.start_time,
+  createdAt: toIso(row.created_at),
+});
 
 /**
  * Routes for recording management: start, stop, list, get, delete, generate,
@@ -46,18 +80,11 @@ export function createRecordingRoutes(ctx: RouteContext): Router {
     asyncHandler(async (_req, res) => {
       // Prefer SQLite index when persistence is available
       if (stateStore) {
-        const rows = stateStore.getRecordings();
-        const result = rows.map((r) => ({
-          id: r.id,
-          filePath: r.file_path,
-          duration: r.duration,
-          eventCount: r.event_count,
-          fileSize: r.file_size,
-          vehicleCount: r.vehicle_count,
-          startTime: r.start_time,
-          createdAt: r.created_at,
-        }));
-        res.json(result);
+        const files = stateStore.getRecordings().map((row) => {
+          const indexed = indexedFields(row);
+          return describeFile(row.file_path, row.file_size, indexed.createdAt, indexed);
+        });
+        res.json(files);
         return;
       }
 
@@ -69,12 +96,9 @@ export function createRecordingRoutes(ctx: RouteContext): Router {
       }
       const files = fs.readdirSync(dir);
       const result = files.map((fileName) => {
-        const stat = fs.statSync(path.join(dir, fileName));
-        return {
-          fileName,
-          fileSize: stat.size,
-          modifiedAt: stat.mtime.toISOString(),
-        };
+        const filePath = path.join(dir, fileName);
+        const stat = fs.statSync(filePath);
+        return describeFile(filePath, stat.size, stat.mtime.toISOString());
       });
       res.json(result);
     })
@@ -100,16 +124,7 @@ export function createRecordingRoutes(ctx: RouteContext): Router {
         return;
       }
 
-      res.json({
-        id: row.id,
-        filePath: row.file_path,
-        duration: row.duration,
-        eventCount: row.event_count,
-        fileSize: row.file_size,
-        vehicleCount: row.vehicle_count,
-        startTime: row.start_time,
-        createdAt: row.created_at,
-      });
+      res.json({ ...indexedFields(row), filePath: row.file_path, fileSize: row.file_size });
     })
   );
 

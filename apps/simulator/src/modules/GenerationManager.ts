@@ -3,6 +3,7 @@ import crypto from "crypto";
 import path from "path";
 import { HeadlessRunner } from "../headless/HeadlessRunner";
 import logger from "../utils/logger";
+import { GENERATED_RECORDING_PREFIX } from "../constants";
 import type { RecordingMetadata } from "../types";
 
 /** Public state of the generation job, surfaced by the status endpoint. */
@@ -111,7 +112,7 @@ export class GenerationManager extends EventEmitter {
     const safeDate = params.startTime.toISOString().replace(/:/g, "-");
     const out = path.join(
       "recordings",
-      `moveet-generated-${safeDate}-${params.vehicleCount}v.ndjson`
+      `${GENERATED_RECORDING_PREFIX}${safeDate}-${params.vehicleCount}v.ndjson`
     );
 
     const runner = new HeadlessRunner({

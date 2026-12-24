@@ -167,6 +167,26 @@ function LineField({ schema, value, path, name, label, required }: FieldProps) {
   };
   const kind = kindOf(schema);
 
+  // The one text people write sentences in.
+  if (name === "description") {
+    return (
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={id} className="text-meta font-normal text-muted-foreground">
+          {label}
+        </Label>
+        <textarea
+          {...invalid}
+          rows={2}
+          className="field-sizing-content max-h-40 min-h-12 w-full resize-y rounded-md border border-border bg-transparent px-2 py-1.5 text-meta text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive"
+          value={typeof value === "string" ? value : ""}
+          placeholder={required ? "" : "Not set"}
+          onChange={(e) => onChange(path, e.target.value || (required ? "" : undefined))}
+        />
+        {error && <FieldError id={`${id}-error`} message={error} />}
+      </div>
+    );
+  }
+
   let control: ReactNode;
   if (kind === "choice") {
     control = (

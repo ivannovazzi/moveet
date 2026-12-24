@@ -438,6 +438,37 @@ describe("RecordingSegment", () => {
   });
 });
 
+describe("RecordingSegment.getRecordings", () => {
+  // The panel takes file names apart. A row without one used to take the whole
+  // console down.
+  it("names files a simulator listed by path only, and drops rows that name none", async () => {
+    const h = makeDeps();
+    h.http.get.mockResolvedValue({
+      data: [
+        { fileName: "a.ndjson", fileSize: 1, modifiedAt: "2026-01-01T00:00:00Z" },
+        { id: 2, filePath: "recordings/b.ndjson", fileSize: 2, createdAt: "2026-01-02T00:00:00Z" },
+        { id: 3, fileSize: 3 },
+      ],
+    });
+
+    const { data } = await new RecordingSegment(h.deps).getRecordings();
+
+    expect(data).toEqual([
+      expect.objectContaining({ fileName: "a.ndjson", modifiedAt: "2026-01-01T00:00:00Z" }),
+      expect.objectContaining({ fileName: "b.ndjson", modifiedAt: "2026-01-02T00:00:00Z" }),
+    ]);
+  });
+
+  it("passes a failure on", async () => {
+    const h = makeDeps();
+    h.http.get.mockResolvedValue({ data: undefined, error: "down" });
+    expect(await new RecordingSegment(h.deps).getRecordings()).toEqual({
+      data: undefined,
+      error: "down",
+    });
+  });
+});
+
 describe("TelemetrySegment", () => {
   let h: ReturnType<typeof makeDeps>;
   let seg: TelemetrySegment;
@@ -574,8 +605,7 @@ describe("ScenarioSegment", () => {
 
   it("subscribes/unsubscribes the full consolidated scenario event set", () => {
     const fn = vi.fn();
-    seg.onScenarioEvent(fn);
-    seg.offScenarioEvent();
+    seg.onScenarioEvent(fn)();
     const events = [
       "scenario:event",
       "scenario:event-error",
@@ -590,8 +620,23 @@ describe("ScenarioSegment", () => {
       // The payload does not carry its message type, so the segment adds it.
       call?.[1]({ name: "s" });
       expect(fn).toHaveBeenLastCalledWith({ name: "s", type: e });
-      expect(h.ws.off).toHaveBeenCalledWith(e);
+      // Only this listener goes: others may listen to the same messages.
+      expect(h.ws.off).toHaveBeenCalledWith(e, call?.[1]);
     }
     expect(fn).toHaveBeenCalledTimes(events.length);
+  });
+
+  it("starts live and repeatable runs with their options", async () => {
+    await seg.startScenario({ strategy: "insertion" });
+    await seg.startRepeatableRun({ seed: 7, vehicles: 0 });
+    await seg.cancelRepeatableRun();
+    expect(h.http.post.mock.calls).toEqual([
+      ["/scenarios/start", { strategy: "insertion" }],
+      ["/scenarios/repeatable-run", { seed: 7, vehicles: 0 }],
+    ]);
+    expect(h.http.delete).toHaveBeenCalledWith("/scenarios/repeatable-run");
+    const onRun = vi.fn();
+    seg.onRepeatableRun(onRun)();
+    expect(h.ws.off).toHaveBeenCalledWith("scenario:repeatable", onRun);
   });
 });

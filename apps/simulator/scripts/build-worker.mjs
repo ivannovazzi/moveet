@@ -63,3 +63,28 @@ await build({
 });
 
 console.log("Bundled dist/workers/map-build-child.mjs");
+
+// The repeatable scenario run (modules/scenario/RepeatableRuns forks it): the
+// server's own modules, so npm packages stay external as in the server bundle.
+await build({
+  entryPoints: [path.join(root, "src", "workers", "scenario-run-child.ts")],
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  target: "node26",
+  outfile: path.join(outDir, "scenario-run-child.mjs"),
+  plugins: [
+    {
+      name: "externalize-npm-packages",
+      setup({ onResolve }) {
+        // The workspace packages are raw TypeScript, so those are inlined.
+        onResolve({ filter: /^[^./]/ }, ({ path: name, kind }) =>
+          kind === "entry-point" || name.startsWith("@moveet/")
+            ? undefined
+            : { path: name, external: true }
+        );
+      },
+    },
+  ],
+});
+console.log("Bundled dist/workers/scenario-run-child.mjs");

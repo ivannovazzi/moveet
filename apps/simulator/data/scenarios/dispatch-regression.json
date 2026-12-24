@@ -1,6 +1,6 @@
 {
   "name": "Dispatch Regression",
-  "description": "Headless regression harness: seeds a fleet, dispatches four jobs across the Nairobi CBD with an incident on the first pickup corridor, then asserts every job was delivered, response ETAs stayed inside SLA, nothing got stranded and the fleet kept moving. Every stop lies inside the bundled demo map, so it runs anywhere with `moveet run dispatch-regression --vehicles 30`.",
+  "description": "Headless regression harness: seeds a fleet, dispatches four jobs across the Nairobi CBD with an incident on the first pickup corridor, then asserts every job was delivered, response ETAs stayed inside SLA, nothing got stranded and the fleet kept moving. Every stop lies inside the bundled demo map, so it runs anywhere. It needs about 30 vehicles.",
   "city": "nairobi",
   "version": 1,
   "duration": 3600,

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import client from "@/utils/client";
+import { useReconnect } from "@/hooks/useReconnect";
+import { loadFailure } from "@/lib/scenarioRuns";
 import { indexIssues, type JsonSchema } from "@/lib/scenarioSchema";
 import type { ScenarioDocument, ScenarioIssue } from "@/types";
 
@@ -13,10 +15,13 @@ export function useScenarioSchema() {
     setError(null);
     client.getScenarioSchema().then((res) => {
       if (res.data) setSchema(res.data);
-      else setError(res.error ?? "Could not read the scenario format");
+      else setError(loadFailure("scenario format", res));
     });
   }, []);
   useEffect(() => read(), [read]);
+  useReconnect(() => {
+    if (!schema) read();
+  });
   return { schema, error, retry: read };
 }
 

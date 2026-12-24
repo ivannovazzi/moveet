@@ -136,20 +136,21 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
    * Stops all vehicle movements, clears routes, and reinitializes vehicles.
    * Emits 'updateStatus' event after reset completes.
    *
+   * @param fleetSize - Synthetic vehicles to load, for this reset only. Default: the configured fleet
    * @returns Promise that resolves when reset is complete
    *
    * @example
    * await controller.reset();
    * console.log('Simulation reset to initial state');
    */
-  async reset(): Promise<void> {
+  async reset(fleetSize?: number): Promise<void> {
     this._ready = false;
     this.stop();
     if (this.incidentManager) {
       this.incidentManager.clearAll();
       this.vehicleManager.getNetwork().clearIncidentEdges();
     }
-    await this.vehicleManager.reset();
+    await this.vehicleManager.reset(fleetSize);
     this._ready = true;
     this.emit("reset", {
       vehicles: this.vehicleManager.getVehicles(),
@@ -273,6 +274,13 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
    */
   public getClock(): SimulationClock {
     return this.vehicleManager.clock;
+  }
+
+  /** Sets the tempo and says so at once, for when nobody asked through `POST /clock`. */
+  public setTempo(speedMultiplier: number): void {
+    this.vehicleManager.clock.setSpeedMultiplier(speedMultiplier);
+    const { clock } = this.getStatus();
+    if (clock) this.emit("clock", clock);
   }
 
   /**

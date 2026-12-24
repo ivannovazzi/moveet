@@ -118,6 +118,8 @@ channels:
         $ref: "#/components/messages/scenarioCompleted"
       scenarioStopped:
         $ref: "#/components/messages/scenarioStopped"
+      scenarioRepeatable:
+        $ref: "#/components/messages/scenarioRepeatable"
       faultsConfig:
         $ref: "#/components/messages/faultsConfig"
       conditions:
@@ -179,6 +181,7 @@ operations:
       - $ref: "#/components/messages/scenarioResumed"
       - $ref: "#/components/messages/scenarioCompleted"
       - $ref: "#/components/messages/scenarioStopped"
+      - $ref: "#/components/messages/scenarioRepeatable"
       - $ref: "#/components/messages/faultsConfig"
       - $ref: "#/components/messages/conditions"
       - $ref: "#/components/messages/weather"
@@ -780,6 +783,21 @@ components:
             const: scenario:stopped
           data:
             $ref: "#/components/schemas/ScenarioEventPayload"
+    scenarioRepeatable:
+      name: scenario:repeatable
+      title: Repeatable scenario run
+      summary: A repeatable run (POST /scenarios/repeatable-run) started, moved on or ended.
+      payload:
+        type: object
+        required:
+          - type
+          - data
+        properties:
+          type:
+            type: string
+            const: scenario:repeatable
+          data:
+            $ref: ./openapi.yaml#/components/schemas/RepeatableRunStatus
     faultsConfig:
       name: faults:config
       title: Device fault configuration
@@ -1249,6 +1267,15 @@ components:
           description: On `scenario:event-error`, why the step failed.
         run:
           $ref: "#/components/schemas/ScenarioRunResult"
+        tempo:
+          type: object
+          description: On `scenario:completed` and `scenario:stopped`, the tempo the run had and the one from before it, now back in force.
+          required: [during, after]
+          properties:
+            during:
+              type: number
+            after:
+              type: number
     ScenarioRunResult:
       type: object
       required:

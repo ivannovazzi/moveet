@@ -22,7 +22,7 @@ import {
   type RemoveConditionAction,
   type RelocateVehicleAction,
 } from "./types";
-import type { ScenarioRunResult } from "@moveet/shared-types";
+import type { ScenarioEventPayload, ScenarioRunResult } from "@moveet/shared-types";
 import type { ConditionDTO, ConditionSpec, VehicleType } from "../../types";
 import type { ScenarioRunRecorder } from "./ScenarioRunRecorder";
 import { createLogger } from "../../utils/logger";
@@ -62,6 +62,8 @@ export class ScenarioManager extends EventEmitter {
   private completionTimer: TimerHandle | null = null;
   private clockMode: ClockMode = "wall";
   private manualElapsed = 0; // elapsed simulated ms, manual mode only
+  /** Told that the live run is over; what it returns goes with the announcement. */
+  private onEnd: (() => Pick<ScenarioEventPayload, "tempo">) | null = null;
   /** Grades live runs. Absent in headless runs, which grade themselves. */
   private recorder: ScenarioRunRecorder | null = null;
 
@@ -126,10 +128,11 @@ export class ScenarioManager extends EventEmitter {
   }
 
   /**
-   * Begins executing scenario events from the beginning.
+   * Begins executing scenario events from the beginning. `onEnd` is called once,
+   * when the run completes or is stopped, just before that is announced.
    * @throws {Error} If no scenario is loaded or scenario is already running
    */
-  start(): void {
+  start(onEnd?: () => Pick<ScenarioEventPayload, "tempo">): void {
     if (!this.scenario) {
       throw new Error("No scenario loaded");
     }
@@ -143,6 +146,7 @@ export class ScenarioManager extends EventEmitter {
     this.state = "running";
     this.clockMode = "wall";
     this.startTime = this.timers.now();
+    this.onEnd = onEnd ?? null;
     this.applyTrafficModel(this.scenario);
     this.recorder?.begin(this.scenario, () => this.elapsed());
 
@@ -299,7 +303,19 @@ export class ScenarioManager extends EventEmitter {
       name,
       eventsExecuted: executed,
       ...(run ? { run } : {}),
+      ...this.end(),
     });
+  }
+
+  private end(): Pick<ScenarioEventPayload, "tempo"> | undefined {
+    const { onEnd } = this;
+    this.onEnd = null;
+    return onEnd?.();
+  }
+
+  /** The scenario that is loaded, if any. */
+  getScenario(): Scenario | null {
+    return this.scenario;
   }
 
   /**
@@ -323,6 +339,7 @@ export class ScenarioManager extends EventEmitter {
             eventCount: this.scenario.events.length,
             description: this.scenario.description,
             assertionCount: this.scenario.assertions?.length ?? 0,
+            ownFleet: this.scenario.events.some((e) => e.action.type === "spawn_vehicles"),
           }
         : null,
       elapsed: this.state === "idle" ? 0 : this.elapsed() / 1000,
@@ -468,6 +485,7 @@ export class ScenarioManager extends EventEmitter {
       eventsExecuted: executed,
       elapsed: elapsedMs / 1000,
       ...(run ? { run } : {}),
+      ...this.end(),
     });
   }
 

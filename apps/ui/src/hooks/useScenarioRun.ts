@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import client from "@/utils/client";
 import { toast } from "@/lib/toast";
-import type { ApiResponse, ScenarioDocument, ScenarioEventPayload, ScenarioStatus } from "@/types";
+import type {
+  ApiResponse,
+  ScenarioDocument,
+  ScenarioEventPayload,
+  ScenarioStartOptions,
+  ScenarioStatus,
+} from "@/types";
+import { useReconnect } from "./useReconnect";
 
 const IDLE: ScenarioStatus = {
   state: "idle",
@@ -29,7 +36,7 @@ export interface UseScenarioRun {
   log: ScenarioLogEntry[];
   /** Counts runs that ended while mounted, to refetch what depends on them. */
   ended: number;
-  start: () => Promise<void>;
+  start: (options?: ScenarioStartOptions) => Promise<void>;
   pause: () => Promise<void>;
   resume: () => Promise<void>;
   stop: () => Promise<void>;
@@ -71,6 +78,7 @@ export function useScenarioRun(): UseScenarioRun {
   }, []);
 
   useEffect(() => refresh(), [refresh]);
+  useReconnect(refresh);
 
   const active = status.state !== "idle";
   useEffect(() => {
@@ -80,7 +88,7 @@ export function useScenarioRun(): UseScenarioRun {
   }, [active, refresh]);
 
   useEffect(() => {
-    client.onScenarioEvent((data) => {
+    return client.onScenarioEvent((data) => {
       const entry = logEntry(data);
       setLog((prev) =>
         data.type === "scenario:started" ? [entry] : [entry, ...prev].slice(0, LOG_LIMIT)
@@ -90,7 +98,6 @@ export function useScenarioRun(): UseScenarioRun {
       }
       if (data.type !== "scenario:event") refresh();
     });
-    return () => client.offScenarioEvent();
   }, [refresh]);
 
   const transport = useCallback(async (call: () => Promise<ApiResponse<ScenarioStatus>>) => {
@@ -99,7 +106,10 @@ export function useScenarioRun(): UseScenarioRun {
     else toast.error(res.error ?? "The scenario command failed");
   }, []);
 
-  const start = useCallback(() => transport(client.startScenario), [transport]);
+  const start = useCallback(
+    (options?: ScenarioStartOptions) => transport(() => client.startScenario(options)),
+    [transport]
+  );
   const pause = useCallback(() => transport(client.pauseScenario), [transport]);
   const resume = useCallback(() => transport(client.resumeScenario), [transport]);
   const stop = useCallback(() => transport(client.stopScenario), [transport]);

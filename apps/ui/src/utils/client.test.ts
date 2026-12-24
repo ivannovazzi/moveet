@@ -690,7 +690,11 @@ describe("SimulationService", () => {
       "stopScenario",
       "getScenarioStatus",
       "onScenarioEvent",
-      "offScenarioEvent",
+      "onRepeatableRun",
+      "getStartChoices",
+      "getRepeatableRun",
+      "startRepeatableRun",
+      "cancelRepeatableRun",
     ] as const;
 
     it.each(EXPECTED_METHODS)("exposes %s as a function", (name) => {

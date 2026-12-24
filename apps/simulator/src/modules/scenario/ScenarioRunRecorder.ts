@@ -5,6 +5,7 @@ import type {
   ScenarioRunError,
   ScenarioRunRecord,
   ScenarioRunResult,
+  ScenarioRunSetup,
   ScenarioVerdict,
   TrafficStatsDTO,
   VehicleDTO,
@@ -46,6 +47,7 @@ export interface RunContext {
   map: string | null;
   /** The seed the live simulation runs on, when it has one. */
   seed: number | null;
+  setup?: ScenarioRunSetup;
 }
 
 export interface ScenarioRunRecorderOptions {
@@ -252,6 +254,7 @@ export class ScenarioRunRecorder {
       assertions: result.assertions,
       eventErrors: result.eventErrors,
       routing: result.routing,
+      ...(run.context.setup ? { setup: run.context.setup } : {}),
     };
   }
 
