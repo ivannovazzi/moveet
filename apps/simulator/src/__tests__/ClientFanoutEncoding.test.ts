@@ -87,6 +87,26 @@ describe("selectSubprotocol", () => {
   });
 });
 
+describe("clients that differ only in the signals flag", () => {
+  it.each([
+    ["json", ""],
+    ["binary", BINARY_VEHICLES_PROTOCOL],
+  ])("share one %s vehicle payload", (_format, protocol) => {
+    const unfiltered = [connect(protocol), connect(protocol, { signals: true })];
+    const filtered = [connect(protocol, CITY), connect(protocol, { ...CITY, signals: true })];
+    flush(vehicle("in", -1.5), vehicle("out", 5));
+
+    const payload = (client: FakeClient) => client.send.mock.calls[0][0];
+    // A payload for one client can be a string, which toBe compares by value.
+    expect(payload(unfiltered[0])).toBeInstanceOf(Uint8Array);
+    expect(payload(filtered[0])).toBeInstanceOf(Uint8Array);
+    expect(payload(unfiltered[1])).toBe(payload(unfiltered[0]));
+    expect(payload(filtered[1])).toBe(payload(filtered[0]));
+    expect(unfiltered[1].ids()).toEqual([["in", "out"]]);
+    expect(filtered[1].ids()).toEqual([["in"]]);
+  });
+});
+
 describe("binary clients", () => {
   it("get frames while other clients on the same server keep getting JSON", () => {
     const binary = connect(BINARY_VEHICLES_PROTOCOL);

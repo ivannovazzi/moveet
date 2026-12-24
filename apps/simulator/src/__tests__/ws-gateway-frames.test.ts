@@ -110,6 +110,29 @@ describe("ws gateway vehicle frames", () => {
     expect(new VehicleFrameReader().read(frames[0].data)?.map((v) => v.id)).toEqual(["in"]);
   });
 
+  it("forwards signals only to clients that asked, binary ones included", async () => {
+    const asking = await connect([BINARY_VEHICLES_PROTOCOL]);
+    const silent = await connect([BINARY_VEHICLES_PROTOCOL]);
+    asking.socket.send(JSON.stringify({ type: "subscribe", filter: { signals: true } }));
+    await new Promise<void>((resolve) => {
+      asking.socket.once("pong", () => resolve());
+      asking.socket.ping();
+    });
+
+    publish(encodeMessage("signals", [["s1", "GR"]]));
+    publish(encodeVehicles([vehicle("a", -1.25)]));
+    await vi.waitFor(() => {
+      expect(asking.frames).toHaveLength(2);
+      expect(silent.frames).toHaveLength(1);
+    });
+    expect(JSON.parse(asking.frames[0].data.toString())).toEqual({
+      type: "signals",
+      data: [["s1", "GR"]],
+    });
+    expect(silent.frames[0].isBinary).toBe(true);
+    expect(asking.frames[1].data.equals(silent.frames[0].data)).toBe(true);
+  });
+
   it("forgets the old roster when the simulation resets", async () => {
     const { frames } = await connect([BINARY_VEHICLES_PROTOCOL]);
     publish(encodeVehicles([vehicle("a", -1.25), vehicle("b", -1.5)]));

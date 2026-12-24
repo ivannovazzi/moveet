@@ -42,7 +42,7 @@ interface ClientState {
   lastPingSent: number;
   /** Optional subscribe filter. When set, only matching vehicles are sent. */
   filter?: SubscribeFilter;
-  /** Equal for clients whose filters are equal. */
+  /** Equal for clients whose filters select the same vehicles. */
   filterKey: string;
 }
 
@@ -166,7 +166,10 @@ export class ClientFanout {
   setClientFilter(client: WebSocket, filter: SubscribeFilter | null): void {
     const state = this.getClientState(client);
     state.filter = filter ?? undefined;
-    state.filterKey = filter ? JSON.stringify(filter) : "";
+    // `signals` picks messages, not vehicles, so it must not split an audience.
+    const { signals: _signals, ...vehicleFilter } = filter ?? {};
+    const key = JSON.stringify(vehicleFilter);
+    state.filterKey = key === "{}" ? "" : key;
   }
 
   /**
