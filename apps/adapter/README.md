@@ -38,6 +38,7 @@ Simulator ───────────────────────�
 | REST           | POSTs updates to a REST endpoint                |
 | Redpanda/Kafka | Publishes updates as Kafka messages via KafkaJS |
 | Redis          | Publishes updates via Redis Pub/Sub             |
+| MQTT           | Publishes updates to an MQTT 3.1.1 or 5 broker  |
 | Webhook        | POSTs updates to a webhook URL                  |
 | Console        | Logs updates to stdout (for development)        |
 
@@ -150,10 +151,17 @@ curl -XPOST localhost:5011/config/validate -H 'content-type: application/json' \
 Returns `{ valid, checked, configFile, source, sinks, wouldActivate, active, errors, warnings, backendConnectivity }`.
 `200` with `valid:false` means the configuration is invalid (fix it); `400` means the
 *request body* was malformed. `backendConnectivity.checked` is always `false` — a plugin
-reported valid here can still be skipped at startup if its backend is unreachable, which
-is intentional fail-soft behaviour visible in `GET /health`.
+reported valid here can still fail to connect at startup if its backend is unreachable,
+which `GET /health` shows.
 
 **`GET /health`** -- Returns health check status for the active source and all sinks (plus a `realism` status block when the engine is active).
+
+A sink that cannot connect at startup does not stop the adapter. It is listed as
+unhealthy with the reason, publishes to it fail (or are buffered when
+`SINK_OUTBOX_ENABLED` is set), and it is retried every 30 s until it connects or is
+removed with `DELETE /config/sinks/:type`. A malformed configuration does stop the
+adapter. A source that cannot connect at startup is handled the same way: it is listed
+as unhealthy, `GET /vehicles` returns an error, and it is retried every 30 s.
 
 ### Observability
 
@@ -333,7 +341,77 @@ The Redpanda sink's reusable, transport-agnostic pieces now live under
 `src/plugins/format/`: `template.ts` (the payload-template engine), `context.ts`
 (per-message context + `fanOut` expansion), and `chunking.ts` (chunk split +
 concurrent fan-out with per-chunk accounting). They know nothing about Kafka or
-AVRO, so other sinks could reuse them; only Redpanda consumes them today.
+AVRO, so other sinks can reuse them, as the MQTT sink does.
+
+### MQTT sink
+
+Publishes to any MQTT broker over `mqtt://`, `mqtts://`, `ws://` or `wss://`.
+
+```bash
+SINK_TYPES=mqtt
+SINK_MQTT_CONFIG={"url":"mqtt://localhost:1883","topic":"fleet/{fleetId|unassigned}/vehicle/{id}/position","availabilityTopic":"moveet/adapter/availability"}
+```
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `url` | required | Broker URL. A URL with credentials in it is refused: use the two fields below, which `GET /config` can redact. |
+| `username`, `password` | -- | Credentials |
+| `protocolVersion` | `3.1.1` | `3.1.1` or `5` |
+| `clientId` | `moveet-adapter-<random>` | Fixed for the life of the process. Must be unique per broker: two clients with one id keep disconnecting each other. |
+| `topic` | `moveet/vehicles/{id}/position` | Topic template, see below. In batch mode the default is `moveet/vehicles/positions`. |
+| `qos` | `1` | `0`, `1` or `2` |
+| `retain` | `false` | Keep the last message per topic for new subscribers |
+| `payloadTemplate` | the update as JSON | Same syntax as the Redpanda sink |
+| `fanOut` | -- | Same as the Redpanda sink: one message per element of an array, reachable as `device.*` |
+| `defaultAltitude`, `defaultAccuracy` | `0`, `5` | Values for the `altitude` and `accuracy` paths in `payloadTemplate` |
+| `batchMode`, `batchSize` | `false`, `500` | Send `{"vehicles":[...],"timestamp":"..."}`, with at most `batchSize` vehicles per message (`0` = no limit) |
+| `availabilityTopic` | off | Retained `online` / `offline` status of the adapter |
+| `keepaliveSeconds` | `30` | `0` turns keepalive off |
+| `connectTimeoutMs` | `5000` | Bound on the whole connect, TLS and login included |
+| `publishTimeoutMs` | `5000` | Bound on one publish call |
+| `reconnectPeriodMs` | `1000` | First reconnect delay, doubling up to 30 s. `0` leaves recovery to the 30 s sink sweep. |
+| `maxInflight` | `20` | Unconfirmed messages at once. An MQTT 5 broker can lower it. Higher values are faster, but the broker may then drop messages for subscribers that fall behind. |
+| `tlsCa`, `tlsCert`, `tlsKey`, `tlsKeyPassphrase` | -- | Path or inline PEM. Need an `mqtts://` or `wss://` URL. |
+| `tlsRejectUnauthorized` | `true` | `false` skips certificate checks (dev only) |
+
+**Topics.** A placeholder is a dot-path into the message: `{id}`, `{type}`,
+`{metadata.region}`, `{device.id}`. `{fleetId}` is short for
+`{metadata.fleetId}`, so the source has to supply it, for example through the
+`rest` source's `metadataMap`. `{path|text}` falls back to `text`. A message with
+no value and no fallback is reported as failed. Values are percent-encoded where
+they contain `/`, `+`, `#`, `$`, `%` or control characters, so the id `a/b` is
+published as `a%2Fb` and cannot reach another topic. In batch mode, updates are
+grouped by topic: `fleet/{fleetId|none}/positions` sends one batch per fleet.
+
+**Payload.** By default, the update as received by `POST /sync`, plus a
+`timestamp` in epoch milliseconds when it has none. With MQTT 5, messages also
+carry the content type and the inbound `x-request-id` as a user property.
+
+**Delivery.** With QoS 1 or 2 an update counts as delivered once the broker has
+confirmed it. With QoS 0 there is no confirmation, so a message lost on the way
+is not reported. Each failed message is listed in `failures`: by vehicle id, or by
+topic in batch mode. A 3.1.1 broker has no way to refuse a single message: it may
+drop it silently or close the connection. MQTT 5 brokers report the refusal.
+
+While the broker is away, publishes fail at once and nothing is queued in the MQTT
+client. Messages still unconfirmed when the connection ends or
+`publishTimeoutMs` passes are reported as failed and never sent again by the sink,
+although the broker may already have received them. To redeliver them, enable the
+outbox (`SINK_OUTBOX_ENABLED`), and expect duplicates.
+
+**Availability.** With `availabilityTopic` set, the adapter publishes a retained
+`online` after each connect and `offline` on a clean shutdown. If it crashes or
+loses its network, the broker publishes `offline` as the last will. The user needs
+permission to publish to that topic.
+
+To try it with the bundled Mosquitto broker (anonymous, reachable from the other
+compose services only), run this from the repository root:
+
+```bash
+SINK_TYPES=console,mqtt SINK_MQTT_CONFIG='{"url":"mqtt://mosquitto:1883"}' \
+  docker compose --profile mqtt up --build
+docker compose exec mosquitto mosquitto_sub -v -t 'moveet/#'
+```
 
 ## Telemetry realism
 
@@ -447,6 +525,7 @@ src/
     format/                  # Sink-generic payload helpers (extracted from redpanda)
       template.ts            # Payload-template engine
       context.ts             # Per-message context + fanOut expansion
+      topic.ts               # Topic templates with encoded placeholders
       chunking.ts            # Chunk split + concurrent fan-out with per-chunk accounting
     sources/
       graphql.ts             # GraphQL source
@@ -461,6 +540,8 @@ src/
       redis.ts               # Redis Pub/Sub sink
       webhook.ts             # Webhook sink
       console.ts             # Console/stdout sink
+      mqtt.ts                # MQTT sink (config, topics, payloads, reconnect)
+      mqtt-connection.ts     # One MQTT connection: bounded, never queues offline
       schemas/
         canonical-telemetry.v1.avsc  # Versioned canonical telemetry AVRO schema
 ```

@@ -79,6 +79,8 @@ export interface PluginSchemaProvider {
   getSinkTypes(): string[];
   getSourceSchema(type: string): ConfigField[];
   getSinkSchema(type: string): ConfigField[];
+  /** The sink's own checks beyond its schema; see `DataSink.validateConfig`. */
+  checkSinkConfig?(type: string, config: PluginConfig): string[];
   redactSourceConfig(configs: Record<string, PluginConfig>): Record<string, PluginConfig>;
   redactSinkConfig(configs: Record<string, PluginConfig>): Record<string, PluginConfig>;
 }
@@ -256,6 +258,13 @@ function validateOne(
 
   const schema = kind === "source" ? registry.getSourceSchema(type) : registry.getSinkSchema(type);
   const issues = [...(candidate.issues ?? []), ...validatePluginConfig(config, schema)];
+  // Only once the fields themselves are sound: a plugin check would otherwise
+  // repeat what the schema already reported.
+  if (kind === "sink" && !issues.some((i) => i.severity === "error")) {
+    for (const message of registry.checkSinkConfig?.(type, config) ?? []) {
+      issues.push({ field: null, severity: "error", message });
+    }
+  }
 
   return {
     kind,

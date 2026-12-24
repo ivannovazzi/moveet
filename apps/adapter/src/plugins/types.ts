@@ -120,6 +120,13 @@ export interface DataSink {
   readonly type: string;
   readonly name: string;
   readonly configSchema: ConfigField[];
+  /**
+   * Optional checks that `configSchema` cannot express (a malformed topic, two
+   * fields that only work together). Returns one message per problem, without
+   * secret values. MUST be pure: it runs on an unconnected instance during config
+   * validation, so it must not touch files or the network.
+   */
+  validateConfig?(config: PluginConfig): string[];
   connect(config: PluginConfig): Promise<void>;
   disconnect(): Promise<void>;
   publishUpdates(

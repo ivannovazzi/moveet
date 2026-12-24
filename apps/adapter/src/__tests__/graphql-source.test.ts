@@ -410,3 +410,47 @@ describe("GraphQLSource", () => {
     expect(result.message).toBe("raw-string");
   });
 });
+
+describe("GraphQLSource value handling", () => {
+  it("drops vehicles whose coordinates are null", async () => {
+    mockRequest.mockResolvedValue({
+      vehicles: {
+        nodes: [
+          { id: "v1", callsign: "No fix", latitude: null, longitude: null },
+          { id: "v2", callsign: "Good", latitude: -1.3, longitude: 36.8 },
+        ],
+      },
+    });
+    const source = new GraphQLSource();
+    await source.connect({ url: "http://localhost/graphql" });
+    expect((await source.getVehicles()).map((v) => v.id)).toEqual(["v2"]);
+  });
+
+  it("normalises ids to strings and coordinates to numbers", async () => {
+    mockRequest.mockResolvedValue({
+      vehicles: { nodes: [{ id: 7, callsign: null, latitude: "-1.3", longitude: "36.8" }] },
+    });
+    const source = new GraphQLSource();
+    await source.connect({ url: "http://localhost/graphql" });
+    expect(await source.getVehicles()).toEqual([{ id: "7", name: "7", position: [-1.3, 36.8] }]);
+  });
+
+  it("accepts fieldMap and headers as JSON strings and a case-insensitive filter", async () => {
+    mockRequest.mockResolvedValue({
+      vehicles: {
+        nodes: [
+          { vid: "a", callsign: "A", latitude: 1, longitude: 2, vehicleTypeRef: { value: "ALS" } },
+          { vid: "b", callsign: "B", latitude: 1, longitude: 2, vehicleTypeRef: { value: "VAN" } },
+        ],
+      },
+    });
+    const source = new GraphQLSource();
+    await source.connect({
+      url: "http://localhost/graphql",
+      fieldMap: '{"id":"vid"}',
+      headers: '{"X-Key":"k"}',
+      filter: "Medical",
+    });
+    expect((await source.getVehicles()).map((v) => v.id)).toEqual(["a"]);
+  });
+});
