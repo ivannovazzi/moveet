@@ -2,6 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { MapSource } from "@moveet/shared-types";
 import {
   MapLibrary,
   geoJsonStats,
@@ -237,6 +238,36 @@ describe("MapLibrary", () => {
       });
       expect(active).toBe("b");
       expect(library.list().map((m) => m.id)).toEqual(["a", "b"]);
+    });
+
+    it("gives a demo map seeded earlier the land shipped since, and only that", () => {
+      const root = tmp();
+      const library = new MapLibrary(root);
+      const seed = (id: string, networkPath: string, source: MapSource) =>
+        library.importMap({ id, label: id, networkPath, source });
+      seed("demo", BUNDLED, { type: "bundled" });
+      // The demo has not always been the same city.
+      seed("other-city", GRID, { type: "bundled" });
+      seed("mine", BUNDLED, { type: "import", from: "x" });
+      library.setActiveId("mine");
+      const kept = () =>
+        ["network.geojson", "meta.json"].map((f) =>
+          fs.readFileSync(path.join(root, "demo", f), "utf8")
+        );
+      const before = kept();
+
+      expect(library.initialize({ bundledNetworkPath: BUNDLED })).toBe("mine");
+      const shipped = path.join(path.dirname(BUNDLED), "land.geojson");
+      expect(fs.readFileSync(library.landPath("demo") as string)).toEqual(fs.readFileSync(shipped));
+      expect(kept()).toEqual(before);
+      expect(library.list().map((m) => [m.id, m.hasLand])).toEqual(
+        expect.arrayContaining([
+          ["demo", true],
+          ["other-city", false],
+          ["mine", false],
+        ])
+      );
+      expect(fs.readdirSync(root).filter((f) => f.startsWith("."))).toEqual([]);
     });
 
     it("throws a clear error when there is no map at all", () => {

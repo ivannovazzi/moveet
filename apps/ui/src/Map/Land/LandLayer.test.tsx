@@ -81,6 +81,21 @@ describe("LandLayer", () => {
     expect(layers()).toEqual([]);
   });
 
+  it("loads the ground when the open map is given one, once", async () => {
+    const active = (hasLand: boolean) =>
+      ({ status: "active", map: { id: "a", hasLand } }) as MapStatusPayload;
+    handleMapStatus(active(false));
+    answer({ features: [] });
+    render(<LandLayer />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    answer({ features: [area("park")] });
+    act(() => void handleMapStatus(active(true)));
+    await waitFor(() => expect(kinds("land-areas")).toEqual(["park"]));
+    // The simulator describes the map again on every reconnect.
+    act(() => void handleMapStatus(active(true)));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("loads the ground of the new map when the simulator switches", async () => {
     const active = (id: string) => ({ status: "active", map: { id } }) as MapStatusPayload;
     handleMapStatus(active("a"));

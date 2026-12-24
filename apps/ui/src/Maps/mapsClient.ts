@@ -258,6 +258,11 @@ export function buildMap(req: MapBuildRequest): Promise<MapsResponse<MapBuildAcc
   return request("POST", "/maps", parseMapJob, { body: req });
 }
 
+/** Asks for the water, parks and land use of a map that was built without them. */
+export function addMapLand(id: string): Promise<MapsResponse<MapBuildAccepted>> {
+  return request("POST", `/maps/${enc(id)}/land`, parseMapJob);
+}
+
 export function listMapJobs(signal?: AbortSignal): Promise<MapsResponse<MapJob[]>> {
   return request("GET", "/maps/jobs", parseMapJobs, { signal });
 }

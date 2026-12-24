@@ -6,6 +6,7 @@ import {
   GeofabrikIndex,
   GeofabrikUnavailableError,
   parseGeofabrikIndex,
+  regionPath,
   type FetchLike,
 } from "../../modules/maps/GeofabrikIndex";
 
@@ -61,7 +62,41 @@ describe("parseGeofabrikIndex", () => {
   });
 });
 
+describe("regionPath", () => {
+  it.each([
+    ["africa/kenya/kenya", "africa/kenya"],
+    ["africa/kenya", "africa/kenya"],
+    ["africa/africa", "africa"],
+    ["north-america/us/california/california", "north-america/us/california"],
+    ["europe/italy/nord-ovest", "europe/italy/nord-ovest"],
+    // Only a whole name that repeats is the directory.
+    ["asia/new-york/york", "asia/new-york/york"],
+  ])("reads %s as %s", (filePath, region) => {
+    expect(regionPath(filePath)).toBe(region);
+  });
+});
+
 describe("GeofabrikIndex", () => {
+  it("lists a region under the documented path when its files have a directory of their own", async () => {
+    // What Geofabrik's index looks like since it moved its files.
+    const moved = FIXTURE.replace(/([^/"]+)-latest\.osm\.pbf/g, "$1/$1-latest.osm.pbf");
+    const idx = index({ fetch: okFetch(moved) });
+    expect((await idx.findContaining(BERGAMO)).map((r) => r.path)).toEqual([
+      "europe/italy/nord-ovest",
+      "europe/italy",
+      "europe",
+    ]);
+    for (const form of ["europe/italy/nord-ovest", "europe/italy/nord-ovest/nord-ovest"]) {
+      expect(await idx.get(form)).toMatchObject({
+        path: "europe/italy/nord-ovest",
+        parent: "europe/italy",
+        url: expect.stringContaining("/nord-ovest/nord-ovest-latest.osm.pbf"),
+      });
+      expect(await idx.covers(form, BERGAMO)).toBe(true);
+    }
+    expect(await idx.get("europe/atlantis")).toBeNull();
+  });
+
   it("lists the extracts containing a bbox, smallest first", async () => {
     const regions = await index().findContaining(BERGAMO);
     expect(regions.map((r) => r.path)).toEqual([

@@ -318,6 +318,70 @@ describe("map library", () => {
     expect(calls.some((c) => c.method === "DELETE" && c.path === "/maps/lisbon")).toBe(true);
   });
 
+  describe("a map without water and parks", () => {
+    const OLD = makeMap({
+      id: "old",
+      label: "Old",
+      hasLand: false,
+      source: { type: "geofabrik", path: "europe/portugal", bbox: [-9.25, 38.69, -9.09, 38.8] },
+    });
+    const button = { name: /^Add water and parks to/ };
+
+    it("can be given them, and the offer goes while that runs", async () => {
+      const land = job({ kind: "land", mapId: "old", label: "Old" });
+      const { calls } = server({
+        "GET /maps": { body: libraryBody([OLD], "old") },
+        "POST /maps/old/land": { status: 202, body: land },
+      });
+      render(<Harness />);
+      await userEvent.setup().click(await screen.findByRole("button", button));
+      expect(await screen.findByText("Old: water and parks")).toBeInTheDocument();
+      expect(screen.queryByRole("button", button)).toBeNull();
+      expect(calls).toContainEqual({ method: "POST", path: "/maps/old/land", body: undefined });
+
+      act(() => wsHandlers.mapjob({ ...land, status: "done", step: "finalize", progress: 1 }));
+      expect(toast.success).toHaveBeenCalledWith("Added water and parks to Old");
+    });
+
+    it("says why the simulator refused", async () => {
+      server({
+        "GET /maps": { body: libraryBody([OLD], "old") },
+        "POST /maps/old/land": { status: 507, body: { error: "quota" } },
+      });
+      render(<Harness />);
+      await userEvent.setup().click(await screen.findByRole("button", button));
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith("Could not add water and parks to Old: quota")
+      );
+    });
+
+    it.each([
+      ["has them", { ...OLD, hasLand: true }],
+      ["does not record its source", { ...OLD, source: { type: "bundled" as const } }],
+      ["comes from an older simulator", { ...OLD, hasLand: undefined }],
+    ])("is not offered them when it %s", async (_name, map) => {
+      const other = { ...OLD, id: "other", label: "Other" };
+      server({ "GET /maps": { body: libraryBody([map, other], "old") } });
+      render(<Harness />);
+      await screen.findByRole("button", { name: "Add water and parks to Other" });
+      expect(screen.getAllByRole("button", button)).toHaveLength(1);
+    });
+
+    it("is not offered them by a server with builds off", async () => {
+      server({
+        "GET /maps": {
+          body: libraryBody([OLD], "old", {
+            buildsAllowed: false,
+            buildLimits: { maxAreaKm2: 2500, diskQuotaBytes: 100, diskUsedBytes: 50 },
+          }),
+        },
+      });
+      render(<Harness />);
+      await screen.findByText(/Building new maps is turned off/);
+      expect(screen.queryByRole("button", button)).toBeNull();
+    });
+  });
+
   it("offers a retry when the library cannot be read", async () => {
     server({ "GET /maps": { status: 500, body: { error: "disk on fire" } } });
     render(<Harness />);

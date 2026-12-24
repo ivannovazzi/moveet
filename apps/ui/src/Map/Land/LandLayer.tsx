@@ -3,7 +3,7 @@ import { PathLayer, SolidPolygonLayer } from "@deck.gl/layers";
 import { useMapContext } from "@/components/Map/hooks";
 import { FLAT_ON_GROUND } from "@/components/Map/flatOnGround";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
-import { useMapRevision } from "@/data/mapRevision";
+import { useLandRevision, useMapRevision } from "@/data/mapRevision";
 import { resolveMapColor } from "@/lib/mapColor";
 import { type Land, type LandArea, type LandLine, loadLand, NO_LAND } from "./landData";
 
@@ -42,8 +42,9 @@ export default function LandLayer() {
   const { viewport } = useMapContext();
   const [land, setLand] = useState<Land>(NO_LAND);
   const mapRevision = useMapRevision();
+  const landRevision = useLandRevision();
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `mapRevision` is the reload trigger, not an input.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the revisions are the reload triggers, not inputs.
   useEffect(() => {
     let live = true;
     setLand(NO_LAND);
@@ -53,7 +54,7 @@ export default function LandLayer() {
     return () => {
       live = false;
     };
-  }, [mapRevision]);
+  }, [mapRevision, landRevision]);
 
   const withStreams = (viewport?.zoom ?? 0) >= STREAMS_MIN_ZOOM;
 

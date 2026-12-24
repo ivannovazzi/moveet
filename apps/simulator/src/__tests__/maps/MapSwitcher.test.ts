@@ -413,6 +413,16 @@ describe("DELETE /maps/:id", () => {
 });
 
 describe("map WS message", () => {
+  it("says so when the active map got its land, and keeps quiet about another", () => {
+    fs.writeFileSync(path.join(h.root, "grid", "land.geojson"), "{}");
+    h.switcher.announceLand("grid");
+    expect(h.events).toEqual([]);
+
+    fs.writeFileSync(path.join(h.root, "small", "land.geojson"), "{}");
+    h.switcher.announceLand("small");
+    expect(h.events).toMatchObject([{ status: "active", map: { id: "small", hasLand: true } }]);
+  });
+
   it("is part of the shared contract", () => {
     const payload: MapStatusPayload = h.switcher.statusPayload();
     expect(payload.status).toBe("active");

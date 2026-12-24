@@ -13,10 +13,16 @@ import { announceWorldChange } from "./worldChange";
  * The first `active` frame (sent on every WebSocket connect) only records the
  * id: the initial fetches already returned that map. A later `active` frame
  * with a different id, live or after a reconnect, bumps the revision.
+ *
+ * A map can also get its water, parks and land use while it is open. That has a
+ * revision of its own, so that only the ground is loaded again.
  */
 
 let activeMapId: string | null = null;
 let revision = 0;
+/** Whether the active map had its land when the simulator last described it. */
+let hasLand = false;
+let landRevision = 0;
 const listeners = new Set<() => void>();
 
 export function getMapRevision(): number {
@@ -28,9 +34,19 @@ export function getMapRevision(): number {
  * the client to a different map (the revision moved).
  */
 export function handleMapStatus(payload: MapStatusPayload): boolean {
-  if (payload.status !== "active") return false;
+  // While switching, the frame describes the map that is not there yet.
+  if (payload.status === "switching") return false;
   const id = payload.map.id;
-  if (id === activeMapId) return false;
+  const hadLand = hasLand;
+  if (id === activeMapId || payload.status === "active") hasLand = payload.map.hasLand ?? false;
+  if (id === activeMapId) {
+    if (hasLand && !hadLand) {
+      landRevision += 1;
+      for (const listener of listeners) listener();
+    }
+    return false;
+  }
+  if (payload.status !== "active") return false;
   const first = activeMapId === null;
   activeMapId = id;
   if (first) return false;
@@ -52,8 +68,19 @@ export function useMapRevision(): number {
   return useSyncExternalStore(subscribe, getMapRevision, getMapRevision);
 }
 
-/** Test hook: forget the active map and the revision. */
+/** Increments each time the open map is given its water, parks and land use. */
+export function useLandRevision(): number {
+  return useSyncExternalStore(
+    subscribe,
+    () => landRevision,
+    () => landRevision
+  );
+}
+
+/** Test hook: forget the active map and the revisions. */
 export function resetMapRevision(): void {
   activeMapId = null;
   revision = 0;
+  hasLand = false;
+  landRevision = 0;
 }

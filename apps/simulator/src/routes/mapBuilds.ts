@@ -1,4 +1,4 @@
-import { Router, type Response } from "express";
+import { Router, type RequestHandler, type Response } from "express";
 import type {
   GeocodeResponse,
   GeofabrikLookupResponse,
@@ -13,6 +13,7 @@ import {
   bboxQuerySchema,
   geocodeQuerySchema,
   mapBuildBodySchema,
+  mapIdParamsSchema,
   mapJobIdParamsSchema,
 } from "../middleware/schemas";
 import {
@@ -69,21 +70,37 @@ export function createMapBuildRoutes({
 }: MapBuildRoutesOptions): Router {
   const router = Router();
 
+  // Checked before the body, so a disabled server says so whatever is sent.
+  const requireBuilds: RequestHandler = (_req, res, next) => {
+    if (builds.allowed) return next();
+    res
+      .status(403)
+      .json({ error: "Map builds are disabled on this server (ALLOW_MAP_BUILDS=false)" });
+  };
+
   router.post(
     "/maps",
-    // Checked before the body, so a disabled server says so whatever is sent.
-    (_req, res, next) => {
-      if (builds.allowed) return next();
-      res
-        .status(403)
-        .json({ error: "Map builds are disabled on this server (ALLOW_MAP_BUILDS=false)" });
-    },
+    requireBuilds,
     validateBody(mapBuildBodySchema),
     asyncHandler(async (req, res) => {
       try {
         const job = await builds.submit(req.body as MapBuildBody);
         const body: MapBuildAccepted = job;
         res.status(202).location(`/maps/jobs/${job.id}`).json(body);
+      } catch (err) {
+        sendBuildError(err, res);
+      }
+    })
+  );
+
+  router.post(
+    "/maps/:id/land",
+    requireBuilds,
+    validateParams(mapIdParamsSchema),
+    asyncHandler(async (req, res) => {
+      try {
+        const job: MapBuildAccepted = await builds.submitLand(req.params.id as string);
+        res.status(202).location(`/maps/jobs/${job.id}`).json(job);
       } catch (err) {
         sendBuildError(err, res);
       }

@@ -35,7 +35,8 @@ export function stepLabel(step: string): string {
 }
 
 function jobTitle(job: MapJob): string {
-  return job.label || job.mapId || "New map";
+  const map = job.label || job.mapId || "New map";
+  return job.kind === "land" ? `${map}: water and parks` : map;
 }
 
 /** The jobs worth showing: every running one, then the latest few that finished. */

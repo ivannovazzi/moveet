@@ -10,8 +10,8 @@ export type { BuildMapResult, BuildProgress, MapBuildChildRequest };
 
 /** A build in flight. */
 export interface MapBuildHandle {
-  /** Settles with the pipeline's result, or rejects with its error (or on cancel). */
-  result: Promise<BuildMapResult>;
+  /** Settles with the pipeline's result (null for a land job), or rejects with its error (or on cancel). */
+  result: Promise<BuildMapResult | null>;
   /** Stops the build, killing the pipeline and any osmium it started. */
   cancel(): void;
 }
@@ -84,7 +84,7 @@ export function createForkRunner(scriptPath = resolveChildScript()): MapBuildRun
       }
     };
 
-    const result = new Promise<BuildMapResult>((resolve, reject) => {
+    const result = new Promise<BuildMapResult | null>((resolve, reject) => {
       let settled = false;
       const settle = (fn: () => void) => {
         if (settled) return;

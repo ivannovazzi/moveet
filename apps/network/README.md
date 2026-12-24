@@ -111,7 +111,7 @@ The same steps are exported for programs that build maps themselves: `buildMap()
 
 ## Water, parks and land use (optional)
 
-The UI draws the ground under the roads: water, parks, woods, business areas and airfields. Maps that the simulator builds have it. For a network made with `prepare`, generate it separately:
+The UI draws the ground under the roads: water, parks, woods, business areas and airfields. Maps that the simulator builds have it, and one it built earlier can get it from the Maps panel or with `POST /maps/:id/land`. For a network made with `prepare`, generate it separately:
 
 ```bash
 # Reuses the cached country download
