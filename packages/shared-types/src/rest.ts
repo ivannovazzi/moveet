@@ -66,17 +66,171 @@ export interface ScenarioSummary {
   name: string;
   duration: number;
   eventCount: number;
+  description?: string;
+  /** 0 (or absent, from an older simulator) means the run cannot be graded. */
+  assertionCount?: number;
 }
 
 export interface ScenarioFile {
   fileName: string;
   fileSize: number;
   modifiedAt: string;
+  name?: string;
+  description?: string;
+  duration?: number;
+  eventCount?: number;
+  assertionCount?: number;
+  /** What the simulator will ignore. */
+  warnings?: ScenarioIssue[];
+  /** Why the file cannot be used as a scenario; the fields above are then absent. */
+  error?: string;
+}
+
+/**
+ * A scenario file. Actions and assertions are typed only by their `type`: the
+ * simulator's schema (GET /scenarios/schema) is the authority on the rest.
+ */
+export interface ScenarioDocument {
+  name: string;
+  description?: string;
+  city?: string;
+  /** Seconds. */
+  duration: number;
+  version?: 1;
+  variables?: Record<string, string | number>;
+  events: ScenarioDocumentEvent[];
+  assertions?: Array<{ type: string } & Record<string, unknown>>;
+}
+
+export interface ScenarioDocumentEvent {
+  /** Seconds from the scenario start. */
+  at: number;
+  action: { type: string } & Record<string, unknown>;
+}
+
+/** Answer of POST /scenarios/validate. */
+export interface ScenarioValidation {
+  valid: boolean;
+  issues: ScenarioIssue[];
+  /** What a valid scenario holds that will be ignored. */
+  warnings: ScenarioIssue[];
+}
+
+export interface ScenarioIssue {
+  /** Where in the document, e.g. `["events", 2, "action", "vehicleId"]`. */
+  path: Array<string | number>;
+  message: string;
+}
+
+/**
+ * Verdict of a run. `pending` while it is still going; `not_graded` when there
+ * is nothing to grade (no assertions) or the run was stopped before its end.
+ * `not_graded` is never a pass.
+ */
+export type ScenarioVerdict = "pending" | "passed" | "failed" | "not_graded";
+
+/** `skipped`: the run was stopped, so the assertion was never judged. */
+export type ScenarioAssertionState = "pending" | "passed" | "failed" | "skipped";
+
+export interface ScenarioAssertionResult {
+  type: string;
+  label: string;
+  state: ScenarioAssertionState;
+  /** What the assertion asks for, human-readable. */
+  expected: string;
+  /** What the run produced (so far, while `pending`), human-readable. */
+  actual: string;
+  detail?: string;
+}
+
+/** An action that threw while the timeline ran. */
+export interface ScenarioRunError {
+  /** Seconds from the scenario start the event was authored at. */
+  at: number;
+  action: string;
+  error: string;
+}
+
+/** The grade of the current or most recent run. */
+export interface ScenarioRunResult {
+  runId: string;
+  outcome: "running" | "completed" | "stopped";
+  verdict: ScenarioVerdict;
+  assertions: ScenarioAssertionResult[];
+  eventErrors: ScenarioRunError[];
+  routing: ScenarioRunRouting;
+}
+
+/** Route searches that broke down during a run. A run with any cannot pass. */
+export interface ScenarioRunRouting {
+  failed: number;
+  /** Message of the latest one. */
+  lastError?: string;
+}
+
+/** What a run was graded on. */
+export interface ScenarioRunMetrics {
+  /** Seconds of scenario time the run covered. */
+  simSeconds: number;
+  jobs: {
+    total: number;
+    complete: number;
+    failed: number;
+    cancelled: number;
+    unfinished: number;
+    slaBreached: number;
+    etaToPickupSeconds: number[];
+    etaToDropoffSeconds: number[];
+    errors: string[];
+  };
+  vehicles: {
+    count: number;
+    avgSpeedKph: number;
+    totalDistanceKm: number;
+    maxIdleSecondsById: Record<string, number>;
+  };
+}
+
+/** A finished run, as listed. */
+export interface ScenarioRunSummary {
+  id: string;
+  scenario: ScenarioSummary;
+  /** The seed the simulation ran on; `null` for an unseeded live run. */
+  seed: number | null;
+  /** Id of the map the run took place on. */
+  map: string | null;
+  startedAt: string;
+  endedAt: string;
+  outcome: "completed" | "stopped";
+  verdict: ScenarioVerdict;
+  assertionsPassed: number;
+  eventErrorCount: number;
+}
+
+export interface ScenarioRunList {
+  /** False when runs live in memory and go with a restart (persistence is off). */
+  persistent: boolean;
+  /** Runs kept, which can be more than the list holds. */
+  total: number;
+  /** Newest first. */
+  runs: ScenarioRunSummary[];
+}
+
+/** A finished run in full. */
+export interface ScenarioRunRecord extends ScenarioRunSummary {
+  eventsExecuted: number;
+  elapsedSeconds: number;
+  metrics: ScenarioRunMetrics;
+  assertions: ScenarioAssertionResult[];
+  eventErrors: ScenarioRunError[];
+  routing: ScenarioRunRouting;
 }
 
 export interface ScenarioLoadResponse {
   status: string;
   scenario: ScenarioSummary;
+  /** What the simulator will ignore. */
+  warnings: ScenarioIssue[];
 }
 
 export interface ScenarioStatus {
@@ -86,6 +240,10 @@ export interface ScenarioStatus {
   eventIndex: number;
   eventsExecuted: number;
   upcomingEvents: Array<{ at: number; type: string }>;
+  /** False when simulated time stands still, and with it a running scenario. */
+  simulationRunning?: boolean;
+  /** The current run, or the last one since the scenario was loaded. */
+  run?: ScenarioRunResult | null;
 }
 
 // ─── Analytics history (/analytics/history) ─────────────────────────

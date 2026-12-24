@@ -110,6 +110,7 @@ All config is parsed and validated through a single zod schema in `src/utils/con
 | `PERSISTENCE_INTERVAL`        | Auto-save snapshot interval (seconds)                                                    | 30                     |
 | `RESTORE_STATE`               | Restore state from the latest snapshot on startup                                        | false                  |
 | `STATE_DB_PATH`               | Path to the SQLite state database                                                        | data/state.db          |
+| `SCENARIO_RUN_HISTORY_LIMIT`  | Finished scenario runs kept in the state database; the oldest are dropped                | 500                    |
 | `ANALYTICS_INTERVAL`          | How often (ms) the analytics snapshot is broadcast and persisted                         | 5000                   |
 | `LOG_LEVEL`                   | Pino log level (`fatal`/`error`/`warn`/`info`/`debug`/`trace`/`silent`)                  | info                   |
 | `WS_TRANSPORT`                | WebSocket fan-out transport: `inprocess` (default) or `redis`                            | inprocess              |
@@ -592,16 +593,49 @@ simulated time in explicit steps (no wall-clock timers), so a one-hour scenario 
 seconds and exits non-zero when an assertion fails — suitable for CI.
 
 ```bash
-npm run scenario -- dispatch-regression --vehicles 150
+npm run scenario -- dispatch-regression --vehicles 30
 npm run scenario -- ./my-scenario.json --seed 7 --max-seconds 600 --report report.json
 ```
 
-Options: `--vehicles <n>` (synthetic fleet seeded before the timeline), `--step-ms <n>`
-(simulated ms per step, default 1000), `--seed <n>`, `--max-seconds <n>` (cap the simulated
-window, overriding the scenario's `duration`), `--network <path>`, `--report <path>` (write the
-full JSON report), `--json` (print the report instead of a summary). Exit codes: `0` every
-assertion held, `1` an assertion failed or a scenario action threw, `2` the scenario could not
-be run (bad arguments, unreadable or invalid file, missing network).
+The packaged CLI (`moveet run <scenario>`, see `packages/cli`) and the GitHub Action take the same
+options and need nothing from this repo at run time.
+
+| Option | Effect |
+|---|---|
+| `--vehicles <n>` | Synthetic fleet seeded before the timeline (default 0) |
+| `--step-ms <n>` | Simulated ms per step (default 1000) |
+| `--seed <n>` | RNG seed (default 1) |
+| `--max-seconds <n>` | Cap the simulated window, overriding the scenario's `duration` |
+| `--network <path>` | Road network, or `bundled` for the demo map. Default: the active library map if there is one, else bundled |
+| `--allow-off-map` | Snap positions outside the map to its edge. Without it such a scenario exits `2` |
+| `--require-assertions` | Fail a scenario that has no assertions |
+| `--report`, `--junit`, `--markdown <path>` | Write the full JSON report, JUnit XML, or a Markdown summary |
+| `--json` | Print the JSON report instead of a summary |
+| `--record <path>` | Save a recording of the run |
+| `--record-on-failure <path>` | Save one only when the run fails |
+| `--adapter <url>` | Push the fleet's telemetry to an adapter (`POST <url>/sync`) after every step |
+| `--pace <n>` | Simulated seconds per real second; `0` is as fast as possible. Default: `1` with `--adapter`, else `0` |
+
+Exit codes: `0` every assertion held, `1` an assertion failed, a scenario action threw, a route search
+broke down or telemetry pushes failed, `2` the scenario could not be run (bad arguments, unreadable or invalid file,
+missing or wrong network, adapter unreachable).
+
+A scenario with no assertions exits `0` but is reported as "nothing was graded": `verdict` is
+`ungraded` in the JSON report (`passed` only means that nothing failed) and the JUnit case is
+`skipped`.
+
+To replay a recording, copy it into the simulator's `recordings/` directory, activate the map the
+run used, and open it from the UI's recordings list. With `PERSISTENCE_ENABLED=true` that list comes
+from the database and will not show a copied file; `POST /replay/start` with
+`{"file": "<name>.ndjson"}` works either way.
+
+If the adapter sets `API_TOKEN`, put the same value in `ADAPTER_API_TOKEN` (`adapter-token` in the
+GitHub Action, `docker run -e ADAPTER_API_TOKEN` for the image).
+
+With `--adapter`, fix times are simulated time counted from the moment the run started, so they read
+as "now" at pace 1 and run ahead of the clock at a higher pace. Device faults and conditions apply to
+the pushed telemetry as they do in a live run. A failed push is retried twice, and one that still
+fails, or that only some of the adapter's sinks accepted, fails the run.
 
 Assertion types (all optional fields have defaults):
 
@@ -616,8 +650,32 @@ Assertion types (all optional fields have defaults):
 
 Every assertion also accepts `label` to override the generated description. Scenarios can
 dispatch work with the `create_job` action (pickup + dropoff + `strategy`), which is what the
-job assertions grade. Assertions are evaluated only by this harness — a scenario played live
-from the UI has no exit code to fail, so `ScenarioManager` ignores them there.
+job assertions grade.
+
+Scenario files are listed by `GET /scenarios` and saved by `POST /scenarios/files`, which takes a
+plain file name and answers 409 instead of replacing a file, unless `overwrite` is set.
+`GET /scenarios/schema` returns the format as JSON Schema and `POST /scenarios/validate` checks a
+draft without loading it, listing each problem with its path. A top-level `variables` object is
+accepted for older files but has no effect, since nothing in a scenario can refer to it: validating,
+listing or loading such a file returns a warning, and the harness prints one on stderr. Vehicles from
+`spawn_vehicles` get the ids `scenario-0`, `scenario-1` and so on, whatever else is on the map.
+`POST /scenarios/convert` turns a recording into a scenario: requested trips become `dispatch`
+events and incidents become `create_incident`. Vehicles are referred to by id and are not spawned,
+so run the result against a fleet with the same ids.
+
+A scenario played live from the UI is graded by the same evaluator. `GET /scenarios/status`
+reports the result under `run`, and the `scenario:completed` and `scenario:stopped` messages
+carry it. A run with no assertions, or one stopped early, is `not_graded`, never `passed`. A
+live run shares its world with whatever came before, so it is measured from its own start: only
+jobs the scenario created count, and speed and distance are what vehicles did during the run.
+As in the harness, it does not pass if an event or a route search failed while it ran.
+It is not seeded, so use the harness when you need the same numbers twice.
+
+Finished live runs are listed by `GET /scenarios/runs` with their verdict, map and start time;
+`GET /scenarios/runs/:id` adds metrics and assertion results, and `DELETE` removes one. With
+`PERSISTENCE_ENABLED=true` the newest `SCENARIO_RUN_HISTORY_LIMIT` runs (500 by default) are kept in
+the state database: each finished run drops whatever is over the limit. Without persistence the last
+50 are kept in memory until the simulator restarts.
 
 The run is reproducible: the same scenario, seed, network and options give a byte-identical
 report, however busy the machine is. Every simulation draws from its own seeded streams, starts

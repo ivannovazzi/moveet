@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import RecordReplay from "@/Controls/RecordReplay";
 import ScenariosPanel from "@/Controls/ScenariosPanel";
+import RunsPanel from "@/Controls/scenarios/RunsPanel";
 import { SuppressPanelHeader } from "@/Controls/PanelPrimitives";
 import MapsPanel from "@/Maps/MapsPanel";
 import StartPointsPanel from "@/Controls/StartPointsPanel";
@@ -24,10 +25,15 @@ export interface SessionPanelProps {
  */
 export default function SessionPanel({ tab, recordings, startPoints }: SessionPanelProps) {
   return (
-    <PanelScroll>
+    // The console gives this panel its full height. A scenario with its result,
+    // or two runs side by side, is longer than the kit's floating-panel cap.
+    <PanelScroll className="max-h-none min-h-0 flex-1">
       <SuppressPanelHeader>
         {tab === "recordings" && <RecordReplay {...recordings} />}
-        {tab === "scenarios" && <ScenariosPanel />}
+        {tab === "scenarios" && (
+          <ScenariosPanel pick={startPoints?.pick} vehicles={startPoints?.vehicles} />
+        )}
+        {tab === "runs" && <RunsPanel />}
         {tab === "maps" && <MapsPanel />}
         {tab === "start-points" && startPoints && <StartPointsPanel {...startPoints} />}
       </SuppressPanelHeader>

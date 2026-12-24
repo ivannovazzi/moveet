@@ -24,7 +24,7 @@ import type {
   ConditionDTO,
   WeatherDTO,
 } from "./index";
-import type { MapJob, MapMeta } from "./rest";
+import type { MapJob, MapMeta, ScenarioRunResult } from "./rest";
 
 // ─── UI/producer-shared payload shapes ──────────────────────────────
 // These moved out of the UI so both producer (simulator) and consumer
@@ -185,6 +185,10 @@ export interface ScenarioEventPayload {
   eventCount?: number;
   elapsed?: number;
   eventsExecuted?: number;
+  /** On `scenario:event-error`: why the action failed. */
+  error?: string;
+  /** On `scenario:completed` and `scenario:stopped`: how the run was graded. */
+  run?: ScenarioRunResult;
 }
 
 // ─── WS payload interfaces (moved from apps/ui/src/utils/wsTypes.ts) ─
@@ -298,6 +302,8 @@ export interface WsMessageMap {
   "geofence:event": GeoFenceEvent;
   "scenario:started": ScenarioEventPayload;
   "scenario:event": ScenarioEventPayload;
+  /** A scenario action threw or was rejected. The run goes on, but it cannot pass. */
+  "scenario:event-error": ScenarioEventPayload;
   "scenario:paused": ScenarioEventPayload;
   "scenario:resumed": ScenarioEventPayload;
   "scenario:completed": ScenarioEventPayload;
@@ -371,6 +377,7 @@ const DATA_MESSAGE_TYPES: ReadonlySet<string> = new Set<WsDataMessageType>([
   "geofence:event",
   "scenario:started",
   "scenario:event",
+  "scenario:event-error",
   "scenario:paused",
   "scenario:resumed",
   "scenario:completed",

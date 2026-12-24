@@ -189,8 +189,18 @@ class SimulationService {
   // ─── Scenarios ──────────────────────────────────────────────────
   getScenarios: ScenarioSegment["getScenarios"];
   loadScenarioByName: ScenarioSegment["loadScenarioByName"];
+  getScenarioFile: ScenarioSegment["getScenarioFile"];
+  saveScenarioFile: ScenarioSegment["saveScenarioFile"];
+  convertRecording: ScenarioSegment["convertRecording"];
+  getScenarioRuns: ScenarioSegment["getScenarioRuns"];
+  getScenarioRun: ScenarioSegment["getScenarioRun"];
+  deleteScenarioRun: ScenarioSegment["deleteScenarioRun"];
+  getScenarioSchema: ScenarioSegment["getScenarioSchema"];
+  validateScenario: ScenarioSegment["validateScenario"];
+  loadScenario: ScenarioSegment["loadScenario"];
   startScenario: ScenarioSegment["startScenario"];
   pauseScenario: ScenarioSegment["pauseScenario"];
+  resumeScenario: ScenarioSegment["resumeScenario"];
   stopScenario: ScenarioSegment["stopScenario"];
   getScenarioStatus: ScenarioSegment["getScenarioStatus"];
   onScenarioEvent: ScenarioSegment["onScenarioEvent"];
@@ -372,8 +382,18 @@ class SimulationService {
 
     this.getScenarios = scenarios.getScenarios;
     this.loadScenarioByName = scenarios.loadScenarioByName;
+    this.getScenarioFile = scenarios.getScenarioFile;
+    this.saveScenarioFile = scenarios.saveScenarioFile;
+    this.convertRecording = scenarios.convertRecording;
+    this.getScenarioRuns = scenarios.getScenarioRuns;
+    this.getScenarioRun = scenarios.getScenarioRun;
+    this.deleteScenarioRun = scenarios.deleteScenarioRun;
+    this.getScenarioSchema = scenarios.getScenarioSchema;
+    this.validateScenario = scenarios.validateScenario;
+    this.loadScenario = scenarios.loadScenario;
     this.startScenario = scenarios.startScenario;
     this.pauseScenario = scenarios.pauseScenario;
+    this.resumeScenario = scenarios.resumeScenario;
     this.stopScenario = scenarios.stopScenario;
     this.getScenarioStatus = scenarios.getScenarioStatus;
     this.onScenarioEvent = scenarios.onScenarioEvent;

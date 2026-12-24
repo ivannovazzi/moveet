@@ -4,11 +4,6 @@
   "city": "nairobi",
   "version": 1,
   "duration": 480,
-  "variables": {
-    "fleetSize": 10,
-    "avgStopsPerRoute": 4,
-    "dwellTimeSeconds": 45
-  },
   "events": [
     {
       "at": 0,

@@ -1,35 +1,78 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { z } from "zod";
 import { scenarioSchema } from "../modules/scenario/types";
 import type { Scenario } from "../modules/scenario/types";
 import { config } from "../utils/config";
+import { scenarioWarnings } from "../modules/scenario/warnings";
 import { MapLibrary } from "../modules/maps/MapLibrary";
 import { ScenarioRunner } from "./ScenarioRunner";
-import type { ScenarioRunReport } from "./ScenarioRunner";
+import type { ScenarioRunObserver, ScenarioRunReport } from "./ScenarioRunner";
+import { ScenarioRecorder } from "./ScenarioRecorder";
+import { ScenarioAreaCheck } from "./scenarioArea";
+import { TelemetryPusher } from "./TelemetryPusher";
+import { gradeReport, toJUnit, toMarkdown, toText } from "./reporters";
+
+/**
+ * Files shipped with the CLI: next to the bundle in the packaged CLI
+ * (`packages/cli/dist`), else `apps/simulator`.
+ */
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SHIPPED_ROOT = [HERE, path.join(HERE, "..", "..")].find((dir) =>
+  fs.existsSync(path.join(dir, "assets", "default-map"))
+);
 
 /** Where a bare scenario name (`rush-hour`) is looked up. */
-const SCENARIOS_DIR = path.resolve("data/scenarios");
+const SCENARIO_DIRS = [
+  path.resolve("data/scenarios"),
+  ...(SHIPPED_ROOT ? [path.join(SHIPPED_ROOT, "data", "scenarios")] : []),
+];
+
+/** The small demo map, so a run needs no setup. */
+const BUNDLED_NETWORK = SHIPPED_ROOT
+  ? path.join(SHIPPED_ROOT, "assets", "default-map", "network.geojson")
+  : null;
 
 /** Exit codes. 1 = the scenario ran and failed; 2 = it could not be run. */
 export const EXIT_PASS = 0;
 export const EXIT_ASSERTION_FAILURE = 1;
 export const EXIT_USAGE = 2;
 
-const USAGE = `Usage: npm run scenario -- <scenario.json|name> [options]
+const USAGE = `Usage: moveet run <scenario.json|name> [options]
+       (inside the repo: npm run scenario -- <scenario.json|name> [options])
 
 Runs a scenario headlessly on simulated time and grades it against the
-assertions in the file. Exits ${EXIT_ASSERTION_FAILURE} when an assertion fails
-(or a scenario action threw), ${EXIT_USAGE} when the scenario could not be run.
+assertions in the file. Exits ${EXIT_PASS} when it passed, ${EXIT_ASSERTION_FAILURE} when an assertion failed
+(or a scenario action threw, or a route search broke down), ${EXIT_USAGE} when the
+scenario could not be run.
 
-Options:
+Run:
   --vehicles <n>      Synthetic vehicles seeded before the timeline (default 0)
   --step-ms <n>       Simulated ms per step (default 1000)
   --seed <n>          RNG seed (default 1)
   --max-seconds <n>   Cap simulated seconds, overriding the scenario duration
-  --network <path>    GeoJSON road network (default: the active library map)
+  --network <path>    GeoJSON road network, or "bundled" for the demo map
+                      (default: the active library map if there is one, else bundled)
+  --allow-off-map     Snap positions outside the map to its edge instead of refusing
+
+Grading and reports:
+  --require-assertions  Fail a scenario that has no assertions
   --report <path>     Write the full JSON report to a file
+  --junit <path>      Write a JUnit XML report
+  --markdown <path>   Write a Markdown summary
   --json              Print the JSON report to stdout instead of a summary
+
+Recording (replay it from the UI):
+  --record <path>             Save a recording of the run
+  --record-on-failure <path>  Save one only when the run fails
+
+System under test:
+  --adapter <url>     Push telemetry to a Moveet adapter during the run
+                      (its API_TOKEN, if any, goes in ADAPTER_API_TOKEN)
+  --pace <n>          Simulated seconds per real second, 0 = as fast as possible
+                      (default: 1 with --adapter, else 0)
+
   -h, --help          Show this help
 `;
 
@@ -40,12 +83,40 @@ interface CliOptions {
   seed?: number;
   maxSeconds?: number;
   network?: string;
+  allowOffMap?: boolean;
+  requireAssertions?: boolean;
   report?: string;
+  junit?: string;
+  markdown?: string;
+  record?: string;
+  recordOnFailure?: string;
+  adapter?: string;
+  pace?: number;
   json: boolean;
 }
 
 /** Thrown for anything the user can fix by re-running with different input. */
 class UsageError extends Error {}
+
+/** `--help`: prints the usage, and is not a failure. */
+class HelpRequested extends UsageError {}
+
+/** The adapter base URL, normalised. Credentials are refused: they would end up in the reports. */
+function parseAdapterUrl(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new UsageError("--adapter requires an http(s) URL");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new UsageError("--adapter requires an http(s) URL");
+  }
+  if (url.username || url.password) {
+    throw new UsageError("--adapter must not contain credentials");
+  }
+  return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+}
 
 export function parseArgs(argv: string[]): CliOptions {
   const positional: string[] = [];
@@ -83,15 +154,40 @@ export function parseArgs(argv: string[]): CliOptions {
       case "--network":
         opts.network = text(arg);
         break;
+      case "--allow-off-map":
+        opts.allowOffMap = true;
+        break;
+      case "--require-assertions":
+        opts.requireAssertions = true;
+        break;
       case "--report":
         opts.report = text(arg);
+        break;
+      case "--junit":
+        opts.junit = text(arg);
+        break;
+      case "--markdown":
+        opts.markdown = text(arg);
+        break;
+      case "--record":
+        opts.record = text(arg);
+        break;
+      case "--record-on-failure":
+        opts.recordOnFailure = text(arg);
+        break;
+      case "--adapter":
+        opts.adapter = parseAdapterUrl(text(arg));
+        break;
+      case "--pace":
+        opts.pace = numeric(arg);
+        if (opts.pace < 0) throw new UsageError("--pace must be 0 or more");
         break;
       case "--json":
         opts.json = true;
         break;
       case "-h":
       case "--help":
-        throw new UsageError(USAGE);
+        throw new HelpRequested(USAGE);
       default:
         if (arg.startsWith("-")) throw new UsageError(`Unknown option: ${arg}`);
         positional.push(arg);
@@ -102,66 +198,45 @@ export function parseArgs(argv: string[]): CliOptions {
   if (positional.length > 1) {
     throw new UsageError(`Expected one scenario file, got ${positional.length}`);
   }
+  if (opts.record && opts.recordOnFailure) {
+    throw new UsageError("Use either --record or --record-on-failure");
+  }
+  if (opts.vehicles !== undefined && (!Number.isInteger(opts.vehicles) || opts.vehicles < 0)) {
+    throw new UsageError("--vehicles must be a whole number, 0 or more");
+  }
 
   return { ...opts, file: positional[0], json: opts.json ?? false };
 }
 
 /**
  * Resolves a scenario argument to a readable path: an explicit path as given,
- * or a bare name looked up in `data/scenarios` (with or without `.json`).
+ * or a bare name looked up in `data/scenarios` and then among the scenarios
+ * shipped with the CLI (with or without `.json`).
  */
 export function resolveScenarioPath(file: string): string {
   const candidates = [
     file,
-    path.join(SCENARIOS_DIR, file),
-    path.join(SCENARIOS_DIR, `${file}.json`),
+    ...SCENARIO_DIRS.flatMap((dir) => [path.join(dir, file), path.join(dir, `${file}.json`)]),
   ];
   for (const candidate of candidates) {
     if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return path.resolve(candidate);
   }
-  throw new UsageError(`Scenario not found: ${file} (looked in ., ${SCENARIOS_DIR})`);
+  throw new UsageError(`Scenario not found: ${file} (looked in ., ${SCENARIO_DIRS.join(", ")})`);
 }
 
-function formatSummary(report: ScenarioRunReport): string {
-  const lines: string[] = [];
-  const { scenario, metrics } = report;
+/** The network to run on and the name the reports give it. */
+function resolveNetwork(network: string | undefined): { file: string; label: string } | null {
+  const bundled = BUNDLED_NETWORK ? { file: BUNDLED_NETWORK, label: "bundled demo map" } : null;
+  if (network === "bundled") return bundled;
+  if (network) return { file: network, label: network };
+  const library = new MapLibrary(config.mapsDir);
+  const active = library.activeNetworkPath();
+  return active ? { file: active, label: `${library.getActiveId()} (map library)` } : bundled;
+}
 
-  lines.push(`Scenario: ${scenario.name}`);
-  lines.push(
-    `  ${report.simSeconds}s simulated in ${report.wallMs}ms wall, ` +
-      `${report.eventsExecuted}/${scenario.eventCount} events, seed ${report.seed}`
-  );
-  lines.push(
-    `  Vehicles: ${metrics.vehicles.count}, ` +
-      `avg ${metrics.vehicles.avgSpeedKph.toFixed(1)} km/h, ` +
-      `${metrics.vehicles.totalDistanceKm.toFixed(2)} km driven`
-  );
-  lines.push(
-    `  Jobs: ${metrics.jobs.total} created, ${metrics.jobs.complete} complete, ` +
-      `${metrics.jobs.failed} failed, ${metrics.jobs.cancelled} cancelled, ` +
-      `${metrics.jobs.unfinished} unfinished`
-  );
-
-  for (const error of report.eventErrors) {
-    lines.push(`  ERROR at ${error.at}s (${error.action}): ${error.error}`);
-  }
-
-  if (report.assertions.length === 0) {
-    lines.push("  No assertions in this scenario — nothing was graded.");
-  }
-  for (const assertion of report.assertions) {
-    lines.push(`  ${assertion.passed ? "PASS" : "FAIL"} ${assertion.label}`);
-    lines.push(`       expected ${assertion.expected}, got ${assertion.actual}`);
-    if (assertion.detail) lines.push(`       ${assertion.detail}`);
-  }
-
-  const failed = report.assertions.filter((a) => !a.passed).length;
-  lines.push(
-    report.passed
-      ? `PASSED (${report.assertions.length} assertions)`
-      : `FAILED (${failed}/${report.assertions.length} assertions, ${report.eventErrors.length} action errors)`
-  );
-  return lines.join("\n");
+function writeReport(file: string, contents: string): void {
+  fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  fs.writeFileSync(file, contents);
 }
 
 /**
@@ -177,47 +252,86 @@ export async function main(
     options = parseArgs(argv);
   } catch (error) {
     out(error instanceof Error ? error.message : String(error));
-    return EXIT_USAGE;
+    return error instanceof HelpRequested ? EXIT_PASS : EXIT_USAGE;
   }
 
   let scenario: Scenario;
   try {
     const scenarioPath = resolveScenarioPath(options.file);
     scenario = scenarioSchema.parse(JSON.parse(fs.readFileSync(scenarioPath, "utf-8")));
+    // On stderr, so that --json output stays parseable.
+    for (const { message } of scenarioWarnings(scenario)) console.error(`Warning: ${message}`);
   } catch (error) {
-    out(`Could not load scenario: ${error instanceof Error ? error.message : String(error)}`);
+    const reason =
+      error instanceof z.ZodError
+        ? `invalid scenario\n${z.prettifyError(error)}`
+        : error instanceof Error
+          ? error.message
+          : String(error);
+    out(`Could not load scenario: ${reason}`);
     return EXIT_USAGE;
   }
 
-  const geojsonPath = options.network ?? new MapLibrary(config.mapsDir).activeNetworkPath();
-  if (!geojsonPath) {
+  const network = resolveNetwork(options.network);
+  if (!network) {
     out(`No --network given and no active map in ${config.mapsDir}`);
     return EXIT_USAGE;
   }
-  if (!fs.existsSync(geojsonPath)) {
-    out(`Road network not found: ${geojsonPath}`);
+  if (!fs.existsSync(network.file)) {
+    out(`Road network not found: ${network.file}`);
     return EXIT_USAGE;
   }
 
-  let report: ScenarioRunReport;
+  const seed = options.seed ?? 1;
+  const stepMs = options.stepMs ?? 1000;
+  const pace = options.pace ?? (options.adapter ? 1 : 0);
+  const recordPath = options.record ?? options.recordOnFailure;
+
+  const observers: ScenarioRunObserver[] = [];
+  if (!options.allowOffMap) observers.push(new ScenarioAreaCheck(scenario));
+  const recorder = recordPath ? new ScenarioRecorder({ path: recordPath, stepMs, seed }) : null;
+  if (recorder) observers.push(recorder);
+  const telemetry =
+    options.adapter || pace > 0 ? new TelemetryPusher({ url: options.adapter, pace }) : null;
+  if (telemetry) observers.push(telemetry);
+
+  let run: ScenarioRunReport;
   try {
-    report = await new ScenarioRunner({
+    run = await new ScenarioRunner({
       scenario,
-      geojsonPath,
+      geojsonPath: network.file,
       vehicles: options.vehicles,
-      stepMs: options.stepMs,
-      seed: options.seed,
+      stepMs,
+      seed,
       maxSimSeconds: options.maxSeconds,
+      observers,
     }).run();
   } catch (error) {
     out(`Scenario run failed: ${error instanceof Error ? error.message : String(error)}`);
+    // Whatever was captured before the run broke is the best evidence of why.
+    const saved = recorder?.finish(true);
+    if (saved) out(`Recording: ${saved}`);
     return EXIT_USAGE;
   }
 
-  if (options.report) {
-    fs.writeFileSync(options.report, `${JSON.stringify(report, null, 2)}\n`);
+  const report = gradeReport(run, {
+    map: network.label,
+    requireAssertions: options.requireAssertions,
+    telemetry: telemetry?.stats,
+  });
+
+  try {
+    const recording = recorder?.finish(options.record !== undefined || !report.passed);
+    if (recording) report.recording = recording;
+    if (options.report) writeReport(options.report, `${JSON.stringify(report, null, 2)}\n`);
+    if (options.junit) writeReport(options.junit, toJUnit(report));
+    if (options.markdown) writeReport(options.markdown, toMarkdown(report));
+  } catch (error) {
+    out(toText(report));
+    out(`Could not write a report: ${error instanceof Error ? error.message : String(error)}`);
+    return EXIT_USAGE;
   }
-  out(options.json ? JSON.stringify(report, null, 2) : formatSummary(report));
+  out(options.json ? JSON.stringify(report, null, 2) : toText(report));
 
   return report.passed ? EXIT_PASS : EXIT_ASSERTION_FAILURE;
 }

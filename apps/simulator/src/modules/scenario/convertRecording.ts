@@ -164,19 +164,36 @@ function aggregateSpawns(
   return result;
 }
 
+interface RecordedWaypoint {
+  position?: unknown;
+  lat?: number;
+  lng?: number;
+  dwellTime?: number;
+  label?: string;
+}
+
+/** A place as a recording writes it: `[lat, lng]`, or `{ lat, lng }`. */
+function toLatLng(value: unknown): { lat: number; lng: number } | undefined {
+  const [lat, lng] = Array.isArray(value)
+    ? value
+    : [(value as { lat?: unknown } | null)?.lat, (value as { lng?: unknown } | null)?.lng];
+  return typeof lat === "number" && typeof lng === "number" ? { lat, lng } : undefined;
+}
+
 function buildIncidentAction(data: Record<string, unknown>): ScenarioAction | null {
   const incidentType = data.type as string | undefined;
   if (!incidentType || !["accident", "closure", "construction"].includes(incidentType)) {
     return null;
   }
 
-  const duration = typeof data.duration === "number" ? data.duration : 120;
+  // A recorded incident is an IncidentDTO, which counts in milliseconds and
+  // always says when it expires. A scenario counts in seconds.
+  const inMs = typeof data.expiresAt === "number";
+  const duration =
+    typeof data.duration === "number" ? (inMs ? data.duration / 1000 : data.duration) : 120;
   const severity = typeof data.severity === "number" ? data.severity : undefined;
   const edgeIds = Array.isArray(data.edgeIds) ? (data.edgeIds as string[]) : undefined;
-  const position =
-    data.position && typeof data.position === "object"
-      ? (data.position as { lat: number; lng: number })
-      : undefined;
+  const position = toLatLng(data.position);
 
   // At least one of edgeIds or position must be present
   if (!edgeIds && !position) return null;
@@ -195,20 +212,35 @@ function buildDispatchAction(data: Record<string, unknown>): ScenarioAction | nu
   const vehicleId = data.vehicleId as string | undefined;
   if (!vehicleId) return null;
 
+  // Nobody asked for these: a random wander, or the same trip on a new path.
+  if (data.reason === "random" || data.reason === "reroute") return null;
+
   // Extract waypoints from direction data
-  const waypoints = data.waypoints as
-    | Array<{ lat: number; lng: number; dwellTime?: number; label?: string }>
-    | undefined;
-  if (!waypoints || waypoints.length === 0) return null;
+  const waypoints = ((data.waypoints as RecordedWaypoint[] | undefined) ?? []).flatMap((wp) => {
+    const place = toLatLng(wp.position ?? wp);
+    if (!place) return [];
+    return [
+      {
+        ...place,
+        // The simulator records "no dwell" as 0, which a scenario does not accept.
+        ...(wp.dwellTime ? { dwellTime: wp.dwellTime } : {}),
+        ...(wp.label !== undefined ? { label: wp.label } : {}),
+      },
+    ];
+  });
+
+  // A trip to a single place carries no waypoints, only the route that leads there.
+  if (waypoints.length === 0 && data.reason === "dispatch") {
+    const edges = (data.route as { edges?: Array<{ end?: { coordinates?: unknown } }> } | undefined)
+      ?.edges;
+    const end = toLatLng(edges?.at(-1)?.end?.coordinates);
+    if (end) waypoints.push(end);
+  }
+  if (waypoints.length === 0) return null;
 
   return {
     type: "dispatch" as const,
     vehicleId,
-    waypoints: waypoints.map((wp) => ({
-      lat: wp.lat,
-      lng: wp.lng,
-      ...(wp.dwellTime !== undefined ? { dwellTime: wp.dwellTime } : {}),
-      ...(wp.label !== undefined ? { label: wp.label } : {}),
-    })),
+    waypoints,
   };
 }

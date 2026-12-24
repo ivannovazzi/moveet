@@ -4,11 +4,6 @@
   "city": "nairobi",
   "version": 1,
   "duration": 300,
-  "variables": {
-    "regularVehicles": 5,
-    "emergencyVehicles": 2,
-    "incidentSeverity": 0.9
-  },
   "events": [
     {
       "at": 0,

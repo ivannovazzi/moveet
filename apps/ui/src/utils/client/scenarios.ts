@@ -1,19 +1,57 @@
+import type { JsonSchema } from "@/lib/scenarioSchema";
 import type { ClientDeps } from "./types";
 import type {
   ApiResponse,
+  ScenarioDocument,
   ScenarioFile,
   ScenarioLoadResponse,
+  ScenarioRunList,
+  ScenarioRunRecord,
+  ScenarioValidation,
   ScenarioStatus,
   ScenarioEventPayload,
 } from "@/types";
+
+interface SaveScenarioBody {
+  fileName: string;
+  scenario: ScenarioDocument;
+  overwrite: boolean;
+}
+
+export interface ConvertRecordingBody {
+  /** Recording file name. */
+  file: string;
+  name?: string;
+  description?: string;
+}
+
+const SCENARIO_EVENTS = [
+  "scenario:event",
+  "scenario:event-error",
+  "scenario:started",
+  "scenario:completed",
+  "scenario:paused",
+  "scenario:resumed",
+  "scenario:stopped",
+] as const;
 
 /** Scenario discovery/load/transport plus the consolidated scenario WS event fan-in. */
 export class ScenarioSegment {
   constructor(private deps: ClientDeps) {
     this.getScenarios = this.getScenarios.bind(this);
+    this.loadScenario = this.loadScenario.bind(this);
     this.loadScenarioByName = this.loadScenarioByName.bind(this);
+    this.getScenarioFile = this.getScenarioFile.bind(this);
+    this.saveScenarioFile = this.saveScenarioFile.bind(this);
+    this.convertRecording = this.convertRecording.bind(this);
+    this.getScenarioSchema = this.getScenarioSchema.bind(this);
+    this.validateScenario = this.validateScenario.bind(this);
+    this.getScenarioRuns = this.getScenarioRuns.bind(this);
+    this.getScenarioRun = this.getScenarioRun.bind(this);
+    this.deleteScenarioRun = this.deleteScenarioRun.bind(this);
     this.startScenario = this.startScenario.bind(this);
     this.pauseScenario = this.pauseScenario.bind(this);
+    this.resumeScenario = this.resumeScenario.bind(this);
     this.stopScenario = this.stopScenario.bind(this);
     this.getScenarioStatus = this.getScenarioStatus.bind(this);
     this.onScenarioEvent = this.onScenarioEvent.bind(this);
@@ -24,10 +62,60 @@ export class ScenarioSegment {
     return this.deps.http.get<ScenarioFile[]>("/scenarios");
   }
 
+  /** Loads a scenario that need not be saved in the library. */
+  async loadScenario(scenario: ScenarioDocument): Promise<ApiResponse<ScenarioLoadResponse>> {
+    return this.deps.http.post<ScenarioDocument, ScenarioLoadResponse>("/scenarios/load", scenario);
+  }
+
   async loadScenarioByName(fileName: string): Promise<ApiResponse<ScenarioLoadResponse>> {
     return this.deps.http.post<undefined, ScenarioLoadResponse>(
       `/scenarios/load/${encodeURIComponent(fileName)}`
     );
+  }
+
+  async getScenarioFile(fileName: string): Promise<ApiResponse<ScenarioDocument>> {
+    return this.deps.http.get<ScenarioDocument>(`/scenarios/files/${encodeURIComponent(fileName)}`);
+  }
+
+  /** Answers 409 when the file exists and `overwrite` is not set. */
+  async saveScenarioFile(
+    fileName: string,
+    scenario: ScenarioDocument,
+    overwrite = false
+  ): Promise<ApiResponse<ScenarioFile>> {
+    return this.deps.http.post<SaveScenarioBody, ScenarioFile>("/scenarios/files", {
+      fileName,
+      scenario,
+      overwrite,
+    });
+  }
+
+  async convertRecording(body: ConvertRecordingBody): Promise<ApiResponse<ScenarioDocument>> {
+    return this.deps.http.post<ConvertRecordingBody, ScenarioDocument>("/scenarios/convert", body);
+  }
+
+  /** The scenario format, as JSON Schema. */
+  async getScenarioSchema(): Promise<ApiResponse<JsonSchema>> {
+    return this.deps.http.get<JsonSchema>("/scenarios/schema");
+  }
+
+  async validateScenario(scenario: ScenarioDocument): Promise<ApiResponse<ScenarioValidation>> {
+    return this.deps.http.post<ScenarioDocument, ScenarioValidation>(
+      "/scenarios/validate",
+      scenario
+    );
+  }
+
+  async getScenarioRuns(): Promise<ApiResponse<ScenarioRunList>> {
+    return this.deps.http.get<ScenarioRunList>("/scenarios/runs");
+  }
+
+  async getScenarioRun(id: string): Promise<ApiResponse<ScenarioRunRecord>> {
+    return this.deps.http.get<ScenarioRunRecord>(`/scenarios/runs/${encodeURIComponent(id)}`);
+  }
+
+  async deleteScenarioRun(id: string): Promise<ApiResponse<void>> {
+    return this.deps.http.delete<void>(`/scenarios/runs/${encodeURIComponent(id)}`);
   }
 
   async startScenario(): Promise<ApiResponse<ScenarioStatus>> {
@@ -38,6 +126,11 @@ export class ScenarioSegment {
     return this.deps.http.post<undefined, ScenarioStatus>("/scenarios/pause");
   }
 
+  /** Continues a paused scenario; `startScenario` would start it over. */
+  async resumeScenario(): Promise<ApiResponse<ScenarioStatus>> {
+    return this.deps.http.post<undefined, ScenarioStatus>("/scenarios/resume");
+  }
+
   async stopScenario(): Promise<ApiResponse<ScenarioStatus>> {
     return this.deps.http.post<undefined, ScenarioStatus>("/scenarios/stop");
   }
@@ -46,21 +139,17 @@ export class ScenarioSegment {
     return this.deps.http.get<ScenarioStatus>("/scenarios/status");
   }
 
+  /**
+   * Fans the scenario messages into one handler. A payload does not say which
+   * message it came in, so the message type is added to it as `type`.
+   */
   onScenarioEvent(handler: (data: ScenarioEventPayload) => void): void {
-    this.deps.ws.on("scenario:event", handler);
-    this.deps.ws.on("scenario:started", handler);
-    this.deps.ws.on("scenario:completed", handler);
-    this.deps.ws.on("scenario:paused", handler);
-    this.deps.ws.on("scenario:resumed", handler);
-    this.deps.ws.on("scenario:stopped", handler);
+    for (const type of SCENARIO_EVENTS) {
+      this.deps.ws.on<ScenarioEventPayload>(type, (data) => handler({ ...data, type }));
+    }
   }
 
   offScenarioEvent(): void {
-    this.deps.ws.off("scenario:event");
-    this.deps.ws.off("scenario:started");
-    this.deps.ws.off("scenario:completed");
-    this.deps.ws.off("scenario:paused");
-    this.deps.ws.off("scenario:resumed");
-    this.deps.ws.off("scenario:stopped");
+    for (const type of SCENARIO_EVENTS) this.deps.ws.off(type);
   }
 }
