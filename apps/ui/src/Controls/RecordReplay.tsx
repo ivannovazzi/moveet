@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import client from "@/utils/client";
 import { RecordCircleIcon } from "@/components/Icons";
 import { LList, Tag, mono } from "@/Dock/DockPanelKit";
+import RecordingToScenario from "./scenarios/RecordingToScenario";
 import {
   emitRecording,
   getEmitStatus,
@@ -354,6 +355,7 @@ export default function RecordReplay({
                     </div>
                   </button>
                   <EmitControl recording={file} />
+                  <RecordingToScenario fileName={file.fileName} />
                 </div>
               );
             })}

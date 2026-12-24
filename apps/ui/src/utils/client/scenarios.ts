@@ -1,11 +1,25 @@
 import type { ClientDeps } from "./types";
 import type {
   ApiResponse,
+  ScenarioDocument,
   ScenarioFile,
   ScenarioLoadResponse,
   ScenarioStatus,
   ScenarioEventPayload,
 } from "@/types";
+
+interface SaveScenarioBody {
+  fileName: string;
+  scenario: ScenarioDocument;
+  overwrite: boolean;
+}
+
+export interface ConvertRecordingBody {
+  /** Recording file name. */
+  file: string;
+  name?: string;
+  description?: string;
+}
 
 const SCENARIO_EVENTS = [
   "scenario:event",
@@ -22,6 +36,9 @@ export class ScenarioSegment {
   constructor(private deps: ClientDeps) {
     this.getScenarios = this.getScenarios.bind(this);
     this.loadScenarioByName = this.loadScenarioByName.bind(this);
+    this.getScenarioFile = this.getScenarioFile.bind(this);
+    this.saveScenarioFile = this.saveScenarioFile.bind(this);
+    this.convertRecording = this.convertRecording.bind(this);
     this.startScenario = this.startScenario.bind(this);
     this.pauseScenario = this.pauseScenario.bind(this);
     this.resumeScenario = this.resumeScenario.bind(this);
@@ -39,6 +56,27 @@ export class ScenarioSegment {
     return this.deps.http.post<undefined, ScenarioLoadResponse>(
       `/scenarios/load/${encodeURIComponent(fileName)}`
     );
+  }
+
+  async getScenarioFile(fileName: string): Promise<ApiResponse<ScenarioDocument>> {
+    return this.deps.http.get<ScenarioDocument>(`/scenarios/files/${encodeURIComponent(fileName)}`);
+  }
+
+  /** Answers 409 when the file exists and `overwrite` is not set. */
+  async saveScenarioFile(
+    fileName: string,
+    scenario: ScenarioDocument,
+    overwrite = false
+  ): Promise<ApiResponse<ScenarioFile>> {
+    return this.deps.http.post<SaveScenarioBody, ScenarioFile>("/scenarios/files", {
+      fileName,
+      scenario,
+      overwrite,
+    });
+  }
+
+  async convertRecording(body: ConvertRecordingBody): Promise<ApiResponse<ScenarioDocument>> {
+    return this.deps.http.post<ConvertRecordingBody, ScenarioDocument>("/scenarios/convert", body);
   }
 
   async startScenario(): Promise<ApiResponse<ScenarioStatus>> {

@@ -522,6 +522,20 @@ describe("ScenarioSegment", () => {
     expect(h.http.get).toHaveBeenCalledWith("/scenarios/status");
   });
 
+  it("reads, saves and converts scenario documents", async () => {
+    const scenario = { name: "s", duration: 1, events: [] };
+    await seg.getScenarioFile("rush hour.json");
+    await seg.saveScenarioFile("a", scenario);
+    await seg.saveScenarioFile("a", scenario, true);
+    await seg.convertRecording({ file: "r.ndjson", name: "n" });
+    expect(h.http.get).toHaveBeenCalledWith("/scenarios/files/rush%20hour.json");
+    expect(h.http.post.mock.calls).toEqual([
+      ["/scenarios/files", { fileName: "a", scenario, overwrite: false }],
+      ["/scenarios/files", { fileName: "a", scenario, overwrite: true }],
+      ["/scenarios/convert", { file: "r.ndjson", name: "n" }],
+    ]);
+  });
+
   it("subscribes/unsubscribes the full consolidated scenario event set", () => {
     const fn = vi.fn();
     seg.onScenarioEvent(fn);

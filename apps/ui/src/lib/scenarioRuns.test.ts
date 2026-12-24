@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { explainVerdict, formatClock, humanize } from "./scenarioRuns";
+import { explainVerdict, formatClock, humanize, slugify } from "./scenarioRuns";
 import type { ScenarioAssertionState, ScenarioRunResult } from "@/types";
 
 const run = (
@@ -42,6 +42,16 @@ describe("explainVerdict", () => {
   it("does not claim a result while the run is going", () => {
     expect(explainVerdict(run(["pending"], { outcome: "running", verdict: "pending" }))).toContain(
       "judged when the run ends"
+    );
+  });
+});
+
+describe("slugify", () => {
+  it("makes a plain file name", () => {
+    expect(slugify("Rush hour: north & south!")).toBe("rush-hour-north-south");
+    expect(slugify("../..")).toBe("scenario");
+    expect(slugify("moveet-2026-05-25T08-00-00.000Z-3v")).toBe(
+      "moveet-2026-05-25t08-00-00-000z-3v"
     );
   });
 });

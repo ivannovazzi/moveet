@@ -47,6 +47,8 @@ export type {
   GenerateStatus,
   ScenarioAssertionResult,
   ScenarioAssertionState,
+  ScenarioDocument,
+  ScenarioDocumentEvent,
   ScenarioFile,
   ScenarioRunResult,
   ScenarioVerdict,

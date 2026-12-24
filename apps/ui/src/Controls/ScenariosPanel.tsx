@@ -245,13 +245,13 @@ export default function ScenariosPanel() {
                     isLoading && "bg-accent/10"
                   )}
                   onClick={() => loadScenario(file.fileName)}
-                  disabled={isLoading || isActive}
+                  disabled={isLoading || isActive || file.error !== undefined}
                   aria-label={`Load scenario ${file.fileName}`}
                 >
                   <span
                     className={cn(
-                      "h-[26px] w-[3px] rounded-[2px]",
-                      isLoading ? "bg-accent" : "bg-border"
+                      "h-full min-h-[26px] w-[3px] rounded-[2px]",
+                      isLoading ? "bg-accent" : file.error ? "bg-status-error" : "bg-border"
                     )}
                   />
                   <div className="min-w-0">
@@ -259,19 +259,35 @@ export default function ScenariosPanel() {
                       className="truncate text-label font-medium text-foreground"
                       title={file.fileName}
                     >
-                      {file.fileName.replace(/\.json$/, "")}
+                      {file.name ?? file.fileName.replace(/\.json$/, "")}
                     </div>
+                    {file.description && (
+                      <div className="mt-0.5 line-clamp-2 text-meta text-muted-foreground">
+                        {file.description}
+                      </div>
+                    )}
+                    {file.error && (
+                      <div className="mt-0.5 line-clamp-2 break-words text-meta text-status-error">
+                        {file.error}
+                      </div>
+                    )}
                     <div
                       className={cn(
                         mono,
-                        "mt-0.5 flex gap-2 truncate text-micro text-muted-foreground/70"
+                        "mt-0.5 flex flex-wrap gap-x-2 text-micro text-muted-foreground/70"
                       )}
+                      title={`${formatFileSize(file.fileSize)}, saved ${formatDate(file.modifiedAt)}`}
                     >
-                      <span>{formatFileSize(file.fileSize)}</span>
-                      <span>{formatDate(file.modifiedAt)}</span>
+                      <span className="truncate">{file.fileName}</span>
+                      {file.duration !== undefined && <span>{formatSeconds(file.duration)}</span>}
+                      {file.eventCount !== undefined && <span>{file.eventCount} events</span>}
+                      {file.assertionCount !== undefined && (
+                        <span>{assertionLabel(file.assertionCount)}</span>
+                      )}
                     </div>
                   </div>
                   {isLoading && <Tag tone="accent">Loading</Tag>}
+                  {file.error && <Tag tone="error">Invalid</Tag>}
                 </button>
               );
             })}

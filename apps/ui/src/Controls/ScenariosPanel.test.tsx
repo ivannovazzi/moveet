@@ -110,6 +110,31 @@ describe("ScenariosPanel", () => {
     });
   });
 
+  it("describes each scenario and flags a file it cannot use", async () => {
+    mockGetScenarios.mockResolvedValue({
+      data: [
+        {
+          ...mockScenarios[0],
+          name: "Rush hour",
+          description: "Morning peak on the ring road",
+          duration: 90,
+          eventCount: 7,
+          assertionCount: 1,
+        },
+        { ...mockScenarios[1], error: "duration: Required" },
+      ],
+    });
+    render(<ScenariosPanel />);
+
+    const good = await screen.findByLabelText("Load scenario rush-hour.json");
+    expect(good).toHaveTextContent("Rush hour");
+    expect(good).toHaveTextContent("Morning peak on the ring road");
+    expect(good).toHaveTextContent("rush-hour.json1m 30s7 events1 assertion");
+    const bad = screen.getByLabelText("Load scenario night-shift.json");
+    expect(bad).toBeDisabled();
+    expect(bad).toHaveTextContent("duration: Required");
+  });
+
   it("shows empty state when no scenarios", async () => {
     mockGetScenarios.mockResolvedValue({ data: [] });
 

@@ -31,6 +31,16 @@ export function explainVerdict(run: ScenarioRunResult): string {
   return `${held}, and ${errors} event${errors === 1 ? "" : "s"} failed to run.`;
 }
 
+/** A file name the simulator accepts, from any text. */
+export function slugify(text: string): string {
+  const slug = text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, 80)
+    .replace(/^-+|-+$/g, "");
+  return slug || "scenario";
+}
+
 /** `m:ss`, for positions on a scenario timeline. */
 export function formatClock(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds));

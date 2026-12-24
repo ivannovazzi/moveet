@@ -189,6 +189,9 @@ class SimulationService {
   // ─── Scenarios ──────────────────────────────────────────────────
   getScenarios: ScenarioSegment["getScenarios"];
   loadScenarioByName: ScenarioSegment["loadScenarioByName"];
+  getScenarioFile: ScenarioSegment["getScenarioFile"];
+  saveScenarioFile: ScenarioSegment["saveScenarioFile"];
+  convertRecording: ScenarioSegment["convertRecording"];
   startScenario: ScenarioSegment["startScenario"];
   pauseScenario: ScenarioSegment["pauseScenario"];
   resumeScenario: ScenarioSegment["resumeScenario"];
@@ -373,6 +376,9 @@ class SimulationService {
 
     this.getScenarios = scenarios.getScenarios;
     this.loadScenarioByName = scenarios.loadScenarioByName;
+    this.getScenarioFile = scenarios.getScenarioFile;
+    this.saveScenarioFile = scenarios.saveScenarioFile;
+    this.convertRecording = scenarios.convertRecording;
     this.startScenario = scenarios.startScenario;
     this.pauseScenario = scenarios.pauseScenario;
     this.resumeScenario = scenarios.resumeScenario;

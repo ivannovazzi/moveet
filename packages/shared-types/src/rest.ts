@@ -85,6 +85,28 @@ export interface ScenarioFile {
 }
 
 /**
+ * A scenario file. Actions and assertions are typed only by their `type`: the
+ * simulator's schema (GET /scenarios/schema) is the authority on the rest.
+ */
+export interface ScenarioDocument {
+  name: string;
+  description?: string;
+  city?: string;
+  /** Seconds. */
+  duration: number;
+  version?: 1;
+  variables?: Record<string, string | number>;
+  events: ScenarioDocumentEvent[];
+  assertions?: Array<{ type: string } & Record<string, unknown>>;
+}
+
+export interface ScenarioDocumentEvent {
+  /** Seconds from the scenario start. */
+  at: number;
+  action: { type: string } & Record<string, unknown>;
+}
+
+/**
  * Verdict of a run. `pending` while it is still going; `not_graded` when there
  * is nothing to grade (no assertions) or the run was stopped before its end.
  * `not_graded` is never a pass.

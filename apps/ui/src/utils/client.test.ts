@@ -675,6 +675,9 @@ describe("SimulationService", () => {
       // scenarios
       "getScenarios",
       "loadScenarioByName",
+      "getScenarioFile",
+      "saveScenarioFile",
+      "convertRecording",
       "startScenario",
       "pauseScenario",
       "resumeScenario",
