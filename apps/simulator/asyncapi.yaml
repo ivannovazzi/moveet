@@ -687,7 +687,9 @@ components:
     geofenceEvent:
       name: geofence:event
       title: Geofence event
-      summary: A vehicle entered or exited a geofence.
+      summary: >-
+        A vehicle entered or exited a geofence. Every crossing of every simulation step is
+        sent, also of a zone driven through whole within one step.
       payload:
         type: object
         required:
@@ -1311,6 +1313,7 @@ components:
         timestamp:
           type: string
           format: date-time
+          description: Simulated time the vehicle was at the edge of the zone.
     ScenarioEventPayload:
       type: object
       description: Loosely-typed payload shared by every `scenario:*` message; which fields are present depends on the lifecycle stage. `run` is on `scenario:completed` and `scenario:stopped`.

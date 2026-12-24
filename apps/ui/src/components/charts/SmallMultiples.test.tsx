@@ -88,6 +88,19 @@ describe("SmallMultiples", () => {
     expect(screen.getByTestId("small-multiples-readout")).toHaveTextContent(/^Latest, /);
   });
 
+  it("leaves a gap where there is no reading, and reads it as such", async () => {
+    const user = userEvent.setup();
+    const gappy = { ...speed, values: speed.values.map((v, i) => (i === 0 ? null : v)) };
+    render(<SmallMultiples timestamps={timestamps} series={[gappy]} />);
+    const plot = screen.getByRole("group");
+    plot.focus();
+    await user.keyboard("{Home}");
+    expect(screen.getByTestId("facet-speed")).toHaveTextContent("n/a");
+    expect(screen.queryByTestId("facet-crosshair-speed")).not.toBeInTheDocument();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByTestId("facet-crosshair-speed")).toBeInTheDocument();
+  });
+
   it("moves the crosshair in every facet from the keyboard", async () => {
     const user = userEvent.setup();
     render(<SmallMultiples timestamps={timestamps} series={[active, speed]} />);

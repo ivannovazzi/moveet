@@ -78,6 +78,10 @@ export class GameLoop extends EventEmitter {
   private stepping = false;
   /** Smoothed share of the asked-for simulated time that was actually run. */
   private achievedShare = 1;
+  /** The multiplier {@link achievedShare} was measured at; null before the first tick. */
+  private measuredAt: number | null = null;
+  /** Loop intervals the last tick was late by and skipped. */
+  private skippedIntervals = 0;
   private readonly warnBehind = createThrottledLog((message) => logger.warn(message), 30_000);
 
   /**
@@ -271,6 +275,7 @@ export class GameLoop extends EventEmitter {
     this.lastTickAt = now;
 
     const due = Math.max(1, Math.round(this.unaccountedMs / intervalMs));
+    this.skippedIntervals = Math.max(0, due - MAX_INTERVALS_PER_TICK);
     if (due > MAX_INTERVALS_PER_TICK) {
       logger.warn(
         `Game loop is ${Math.round(this.unaccountedMs)}ms behind; clamping to ` +
@@ -299,7 +304,12 @@ export class GameLoop extends EventEmitter {
       if (performance.now() - startedAt >= budgetMs) break;
     }
 
-    this.achievedShare += ACHIEVED_SMOOTHING * (done / wanted - this.achievedShare);
+    // Intervals skipped by a late tick were asked for too.
+    const share = done / (wanted + count * this.skippedIntervals);
+    // What was reached at another speed says nothing about this one.
+    const weight = this.measuredAt === speedMultiplier ? ACHIEVED_SMOOTHING : 1;
+    this.achievedShare += weight * (share - this.achievedShare);
+    this.measuredAt = speedMultiplier;
     if (done < wanted) {
       this.warnBehind(
         `Simulation cannot keep up with ${speedMultiplier}x for ${this.activeVehicles.size} ` +
@@ -337,8 +347,9 @@ export class GameLoop extends EventEmitter {
    * multiplier while the machine keeps up, less when it does not.
    */
   getAchievedMultiplier(): number {
-    const share = this.achievedShare > 0.995 ? 1 : this.achievedShare;
-    return this.clock.getState().speedMultiplier * share;
+    const { speedMultiplier } = this.clock.getState();
+    const known = this.measuredAt === speedMultiplier && this.achievedShare <= 0.995;
+    return known ? speedMultiplier * this.achievedShare : speedMultiplier;
   }
 
   // ─── Vehicle activation ───────────────────────────────────────────
@@ -403,5 +414,6 @@ export class GameLoop extends EventEmitter {
     this.reported.clear();
     this.engine.reset();
     this.achievedShare = 1;
+    this.measuredAt = null;
   }
 }

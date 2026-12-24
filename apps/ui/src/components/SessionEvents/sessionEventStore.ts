@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { Position } from "@/types";
+import { paced } from "@/utils/paced";
 
 /**
  * Session-level event history for the bottom timeline strip.
@@ -89,7 +90,7 @@ class SessionEventStore {
       next.splice(0, next.length - MAX_SESSION_EVENTS);
     }
     this.events = next;
-    this.notify();
+    this.notifyPaced();
   }
 
   /** Oldest → newest. Stable reference between recordings. */
@@ -157,6 +158,7 @@ class SessionEventStore {
   reset(): void {
     this.timeline = LIVE_TIMELINE;
     this.nextId = 1;
+    this.notifyPaced.cancel();
     this.clear();
   }
 
@@ -166,6 +168,8 @@ class SessionEventStore {
       this.listeners.delete(listener);
     };
   }
+
+  private readonly notifyPaced = paced(() => this.notify());
 
   private notify(): void {
     for (const listener of this.listeners) listener();

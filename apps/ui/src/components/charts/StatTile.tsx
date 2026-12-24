@@ -22,6 +22,10 @@ export interface StatTileProps {
   /** Unit suffix, rendered de-emphasised next to the value. */
   unit?: string;
   delta?: StatDelta | null;
+  /** What the measure is, on hover, when its label is not enough. */
+  hint?: string;
+  /** Said in place of the change when there is no value to compare, and why. */
+  note?: string;
   /**
    * Trend series for the sparkline. Fewer than 2 readings renders no spark.
    * `null` entries are gaps in the measure, not zeros.
@@ -60,7 +64,16 @@ function deltaTone(delta: StatDelta): { className: string; Icon: typeof ArrowUp;
  * carried by an arrow glyph *and* a signed number as well as by colour, so the
  * status hue never has to do the work alone.
  */
-export function StatTile({ label, value, unit, delta, trend, className }: StatTileProps) {
+export function StatTile({
+  label,
+  value,
+  unit,
+  delta,
+  hint,
+  note,
+  trend,
+  className,
+}: StatTileProps) {
   const tone = delta ? deltaTone(delta) : null;
 
   return (
@@ -68,7 +81,9 @@ export function StatTile({ label, value, unit, delta, trend, className }: StatTi
       className={cn("flex min-w-0 flex-col gap-1.5 px-4 py-3", className)}
       data-testid={`stat-${label.toLowerCase().replace(/\s+/g, "-")}`}
     >
-      <div className="truncate text-meta text-muted-foreground">{label}</div>
+      <div className="truncate text-meta text-muted-foreground" title={hint}>
+        {label}
+      </div>
       <div className="flex items-baseline gap-1">
         {/* Proportional figures: tabular-nums makes a large standalone number
             look loose, and nothing here has to align into a column. */}
@@ -77,6 +92,8 @@ export function StatTile({ label, value, unit, delta, trend, className }: StatTi
         </span>
         {unit ? <span className="text-meta text-muted-foreground">{unit}</span> : null}
       </div>
+
+      {note ? <div className="text-micro text-muted-foreground">{note}</div> : null}
 
       {tone && delta ? (
         <div

@@ -24,7 +24,9 @@ function makeSummary(index: number, overrides: Partial<AnalyticsSummary> = {}): 
     totalVehicles: 10,
     activeVehicles: 6 + index,
     totalDistanceTraveled: 100 + index * 10,
-    avgSpeed: 30 + index,
+    // Since the start of the run, which the panel does not show.
+    avgSpeed: 12,
+    currentSpeed: 30 + index,
     totalIdleTime: 20,
     avgRouteEfficiency: 0.8,
     timestamp: T0 + index * 5000,
@@ -38,7 +40,8 @@ function makeFleet(overrides: Partial<FleetAnalytics> = {}): FleetAnalytics {
     vehicleCount: 4,
     activeCount: 3,
     totalDistance: 42,
-    avgSpeed: 31,
+    avgSpeed: 12,
+    currentSpeed: 31,
     totalIdleTime: 5,
     routeEfficiency: 0.9,
     vehicles: [],
@@ -82,7 +85,7 @@ describe("AnalyticsPanel — loading and empty states", () => {
     renderPanel({ summary, summaryHistory: [summary] });
 
     expect(screen.getByText(/Collecting samples/i)).toBeInTheDocument();
-    expect(screen.getByText("Avg speed")).toBeInTheDocument();
+    expect(screen.getAllByText("Speed")[0]).toBeInTheDocument();
     expect(screen.queryByTestId("shared-time-axis")).not.toBeInTheDocument();
   });
 });
@@ -96,9 +99,54 @@ describe("AnalyticsPanel — live window", () => {
 
     expect(within(screen.getByTestId("stat-vehicles")).getByText("8")).toBeInTheDocument();
     expect(within(screen.getByTestId("stat-vehicles")).getByText("/ 10")).toBeInTheDocument();
-    expect(within(screen.getByTestId("stat-avg-speed")).getByText("32.0")).toBeInTheDocument();
+    expect(within(screen.getByTestId("stat-speed")).getByText("32.0")).toBeInTheDocument();
     expect(within(screen.getByTestId("stat-distance")).getByText("120")).toBeInTheDocument();
-    expect(within(screen.getByTestId("stat-efficiency")).getByText("80%")).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("stat-route-efficiency")).getByText("80%")
+    ).toBeInTheDocument();
+  });
+
+  it("shows the last percent of the efficiency to a tenth", () => {
+    const detour = makeSummary(2, { avgRouteEfficiency: 0.9952 });
+    renderPanel({ summary: detour, summaryHistory: [makeSummary(1), detour] });
+    const tile = screen.getByTestId("stat-route-efficiency");
+    expect(within(tile).getByText("99.5%")).toBeInTheDocument();
+    expect(within(tile).getByTestId("stat-delta")).toHaveTextContent("+19.5 pp");
+  });
+
+  it("has no efficiency before the first arrival, and says why", () => {
+    const early = summaryHistory.map((s) => ({ ...s, avgRouteEfficiency: null }));
+    renderPanel({ summary: early[2], summaryHistory: early });
+    const tile = screen.getByTestId("stat-route-efficiency");
+    expect(tile).toHaveTextContent("n/a");
+    expect(tile).toHaveTextContent("No trip finished yet");
+    expect(within(tile).queryByTestId("stat-delta")).not.toBeInTheDocument();
+    expect(screen.getByTestId("facet-efficiency")).toHaveTextContent("n/a");
+  });
+
+  it("does not count the start of the run as a change", () => {
+    const parked = { activeVehicles: 0, currentSpeed: 0, totalDistanceTraveled: 0 };
+    const samples = [
+      // Before the reset, then before the start.
+      makeSummary(0, { totalDistanceTraveled: 900 }),
+      makeSummary(1, parked),
+      makeSummary(2, parked),
+      makeSummary(3, { activeVehicles: 8, currentSpeed: 30, totalDistanceTraveled: 5 }),
+      makeSummary(4, { activeVehicles: 8, currentSpeed: 31, totalDistanceTraveled: 25 }),
+    ];
+    renderPanel({ summary: samples[4], summaryHistory: samples });
+    const change = (id: string) =>
+      within(screen.getByTestId(`stat-${id}`)).getByTestId("stat-delta").textContent;
+    expect(change("vehicles")).toMatch(/^0since/);
+    expect(change("speed")).toMatch(/^\+1\.0since/);
+    expect(change("distance")).toMatch(/^\+20since/);
+  });
+
+  it("shows whole vehicles for a mean over a bucket", () => {
+    const mean = makeSummary(2, { activeVehicles: 272.333333, totalVehicles: 300 });
+    renderPanel({ summary: mean, summaryHistory: [makeSummary(1), mean] });
+    expect(screen.getByText("272 of 300 vehicles active")).toBeInTheDocument();
+    expect(within(screen.getByTestId("stat-vehicles")).getByText("272")).toBeInTheDocument();
   });
 
   it("labels the window in the subtitle", () => {
@@ -110,7 +158,7 @@ describe("AnalyticsPanel — live window", () => {
     renderPanel({ summary, summaryHistory });
 
     const deltas = screen.getAllByTestId("stat-delta");
-    // avgSpeed rose 30 → 32 across the window.
+    // The speed rose 30 → 32 across the window.
     expect(deltas.some((d) => d.textContent?.includes("+2.0"))).toBe(true);
     // Direction is carried by an icon as well as by colour.
     expect(deltas[0].querySelector("svg")).toBeTruthy();
@@ -146,7 +194,7 @@ describe("AnalyticsPanel — live window", () => {
     renderPanel({
       summary,
       summaryHistory,
-      fleetHistory: new Map([["alpha", [makeFleet(), makeFleet({ avgSpeed: 33 })]]]),
+      fleetHistory: new Map([["alpha", [makeFleet(), makeFleet({ currentSpeed: 33 })]]]),
     });
 
     const card = screen.getByTestId("fleet-alpha");
@@ -169,7 +217,7 @@ describe("AnalyticsPanel — persisted history", () => {
       id: index,
       timestamp: new Date(T0 + index * 60_000).toISOString(),
       summary: makeSummary(index, { timestamp: T0 + index * 60_000 }),
-      fleets: [makeFleet({ avgSpeed: 20 + index })],
+      fleets: [makeFleet({ currentSpeed: 20 + index })],
     };
   }
 
@@ -197,7 +245,7 @@ describe("AnalyticsPanel — persisted history", () => {
 
     await user.click(screen.getByRole("tab", { name: "1h" }));
     const card = await screen.findByTestId("fleet-alpha");
-    expect(card).toHaveTextContent("21.0"); // avgSpeed of the newest stored row
+    expect(card).toHaveTextContent("21.0"); // currentSpeed of the newest stored row
   });
 
   it("says persistence is off rather than silently showing the live window", async () => {
@@ -254,7 +302,7 @@ describe("AnalyticsPanel — server-side bucketing", () => {
       id: index,
       timestamp: new Date(start).toISOString(),
       summary: makeSummary(index, { timestamp: start }),
-      fleets: [makeFleet({ avgSpeed: 20 + index })],
+      fleets: [makeFleet({ currentSpeed: 20 + index })],
       bucket: {
         durationMs: 300_000,
         label: "5m",

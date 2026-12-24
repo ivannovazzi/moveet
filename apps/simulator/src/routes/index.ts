@@ -13,6 +13,7 @@ export { createAnalyticsRoutes } from "./analytics";
 export { createScenarioRoutes } from "./scenarios";
 export { createStateRoutes } from "./state";
 export { createMetricsRoutes } from "./metrics";
+export { createHealthRoutes } from "./health";
 export { createSpeedProfileRoutes } from "./speedProfiles";
 export { createWeatherRoutes } from "./weather";
 export { createBuildingRoutes } from "./buildings";

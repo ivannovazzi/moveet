@@ -12,6 +12,7 @@ import { RecordingManager } from "./modules/RecordingManager";
 import { GenerationManager } from "./modules/GenerationManager";
 import { SimulationController } from "./modules/SimulationController";
 import { GeoFenceManager } from "./modules/GeoFenceManager";
+import { GeoFenceWatch } from "./modules/GeoFenceWatch";
 import {
   MemoryScenarioRunStore,
   RepeatableRuns,
@@ -43,6 +44,7 @@ import {
   createScenarioRoutes,
   createStateRoutes,
   createMetricsRoutes,
+  createHealthRoutes,
   createSpeedProfileRoutes,
   createWeatherRoutes,
   createBuildingRoutes,
@@ -84,8 +86,6 @@ app.use(correlationIdMiddleware);
 // Record HTTP request duration into the Prometheus histogram
 app.use(metricsMiddleware);
 
-const serverStartTime = Date.now();
-
 // ─── Domain modules ──────────────────────────────────────────────────
 
 // The map library decides which network loads. On first start it imports the
@@ -112,6 +112,7 @@ const generationManager = new GenerationManager(() =>
   mapLibrary.networkPath(mapSwitcher.getActiveId())
 );
 const geoFenceManager = new GeoFenceManager(() => vehicleManager.clock.timeline());
+new GeoFenceWatch(vehicleManager, geoFenceManager);
 const jobManager = new JobManager(vehicleManager, undefined, { timers });
 const dispatch = setupDispatch(jobManager, vehicleManager, config);
 
@@ -291,19 +292,9 @@ const ctx: RouteContext = {
 
 // ─── Health endpoint ─────────────────────────────────────────────────
 
-app.get("/health", (_req, res) => {
-  res.json({
-    status: "ok",
-    uptime: Math.floor((Date.now() - serverStartTime) / 1000),
-    subsystems: {
-      roadNetwork: !!network,
-      simulation: simulationController.getStatus().ready,
-    },
-    // true when adapter integration is disabled, or its most recent sync
-    // attempt succeeded; false only when configured and the last attempt failed.
-    adapterConnected: vehicleManager.adapterSync.isConnected(),
-  });
-});
+app.use(
+  createHealthRoutes({ network, simulationController, adapterSync: vehicleManager.adapterSync })
+);
 
 // ─── Register routes ─────────────────────────────────────────────────
 

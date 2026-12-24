@@ -600,9 +600,12 @@ export interface AnalyticsSummary {
   totalVehicles: number;
   activeVehicles: number;
   totalDistanceTraveled: number; // km
-  avgSpeed: number; // km/h across all vehicles
+  avgSpeed: number; // km/h across all vehicles, since the start of the run
+  /** km/h right now, mean of the vehicles on their way. Absent in history stored before it existed. */
+  currentSpeed?: number;
   totalIdleTime: number; // seconds
-  avgRouteEfficiency: number; // ratio optimal/actual, 1.0 = perfect
+  /** Planned length of the finished trips / distance driven on them, 1.0 = no detours. Null before the first arrival. */
+  avgRouteEfficiency: number | null;
   timestamp: number; // simulated epoch ms; in the stored history, real
 }
 
@@ -612,8 +615,11 @@ export interface FleetAnalytics {
   activeCount: number;
   totalDistance: number;
   avgSpeed: number;
+  /** See {@link AnalyticsSummary.currentSpeed}. */
+  currentSpeed?: number;
   totalIdleTime: number;
-  routeEfficiency: number;
+  /** See {@link AnalyticsSummary.avgRouteEfficiency}. */
+  routeEfficiency: number | null;
   vehicles: VehicleStats[];
 }
 
@@ -647,7 +653,8 @@ export interface GeoFenceEvent {
   vehicleId: string;
   vehicleName: string;
   event: "enter" | "exit";
-  timestamp: string; // ISO date string
+  /** When the vehicle was at the edge of the zone: simulated time, ISO date string. */
+  timestamp: string;
 }
 
 // REST CRUD types

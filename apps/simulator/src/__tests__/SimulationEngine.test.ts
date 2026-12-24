@@ -168,6 +168,32 @@ describe("GameLoop when the machine cannot keep up", () => {
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("cannot keep up with 20x"));
   });
 
+  it("measures afresh after a change of speed", () => {
+    clock.setSpeedMultiplier(3600);
+    for (let i = 0; i < 30; i++) loop.gameLoopTick();
+    expect(loop.getAchievedMultiplier()).toBeCloseTo(4, 6);
+
+    clock.setSpeedMultiplier(1);
+    expect(loop.getAchievedMultiplier()).toBe(1);
+    loop.gameLoopTick();
+    expect(loop.getAchievedMultiplier()).toBe(1);
+  });
+
+  it("counts the time a tick came too late for as not reached", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      loop.gameLoopTick();
+      for (let i = 0; i < 40; i++) {
+        vi.setSystemTime(Date.now() + 4 * 500);
+        loop.gameLoopTick();
+      }
+      // Two of every four intervals are made up for.
+      expect(loop.getAchievedMultiplier()).toBeCloseTo(0.5, 2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reports the asked-for multiplier while it keeps up", () => {
     loop.gameLoopTick();
     expect(loop.getAchievedMultiplier()).toBe(1);

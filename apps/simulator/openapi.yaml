@@ -2541,8 +2541,9 @@ paths:
         aggregation applied per field: cumulative counters
         (`totalDistanceTraveled`, `totalIdleTime`, `fleets[].totalDistance`,
         `fleets[].totalIdleTime`) keep the bucket's LAST value, gauges
-        (`activeVehicles`, `avgSpeed`, `avgRouteEfficiency`, `activeCount`,
-        `routeEfficiency`) are averaged, `totalVehicles`/`vehicleCount` keep the
+        (`activeVehicles`, `avgSpeed`, `currentSpeed`, `avgRouteEfficiency`,
+        `activeCount`, `routeEfficiency`) are averaged over the samples that have
+        them, `totalVehicles`/`vehicleCount` keep the
         last value, and `fleets[].vehicles` is carried through from the newest
         sample without aggregation.
       tags: [Analytics]
@@ -5690,13 +5691,21 @@ components:
           description: Total distance really driven, in km
         avgSpeed:
           type: number
-          description: Average speed in km/h across all vehicles
+          description: Average speed in km/h across all vehicles, since the start of the run
+        currentSpeed:
+          type: number
+          description: >
+            Mean speed in km/h right now of the vehicles on their way, those held
+            up by traffic included. Absent in history stored before it existed.
         totalIdleTime:
           type: number
           description: Total idle time in seconds
         avgRouteEfficiency:
           type: number
-          description: Ratio of optimal to actual distance (1.0 = perfect)
+          nullable: true
+          description: >
+            Planned length of all finished trips divided by the distance driven on
+            them (1.0 = no detours). Null before the first vehicle arrives.
         timestamp:
           type: number
           description: >
@@ -5745,10 +5754,16 @@ components:
           type: number
         avgSpeed:
           type: number
+          description: Average speed in km/h since the start of the run
+        currentSpeed:
+          type: number
+          description: Mean speed in km/h right now of the fleet's vehicles on their way
         totalIdleTime:
           type: number
         routeEfficiency:
           type: number
+          nullable: true
+          description: As `avgRouteEfficiency` in the summary, for this fleet
         vehicles:
           type: array
           items:

@@ -21,6 +21,22 @@ function at(hour: number, timeOfDay: TimeOfDay) {
   return text;
 }
 
+describe("TempoPanel's reached speed", () => {
+  const clock = {
+    currentTime: new Date(2026, 0, 5, 7).toISOString(),
+    speedMultiplier: 3600,
+    hour: 7,
+    timeOfDay: "morning_rush",
+  } as const;
+
+  it("says when the simulator cannot keep up, and at what speed it runs", () => {
+    const { rerender } = render(<TempoPanel clock={clock} onSetMultiplier={vi.fn()} />);
+    expect(screen.queryByText(/cannot keep up/i)).not.toBeInTheDocument();
+    rerender(<TempoPanel clock={clock} reached={87.4} onSetMultiplier={vi.fn()} />);
+    expect(screen.getByText("Cannot keep up: running at 87×")).toBeInTheDocument();
+  });
+});
+
 describe("TempoPanel's part of the day", () => {
   it.each<[number, TimeOfDay, string]>([
     [6, "midday", "Early morning"],

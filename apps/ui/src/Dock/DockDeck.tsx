@@ -87,6 +87,8 @@ export interface DockDeckProps {
   onLauncherOpenChange: (open: boolean) => void;
 
   clock: ClockState;
+  /** The speed really reached, when it falls short of the clock's. */
+  reached?: number | null;
   tempoOpen: boolean;
   onToggleTempo: () => void;
   tempoButtonRef: React.RefObject<HTMLButtonElement | null>;
@@ -130,6 +132,7 @@ export default function DockDeck({
   launcherOpen,
   onLauncherOpenChange,
   clock,
+  reached,
   tempoOpen,
   onToggleTempo,
   tempoButtonRef,
@@ -241,6 +244,7 @@ export default function DockDeck({
             <Divider />
             <TempoInline
               clock={clock}
+              reached={reached}
               detailsOpen={tempoOpen}
               onToggleDetails={onToggleTempo}
               buttonRef={tempoButtonRef}

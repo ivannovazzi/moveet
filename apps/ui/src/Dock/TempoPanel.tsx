@@ -4,6 +4,7 @@ import { Slider } from "@/components/ui/slider";
 import { Eyebrow, mono } from "./DockPanelKit";
 import {
   SPEED_PRESETS,
+  formatMeasuredMultiplier,
   multiplierToSlider,
   sliderToMultiplier,
   speedDescription,
@@ -12,6 +13,8 @@ import {
 export interface TempoPanelProps {
   /** Lifted clock state (owned once in `Dock.tsx`). */
   clock: ClockState;
+  /** The speed really reached, when it falls short of the one that is set. */
+  reached?: number | null;
   onSetMultiplier: (multiplier: number) => void;
 }
 
@@ -49,7 +52,7 @@ const TIME_OF_DAY_TONE: Record<TimeOfDay, string> = {
  *
  * Clock state is lifted in `Dock.tsx` — this panel never calls `useClock`.
  */
-export default function TempoPanel({ clock, onSetMultiplier }: TempoPanelProps) {
+export default function TempoPanel({ clock, reached = null, onSetMultiplier }: TempoPanelProps) {
   const sliderValue = multiplierToSlider(clock.speedMultiplier);
   const now = new Date(clock.currentTime);
   const timeStr = now.toLocaleTimeString([], {
@@ -86,6 +89,12 @@ export default function TempoPanel({ clock, onSetMultiplier }: TempoPanelProps) 
           </div>
         </div>
       </div>
+
+      {reached !== null && (
+        <p className="text-meta text-status-warn">
+          Cannot keep up: running at {formatMeasuredMultiplier(reached)}×
+        </p>
+      )}
 
       <Slider
         min={0}

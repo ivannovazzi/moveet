@@ -5,6 +5,7 @@ import type { DockNavigation } from "@/hooks/useDockNavigation";
 import type { InteractionModeKind } from "@/hooks/useInteractionMode";
 import type { ModeGuard } from "@/hooks/useModeGuard";
 import { useClock } from "@/hooks/useClock";
+import { useReachedSpeed } from "@/hooks/useReachedSpeed";
 import AnchoredPanel from "./AnchoredPanel";
 import DockSurface from "./DockSurface";
 import DockDeck, { dockActivity } from "./DockDeck";
@@ -131,6 +132,7 @@ export default function Dock({
   const { tempoOpen, toggleTempo, closeTempo } = navigation;
   const { launcherOpen, setLauncherOpen } = navigation;
   const { clock, setSpeedMultiplier } = useClock();
+  const reached = useReachedSpeed(clock, status.running);
 
   // The `[` and `]` keys. Through a ref: the clock ticks every second, and the
   // registration should not follow it.
@@ -198,6 +200,7 @@ export default function Dock({
             launcherOpen={launcherOpen}
             onLauncherOpenChange={setLauncherOpen}
             clock={clock}
+            reached={reached}
             tempoOpen={tempoOpen}
             onToggleTempo={toggleTempo}
             tempoButtonRef={tempoBtnRef}
@@ -224,7 +227,7 @@ export default function Dock({
           positionKey="tempo"
           onClose={closeTempo}
         >
-          <TempoPanel clock={clock} onSetMultiplier={setSpeedMultiplier} />
+          <TempoPanel clock={clock} reached={reached} onSetMultiplier={setSpeedMultiplier} />
         </AnchoredPanel>
       </div>
 

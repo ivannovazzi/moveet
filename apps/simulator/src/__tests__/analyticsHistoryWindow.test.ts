@@ -260,6 +260,30 @@ describe("StateStore.getAnalyticsHistory — bucketing", () => {
     fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });
   });
 
+  it("averages over the samples that have a reading, and has none when no sample does", () => {
+    const insert = (seconds: number, currentSpeed?: number, efficiency: number | null = null) =>
+      store.insertAnalytics({
+        summary: makeSummary({ currentSpeed, avgRouteEfficiency: efficiency }),
+        fleets: [makeFleet({ currentSpeed, routeEfficiency: efficiency })],
+        timestamp: BASE + seconds * 1000,
+      });
+    // The first minute was stored before anybody arrived.
+    insert(0);
+    insert(30);
+    insert(60);
+    insert(75, 20, 0.8);
+    insert(90, 40, 0.9);
+
+    const [before, after] = store.getAnalyticsHistory(undefined, undefined, 100, { bucket: "1m" });
+    expect(before.summary.currentSpeed).toBeUndefined();
+    expect(before.summary.avgRouteEfficiency).toBeNull();
+    expect(before.fleets[0].routeEfficiency).toBeNull();
+    expect(after.summary.currentSpeed).toBe(30);
+    expect(after.summary.avgRouteEfficiency).toBe(0.85);
+    expect(after.fleets[0].currentSpeed).toBe(30);
+    expect(after.fleets[0].routeEfficiency).toBe(0.85);
+  });
+
   it("folds counters with last and gauges with mean", () => {
     // Four samples inside one aligned minute: 00:00:00, 15, 30, 45.
     for (let i = 0; i < 4; i++) {

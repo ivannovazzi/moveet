@@ -139,4 +139,25 @@ describe("useGeofenceManager alerts", () => {
     await change("replay-ended");
     expect(vehicles()).toEqual(["live"]);
   });
+
+  it("render once for a burst, newest first, and none is lost to a replay", async () => {
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders++;
+      return useManager();
+    });
+    await vi.waitFor(() => expect(result.current.fences).toHaveLength(1));
+    const vehicles = () => result.current.alerts.map((alert) => alert.vehicleId);
+    const before = renders;
+    for (let i = 0; i < 30; i++) cross(`v${i}`);
+    expect(renders).toBe(before + 1);
+    await vi.waitFor(() => expect(vehicles()).toHaveLength(30));
+    expect(renders).toBe(before + 2);
+    expect(vehicles().slice(0, 2)).toEqual(["v29", "v28"]);
+
+    cross("late");
+    await change("replay-started");
+    await change("replay-ended");
+    expect(vehicles()[0]).toBe("late");
+  });
 });

@@ -3,11 +3,13 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import type { ClockState } from "@/types";
 import { ClockIcon } from "@/components/Icons";
-import { multiplierToSlider } from "./tempoScale";
+import { formatMeasuredMultiplier, multiplierToSlider } from "./tempoScale";
 
 export interface TempoInlineProps {
   /** Lifted clock state (owned once in `Dock.tsx` — never call `useClock` twice). */
   clock: ClockState;
+  /** The speed really reached, when it falls short of the one that is set. */
+  reached?: number | null;
   /** Whether the Tempo panel is open (drives the button's lit state). */
   detailsOpen: boolean;
   onToggleDetails: () => void;
@@ -33,6 +35,7 @@ export interface TempoInlineProps {
  */
 export default function TempoInline({
   clock,
+  reached = null,
   detailsOpen,
   onToggleDetails,
   buttonRef,
@@ -44,11 +47,14 @@ export default function TempoInline({
   // How far up the log scale we are, as a 4-segment gauge beside the number.
   const lit = Math.round((multiplierToSlider(clock.speedMultiplier) / 100) * 4);
 
+  const measured = reached === null ? null : `${formatMeasuredMultiplier(reached)}×`;
+  const label = measured
+    ? `Running at ${measured}: the simulator cannot keep up with ${clock.speedMultiplier}×`
+    : "Tempo and time of day";
+
   return (
     <Tip
-      label={
-        disabled ? "Tempo applies to the live simulation, not a replay" : "Tempo and time of day"
-      }
+      label={disabled ? "Tempo applies to the live simulation, not a replay" : label}
       keys={disabled ? undefined : "[ ]"}
     >
       <button
@@ -58,7 +64,7 @@ export default function TempoInline({
         disabled={disabled}
         aria-expanded={detailsOpen}
         aria-controls="dock-tempo-panel"
-        aria-label={`Tempo ${clock.speedMultiplier}×`}
+        aria-label={`Tempo ${clock.speedMultiplier}×${measured ? `, running at ${measured}` : ""}`}
         className={cn(
           "group relative flex h-[2.625rem] shrink-0 items-center gap-2 self-center rounded-[10px] px-2.5",
           "transition-[background-color,color,opacity] duration-fast ease-standard",
@@ -74,11 +80,16 @@ export default function TempoInline({
         <span
           className={cn(
             "font-mono text-label font-semibold tabular-nums",
-            isRealTime ? "text-foreground" : "text-accent"
+            measured ? "text-status-warn" : isRealTime ? "text-foreground" : "text-accent"
           )}
         >
-          {clock.speedMultiplier}×
+          {measured ?? `${clock.speedMultiplier}×`}
         </span>
+        {measured && (
+          <span className="whitespace-nowrap text-micro tabular-nums text-muted-foreground max-sm:hidden">
+            of {clock.speedMultiplier}×
+          </span>
+        )}
         {/* four-segment gauge: how far up the tempo scale the run is */}
         <span aria-hidden className="flex items-end gap-[2px]">
           {[0, 1, 2, 3].map((i) => (
