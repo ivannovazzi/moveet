@@ -13,6 +13,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { Position } from "@/types";
 import { useDirectionContext } from "@/data/useData";
+import { lacksEdges } from "@/hooks/useDirections";
 import {
   buildDirectionSteps,
   findActiveEdgeIndex,
@@ -93,7 +94,9 @@ export default function VehicleDirections({ vehicleId, position }: VehicleDirect
         <Hairline />
         <div className="px-[15px] pb-[10px] pt-[10px]">
           <Eyebrow>Directions</Eyebrow>
-          <div className="mt-1 text-meta text-muted-foreground">No active route.</div>
+          <div className="mt-1 text-meta text-muted-foreground">
+            {lacksEdges(direction) ? "Loading route…" : "No active route."}
+          </div>
         </div>
       </div>
     );

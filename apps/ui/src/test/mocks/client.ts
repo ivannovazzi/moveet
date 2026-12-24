@@ -63,6 +63,7 @@ export function createMockClient() {
     updateOptions: vi.fn().mockResolvedValue({ data: undefined }),
     setUseAdapter: vi.fn().mockResolvedValue({ data: [] }),
     getDirections: vi.fn().mockResolvedValue({ data: [] }),
+    getDirection: vi.fn().mockResolvedValue({ data: undefined }),
     getHeatzones: vi.fn().mockResolvedValue({ data: [] }),
     createHeatzone: vi.fn().mockResolvedValue({ data: undefined }),
     updateHeatzone: vi.fn().mockResolvedValue({ data: undefined }),

@@ -3,6 +3,7 @@
 // composes them and re-exposes their (constructor-bound) methods so the public
 // API — names, signatures, return types, and destructure-safe binding — is
 // unchanged from when everything lived in one class.
+import type { SubscribeFilter } from "@moveet/shared-types";
 import { HttpClient } from "./httpClient";
 import { WebSocketClient } from "./wsClient";
 import { config as appConfig } from "./config";
@@ -64,6 +65,7 @@ class SimulationService {
   getOptions: SimulationSegment["getOptions"];
   updateOptions: SimulationSegment["updateOptions"];
   getDirections: SimulationSegment["getDirections"];
+  getDirection: SimulationSegment["getDirection"];
   getHeatzones: SimulationSegment["getHeatzones"];
   createHeatzone: SimulationSegment["createHeatzone"];
   updateHeatzone: SimulationSegment["updateHeatzone"];
@@ -266,6 +268,7 @@ class SimulationService {
     this.getOptions = simulation.getOptions;
     this.updateOptions = simulation.updateOptions;
     this.getDirections = simulation.getDirections;
+    this.getDirection = simulation.getDirection;
     this.getHeatzones = simulation.getHeatzones;
     this.createHeatzone = simulation.createHeatzone;
     this.updateHeatzone = simulation.updateHeatzone;
@@ -378,7 +381,15 @@ class SimulationService {
     this.toggleGeofence = geofences.toggleGeofence;
     this.onGeofenceEvent = geofences.onGeofenceEvent;
     this.offGeofenceEvent = geofences.offGeofenceEvent;
-    this.subscribe = geofences.subscribe;
+    // Routes are read one by one (see `useDirections`), so their edges are
+    // declined, whatever else is filtered. The simulator forgets a filter with
+    // its connection, hence the repeat on every new one.
+    let filter: SubscribeFilter = { routeEdges: false };
+    this.subscribe = (next) => {
+      filter = { ...next, routeEdges: false };
+      geofences.subscribe(filter);
+    };
+    ws.on("connect", () => geofences.subscribe(filter));
 
     this.getScenarios = scenarios.getScenarios;
     this.loadScenarioByName = scenarios.loadScenarioByName;
