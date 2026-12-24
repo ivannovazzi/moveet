@@ -1,21 +1,16 @@
-import {
-  Ban,
-  Construction,
-  LocateFixed,
-  MapPinPlus,
-  Navigation,
-  Send,
-  TriangleAlert,
-} from "lucide-react";
+import { LocateFixed, MapPinPlus, Navigation, Send, TriangleAlert } from "lucide-react";
 import { DispatchState } from "@/hooks/useDispatchState";
 import {
   DropdownMenuItem,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
+import { DEFAULT_INCIDENT_SETTINGS, type IncidentSettings } from "@/lib/incidents";
 import type { IncidentType } from "@/types";
+import { IncidentMenuItems } from "./IncidentMenuItems";
 
 interface MapContextMenuProps {
   state: DispatchState;
@@ -26,6 +21,8 @@ interface MapContextMenuProps {
   onSendAll: () => void;
   onAddWaypoint: () => void;
   onCreateIncident?: (type: IncidentType) => void;
+  incidentSettings?: IncidentSettings;
+  onIncidentSettingsChange?: (settings: IncidentSettings) => void;
   /** Name of the selected vehicle, if one is selected. */
   selectedVehicleName?: string;
   vehicleCount: number;
@@ -49,6 +46,8 @@ export default function MapContextMenu({
   onSendAll,
   onAddWaypoint,
   onCreateIncident,
+  incidentSettings = DEFAULT_INCIDENT_SETTINGS,
+  onIncidentSettingsChange,
   selectedVehicleName,
   vehicleCount,
   hasDispatchSelection,
@@ -81,20 +80,15 @@ export default function MapContextMenu({
               <TriangleAlert />
               Create incident
             </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              <DropdownMenuItem onSelect={() => onCreateIncident?.("accident")}>
-                <TriangleAlert />
-                Accident
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onCreateIncident?.("closure")}>
-                <Ban />
-                Road closure
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onCreateIncident?.("construction")}>
-                <Construction />
-                Construction
-              </DropdownMenuItem>
-            </DropdownMenuSubContent>
+            <DropdownMenuPortal>
+              <DropdownMenuSubContent>
+                <IncidentMenuItems
+                  settings={incidentSettings}
+                  onSettingsChange={(settings) => onIncidentSettingsChange?.(settings)}
+                  onCreate={(type) => onCreateIncident?.(type)}
+                />
+              </DropdownMenuSubContent>
+            </DropdownMenuPortal>
           </DropdownMenuSub>
         </>
       );

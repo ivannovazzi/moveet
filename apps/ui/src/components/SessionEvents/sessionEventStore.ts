@@ -19,7 +19,12 @@ import type { Position } from "@/types";
  * whole buffer whenever the app crosses that boundary rather than mixing them.
  */
 
-export type SessionEventCategory = "incident" | "geofence-enter" | "geofence-exit" | "dispatch";
+export type SessionEventCategory =
+  | "incident"
+  | "incident-over"
+  | "geofence-enter"
+  | "geofence-exit"
+  | "dispatch";
 
 export interface SessionEvent {
   /** Monotonic id; stable React key. */

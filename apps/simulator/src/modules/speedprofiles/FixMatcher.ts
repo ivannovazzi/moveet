@@ -21,6 +21,7 @@
  */
 
 import type { Edge, Node } from "../../types";
+import { projectOntoSegment } from "../../utils/helpers";
 
 export interface PositionFix {
   vehicleId: string;
@@ -71,9 +72,6 @@ interface Match {
   t: number;
   timestamp: number;
 }
-
-const KM_PER_DEG_LAT = 110.574;
-const KM_PER_DEG_LON_EQUATOR = 111.32;
 
 export class FixMatcher {
   private readonly options: FixMatcherOptions;
@@ -173,7 +171,7 @@ export class FixMatcher {
     let best: Omit<Match, "timestamp"> | null = null;
     let bestKm = this.options.maxSnapKm;
     for (const edge of candidates) {
-      const p = project(position, edge.start.coordinates, edge.end.coordinates);
+      const p = projectOntoSegment(position, edge.start.coordinates, edge.end.coordinates);
       if (p.km <= bestKm) {
         bestKm = p.km;
         best = { edge, t: p.t };
@@ -181,22 +179,4 @@ export class FixMatcher {
     }
     return best;
   }
-}
-
-/** Equirectangular projection of `p` onto segment a→b: fraction along it and distance (km). */
-function project(
-  p: [number, number],
-  a: [number, number],
-  b: [number, number]
-): { t: number; km: number } {
-  const kx = KM_PER_DEG_LON_EQUATOR * Math.cos((a[0] * Math.PI) / 180);
-  const bx = (b[1] - a[1]) * kx;
-  const by = (b[0] - a[0]) * KM_PER_DEG_LAT;
-  const px = (p[1] - a[1]) * kx;
-  const py = (p[0] - a[0]) * KM_PER_DEG_LAT;
-  const len2 = bx * bx + by * by;
-  const t = len2 > 0 ? Math.min(1, Math.max(0, (px * bx + py * by) / len2)) : 0;
-  const dx = px - t * bx;
-  const dy = py - t * by;
-  return { t, km: Math.sqrt(dx * dx + dy * dy) };
 }

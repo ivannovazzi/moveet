@@ -4,7 +4,7 @@ import { onWorldChange } from "@/data/worldChange";
 import { vehicleStore } from "@/hooks/vehicleStore";
 import { simulatedNow } from "@/lib/simulatedTime";
 import type { DirectionResult, IncidentDTO, ReplayStatus } from "@/types";
-import type { GeoFenceEvent } from "@moveet/shared-types";
+import type { GeoFenceEvent, IncidentClearedPayload } from "@moveet/shared-types";
 import { LIVE_TIMELINE, sessionEventStore, type TimelineKey } from "./sessionEventStore";
 
 /**
@@ -12,7 +12,7 @@ import { LIVE_TIMELINE, sessionEventStore, type TimelineKey } from "./sessionEve
  * geofence crossings, and dispatches.
  *
  * Incidents and geofence crossings are WS-sourced (`incident:created`,
- * `geofence:event`). Dispatches are *not* — the simulator's `direction` frame
+ * `incident:cleared`, `geofence:event`). Dispatches are *not* — the simulator's `direction` frame
  * fires for its own autonomous routing too, so keying off it would bury the
  * operator's own dispatches under sim noise. They come instead from the batch
  * result `useDispatchFlow` already produces, which is by definition an
@@ -109,6 +109,16 @@ export function useSessionEventCapture({
       });
     };
 
+    const onIncidentOver = ({ type, reason, position }: IncidentClearedPayload) => {
+      sessionEventStore.record({
+        category: "incident-over",
+        at: simulatedNow(),
+        replayTime: replayTime(),
+        label: `${type ?? "incident"} ${reason === "expired" ? "ended" : "removed"}`,
+        position,
+      });
+    };
+
     const onGeofence = (event: GeoFenceEvent) => {
       const entered = event.event === "enter";
       const parsed = Date.parse(event.timestamp);
@@ -125,9 +135,11 @@ export function useSessionEventCapture({
 
     // Guarded: other suites mock the client singleton with a partial stub.
     client.onIncidentCreated?.(onIncident);
+    client.onIncidentCleared?.(onIncidentOver);
     client.onGeofenceEvent?.(onGeofence);
     return () => {
       client.offIncidentCreated?.(onIncident);
+      client.offIncidentCleared?.(onIncidentOver);
       client.offGeofenceEvent?.(onGeofence);
     };
   }, []);

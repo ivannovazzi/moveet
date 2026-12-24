@@ -59,7 +59,9 @@ describe("Incidents", () => {
   it("gives a closure no severity: the road is closed whatever the number says", () => {
     render(
       <Incidents
-        incidents={[mockIncident({ type: "closure", severity: 0.68 })]}
+        incidents={[
+          mockIncident({ type: "closure", severity: 0.68, duration: null, expiresAt: null }),
+        ]}
         createRandom={noop}
         remove={noop}
         onPlace={noop}
@@ -67,6 +69,7 @@ describe("Incidents", () => {
     );
     expect(screen.getByText("Road closed")).toBeInTheDocument();
     expect(screen.queryByTitle(/Severity/)).not.toBeInTheDocument();
+    expect(screen.getByText("until removed")).toBeInTheDocument();
   });
 
   it("tones the severity tag by threshold", () => {
@@ -113,10 +116,12 @@ describe("Incidents", () => {
     );
     await user.click(screen.getByRole("button", { name: "Create incident" }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "Accident",
-      "Closure",
-      "Construction",
-      "Random type and place",
+      "Accident30 min",
+      "Road closureUntil removed",
+      "Construction4 h",
+      "DurationBy type",
+      "SeverityElevated",
+      "Random incident",
     ]);
     expect(createRandom).not.toHaveBeenCalled();
     expect(onPlace).not.toHaveBeenCalled();
@@ -127,8 +132,41 @@ describe("Incidents", () => {
     const user = userEvent.setup();
     render(<Incidents incidents={[]} createRandom={noop} remove={noop} onPlace={onPlace} />);
     await user.click(screen.getByRole("button", { name: "Create incident" }));
-    await user.click(screen.getByRole("menuitem", { name: "Construction" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Construction/ }));
     expect(onPlace).toHaveBeenCalledWith("construction");
+  });
+
+  it("sets a duration and a severity without closing the menu", async () => {
+    const onSettingsChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Incidents
+        incidents={[]}
+        createRandom={noop}
+        remove={noop}
+        onPlace={noop}
+        onSettingsChange={onSettingsChange}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: "Create incident" }));
+    // By keyboard: the menu closes a submenu when the pointer jumps into it
+    // without the moves in between, which is all a simulated pointer does.
+    const choose = async (submenu: RegExp, name: string) => {
+      act(() => screen.getByRole("menuitem", { name: submenu }).focus());
+      await user.keyboard("{ArrowRight}");
+      const option = await screen.findByRole("menuitemradio", { name });
+      act(() => option.focus());
+      await user.keyboard("{Enter}");
+      expect(option).toBeInTheDocument();
+      await user.keyboard("{ArrowLeft}");
+    };
+    await choose(/^Duration/, "Until removed");
+    expect(onSettingsChange).toHaveBeenLastCalledWith({ severity: 0.5, duration: null });
+    await choose(/^Duration/, "15 min");
+    expect(onSettingsChange).toHaveBeenLastCalledWith({ severity: 0.5, duration: 900_000 });
+    await choose(/^Severity/, "Critical");
+    expect(onSettingsChange).toHaveBeenLastCalledWith({ severity: 0.8 });
+    expect(screen.getByRole("menuitem", { name: /^Accident/ })).toBeInTheDocument();
   });
 
   it("keeps the random incident, by name", async () => {
@@ -136,7 +174,7 @@ describe("Incidents", () => {
     const user = userEvent.setup();
     render(<Incidents incidents={[]} createRandom={createRandom} remove={noop} onPlace={noop} />);
     await user.click(screen.getByRole("button", { name: "Create incident" }));
-    await user.click(screen.getByRole("menuitem", { name: "Random type and place" }));
+    await user.click(screen.getByRole("menuitem", { name: "Random incident" }));
     expect(createRandom).toHaveBeenCalledOnce();
   });
 

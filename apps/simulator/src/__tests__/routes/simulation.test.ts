@@ -42,6 +42,7 @@ function createMockContext(): RouteContext {
         setSpeedMultiplier: vi.fn(),
         setTime: vi.fn(),
       }),
+      announceClock: vi.fn(),
       getTrafficProfile: vi.fn().mockReturnValue({ name: "default", timeRanges: [] }),
       setTrafficProfile: vi.fn(),
     } as unknown as RouteContext["simulationController"],
@@ -190,6 +191,8 @@ describe("Simulation routes", () => {
       expect(res.status).toBe(200);
       const clock = ctx.simulationController.getClock();
       expect(clock.setSpeedMultiplier).toHaveBeenCalledWith(2);
+      // Every other client hears of it, also while the simulation is paused.
+      expect(ctx.simulationController.announceClock).toHaveBeenCalledOnce();
     });
 
     it("should reject negative speed multiplier", async () => {

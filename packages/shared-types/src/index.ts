@@ -550,11 +550,15 @@ export interface IncidentDTO {
   id: string;
   edgeIds: string[];
   type: IncidentType;
+  /** 0 to 1, from hardly in the way to the worst of its type. Says nothing about a closure. */
   severity: number;
+  /** What is left of the speed on the road; 0 for a closure. */
   speedFactor: number;
   startTime: number;
-  duration: number;
-  expiresAt: number;
+  /** Simulated ms; null when it lasts until it is removed. */
+  duration: number | null;
+  /** When it ends by itself; null when it does not. */
+  expiresAt: number | null;
   autoClears: boolean;
   position: Position;
 }

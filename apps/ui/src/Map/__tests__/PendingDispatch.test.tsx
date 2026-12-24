@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import type { DispatchAssignment, Vehicle, Position } from "@/types";
 import { createVehicle } from "@/test/mocks/types";
 
@@ -19,6 +19,21 @@ vi.mock("@/components/Map/hooks/useDeckLayers", () => ({
     registerLayers: () => {},
     unregisterLayers: () => {},
   }),
+}));
+
+const { listeners, getDirection } = vi.hoisted(() => ({
+  listeners: {} as Record<string, (data: { vehicleId: string }) => void>,
+  getDirection: vi.fn(),
+}));
+
+vi.mock("@/utils/client", () => ({
+  default: {
+    getDirection,
+    onDirection: (h: never) => (listeners.direction = h),
+    offDirection: vi.fn(),
+    onRouteCompleted: (h: never) => (listeners.completed = h),
+    offRouteCompleted: vi.fn(),
+  },
 }));
 
 import PendingDispatch from "../PendingDispatch";
@@ -209,5 +224,77 @@ describe("PendingDispatch", () => {
     // No connecting lines for single waypoint
     const lines = getLayer("pending-dispatch-multi-lines");
     expect(lines).toBeUndefined();
+  });
+
+  it("names every vehicle sent to one place in a single label", () => {
+    const at = [{ position: [-1.29, 36.82] as [number, number] }];
+    const fleet = Array.from({ length: 5 }, (_, i) =>
+      createVehicle({ id: `v${i}`, name: `Truck ${i}` })
+    );
+    const sent = fleet.map((v) =>
+      makeAssignment({ vehicleId: v.id, vehicleName: v.name, waypoints: at })
+    );
+    const texts = () => {
+      const { data, getText } = getLayer("pending-dispatch-single-labels")!.props as {
+        data: unknown[];
+        getText: (d: unknown) => string;
+      };
+      return data.map(getText);
+    };
+    const { rerender } = render(
+      <PendingDispatch assignments={sent.slice(0, 2)} vehicles={fleet} />
+    );
+    expect(texts()).toEqual(["Truck 0, Truck 1"]);
+    rerender(<PendingDispatch assignments={sent} vehicles={fleet} />);
+    expect(texts()).toEqual(["Truck 0 and 4 more"]);
+  });
+
+  it("draws the routes of the vehicles sent instead of straight lines, until they arrive", async () => {
+    const node = (lat: number, lng: number) => ({ coordinates: [lat, lng] });
+    const a = node(-1.29, 36.82);
+    const b = node(-1.295, 36.822);
+    const c = node(-1.3, 36.83);
+    getDirection.mockResolvedValue({
+      data: {
+        vehicleId: "v1",
+        route: {
+          edges: [
+            { start: a, end: b },
+            { start: b, end: c },
+          ],
+          distance: 2,
+        },
+      },
+    });
+    const assignments = [
+      makeAssignment({ waypoints: [{ position: [-1.29, 36.82] }, { position: [-1.3, 36.83] }] }),
+    ];
+    const results = [
+      { vehicleId: "v1", status: "ok" as const },
+      { vehicleId: "v2", status: "error" as const, error: "no route" },
+    ];
+    render(
+      <PendingDispatch assignments={assignments} vehicles={defaultVehicles} results={results} />
+    );
+    expect(getLayer("pending-dispatch-multi-lines")).toBeTruthy();
+
+    await waitFor(() => expect(getLayer("pending-dispatch-routes")).toBeTruthy());
+    expect(getLayer("pending-dispatch-routes")!.props.data).toEqual([
+      [
+        [36.82, -1.29],
+        [36.822, -1.295],
+        [36.83, -1.3],
+      ],
+    ]);
+    expect(getLayer("pending-dispatch-multi-lines")).toBeUndefined();
+    expect(getDirection).toHaveBeenCalledTimes(1);
+
+    // Rerouted on the way: the new route is loaded. Arrived: where it wanders next is not.
+    await act(async () => listeners.direction({ vehicleId: "v1" }));
+    expect(getDirection).toHaveBeenCalledTimes(2);
+    await act(async () => listeners.completed({ vehicleId: "v1" }));
+    await act(async () => listeners.direction({ vehicleId: "v1" }));
+    expect(getDirection).toHaveBeenCalledTimes(2);
+    expect(getLayer("pending-dispatch-routes")).toBeUndefined();
   });
 });

@@ -5,7 +5,7 @@ import { ScenarioRunner } from "../headless/ScenarioRunner";
 import type { PathfindingWorkerHandle } from "../modules/PathfindingPool";
 import { scenarioSchema } from "../modules/scenario/types";
 import { Simulation } from "../simulation/Simulation";
-import { config } from "../utils/config";
+import { config, type AppConfig } from "../utils/config";
 
 const FIXTURE_PATH = path.join(__dirname, "fixtures", "integration-network.geojson");
 
@@ -16,11 +16,11 @@ describe("incidents in a headless simulation", () => {
     await simulation.dispose();
   });
 
-  async function build(vehicleCount: number): Promise<Simulation> {
+  async function build(vehicleCount: number, config: Partial<AppConfig> = {}): Promise<Simulation> {
     simulation = new Simulation({
       geojsonPath: FIXTURE_PATH,
       seed: 5,
-      config: { vehicleCount, vehicleTypes: undefined, adapterURL: "" },
+      config: { vehicleCount, vehicleTypes: undefined, adapterURL: "", ...config },
     });
     await simulation.ready();
     return simulation;
@@ -86,6 +86,41 @@ describe("incidents in a headless simulation", () => {
     expect(crawl).toBeLessThan(slowed);
     expect(crawl).toBeGreaterThan(0);
   });
+
+  it.each(["realistic", "simple"] as const)(
+    "keeps every vehicle out of closed roads (%s traffic)",
+    async (trafficModel) => {
+      await build(40, { trafficModel });
+      const { registry, routeManager } = simulation.vehicles;
+      // The roads the fleet is about to take, closed in both directions.
+      const closed = new Set<string>();
+      for (const vehicle of registry.getAll().values()) {
+        const route = routeManager.getRoute(vehicle.id);
+        const edge = route?.edges[(vehicle.edgeIndex ?? 0) + 2];
+        if (!edge || closed.size >= 12) continue;
+        const back = simulation.network.getOppositeEdge(edge);
+        const ids = back ? [edge.id, back.id] : [edge.id];
+        simulation.incidents.createIncident(ids, "closure", null);
+        for (const id of ids) closed.add(id);
+      }
+      expect(closed.size).toBeGreaterThan(5);
+      await simulation.settle();
+
+      const vehicles = [...registry.getAll().values()];
+      const before = new Map(vehicles.map((v) => [v.id, v.currentEdge.id]));
+      const entered: string[] = [];
+      for (let i = 0; i < 600; i++) {
+        await simulation.advance(1_000);
+        for (const vehicle of vehicles) {
+          const now = vehicle.currentEdge.id;
+          const was = before.get(vehicle.id) as string;
+          if (closed.has(now) && !closed.has(was)) entered.push(`${vehicle.id} into ${now}`);
+          before.set(vehicle.id, now);
+        }
+      }
+      expect(entered).toEqual([]);
+    }
+  );
 
   it("expires in simulated time and gives the road back", async () => {
     await build(2);

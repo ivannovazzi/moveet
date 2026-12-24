@@ -10,7 +10,7 @@
  * The spots depend on the zoom and never on the view, so a name does not slide
  * along its street while the map is panned.
  */
-import type { RoadNetwork } from "@/types";
+import type { Position, RoadNetwork } from "@/types";
 import { estimateLabelSize } from "@/lib/mapLabels";
 import { METERS_PER_PIXEL_AT_Z0 } from "./Vehicle/vehicleAppearance";
 import { isMajorRoad } from "@/components/Map/components/roadStyle";
@@ -133,6 +133,42 @@ export class RoadNameIndex {
     }
     return joined;
   }
+}
+
+/** Where along a road to look for room for its name, nearest to the middle first. */
+const NAME_SPOTS = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82];
+
+export interface RoadNameSpot {
+  position: LngLat;
+  /** Degrees counterclockwise from east, or null where the name fits no stretch. */
+  angle: number | null;
+}
+
+/**
+ * The place for the name of one road, in pieces: on the road, as near to the
+ * middle of its longest stretch as it runs straight for `needMeters`.
+ */
+export function placeOnRoad(pieces: Position[][], needMeters: number): RoadNameSpot | null {
+  const lines = pieces.filter((piece) => piece.length > 1);
+  if (lines.length === 0) return null;
+  const [{ points, along }] = join(
+    lines.map(
+      (coordinates) => ({ properties: {}, geometry: { coordinates } }) as unknown as RoadFeature
+    )
+  );
+  const length = along[along.length - 1];
+  for (const spot of length >= needMeters ? NAME_SPOTS : []) {
+    const middle = length * spot;
+    const start = pointAt(points, along, middle - needMeters / 2);
+    const end = pointAt(points, along, middle + needMeters / 2);
+    const [dx, dy] = metersBetween(start, end);
+    if (Math.hypot(dx, dy) < needMeters * MIN_STRAIGHTNESS) continue;
+    return {
+      position: pointAt(points, along, middle),
+      angle: (Math.atan2(dy, dx) * 180) / Math.PI,
+    };
+  }
+  return { position: pointAt(points, along, length / 2), angle: null };
 }
 
 /** Joins pieces that share an end point, longest result first. */

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useMemo, type ComponentProps } from "react";
 import type { PickingInfo } from "@deck.gl/core";
 import type {
+  DirectionResult,
   DispatchAssignment,
   Fleet,
   IncidentDTO,
@@ -87,6 +88,8 @@ interface MapProps {
   vehicles: Vehicle[];
   modifiers: Modifiers;
   selectedItem: Road | POI | null;
+  /** Whether a selected road carries its name; its line stays either way. */
+  nameSelectedRoad?: boolean;
   onClick: (id: string) => void;
   onMapClick?: (event: React.MouseEvent, position: Position) => void;
   onMapContextClick: (evt: React.MouseEvent, position: Position) => void;
@@ -101,6 +104,7 @@ interface MapProps {
   hiddenVehicleTypes: Set<VehicleType>;
   dispatchState?: DispatchState;
   assignments?: DispatchAssignment[];
+  dispatchResults?: DirectionResult[];
   onMoveWaypointGroup?: (refs: WaypointRef[], newLat: number, newLng: number) => void;
   onRemoveWaypointGroup?: (refs: WaypointRef[]) => void;
   incidents?: IncidentDTO[];
@@ -150,6 +154,7 @@ export default function Map({
   modifiers,
   filters,
   selectedItem,
+  nameSelectedRoad = true,
   onClick,
   onMapClick,
   onMapContextClick,
@@ -162,6 +167,7 @@ export default function Map({
   hiddenVehicleTypes,
   dispatchState,
   assignments = [],
+  dispatchResults,
   onMoveWaypointGroup,
   onRemoveWaypointGroup,
   incidents,
@@ -363,12 +369,15 @@ export default function Map({
               />
             </Suspense>
           )}
-          {selectedItem && isRoad(selectedItem) && <RoadRenderer road={selectedItem} />}
+          {selectedItem && isRoad(selectedItem) && (
+            <RoadRenderer road={selectedItem} named={nameSelectedRoad} />
+          )}
           {assignments.length > 0 && (
             <PendingDispatch
               assignments={assignments}
               vehicles={vehicles}
               editable={dispatchState === DispatchState.ROUTE}
+              results={dispatchResults}
               onMoveWaypointGroup={onMoveWaypointGroup ?? NOOP}
               onRemoveWaypointGroup={onRemoveWaypointGroup ?? NOOP}
             />

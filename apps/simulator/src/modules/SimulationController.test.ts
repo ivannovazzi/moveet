@@ -204,6 +204,7 @@ describe("SimulationController listener lifecycle", () => {
 
     // Second cycle
     await controller.start({});
+    clockSpy.mockClear();
 
     // Emit an hour change — the handler should fire exactly once
     clock.emit("hour:changed", 10, "midday");
@@ -229,6 +230,21 @@ describe("SimulationController listener lifecycle", () => {
     vi.advanceTimersByTime(60_000);
     expect(clockSpy).toHaveBeenCalledTimes(2);
     expect(controller.getStatus().clock?.timeline).toBe(vehicleManager.clock.timeline());
+  });
+
+  it("tells everybody about the clock after a reset, which nothing else does until a start", async () => {
+    await controller.start({});
+    vehicleManager.clock.setSpeedMultiplier(20);
+    // What the vehicle manager does on a reset.
+    vi.mocked(vehicleManager.reset).mockImplementation(async () => {
+      vehicleManager.clock.setSpeedMultiplier(1);
+    });
+    const clockSpy = vi.fn();
+    controller.on("clock", clockSpy);
+
+    await controller.reset();
+
+    expect(clockSpy).toHaveBeenLastCalledWith(expect.objectContaining({ speedMultiplier: 1 }));
   });
 
   it("should work correctly without an incident manager", async () => {

@@ -19,6 +19,18 @@ import { findFragmentNodes } from "./mainComponent";
 
 const SECTORS_N = config.sectorsN;
 
+/** Edges longer than this (km) are looked through one by one instead of by their start node. */
+const LONG_EDGE_KM = 0.25;
+
+/** The point of a road closest to somewhere. */
+export interface NearestEdge {
+  edge: Edge;
+  /** `[lat, lon]` on the edge. */
+  position: [number, number];
+  /** How far away that is. */
+  km: number;
+}
+
 export class SpatialIndex {
   private readonly nodes: Map<string, Node>;
   private readonly edges: Map<string, Edge>;
@@ -39,6 +51,7 @@ export class SpatialIndex {
 
   private sectorEdges: Edge[][] = [];
   private sectorNodes: Node[][] = [];
+  private longEdges: Edge[] = [];
 
   // POI nodes + their sector buckets, memoized on first use.
   private poiNodes: Node[] | null = null;
@@ -138,6 +151,7 @@ export class SpatialIndex {
     let i = 0;
     for (const edge of this.edges.values()) {
       if ((++i & SLICE_MASK) === 0) yield;
+      if (edge.distance > LONG_EDGE_KM) this.longEdges.push(edge);
       if (edge.start.connections.length === 0) continue;
       if (this.fragments.has(edge.start) || this.fragments.has(edge.end)) continue;
       const [lat, lon] = edge.start.coordinates;
@@ -275,6 +289,53 @@ export class SpatialIndex {
     }
     this.poiSectorBuckets = Array.from(poiSectors.values());
     return this.poiSectorBuckets;
+  }
+
+  /**
+   * The road segment closest to `position`, or null when none is within `maxKm`.
+   *
+   * Measured to the segment itself: the nearest node can belong to another road
+   * when the one meant is straight, and so has no node close by.
+   */
+  public findNearestEdge(position: [number, number], maxKm: number): NearestEdge | null {
+    let nearest: Edge | null = null;
+    let along = 0;
+    let km = maxKm;
+    const measure = (edge: Edge) => {
+      const found = utils.projectOntoSegment(
+        position,
+        edge.start.coordinates,
+        edge.end.coordinates
+      );
+      if (nearest ? found.km >= km : found.km > km) return;
+      nearest = edge;
+      along = found.t;
+      km = found.km;
+    };
+
+    // An edge within reach starts at most its own length further away.
+    const [lat, lon] = position;
+    const latSpan = (maxKm + LONG_EDGE_KM) / 110;
+    const lonSpan = latSpan / Math.max(Math.cos((lat * Math.PI) / 180), 0.01);
+    const cell = (degrees: number) => Math.floor(degrees / this.gridCellSize);
+    for (let gx = cell(lat - latSpan); gx <= cell(lat + latSpan); gx++) {
+      for (let gy = cell(lon - lonSpan); gy <= cell(lon + lonSpan); gy++) {
+        for (const node of this.spatialGrid.get(`${gx},${gy}`) ?? []) {
+          node.connections.forEach(measure);
+        }
+      }
+    }
+    this.longEdges.forEach(measure);
+
+    // Assigned in the closure above, which the compiler does not follow.
+    const edge = nearest as Edge | null;
+    if (!edge) return null;
+    const { start, end } = edge;
+    return {
+      edge,
+      position: utils.interpolatePosition(start.coordinates, end.coordinates, along),
+      km,
+    };
   }
 
   /**

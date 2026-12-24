@@ -237,9 +237,9 @@ export interface Incident {
   severity: number; // 0-1
   speedFactor: number; // 0 = fully blocked, 0.1-0.3 = accident, 0.3-0.6 = construction
   startTime: number; // timestamp (ms)
-  duration: number; // ms
+  duration: number | null; // ms; null = until removed
   autoClears: boolean;
-  position: [number, number]; // midpoint of first affected edge [lat, lng]
+  position: [number, number]; // [lat, lng] on the first affected edge
 }
 
 // ─── Recording & Replay ─────────────────────────────────────────────

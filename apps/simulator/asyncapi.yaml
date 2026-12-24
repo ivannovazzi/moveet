@@ -1180,6 +1180,11 @@ components:
           type: string
         reason:
           type: string
+          description: "`expired` when its time was up, `manual` when somebody removed it."
+        type:
+          $ref: ./openapi.yaml#/components/schemas/IncidentType
+        position:
+          $ref: ./openapi.yaml#/components/schemas/LatLngPair
     VehicleReroutedPayload:
       type: object
       required:

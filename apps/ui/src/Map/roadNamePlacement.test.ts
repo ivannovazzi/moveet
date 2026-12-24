@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoadNetwork } from "@/types";
-import { RoadNameIndex, uprightAngle } from "./roadNamePlacement";
+import { RoadNameIndex, placeOnRoad, uprightAngle } from "./roadNamePlacement";
 
 type Feature = RoadNetwork["features"][number];
 
@@ -138,5 +138,32 @@ describe("uprightAngle", () => {
     // Across the view nothing is foreshortened, and straight away still reads upright.
     expect(uprightAngle(0, 0, 60)).toBeCloseTo(0, 5);
     expect(Math.abs(uprightAngle(90, 0, 60))).toBeCloseTo(90, 5);
+  });
+});
+
+describe("placeOnRoad", () => {
+  const street = (...metres: [number, number][]) =>
+    metres.map(([x, y]) => [x * M, y * M] as [number, number]);
+
+  it("puts the name on the road, not beside it", () => {
+    // Around three sides of a square: the average of its points lies on none.
+    const spot = placeOnRoad([street([0, 400], [0, 0], [400, 0], [400, 400])], 100);
+    expect(spot?.position[0] / M).toBeCloseTo(200, 0);
+    expect(spot?.position[1] / M).toBeCloseTo(0, 0);
+    expect(spot?.angle).toBeCloseTo(0, 5);
+  });
+
+  it("moves along the road past a bend", () => {
+    const spot = placeOnRoad([street([0, 0], [300, 0]), street([300, 0], [300, 300])], 100);
+    expect(spot?.angle).not.toBeNull();
+    const [x, y] = spot?.position.map((degrees) => degrees / M) ?? [];
+    expect(Math.min(Math.abs(x - 300), Math.abs(y))).toBeLessThan(1);
+  });
+
+  it("writes upright where no stretch has room", () => {
+    const spot = placeOnRoad([street([0, 0], [60, 0])], 100);
+    expect(spot?.angle).toBeNull();
+    expect(spot?.position[0] / M).toBeCloseTo(30, 0);
+    expect(placeOnRoad([], 100)).toBeNull();
   });
 });

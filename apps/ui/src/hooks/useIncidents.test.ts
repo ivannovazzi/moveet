@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useIncidents } from "./useIncidents";
 import client from "@/utils/client";
+import { toast } from "@/lib/toast";
 import type { IncidentDTO } from "@/types";
 
 vi.mock("@/utils/client", () => ({
@@ -17,6 +18,11 @@ vi.mock("@/utils/client", () => ({
     removeIncident: vi.fn(),
     createIncidentAtPosition: vi.fn(),
   },
+}));
+
+vi.mock("@/lib/toast", async (original) => ({
+  ...(await original<object>()),
+  toast: { error: vi.fn() },
 }));
 
 function createIncident(overrides: Partial<IncidentDTO> = {}): IncidentDTO {
@@ -168,7 +174,29 @@ describe("useIncidents", () => {
       await result.current.createAtPosition(-1.29, 36.82, "construction");
     });
 
-    expect(client.createIncidentAtPosition).toHaveBeenCalledWith(-1.29, 36.82, "construction");
+    expect(client.createIncidentAtPosition).toHaveBeenCalledWith(-1.29, 36.82, "construction", {
+      duration: 4 * 3_600_000,
+      severity: 0.5,
+    });
+  });
+
+  it("closes a road until it is removed, unless told how long", async () => {
+    const { result } = renderHook(() => useIncidents());
+    await act(() => result.current.createAtPosition(-1.29, 36.82, "closure"));
+    expect(client.createIncidentAtPosition).toHaveBeenLastCalledWith(-1.29, 36.82, "closure", {
+      duration: null,
+    });
+
+    act(() => result.current.setSettings({ duration: 300_000, severity: 0.8 }));
+    await act(() => result.current.createAtPosition(-1.29, 36.82, "closure"));
+    expect(client.createIncidentAtPosition).toHaveBeenLastCalledWith(-1.29, 36.82, "closure", {
+      duration: 300_000,
+    });
+    await act(() => result.current.createAtPosition(-1.29, 36.82, "accident"));
+    expect(client.createIncidentAtPosition).toHaveBeenLastCalledWith(-1.29, 36.82, "accident", {
+      duration: 300_000,
+      severity: 0.8,
+    });
   });
 
   it("accumulates multiple WS-created incidents", () => {
@@ -231,7 +259,7 @@ describe("useIncidents error handling", () => {
     expect(result.current.error).toBe("Incident not found");
   });
 
-  it("createAtPosition sets error on failure", async () => {
+  it("createAtPosition says where the operator looks that it was refused", async () => {
     vi.mocked(client.createIncidentAtPosition).mockResolvedValue({
       error: "Invalid coordinates",
     });
@@ -242,7 +270,7 @@ describe("useIncidents error handling", () => {
       await result.current.createAtPosition(-1.29, 36.82, "accident");
     });
 
-    expect(result.current.error).toBe("Invalid coordinates");
+    expect(toast.error).toHaveBeenCalledWith("Invalid coordinates");
   });
 
   it("error clears on next successful operation", async () => {
