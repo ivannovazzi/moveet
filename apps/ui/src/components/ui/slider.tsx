@@ -52,7 +52,7 @@ function Slider({
           aria-label={ariaLabel}
           aria-labelledby={ariaLabelledby}
           aria-describedby={ariaDescribedby}
-          className="block size-3.5 shrink-0 rounded-full bg-foreground shadow-raised ring-ring/40 transition-[box-shadow] duration-fast ease-standard focus-ring hover:ring-4 disabled:pointer-events-none disabled:opacity-50"
+          className="phone:relative phone:after:absolute phone:after:-inset-3.5 block size-3.5 shrink-0 rounded-full bg-foreground shadow-raised ring-ring/40 transition-[box-shadow] duration-fast ease-standard focus-ring hover:ring-4 disabled:pointer-events-none disabled:opacity-50"
         />
       ))}
     </SliderPrimitive.Root>

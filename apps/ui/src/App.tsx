@@ -14,7 +14,7 @@ import Region from "./shell/Region";
 import LegendStackView from "./Map/LegendStack";
 import ViewportSubscription, { setViewport } from "./Map/ViewportSubscription";
 import Attribution from "./Map/Attribution";
-import ZoomView from "./Zoom/";
+import MapInstruments from "./Map/MapInstruments";
 import CreateZoneDialog from "./Map/Geofence/CreateZoneDialog";
 import { useHeatzoneEditorContext } from "./data/HeatzoneEditorContext";
 import { useHeatzones } from "./hooks/useHeatzones";
@@ -105,7 +105,6 @@ const VisibilityRail = memoProps(VisibilityRailView);
 const SearchBar = memoProps(SearchBarView);
 const ConsoleSections = memoProps(ConsoleSectionsView);
 const LegendStack = memoProps(LegendStackView);
-const Zoom = memoProps(ZoomView);
 const CommandPalette = memoProps(CommandPaletteView);
 const StatusLeds = memoProps(StatusLedsView, { arrays: true });
 const Toaster = memoProps(ToasterView);
@@ -1191,24 +1190,27 @@ export default function App() {
                     interactive={false}
                     // Too narrow for a column of legends and the hint side by
                     // side, the legends go back above the keys.
-                    className="flex gap-2 map-narrow:flex-col map-narrow:justify-between"
+                    // On a phone it is as wide as the map, for the layers to
+                    // open over it (see `MapInstruments`).
+                    className="flex gap-2 map-narrow:flex-col map-narrow:justify-between phone:z-10 phone:col-[1/-1] phone:grid phone:grid-cols-[auto_minmax(0,1fr)] phone:grid-rows-[minmax(0,1fr)_auto] phone:justify-self-stretch"
                   >
-                    <div className="pointer-events-auto relative z-10 flex shrink-0 flex-col items-start gap-2 self-end map-narrow:z-auto map-narrow:order-last map-narrow:self-start map-squat:flex-row map-squat:items-end">
-                      {/* Layer visibility and the vehicle-type filters — see
+                    <MapInstruments
+                      layers={
+                        /* Layer visibility and the vehicle-type filters — see
                           VisibilityRail. Between them they replaced the
                           Settings › Visibility tab and the bottom-left type
-                          legend. */}
-                      <VisibilityRail
-                        modifiers={modifiers}
-                        densityAuto={autoDensity}
-                        onChangeModifiers={onChangeModifiers}
-                        hiddenVehicleTypes={hiddenVehicleTypes}
-                        onToggleVehicleType={toggleVehicleType}
-                        vehicleCount={vehicles.length}
-                      />
-                      <Zoom />
-                    </div>
-                    <LegendStack />
+                          legend. */
+                        <VisibilityRail
+                          modifiers={modifiers}
+                          densityAuto={autoDensity}
+                          onChangeModifiers={onChangeModifiers}
+                          hiddenVehicleTypes={hiddenVehicleTypes}
+                          onToggleVehicleType={toggleVehicleType}
+                          vehicleCount={vehicles.length}
+                        />
+                      }
+                      legends={<LegendStack />}
+                    />
                   </Region>
                 }
                 /* Data credit (ODbL) in the open map's bottom-right corner, in

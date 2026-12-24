@@ -95,10 +95,9 @@ function FleetSummary({
         >
           <span className={cn(mono, "font-semibold")}>{jobs}</span> {jobs === 1 ? "job" : "jobs"}
           {breached > 0 && (
-            <>
-              {" "}
+            <span>
               (<span className={cn(mono, "font-semibold")}>{breached}</span> late)
-            </>
+            </span>
           )}
         </span>
       )}

@@ -108,7 +108,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
           // `[data-sonner-toast] [data-close-button]`, which outranks a plain
           // utility class, so it came through as a solid black chip on the glass.
           closeButton: cn(
-            "relative order-last flex size-5 shrink-0 items-center justify-center self-center rounded-md",
+            "relative order-last flex size-5 shrink-0 items-center justify-center self-center rounded-md phone:-my-2.5 phone:-mr-2.5",
             "border-0! bg-transparent! text-muted-foreground!",
             "transition-colors duration-fast ease-standard",
             "hover:bg-foreground/[0.08]! hover:text-foreground!",

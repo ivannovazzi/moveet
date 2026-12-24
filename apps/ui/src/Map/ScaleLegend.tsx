@@ -24,6 +24,7 @@
  */
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { LEGEND_CARD, LEGEND_SUBTITLE, LegendTitle } from "./LegendCard";
 
 /** `[r, g, b]` or `[r, g, b, a]`, 0-255 — deck.gl's colour array shape. */
 export type LegendColor = readonly number[];
@@ -104,7 +105,7 @@ export default function ScaleLegend({
   colorRange,
   domain,
   formatValue = defaultFormat,
-  icon: Icon,
+  icon,
   testId = "scale-legend",
 }: ScaleLegendProps) {
   const breaks = domain ? quantizeBreaks(domain, colorRange.length) : null;
@@ -118,17 +119,12 @@ export default function ScaleLegend({
         // Non-interactive: a continuous scale has nothing to toggle, and the
         // map must stay draggable under it. Placement belongs to the
         // `LegendStack` this renders into, not here.
-        "pointer-events-none w-full animate-fade-up",
-        "rounded-surface border border-border surface-glass glass-frost p-2.5 shadow-elevated"
+        "pointer-events-none animate-fade-up",
+        LEGEND_CARD
       )}
     >
-      <div className="flex items-center gap-1.5">
-        {Icon && <Icon className="size-3 shrink-0 text-muted-foreground" />}
-        <span className="truncate text-meta font-semibold text-foreground/90">{title}</span>
-      </div>
-      {subtitle && (
-        <div className="mt-0.5 truncate text-micro text-muted-foreground">{subtitle}</div>
-      )}
+      <LegendTitle icon={icon}>{title}</LegendTitle>
+      {subtitle && <div className={cn(LEGEND_SUBTITLE, "truncate")}>{subtitle}</div>}
 
       {/*
         Solid track behind the swatches: the ramp encodes magnitude partly in
