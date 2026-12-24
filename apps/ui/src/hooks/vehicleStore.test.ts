@@ -201,7 +201,7 @@ describe("vehicleStore: trails on demand", () => {
   it("records nothing until somebody wants trails", () => {
     vehicleStore.set(createVehicleDTO({ id: "v1", position: [1, 1] }));
     vehicleStore.set(createVehicleDTO({ id: "v1", position: [2, 2] }));
-    expect(vehicleStore.getAllTrails().size).toBe(0);
+    expect([...vehicleStore.getTrailIds()]).toEqual([]);
   });
 
   it("starts a trail where the vehicle is and follows both kinds of update", () => {
@@ -217,6 +217,25 @@ describe("vehicleStore: trails on demand", () => {
     release();
   });
 
+  it("ends the drawn trail at the drawn vehicle, not at its last report", () => {
+    const release = vehicleStore.retainTrails();
+    const { motion } = vehicleStore;
+    const started = performance.now();
+    for (let i = 0; i <= 4; i++) {
+      const times = { at: 10_000 + i * 500, from: 9_500 + i * 500 };
+      const dto = createVehicleDTO({ id: "v1", position: [1 + i / 10_000, 1] });
+      vehicleStore.applyFrame({ ...frameOf([dto]), times });
+    }
+    motion.advance(started);
+    const drawn = vehicleStore.getDrawnPosition("v1");
+    expect(drawn?.[0]).toBeLessThan(1.0004);
+    const trail = vehicleStore.getDrawnTrail("v1");
+    expect(trail[trail.length - 1]).toEqual(drawn);
+    expect(trail.length).toBeLessThan(vehicleStore.getTrail("v1").length + 1);
+    for (const [lat] of trail) expect(lat).toBeLessThanOrEqual(drawn?.[0] ?? 0);
+    release();
+  });
+
   it("stops and forgets once the last user lets go", () => {
     const [first, second] = [vehicleStore.retainTrails(), vehicleStore.retainTrails()];
     vehicleStore.set(createVehicleDTO({ id: "v1" }));
@@ -225,7 +244,7 @@ describe("vehicleStore: trails on demand", () => {
     expect(vehicleStore.getTrail("v1")).toHaveLength(1);
     second();
     vehicleStore.set(createVehicleDTO({ id: "v1" }));
-    expect(vehicleStore.getAllTrails().size).toBe(0);
+    expect([...vehicleStore.getTrailIds()]).toEqual([]);
   });
 });
 
@@ -357,7 +376,7 @@ describe("vehicleStore — trail buffer", () => {
     expect(vehicleStore.getAll().has("v1")).toBe(false);
     expect(vehicleStore.getTrail("v1")).toEqual([]);
     // Internal trails map should no longer even have an entry for v1 (not just empty).
-    expect(vehicleStore.getAllTrails().has("v1")).toBe(false);
+    expect([...vehicleStore.getTrailIds()]).not.toContain("v1");
   });
 
   it("remove() does not affect other vehicles' trails (spawn/despawn cycle)", () => {
@@ -368,7 +387,7 @@ describe("vehicleStore — trail buffer", () => {
     vehicleStore.remove("v1");
 
     expect(vehicleStore.getAll().has("v1")).toBe(false);
-    expect(vehicleStore.getAllTrails().has("v1")).toBe(false);
+    expect([...vehicleStore.getTrailIds()]).not.toContain("v1");
     expect(vehicleStore.getAll().has("v2")).toBe(true);
     expect(vehicleStore.getTrail("v2")).toHaveLength(2);
   });
@@ -381,7 +400,7 @@ describe("vehicleStore — trail buffer", () => {
       vehicleStore.remove(id);
     }
 
-    expect(vehicleStore.getAllTrails().size).toBe(0);
+    expect([...vehicleStore.getTrailIds()]).toEqual([]);
     expect(vehicleStore.getAll().size).toBe(0);
   });
 

@@ -27,7 +27,9 @@ const {
 vi.mock("@/hooks/vehicleStore", () => ({
   vehicleStore: {
     getTrail: mockGetTrail,
-    getAllTrails: mockGetAllTrails,
+    getTrailIds: () => mockGetAllTrails().keys(),
+    getDrawnTrail: (id: string) => mockGetAllTrails().get(id) ?? [],
+    motion: { shownAt: 0 },
     getVersion: mockGetVersion,
     retainTrails: mockRetainTrails,
   },

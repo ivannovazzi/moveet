@@ -62,10 +62,10 @@ export class PlaybackClock {
     this.lead = earliest - this.interval - spare;
 
     if (!started) this.time = now + this.lead;
-    // Late: everything has come to rest in the meantime. Nobody can tell if
-    // the time spent waiting is played again.
+    // Late: everything has come to rest in the meantime. It sets off from there,
+    // however late it is. Nobody can tell if the time spent waiting is played again.
     if (this.time >= this.busyUntil) {
-      this.time = Math.min(this.time, Math.max(from, now + this.lead));
+      this.time = Math.min(this.time, Math.max(from, this.busyUntil));
     }
   }
 
