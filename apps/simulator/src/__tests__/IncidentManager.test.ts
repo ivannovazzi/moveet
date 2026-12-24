@@ -253,7 +253,7 @@ describe("IncidentManager", () => {
       const incident = im.createIncident(["e1"], "closure", null);
       expect(incident.autoClears).toBe(false);
       expect(im.toDTO(incident).expiresAt).toBeNull();
-      im.startCleanup(50);
+      im.startCleanup(60_000);
       vi.advanceTimersByTime(24 * 3_600_000);
       expect(im.getActiveIncidents()).toHaveLength(1);
 

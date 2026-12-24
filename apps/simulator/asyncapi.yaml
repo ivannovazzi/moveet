@@ -1180,7 +1180,7 @@ components:
           type: string
         reason:
           type: string
-          description: `expired` when its time was up, `manual` when somebody removed it.
+          description: "`expired` when its time was up, `manual` when somebody removed it."
         type:
           $ref: ./openapi.yaml#/components/schemas/IncidentType
         position:
