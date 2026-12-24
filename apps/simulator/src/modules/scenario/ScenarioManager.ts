@@ -525,7 +525,7 @@ export class ScenarioManager extends EventEmitter {
       let idx = this.nextSpawnIndex();
       for (const [type, count] of Object.entries(vehicleTypes)) {
         for (let i = 0; i < (count as number); i++) {
-          this.spawnOne(idx, type as VehicleType);
+          this.spawnOne(idx, type as VehicleType, action.capacity);
           idx++;
         }
       }
@@ -533,7 +533,7 @@ export class ScenarioManager extends EventEmitter {
       // Spawn count vehicles of default type
       const first = this.nextSpawnIndex();
       for (let i = 0; i < action.count; i++) {
-        this.spawnOne(first + i, "car");
+        this.spawnOne(first + i, "car", action.capacity);
       }
     }
   }
@@ -626,8 +626,9 @@ export class ScenarioManager extends EventEmitter {
    * Spawns `scenario-<idx>` through the vehicle manager, so a matching start
    * point (position, heading and destination) applies as it does at boot.
    */
-  private spawnOne(idx: number, type: VehicleType): void {
+  private spawnOne(idx: number, type: VehicleType, capacity?: number): void {
     this.vehicleManager.spawnVehicle(`scenario-${idx}`, `SV${idx}`, type, (vehicleId) => {
+      if (capacity !== undefined) this.vehicleManager.setCapacity(vehicleId, capacity);
       // Start movement for the new vehicle if simulation is running
       if (this.vehicleManager.isRunning()) {
         const interval = this.vehicleManager.getOptions().updateInterval;
@@ -705,6 +706,7 @@ export class ScenarioManager extends EventEmitter {
       jobManager.createJob({
         pickup: action.pickup,
         dropoff: action.dropoff,
+        demand: action.demand,
         strategy: action.strategy,
         vehicleId: action.vehicleId,
         slaSeconds: action.slaSeconds,

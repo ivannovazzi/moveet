@@ -1,6 +1,7 @@
 import type { Vehicle, VehicleStats, AnalyticsSummary, FleetAnalytics } from "../types";
 import type { VehicleRegistry } from "./VehicleRegistry";
 import type { FleetManager } from "./FleetManager";
+import { Odometer } from "./Odometer";
 
 /**
  * Incrementally accumulates per-vehicle analytics stats each game loop tick.
@@ -11,8 +12,8 @@ import type { FleetManager } from "./FleetManager";
 export class AnalyticsAccumulator {
   private stats: Map<string, VehicleStats> = new Map();
 
-  /** Previous position per vehicle, used to calculate distance delta. */
-  private prevPositions: Map<string, [number, number]> = new Map();
+  /** Distance each vehicle really drove, whatever speed it reports. */
+  private readonly odometer = new Odometer();
 
   /** Running sum of speed samples per vehicle, for rolling average. */
   private speedSamples: Map<string, { sum: number; count: number }> = new Map();
@@ -33,14 +34,14 @@ export class AnalyticsAccumulator {
     const deltaSec = deltaMs / 1000;
     const now = Date.now();
 
-    if (vehicle.speed > 0) {
-      // Vehicle is moving
-      stats.activeTime += deltaSec;
+    const distanceDelta = this.odometer.read(vehicle, deltaMs) ?? 0; // km
+    stats.distanceTraveled += distanceDelta;
+    stats.actualDistance += distanceDelta;
 
-      // Calculate distance delta from speed: distance = speed (km/h) * time (h)
-      const distanceDelta = (vehicle.speed / 3600) * (deltaMs / 1000); // km
-      stats.distanceTraveled += distanceDelta;
-      stats.actualDistance += distanceDelta;
+    // A vehicle held at a stop keeps its last speed, so that alone does not
+    // make it a moving one. In the step it arrives in, it did move.
+    if (distanceDelta > 0 || (vehicle.speed > 0 && vehicle.dwellUntil === undefined)) {
+      stats.activeTime += deltaSec;
 
       // Update rolling average speed
       const samples = this.getOrCreateSpeedSamples(vehicle.id);
@@ -53,7 +54,6 @@ export class AnalyticsAccumulator {
     }
 
     stats.lastUpdated = now;
-    this.prevPositions.set(vehicle.id, [...vehicle.position]);
   }
 
   // ─── Event handlers ──────────────────────────────────────────────
@@ -210,7 +210,7 @@ export class AnalyticsAccumulator {
    */
   removeVehicle(vehicleId: string): void {
     this.stats.delete(vehicleId);
-    this.prevPositions.delete(vehicleId);
+    this.odometer.forget(vehicleId);
     this.speedSamples.delete(vehicleId);
   }
 
@@ -222,12 +222,9 @@ export class AnalyticsAccumulator {
     for (const id of this.stats.keys()) {
       if (!this.registry.has(id)) this.removeVehicle(id);
     }
-    // prevPositions / speedSamples ids are always a subset of stats ids
-    // (every accumulate path calls getOrCreateStats), but sweep them defensively
+    // odometer / speedSamples ids are always a subset of stats ids (every
+    // accumulate path calls getOrCreateStats), but sweep the samples defensively
     // in case state was set without a corresponding stats entry.
-    for (const id of this.prevPositions.keys()) {
-      if (!this.registry.has(id)) this.prevPositions.delete(id);
-    }
     for (const id of this.speedSamples.keys()) {
       if (!this.registry.has(id)) this.speedSamples.delete(id);
     }
@@ -237,7 +234,7 @@ export class AnalyticsAccumulator {
 
   resetStats(): void {
     this.stats.clear();
-    this.prevPositions.clear();
+    this.odometer.reset();
     this.speedSamples.clear();
   }
 

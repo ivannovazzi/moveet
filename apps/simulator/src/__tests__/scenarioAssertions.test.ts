@@ -275,6 +275,50 @@ describe("evaluateAssertions", () => {
     });
   });
 
+  describe("late_jobs, job_wait_percentile and dispatch_fallbacks", () => {
+    const withJobs = (jobs: Partial<ScenarioMetrics["jobs"]>) =>
+      makeMetrics({ jobs: jobs as ScenarioMetrics["jobs"] });
+
+    it("allows no late or fallback jobs unless told otherwise", () => {
+      expect(assertion({ type: "late_jobs" })).toMatchObject({ atMost: 0 });
+      expect(assertion({ type: "dispatch_fallbacks" })).toMatchObject({ atMost: 0 });
+      expect(assertion({ type: "job_wait_percentile", lessThanSeconds: 1 })).toMatchObject({
+        percentile: 95,
+      });
+    });
+
+    it("caps the jobs that were late", () => {
+      const metrics = withJobs({ total: 5, late: 2 });
+      expect(evaluateOne({ type: "late_jobs", atMost: 2 }, metrics).passed).toBe(true);
+      expect(evaluateOne({ type: "late_jobs", atMost: 1 }, metrics)).toMatchObject({
+        passed: false,
+        label: "late jobs <= 1",
+        actual: "2 of 5 late",
+      });
+    });
+
+    it("grades how long jobs waited, and fails without any", () => {
+      const metrics = withJobs({ total: 3, pickupWaitSeconds: [30, 10, 600] });
+      const p50 = { type: "job_wait_percentile", percentile: 50, lessThanSeconds: 60 };
+      expect(evaluateOne(p50, metrics)).toMatchObject({ passed: true, actual: "30s (n=3)" });
+      expect(evaluateOne({ ...p50, percentile: 95 }, metrics).passed).toBe(false);
+      expect(evaluateOne(p50, makeMetrics())).toMatchObject({
+        passed: false,
+        actual: "no jobs to measure",
+      });
+    });
+
+    it("caps the jobs a fallback assigned", () => {
+      const metrics = withJobs({ total: 5, fallback: 1 });
+      expect(evaluateOne({ type: "dispatch_fallbacks", atMost: 1 }, metrics).passed).toBe(true);
+      expect(evaluateOne({ type: "dispatch_fallbacks" }, metrics)).toMatchObject({
+        passed: false,
+        actual: "1 of 5 assigned by the fallback",
+      });
+      expect(evaluateOne({ type: "dispatch_fallbacks" }, makeMetrics()).passed).toBe(true);
+    });
+  });
+
   it("grades a mixed list independently", () => {
     const metrics = makeMetrics({
       jobs: {

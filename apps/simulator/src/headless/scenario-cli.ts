@@ -12,6 +12,15 @@ import type { ScenarioRunObserver, ScenarioRunReport } from "./ScenarioRunner";
 import { ScenarioRecorder } from "./ScenarioRecorder";
 import { ScenarioAreaCheck } from "./scenarioArea";
 import { TelemetryPusher } from "./TelemetryPusher";
+import {
+  DISPATCH_USAGE,
+  RUN_STRATEGIES,
+  UsageError,
+  dispatchSettings,
+  oneOf,
+  readDispatchArg,
+} from "./dispatchArgs";
+import type { DispatchArgs, RunStrategy } from "./dispatchArgs";
 import { gradeReport, toJUnit, toMarkdown, toText } from "./reporters";
 
 /**
@@ -56,6 +65,11 @@ Run:
                       (default: the active library map if there is one, else bundled)
   --allow-off-map     Snap positions outside the map to its edge instead of refusing
 
+Dispatching:
+  --strategy <name>          Dispatch every job by nearest, best_eta, insertion or
+                             external, whatever the scenario says
+${DISPATCH_USAGE}
+
 Grading and reports:
   --require-assertions  Fail a scenario that has no assertions
   --report <path>     Write the full JSON report to a file
@@ -76,8 +90,9 @@ System under test:
   -h, --help          Show this help
 `;
 
-interface CliOptions {
+interface CliOptions extends DispatchArgs {
   file: string;
+  strategy?: RunStrategy;
   vehicles?: number;
   stepMs?: number;
   seed?: number;
@@ -94,9 +109,6 @@ interface CliOptions {
   pace?: number;
   json: boolean;
 }
-
-/** Thrown for anything the user can fix by re-running with different input. */
-class UsageError extends Error {}
 
 /** `--help`: prints the usage, and is not a failure. */
 class HelpRequested extends UsageError {}
@@ -138,7 +150,11 @@ export function parseArgs(argv: string[]): CliOptions {
       return raw;
     };
 
+    if (readDispatchArg(arg, opts, text)) continue;
     switch (arg) {
+      case "--strategy":
+        opts.strategy = oneOf(arg, text(arg), RUN_STRATEGIES);
+        break;
       case "--vehicles":
         opts.vehicles = numeric(arg);
         break;
@@ -234,7 +250,41 @@ function resolveNetwork(network: string | undefined): { file: string; label: str
   return active ? { file: active, label: `${library.getActiveId()} (map library)` } : bundled;
 }
 
-function writeReport(file: string, contents: string): void {
+/** Reads the scenario and finds its road network, or says what is wrong with them. */
+export function loadInput(
+  options: { file: string; network?: string },
+  out: (line: string) => void
+): { scenario: Scenario; network: { file: string; label: string } } | null {
+  let scenario: Scenario;
+  try {
+    const scenarioPath = resolveScenarioPath(options.file);
+    scenario = scenarioSchema.parse(JSON.parse(fs.readFileSync(scenarioPath, "utf-8")));
+    // On stderr, so that --json output stays parseable.
+    for (const { message } of scenarioWarnings(scenario)) console.error(`Warning: ${message}`);
+  } catch (error) {
+    const reason =
+      error instanceof z.ZodError
+        ? `invalid scenario\n${z.prettifyError(error)}`
+        : error instanceof Error
+          ? error.message
+          : String(error);
+    out(`Could not load scenario: ${reason}`);
+    return null;
+  }
+
+  const network = resolveNetwork(options.network);
+  if (!network) {
+    out(`No --network given and no active map in ${config.mapsDir}`);
+    return null;
+  }
+  if (!fs.existsSync(network.file)) {
+    out(`Road network not found: ${network.file}`);
+    return null;
+  }
+  return { scenario, network };
+}
+
+export function writeReport(file: string, contents: string): void {
   fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
   fs.writeFileSync(file, contents);
 }
@@ -255,32 +305,9 @@ export async function main(
     return error instanceof HelpRequested ? EXIT_PASS : EXIT_USAGE;
   }
 
-  let scenario: Scenario;
-  try {
-    const scenarioPath = resolveScenarioPath(options.file);
-    scenario = scenarioSchema.parse(JSON.parse(fs.readFileSync(scenarioPath, "utf-8")));
-    // On stderr, so that --json output stays parseable.
-    for (const { message } of scenarioWarnings(scenario)) console.error(`Warning: ${message}`);
-  } catch (error) {
-    const reason =
-      error instanceof z.ZodError
-        ? `invalid scenario\n${z.prettifyError(error)}`
-        : error instanceof Error
-          ? error.message
-          : String(error);
-    out(`Could not load scenario: ${reason}`);
-    return EXIT_USAGE;
-  }
-
-  const network = resolveNetwork(options.network);
-  if (!network) {
-    out(`No --network given and no active map in ${config.mapsDir}`);
-    return EXIT_USAGE;
-  }
-  if (!fs.existsSync(network.file)) {
-    out(`Road network not found: ${network.file}`);
-    return EXIT_USAGE;
-  }
+  const input = loadInput(options, out);
+  if (!input) return EXIT_USAGE;
+  const { scenario, network } = input;
 
   const seed = options.seed ?? 1;
   const stepMs = options.stepMs ?? 1000;
@@ -305,6 +332,8 @@ export async function main(
       seed,
       maxSimSeconds: options.maxSeconds,
       observers,
+      strategy: options.strategy,
+      dispatch: dispatchSettings(options),
     }).run();
   } catch (error) {
     out(`Scenario run failed: ${error instanceof Error ? error.message : String(error)}`);

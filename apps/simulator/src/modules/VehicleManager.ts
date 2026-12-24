@@ -17,7 +17,7 @@ import { EventEmitter } from "events";
 import { serializeVehicle } from "../utils/serializer";
 import { TrafficManager } from "./TrafficManager";
 import { FleetManager } from "./FleetManager";
-import { VEHICLE_PROFILES, pickRandomType } from "../utils/vehicleProfiles";
+import { VEHICLE_PROFILES, getProfile, pickRandomType } from "../utils/vehicleProfiles";
 import { VehicleRegistry } from "./VehicleRegistry";
 import { RouteManager } from "./RouteManager";
 import { GameLoop } from "./GameLoop";
@@ -123,6 +123,7 @@ export class VehicleManager extends EventEmitter {
       now: () => this.clock.timeline(),
       pathfindCooldownMs: config.pathfindCooldownMs,
       onUnroutedCount: options.onUnroutedCount,
+      idleVehicles: config.idleVehicles,
     });
     this.gameLoop = new GameLoop(
       this.registry,
@@ -395,6 +396,19 @@ export class VehicleManager extends EventEmitter {
     return this.conditions.parkFor(vehicleId, this.now()) !== undefined;
   }
 
+  /** Job demand a vehicle can carry: its own, or its type's as configured. */
+  public capacityOf(vehicleId: string): number {
+    const vehicle = this.registry.get(vehicleId);
+    if (!vehicle) return 0;
+    const { type } = vehicle;
+    return vehicle.capacity ?? this.config.vehicleCapacity[type] ?? getProfile(type).capacity;
+  }
+
+  public setCapacity(vehicleId: string, capacity: number): void {
+    const vehicle = this.registry.get(vehicleId);
+    if (vehicle) vehicle.capacity = capacity;
+  }
+
   // ─── Reset ────────────────────────────────────────────────────────
 
   public async reset(): Promise<void> {
@@ -644,6 +658,11 @@ export class VehicleManager extends EventEmitter {
     waypoints: Waypoint[]
   ): Promise<DirectionResult> {
     return this.routeManager.findAndSetWaypointRoutes(vehicleId, waypoints);
+  }
+
+  /** Whether a stop at `position` is on, or close to, roads the fleet can reach. */
+  public canServe(position: [number, number]): boolean {
+    return this.network.findStopNode(position) !== null;
   }
 
   /** Non-mutating routing probe used for job-assignment scoring. */

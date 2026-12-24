@@ -23,7 +23,7 @@ const simulator = path.join(repo, "apps", "simulator");
 const dist = path.join(here, "dist");
 
 /** Shipped scenarios. The others in the repo need a larger map than the bundled one. */
-const SCENARIOS = ["dispatch-regression"];
+const SCENARIOS = ["dispatch-regression", "delivery-day"];
 
 rmSync(dist, { recursive: true, force: true });
 
@@ -42,8 +42,13 @@ const ignoreDotenv = {
 };
 
 const { metafile } = await build({
-  entryPoints: [path.join(simulator, "src", "headless", "scenario-cli.ts")],
-  outfile: path.join(dist, "cli.js"),
+  entryPoints: {
+    cli: path.join(simulator, "src", "headless", "scenario-cli.ts"),
+    benchmark: path.join(simulator, "src", "headless", "benchmark-cli.ts"),
+  },
+  outdir: dist,
+  // What both share goes in a chunk next to them, where it finds the shipped files.
+  splitting: true,
   absWorkingDir: repo,
   bundle: true,
   platform: "node",

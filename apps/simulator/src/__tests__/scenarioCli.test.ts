@@ -128,6 +128,68 @@ describe("parseArgs --adapter", () => {
   });
 });
 
+describe("dispatch options", () => {
+  it("reads them", () => {
+    expect(
+      parseArgs([
+        ...["a.json", "--strategy", "external", "--dispatch-url", "http://127.0.0.1:8080/hook"],
+        ...["--dispatch-timeout-ms", "500", "--fallback", "none"],
+      ])
+    ).toMatchObject({
+      strategy: "external",
+      dispatchUrl: "http://127.0.0.1:8080/hook",
+      dispatchTimeoutMs: 500,
+      fallback: "none",
+    });
+    expect(() => parseArgs(["a.json", "--strategy", "manual"])).toThrow(
+      "--strategy must be one of"
+    );
+    expect(() => parseArgs(["a.json", "--dispatch-url", "nope"])).toThrow("http(s) URL");
+  });
+
+  const oneJob = JSON.stringify({
+    name: "one job",
+    duration: 5,
+    events: [
+      {
+        at: 1,
+        action: {
+          type: "create_job",
+          strategy: "nearest",
+          pickup: { lat: 45.5, lng: -73.57 },
+          dropoff: { lat: 45.504, lng: -73.564 },
+        },
+      },
+    ],
+    assertions: [{ type: "dispatch_fallbacks" }],
+  });
+
+  it("overrides the scenario's strategy, and reports what the dispatcher did", async () => {
+    // Nothing listens on port 1.
+    const external = ["--strategy", "external", "--dispatch-url", "http://127.0.0.1:1"];
+    const failed = await runCli(oneJob, ...external);
+    expect(failed.code).toBe(EXIT_ASSERTION_FAILURE);
+    expect(failed.report?.dispatch).toMatchObject({
+      strategy: "external",
+      external: { rounds: 1, failures: { unreachable: 1 }, fallbackJobs: 1 },
+    });
+    expect(failed.text).toContain(
+      "External dispatcher: 1 rounds, 1 failed (1 unreachable), 0 plans refused, 1 jobs left"
+    );
+    expect(failed.text).not.toContain("127.0.0.1");
+
+    const builtIn = await runCli(oneJob, "--strategy", "insertion");
+    expect(builtIn.code).toBe(EXIT_PASS);
+    expect(builtIn.report?.dispatch).toEqual({ strategy: "insertion" });
+  });
+
+  it("cannot dispatch externally without a dispatcher", async () => {
+    const { code, text } = await runCli(oneJob, "--strategy", "external");
+    expect(code).toBe(EXIT_USAGE);
+    expect(text).toContain("needs a dispatcher URL");
+  });
+});
+
 describe("resolveScenarioPath", () => {
   it("resolves an explicit path", () => {
     const file = tmpFile(scenarioJson([]));

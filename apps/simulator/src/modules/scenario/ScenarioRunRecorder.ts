@@ -9,15 +9,16 @@ import type {
   VehicleDTO,
   VehicleStats,
 } from "@moveet/shared-types";
-import { TERMINAL_JOB_STATUSES } from "@moveet/shared-types";
 import { wallTimers, type TimerHandle, type Timers } from "../../utils/timers";
+import { averageKmh } from "../Odometer";
 import { evaluateAssertions, type ScenarioMetrics } from "./assertions";
+import type { FleetUse } from "../dispatch";
+import { noUse } from "../dispatch/DispatchMetrics";
+import { addUse, fleetUse, summariseJobs } from "./jobMetrics";
 import type { Scenario } from "./types";
 
 /** How often the fleet is sampled for idle time and distance, in ms on the run's timers. */
 const SAMPLE_INTERVAL_MS = 1000;
-
-const TERMINAL = new Set<string>(TERMINAL_JOB_STATUSES);
 
 /** The slice of `VehicleManager` a run is measured on. */
 export interface RunVehicleSource {
@@ -45,6 +46,8 @@ export interface RunContext {
 export interface ScenarioRunRecorderOptions {
   vehicles: RunVehicleSource;
   jobs?: RunJobSource;
+  /** Running totals of how the fleet was used. */
+  fleetUse?: () => FleetUse;
   context?: () => RunContext;
   /** What samples are scheduled on: the simulation's timers, in the server. Default: real time. */
   timers?: Timers;
@@ -75,6 +78,11 @@ interface ActiveRun {
   routing: ScenarioRunResult["routing"];
   /** Cumulative count of those at the last sample. */
   lastRoutingFailed: number;
+  /** How the fleet was used during the run, and the running totals at the last sample. */
+  fleetUse: FleetUse | null;
+  lastFleetUse: FleetUse | null;
+  /** Simulated time of the last sample. */
+  simTime: number;
   timer: TimerHandle | null;
 }
 
@@ -117,6 +125,9 @@ export class ScenarioRunRecorder {
       errors: [],
       routing: { failed: 0 },
       lastRoutingFailed: this.options.vehicles.routeManager.getRoutingStats().failed,
+      fleetUse: this.options.fleetUse ? noUse() : null,
+      lastFleetUse: this.options.fleetUse?.() ?? null,
+      simTime: this.timers.now(),
       timer: null,
     };
     this.options.jobs?.on("job:updated", this.onJobUpdated);
@@ -142,6 +153,7 @@ export class ScenarioRunRecorder {
   unsuspend(): void {
     if (!this.active || this.active.timer) return;
     // Vehicles kept driving while the scenario was paused; that is not the run's.
+    this.active.lastFleetUse = this.options.fleetUse?.() ?? null;
     this.active.lastRoutingFailed = this.options.vehicles.routeManager.getRoutingStats().failed;
     const stats = this.options.vehicles.analytics.getAllStats();
     for (const [id, track] of this.active.tracks) {
@@ -238,6 +250,12 @@ export class ScenarioRunRecorder {
     const now = run.elapsedMs();
     const seconds = (now - run.sampledAtMs) / 1000;
     run.sampledAtMs = now;
+    run.simTime = this.timers.now();
+    if (run.fleetUse && run.lastFleetUse && this.options.fleetUse) {
+      const use = this.options.fleetUse();
+      run.fleetUse = addUse(run.fleetUse, use, run.lastFleetUse);
+      run.lastFleetUse = use;
+    }
     const stats = this.options.vehicles.analytics.getAllStats();
 
     const { failed, lastError } = this.options.vehicles.routeManager.getRoutingStats();
@@ -279,11 +297,6 @@ export class ScenarioRunRecorder {
 
   /** The metrics as of the last sample, in the shape the evaluator reads. */
   private collect(run: ActiveRun): ScenarioMetrics {
-    const jobs = [...run.jobs.values()];
-    const count = (status: JobDTO["status"]) => jobs.filter((j) => j.status === status).length;
-    const defined = (values: Array<number | undefined>) =>
-      values.filter((v): v is number => v !== undefined);
-
     // The headless runner averages over the roster it ends with; so does this.
     const roster = this.options.vehicles.getTrueVehicles();
     let speedSum = 0;
@@ -292,22 +305,12 @@ export class ScenarioRunRecorder {
       const track = run.tracks.get(id);
       if (!track) continue;
       distanceSum += track.distanceKm;
-      if (track.activeSeconds > 0) speedSum += (track.distanceKm / track.activeSeconds) * 3600;
+      speedSum += averageKmh(track.distanceKm, track.activeSeconds);
     }
 
     return {
       simSeconds: run.elapsedMs() / 1000,
-      jobs: {
-        total: jobs.length,
-        complete: count("complete"),
-        failed: count("failed"),
-        cancelled: count("cancelled"),
-        unfinished: jobs.filter((j) => !TERMINAL.has(j.status)).length,
-        slaBreached: jobs.filter((j) => j.slaBreached).length,
-        etaToPickupSeconds: defined(jobs.map((j) => j.etaToPickupSeconds)),
-        etaToDropoffSeconds: defined(jobs.map((j) => j.etaToDropoffSeconds)),
-        errors: [...new Set(jobs.flatMap((j) => (j.error ? [j.error] : [])))],
-      },
+      jobs: summariseJobs([...run.jobs.values()], run.simTime),
       vehicles: {
         count: roster.length,
         avgSpeedKph: roster.length === 0 ? 0 : speedSum / roster.length,
@@ -316,6 +319,7 @@ export class ScenarioRunRecorder {
           [...run.tracks].map(([id, track]) => [id, track.maxIdleSeconds])
         ),
       },
+      ...(run.fleetUse ? { fleetUse: fleetUse(run.fleetUse) } : {}),
     };
   }
 }

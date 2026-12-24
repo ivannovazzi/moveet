@@ -437,6 +437,8 @@ export interface Waypoint {
   position: Position;
   dwellTime?: number;
   label?: string;
+  /** Simulated time (epoch ms) the stop opens; its dwell does not start before. */
+  notBefore?: number;
 }
 
 export interface DirectionResult {
@@ -450,6 +452,8 @@ export interface DirectionResult {
   };
   eta?: number;
   snappedTo?: Position;
+  /** Index of the waypoint no route was found to. */
+  failedWaypoint?: number;
   waypointCount?: number;
   legs?: { start: Position; end: Position; distance: number }[];
 }
@@ -613,18 +617,46 @@ export const TERMINAL_JOB_STATUSES: readonly JobStatus[] = [
 
 /**
  * How a job picks its vehicle.
+ *  - `insertion`: fits the job into the route, idle or already running, where it
+ *    costs the least extra driving and lateness. The only built-in strategy that
+ *    puts several jobs on one vehicle.
+ *  - `external`: the operator's own dispatcher decides (see `GET /dispatch`).
  *  - `nearest`: smallest great-circle distance to the pickup. Cheap, no pathfinding.
  *  - `best_eta`: pathfinds from the closest few candidates and takes the lowest
  *    driving ETA, so a nearby unit behind a closure loses to a farther one on
  *    open road.
  *  - `manual`: the operator named the vehicle; no candidate search runs.
  */
-export type JobAssignmentStrategy = "nearest" | "best_eta" | "manual";
+export type JobAssignmentStrategy = "nearest" | "best_eta" | "insertion" | "external" | "manual";
 
 /** One end of a job. `position` is `[latitude, longitude]`, like `Position`. */
 export interface JobStop {
   position: Position;
   label?: string;
+  /**
+   * When the stop may be served, in simulated epoch ms. A vehicle that arrives
+   * early waits for `start`; one that arrives after `end` still serves the stop
+   * and the delay is recorded in `lateSeconds`.
+   */
+  window?: { start?: number; end?: number };
+  /** Seconds the vehicle spends at the stop once it can be served. */
+  serviceSeconds?: number;
+  /** Place among the stops its vehicle had ahead when its route was last planned, from 1. */
+  sequence?: number;
+  /** Simulated epoch ms the vehicle reached the stop. */
+  arrivedAt?: number;
+  /** Simulated epoch ms the vehicle was done at the stop. */
+  departedAt?: number;
+  /** Seconds the vehicle waited there for the window to open. */
+  waitSeconds?: number;
+  /** Seconds after the window's end the vehicle arrived; 0 when on time. */
+  lateSeconds?: number;
+}
+
+/** A stop of a vehicle's plan. */
+export interface PlannedStop {
+  jobId: string;
+  kind: "pickup" | "dropoff";
 }
 
 export interface JobDTO {
@@ -634,7 +666,11 @@ export interface JobDTO {
   status: JobStatus;
   pickup: JobStop;
   dropoff: JobStop;
+  /** Vehicle capacity the job takes up between pickup and dropoff. Default 1. */
+  demand?: number;
   strategy: JobAssignmentStrategy;
+  /** The strategy that chose the vehicle; differs from `strategy` after a fallback. */
+  dispatchedBy?: JobAssignmentStrategy;
   vehicleId?: string;
   vehicleName?: string;
   /** Epoch ms. */
@@ -658,10 +694,59 @@ export interface JobDTO {
   error?: string;
 }
 
+/** One end of a job as requested. Windows count in seconds from the job's creation. */
+export interface JobStopRequest {
+  lat: number;
+  lng: number;
+  label?: string;
+  window?: { startSeconds?: number; endSeconds?: number };
+  serviceSeconds?: number;
+}
+
+/** Answer of `GET /dispatch`. */
+export interface DispatchStatus {
+  /** Strategy of jobs that do not name one. */
+  strategy: JobAssignmentStrategy;
+  /** The operator's own dispatcher, or null when none is configured. */
+  external: {
+    /** Built-in strategy that steps in when it fails; `none` leaves jobs waiting. */
+    fallback: string;
+    /** Simulated seconds between routine rounds. */
+    intervalSeconds: number;
+    rounds: number;
+    /** Rounds without a usable answer, by kind. */
+    failures: Record<string, number>;
+    /** Parts of answers that were refused, by reason. */
+    rejections: Record<string, number>;
+    fallbackJobs: number;
+    lastError?: string;
+  } | null;
+  /** Running totals over the whole fleet. */
+  fleetUse: {
+    loadedKm: number;
+    emptyKm: number;
+    otherKm: number;
+    busySeconds: number;
+    vehicleSeconds: number;
+  };
+  vehicles: Array<{
+    id: string;
+    name: string;
+    capacity: number;
+    /** Demand on board. */
+    load: number;
+    /** When it leaves the stop it is serving, simulated epoch ms. */
+    busyUntil?: number;
+    stops: PlannedStop[];
+  }>;
+}
+
 /** REST body for `POST /jobs`. */
 export interface CreateJobRequest {
-  pickup: { lat: number; lng: number; label?: string };
-  dropoff: { lat: number; lng: number; label?: string };
+  pickup: JobStopRequest;
+  dropoff: JobStopRequest;
+  /** Vehicle capacity the job takes up. Default 1. */
+  demand?: number;
   strategy?: JobAssignmentStrategy;
   /** Required when `strategy` is `manual`. */
   vehicleId?: string;

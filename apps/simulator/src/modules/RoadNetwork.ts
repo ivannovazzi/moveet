@@ -1,7 +1,7 @@
 import fs from "fs";
 import type { FeatureCollection } from "geojson";
 import type { Node, Edge, Route, HeatZoneFeature, POI, BoundingBox, HighwayType } from "../types";
-import { HEAT_ZONE_DEFAULTS } from "../constants";
+import { HEAT_ZONE_DEFAULTS, MAX_STOP_SNAP_KM } from "../constants";
 import { config } from "../utils/config";
 import type { TrafficProfile } from "../utils/trafficProfiles";
 import type { CacheStats } from "../utils/LRUCache";
@@ -266,6 +266,18 @@ export class RoadNetwork extends EventEmitter {
 
   public findNearestNode(position: [number, number]): Node {
     return this.spatial.findNearestNode(position);
+  }
+
+  /**
+   * The node a job or dispatch stop at `position` is served from: the nearest
+   * one, or the nearest in the main part of the map when that one is cut off
+   * from it. Null when that takes it more than {@link MAX_STOP_SNAP_KM} further,
+   * so no vehicle could be sent there.
+   */
+  public findStopNode(position: [number, number]): Node | null {
+    const nearest = this.findNearestNode(position);
+    if (this.isInMainPart(nearest)) return nearest;
+    return this.spatial.findMainNodeNear(nearest, position, MAX_STOP_SNAP_KM);
   }
 
   // ─── Roads / search (graph) ─────────────────────────────────────────

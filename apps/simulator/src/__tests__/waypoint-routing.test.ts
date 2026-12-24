@@ -109,9 +109,11 @@ describe("Multi-stop waypoint routing", () => {
           id: vehicleId,
           lat: 0,
           lng: 0,
+          // In the main part of the network: stops on First Avenue, which has
+          // no way out, would both move to the same junction.
           waypoints: [
-            { lat: 45.5029, lng: -73.5661, label: "Pickup" },
-            { lat: 45.5026, lng: -73.5664, label: "Delivery" },
+            { lat: 45.5026, lng: -73.5676, label: "Pickup" },
+            { lat: 45.5032, lng: -73.5682, label: "Delivery" },
           ],
         },
       ]);

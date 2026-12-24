@@ -22,7 +22,7 @@ import { createThrottledLog } from "../utils/throttledLog";
 import logger from "../utils/logger";
 import { setUnroutedVehicles } from "../metrics";
 import { config } from "../utils/config";
-import { HEAT_ZONE_DEFAULTS } from "../constants";
+import { HEAT_ZONE_DEFAULTS, MAX_STOP_SNAP_KM } from "../constants";
 import {
   RouteRequestCancelledError,
   type RoutePriority,
@@ -90,6 +90,9 @@ export function heatZoneSpeedFactorFor(baseFactor: number, intensity: number | n
   return Math.min(1, baseFactor ** (clamped / HEAT_ZONE_NEUTRAL_INTENSITY));
 }
 
+/** What is wrong with a stop {@link RoadNetwork.findStopNode} has no node for. */
+export const CUT_OFF_STOP = `is cut off from the main road network: no connected road within ${MAX_STOP_SNAP_KM * 1000} m`;
+
 /** Error of a route search whose vehicle was relocated or replaced before it landed. */
 export const STALE_ROUTE_ERROR = "Vehicle was relocated or replaced while its route was found";
 
@@ -138,6 +141,11 @@ export interface RouteManagerOptions {
   pathfindCooldownMs?: number;
   /** Told how many vehicles are waiting for a route. Default: the Prometheus gauge. */
   onUnroutedCount?: (count: number) => void;
+  /**
+   * What a vehicle without anything to do does: `roam` (default) drives to
+   * random places, `hold` stays where its last trip ended.
+   */
+  idleVehicles?: "roam" | "hold";
 }
 
 /**
@@ -152,6 +160,51 @@ interface RouteTicket {
   abort: AbortController;
   /** Incidents known when it was asked for; later ones may lie on the answer. */
   incidentSeq: number;
+  /** Answers that came too late: the vehicle had driven past where they start. */
+  misses: number;
+}
+
+/** A found route and where on it the vehicle is. */
+interface FoundRoute {
+  route: Route;
+  /** The node the search started at. */
+  from: Node;
+  /** The edge whose turn onto the route is charged, if the vehicle was driving. */
+  arrival?: Edge;
+  /** Index of the edge the vehicle is on; -1 when the route starts at that edge's end. */
+  edgeIndex: number;
+}
+
+/** Whether the vehicle is part-way along an edge, not standing at either end of it. */
+function isBetweenNodes({ progress }: Vehicle): boolean {
+  return progress > 0 && progress < 1;
+}
+
+/** The node a vehicle's next route starts at. */
+function departureNode({ progress, currentEdge }: Vehicle): Node {
+  return progress === 0 ? currentEdge.start : currentEdge.end;
+}
+
+/**
+ * Where a vehicle joins a route that starts at `from` without being moved, or
+ * null when it cannot. An empty route leads to `from` itself: a vehicle still on
+ * its way there finishes its edge.
+ */
+function joinRoute(
+  vehicle: Vehicle,
+  route: Route,
+  from: Node
+): { route: Route; edgeIndex: number } | null {
+  const { currentEdge, progress } = vehicle;
+  if (progress === 0 && from.id === currentEdge.start.id) {
+    return { route, edgeIndex: route.edges.length > 0 ? 0 : -1 };
+  }
+  if (from.id === currentEdge.end.id) {
+    if (route.edges.length > 0 || progress >= 1) return { route, edgeIndex: -1 };
+    return { route: { edges: [currentEdge], distance: currentEdge.distance }, edgeIndex: 0 };
+  }
+  const edgeIndex = route.edges.findIndex((edge) => edge.id === currentEdge.id);
+  return edgeIndex === -1 ? null : { route, edgeIndex };
 }
 
 /**
@@ -197,6 +250,8 @@ export class RouteManager extends EventEmitter {
 
   /** The route search each vehicle has under way, if any. */
   private tickets: Map<string, RouteTicket> = new Map();
+  /** Vehicles standing still until the search they kept outrunning lands. */
+  private waiting: Map<string, RouteTicket> = new Map();
 
   /** Incidents in force, by id, with the order they were announced in. */
   private activeIncidents: Map<string, { seq: number; edgeIds: Set<string> }> = new Map();
@@ -207,6 +262,7 @@ export class RouteManager extends EventEmitter {
   private stats: RoutingStats = noRouting();
   private readonly random: Rng;
   private readonly onUnroutedCount: (count: number) => void;
+  private readonly holdIdle: boolean;
   private readonly warnRouting = createThrottledLog((message) => logger.warn(message));
 
   /**
@@ -236,6 +292,7 @@ export class RouteManager extends EventEmitter {
     this.now = options.now ?? (() => Date.now());
     this.pathfindCooldownMs = options.pathfindCooldownMs ?? config.pathfindCooldownMs;
     this.onUnroutedCount = options.onUnroutedCount ?? ((count) => setUnroutedVehicles(count));
+    this.holdIdle = options.idleVehicles === "hold";
   }
 
   /** Replaces the dwell clock. See {@link now}. */
@@ -484,6 +541,7 @@ export class RouteManager extends EventEmitter {
   }
 
   setRandomDestination(vehicleId: string): void {
+    if (this.holdIdle) return;
     const vehicle = this.registry.get(vehicleId);
     if (!vehicle) return;
     const ticket = this.claim(vehicle, "wander");
@@ -532,6 +590,7 @@ export class RouteManager extends EventEmitter {
       priority,
       abort: new AbortController(),
       incidentSeq: this.incidentSeq,
+      misses: 0,
     };
     this.tickets.set(vehicle.id, ticket);
     current?.abort.abort();
@@ -628,10 +687,7 @@ export class RouteManager extends EventEmitter {
    * Applying it regardless would jump the vehicle back to the old edge's end.
    * Null when there is no route or the search is no longer wanted.
    */
-  private async searchOnward(
-    ticket: RouteTicket,
-    destination: Node
-  ): Promise<{ route: Route; arrival: Edge; edgeIndex: number } | null> {
+  private async searchOnward(ticket: RouteTicket, destination: Node): Promise<FoundRoute | null> {
     const { vehicle } = ticket;
     const { restrictedHighways } = getProfile(vehicle.type);
     for (let attempt = 0; attempt < MAX_ONWARD_SEARCHES; attempt++) {
@@ -646,11 +702,75 @@ export class RouteManager extends EventEmitter {
       );
       if (!route || !this.holds(ticket)) return null;
       const { currentEdge } = vehicle;
-      if (currentEdge.end.id === arrival.end.id) return { route, arrival, edgeIndex: -1 };
+      const from = arrival.end;
+      if (currentEdge.end.id === from.id) return { route, from, arrival, edgeIndex: -1 };
       const edgeIndex = route.edges.findIndex((edge) => edge.id === currentEdge.id);
-      if (edgeIndex !== -1) return { route, arrival, edgeIndex };
+      if (edgeIndex !== -1) return { route, from, arrival, edgeIndex };
     }
     return null;
+  }
+
+  /**
+   * Finds the route a dispatched vehicle takes to `destination`, picked up
+   * wherever the vehicle is when it lands (see {@link searchOnward}). A dispatch
+   * has to be carried out, so a vehicle that outruns every search stands still
+   * for the last one instead of giving up.
+   *
+   * @param alongside Settles once the rest of the trip is known. The vehicle
+   *   drives on until then, so only its position after that counts.
+   * @returns Null when no road leads there or the search is no longer wanted.
+   */
+  private async searchDispatch(
+    ticket: RouteTicket,
+    start: Node,
+    destination: Node,
+    alongside?: () => Promise<unknown>
+  ): Promise<FoundRoute | null> {
+    const { vehicle } = ticket;
+    const { restrictedHighways } = getProfile(vehicle.type);
+    let from = start;
+    try {
+      while (true) {
+        // A vehicle standing at a junction may leave it by any road.
+        const arrival = isBetweenNodes(vehicle) ? vehicle.currentEdge : undefined;
+        const request: RouteRequestOptions = {
+          priority: "dispatch",
+          signal: ticket.abort.signal,
+        };
+        ticket.incidentSeq = this.incidentSeq;
+        const route = await this.counted(() =>
+          arrival
+            ? this.routeFromEdge(arrival, destination, restrictedHighways, request)
+            : this.network.findRouteAsync(from, destination, restrictedHighways, undefined, request)
+        );
+        await alongside?.();
+        if (!route || !this.holds(ticket)) return null;
+        const joined = joinRoute(vehicle, route, from);
+        if (joined) return { ...joined, from, arrival };
+
+        if (++ticket.misses >= MAX_ONWARD_SEARCHES) this.waiting.set(vehicle.id, ticket);
+        from = departureNode(vehicle);
+      }
+    } finally {
+      if (this.waiting.get(vehicle.id) === ticket) this.waiting.delete(vehicle.id);
+    }
+  }
+
+  /**
+   * Puts the vehicle on a route found for it, without moving it: either it is on
+   * the route already or drives onto it at the end of its edge, or it stands at
+   * the junction the route starts from and turns into the route's first edge.
+   */
+  private takeRoute(vehicle: Vehicle, edges: Edge[], edgeIndex: number): void {
+    vehicle.edgeIndex = edgeIndex;
+    const edge = edges[edgeIndex];
+    if (!edge || edge.id === vehicle.currentEdge.id) return;
+    const previousEdgeId = vehicle.currentEdge.id;
+    this.traffic.leave(previousEdgeId);
+    vehicle.currentEdge = edge;
+    this.traffic.enter(edge.id);
+    this.registry.moveInEdgeIndex(vehicle.id, previousEdgeId, edge.id);
+    vehicle.progress = 0;
   }
 
   /**
@@ -681,6 +801,13 @@ export class RouteManager extends EventEmitter {
       undefined,
       request
     );
+  }
+
+  /** The node a dispatch of this vehicle is searched from. */
+  private startNode(vehicle: Vehicle): Node {
+    return vehicle.progress === 0
+      ? this.network.findNearestNode(vehicle.position)
+      : vehicle.currentEdge.end;
   }
 
   // ─── Next edge logic ──────────────────────────────────────────────
@@ -780,9 +907,7 @@ export class RouteManager extends EventEmitter {
       });
 
       if (wpIndex < vehicle.waypoints.length - 1) {
-        const dwellSeconds = waypoint?.dwellTime ?? 10 + this.random.next() * 50;
-        vehicle.dwellUntil = this.now() + dwellSeconds * 1000;
-        vehicle.speed = 0; // Will be set by caller via options.minSpeed
+        this.dwellAt(vehicle, waypoint);
 
         const nextLeg = multiRoute.legs[wpIndex + 1];
         if (nextLeg) {
@@ -794,7 +919,10 @@ export class RouteManager extends EventEmitter {
             vehicle.currentEdge
           );
           vehicle.currentWaypointIndex = wpIndex + 1;
-          vehicle.edgeIndex = -1;
+          // Still at the junction it was dispatched from: the first stop was here.
+          const atStart =
+            vehicle.progress === 0 && nextLeg.edges[0]?.start.id === vehicle.currentEdge.start.id;
+          this.takeRoute(vehicle, nextLeg.edges, atStart ? 0 : -1);
           // The leg was planned when the trip was; a road on it may have closed.
           this.avoidNewIncidents(vehicle.id, this.tripPlannedAt.get(vehicle.id) ?? 0);
         }
@@ -802,19 +930,26 @@ export class RouteManager extends EventEmitter {
       } else {
         this.emit("route:completed", { vehicleId: vehicle.id });
         this.clearWaypointState(vehicle);
-        const dwellSeconds = waypoint?.dwellTime ?? 10 + this.random.next() * 50;
-        vehicle.dwellUntil = this.now() + dwellSeconds * 1000;
-        vehicle.speed = 0; // Will be set by caller via options.minSpeed
+        this.dwellAt(vehicle, waypoint);
         this.deleteRoute(vehicle.id);
         return null;
       }
     }
 
-    const dwellSeconds = 10 + this.random.next() * 50;
-    vehicle.dwellUntil = this.now() + dwellSeconds * 1000;
-    vehicle.speed = 0; // Will be set by caller via options.minSpeed
+    this.dwellAt(vehicle);
     this.deleteRoute(vehicle.id);
     return null;
+  }
+
+  /**
+   * Keeps the vehicle at a stop until the stop opens and its dwell has passed.
+   * Without a dwell of its own the stop takes a random 10 to 60 s.
+   */
+  private dwellAt(vehicle: Vehicle, waypoint?: Waypoint): void {
+    const dwellSeconds = waypoint?.dwellTime ?? 10 + this.random.next() * 50;
+    const opens = Math.max(this.now(), waypoint?.notBefore ?? 0);
+    vehicle.dwellUntil = opens + dwellSeconds * 1000;
+    vehicle.speed = 0; // Will be set by caller via options.minSpeed
   }
 
   private clearWaypointState(vehicle: Vehicle): void {
@@ -908,6 +1043,7 @@ export class RouteManager extends EventEmitter {
    * Updates a single vehicle's state for one tick.
    */
   updateVehicle(vehicle: Vehicle, deltaMs: number, options: StartOptions): void {
+    if (this.waiting.size > 0 && this.waiting.has(vehicle.id)) return;
     if (vehicle.dwellUntil) {
       if (this.now() < vehicle.dwellUntil) return;
       vehicle.dwellUntil = undefined;
@@ -921,6 +1057,15 @@ export class RouteManager extends EventEmitter {
     }
 
     const route = this.routes.get(vehicle.id);
+    if (route?.edges.length === 0 && vehicle.waypoints) {
+      // The next stop is where the vehicle already stands.
+      this.handleRouteCompleted(vehicle);
+      return;
+    }
+    if (!route && this.holdIdle) {
+      vehicle.speed = 0;
+      return;
+    }
     this.updateSpeed(vehicle, deltaMs, options);
 
     if (!route || route.edges.length === 0) {
@@ -1132,7 +1277,8 @@ export class RouteManager extends EventEmitter {
     if (!vehicle) return null;
 
     const startNode = this.network.findNearestNode(vehicle.position);
-    const endNode = this.network.findNearestNode(destination);
+    const endNode = this.network.findStopNode(destination);
+    if (!endNode) return null;
     if (startNode.connections.length === 0 || endNode.connections.length === 0) return null;
 
     const profile = getProfile(vehicle.type);
@@ -1204,8 +1350,9 @@ export class RouteManager extends EventEmitter {
       };
     }
 
-    const endNode = this.network.findNearestNode(destination);
-    const startNode = this.network.findNearestNode(vehicle.position);
+    const endNode = this.network.findStopNode(destination);
+    if (!endNode) return { vehicleId, status: "error", error: `Destination ${CUT_OFF_STOP}` };
+    const startNode = this.startNode(vehicle);
 
     if (startNode.connections.length === 0 || endNode.connections.length === 0) {
       return {
@@ -1216,17 +1363,11 @@ export class RouteManager extends EventEmitter {
       };
     }
 
-    const profile = getProfile(vehicle.type);
     // Never null: a dispatch replaces whatever search the vehicle has.
     const ticket = this.claim(vehicle, "dispatch") as RouteTicket;
-    let route: Route | null;
+    let found: FoundRoute | null;
     try {
-      route = await this.counted(() =>
-        this.network.findRouteAsync(startNode, endNode, profile.restrictedHighways, undefined, {
-          priority: "dispatch",
-          signal: ticket.abort.signal,
-        })
-      );
+      found = await this.searchDispatch(ticket, startNode, endNode);
     } catch (error) {
       const failure = this.failedSearch(ticket, error);
       if (this.holds(ticket)) this.abandonDispatch(ticket);
@@ -1234,7 +1375,7 @@ export class RouteManager extends EventEmitter {
     }
     if (!this.holds(ticket)) return this.failedSearch(ticket);
     this.release(ticket);
-    if (!route || route.edges.length === 0) {
+    if (!found || found.route.edges.length === 0) {
       this.abandonDispatch(ticket);
       return {
         vehicleId,
@@ -1249,9 +1390,8 @@ export class RouteManager extends EventEmitter {
     // multi-stop branch when THIS route finishes, emit a `waypoint:reached` for
     // the abandoned trip, and put the vehicle back onto its next leg.
     this.clearWaypointState(vehicle);
-    // Unconstrained search from the nearest node, so there is no arrival edge
-    // and no first turn to charge — the vehicle is placed on `edges[0]` below.
-    this.setRouteFor(vehicleId, route);
+    const { route } = found;
+    this.setRouteFor(vehicleId, route, found.arrival);
     const eta = this.pricingFor(vehicleId)?.totalSeconds;
     this.emit("direction", {
       vehicleId,
@@ -1260,20 +1400,14 @@ export class RouteManager extends EventEmitter {
       etaBreakdown: this.etaBreakdownFor(vehicleId),
       reason: "dispatch",
     });
-    const previousEdgeId = vehicle.currentEdge.id;
-    this.traffic.leave(previousEdgeId);
-    vehicle.currentEdge = route.edges[0];
-    this.traffic.enter(vehicle.currentEdge.id);
-    this.registry.moveInEdgeIndex(vehicleId, previousEdgeId, vehicle.currentEdge.id);
-    vehicle.progress = 0;
-    vehicle.edgeIndex = 0;
+    this.takeRoute(vehicle, route.edges, found.edgeIndex);
     this.avoidNewIncidents(vehicleId, ticket.incidentSeq);
 
     return {
       vehicleId,
       status: "ok",
       route: {
-        start: startNode.coordinates,
+        start: found.from.coordinates,
         end: endNode.coordinates,
         distance: route.distance,
       },
@@ -1299,100 +1433,99 @@ export class RouteManager extends EventEmitter {
       return { vehicleId, status: "error", error: "No waypoints provided" };
     }
 
-    const positions: [number, number][] = [vehicle.position, ...waypoints.map((wp) => wp.position)];
-    const legs: { edges: Edge[]; distance: number; waypointIndex: number }[] = [];
-    const legResults: {
-      start: [number, number];
-      end: [number, number];
-      distance: number;
-    }[] = [];
-
-    const waypointProfile = getProfile(vehicle.type);
-    const ticket = this.claim(vehicle, "dispatch") as RouteTicket;
-    for (let i = 0; i < positions.length - 1; i++) {
-      const startNode = this.network.findNearestNode(positions[i]);
-      const endNode = this.network.findNearestNode(positions[i + 1]);
-
-      if (startNode.connections.length === 0 || endNode.connections.length === 0) {
-        this.release(ticket);
-        return {
-          vehicleId,
-          status: "error",
-          error: `Waypoint ${i} has no connected road nearby`,
-          snappedTo: endNode.coordinates,
-        };
+    const nodes: Node[] = [];
+    for (const [failedWaypoint, { position }] of waypoints.entries()) {
+      const node = this.network.findStopNode(position);
+      if (!node) {
+        const error = `Waypoint ${failedWaypoint} ${CUT_OFF_STOP}`;
+        return { vehicleId, status: "error", error, failedWaypoint };
       }
+      nodes.push(node);
+    }
+    const startNode = this.startNode(vehicle);
+    const unreachable = [startNode, ...nodes].findIndex((node) => node.connections.length === 0);
+    if (unreachable !== -1) {
+      const failedWaypoint = Math.max(0, unreachable - 1);
+      return {
+        vehicleId,
+        status: "error",
+        error: `Waypoint ${failedWaypoint} has no connected road nearby`,
+        failedWaypoint,
+        snappedTo: nodes[failedWaypoint].coordinates,
+      };
+    }
 
-      let route: Route | null;
-      try {
-        route = await this.counted(() =>
-          this.network.findRouteAsync(
-            startNode,
-            endNode,
-            waypointProfile.restrictedHighways,
-            undefined,
-            { priority: "dispatch", signal: ticket.abort.signal }
-          )
-        );
-      } catch (error) {
-        const failure = this.failedSearch(ticket, error);
-        if (this.holds(ticket)) this.abandonDispatch(ticket);
+    const { restrictedHighways } = getProfile(vehicle.type);
+    const ticket = this.claim(vehicle, "dispatch") as RouteTicket;
+    const plannedAt = ticket.incidentSeq;
+    // Only the first leg depends on where the vehicle is, so all of them are
+    // searched at once. It goes first: the others are worth nothing without it.
+    let rest: Promise<PromiseSettledResult<Route | null>[]>;
+    const first = this.searchDispatch(ticket, startNode, nodes[0], () => rest);
+    rest = Promise.allSettled(
+      nodes.slice(1).map((node, i) =>
+        this.counted(() =>
+          this.network.findRouteAsync(nodes[i], node, restrictedHighways, undefined, {
+            priority: "dispatch",
+            signal: ticket.abort.signal,
+          })
+        )
+      )
+    );
+
+    const [[approach], onward] = await Promise.all([Promise.allSettled([first]), rest]);
+    if (!this.holds(ticket)) return this.failedSearch(ticket);
+    const legRoutes: Route[] = [];
+    for (const [i, search] of [approach, ...onward].entries()) {
+      if (search.status === "rejected") {
+        const failure = this.failedSearch(ticket, search.reason);
+        this.abandonDispatch(ticket);
         return failure;
       }
-      if (!this.holds(ticket)) return this.failedSearch(ticket);
-      if (!route || route.edges.length === 0) {
+      if (!search.value) {
         this.abandonDispatch(ticket);
         return {
           vehicleId,
           status: "error",
           error: `No route found for leg ${i} (waypoint ${i} → ${i + 1})`,
-          snappedTo: endNode.coordinates,
+          failedWaypoint: i,
+          snappedTo: nodes[i].coordinates,
         };
       }
-
-      legs.push({
-        edges: route.edges,
-        distance: route.distance,
-        waypointIndex: i,
-      });
-      legResults.push({
-        start: startNode.coordinates,
-        end: endNode.coordinates,
-        distance: route.distance,
-      });
+      legRoutes.push("route" in search.value ? search.value.route : search.value);
     }
-
+    const found = (approach as PromiseFulfilledResult<FoundRoute>).value;
     this.release(ticket);
 
+    const starts = [found.from, ...nodes];
+    const legs = legRoutes.map(({ edges, distance }, waypointIndex) => ({
+      edges,
+      distance,
+      waypointIndex,
+    }));
+    const legResults = legs.map(({ distance }, i) => ({
+      start: starts[i].coordinates,
+      end: nodes[i].coordinates,
+      distance,
+    }));
     const totalDistance = legs.reduce((sum, leg) => sum + leg.distance, 0);
     const allEdges = legs.flatMap((leg) => leg.edges);
 
     const multiRoute: MultiStopRoute = { legs, totalDistance };
     this.waypointRoutes.set(vehicleId, multiRoute);
-    this.tripPlannedAt.set(vehicleId, ticket.incidentSeq);
+    this.tripPlannedAt.set(vehicleId, plannedAt);
 
     vehicle.waypoints = waypoints;
     vehicle.currentWaypointIndex = 0;
 
-    const firstLeg = legs[0];
     const stitchedRoute: Route = { edges: allEdges, distance: totalDistance };
-    this.setRouteFor(vehicleId, {
-      edges: firstLeg.edges,
-      distance: firstLeg.distance,
-    });
-
-    const previousEdgeId = vehicle.currentEdge.id;
-    this.traffic.leave(previousEdgeId);
-    vehicle.currentEdge = firstLeg.edges[0];
-    this.traffic.enter(vehicle.currentEdge.id);
-    this.registry.moveInEdgeIndex(vehicleId, previousEdgeId, vehicle.currentEdge.id);
-    vehicle.progress = 0;
-    vehicle.edgeIndex = 0;
+    this.setRouteFor(vehicleId, found.route, found.arrival);
+    this.takeRoute(vehicle, found.route.edges, found.edgeIndex);
 
     // The whole trip, not the active first leg: a multi-stop direction is the
     // client's view of the entire run, so it is priced (and serialized) on the
     // stitched route rather than through the per-vehicle active-route caches.
-    const stitchedPricing = this.price(vehicleId, stitchedRoute);
+    const stitchedPricing = this.price(vehicleId, stitchedRoute, found.arrival);
 
     // The emitted direction shows the full stitched multi-leg route, which is
     // distinct from the active (first-leg) route stored above — so it is
@@ -1514,6 +1647,7 @@ export class RouteManager extends EventEmitter {
     const { tickets } = this;
     this.tickets = new Map();
     for (const ticket of tickets.values()) ticket.abort.abort();
+    this.waiting.clear();
     this.stats = noRouting();
     this.publishUnroutedCount();
   }

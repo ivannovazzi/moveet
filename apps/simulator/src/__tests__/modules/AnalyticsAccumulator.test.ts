@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { AnalyticsAccumulator } from "../../modules/AnalyticsAccumulator";
-import type { Vehicle } from "../../types";
+import type { Edge, Vehicle } from "../../types";
 
 function createMockRegistry() {
   const vehicles = new Map<string, Vehicle>();
@@ -21,6 +21,8 @@ function createMockFleetManager() {
   };
 }
 
+const ROAD = { id: "road", distance: 1 } as Edge;
+
 function makeVehicle(overrides: Partial<Vehicle> = {}): Vehicle {
   return {
     id: "v1",
@@ -31,6 +33,8 @@ function makeVehicle(overrides: Partial<Vehicle> = {}): Vehicle {
     status: "moving",
     routeIndex: 0,
     route: [],
+    currentEdge: ROAD,
+    progress: 0,
     ...overrides,
   } as Vehicle;
 }
@@ -46,16 +50,24 @@ describe("AnalyticsAccumulator", () => {
     accumulator = new AnalyticsAccumulator(registry as any, fleetManager as any);
   });
 
+  /** One second further along the road, at the speed the vehicle reports. */
+  const drive = (vehicle: Vehicle) => {
+    accumulator.updateVehicleStats(vehicle, 1000);
+    vehicle.progress += vehicle.speed / 3600;
+    accumulator.updateVehicleStats(vehicle, 1000);
+  };
+
   describe("updateVehicleStats", () => {
     it("should accumulate active time and distance for moving vehicles", () => {
       const vehicle = makeVehicle({ id: "v1", speed: 60 });
       // 60 km/h for 1000ms = 60/3600 * 1 = 0.01667 km
-      accumulator.updateVehicleStats(vehicle, 1000);
+      drive(vehicle);
 
       const stats = accumulator.getStats("v1");
       expect(stats).toBeDefined();
-      expect(stats!.activeTime).toBeCloseTo(1, 1);
-      expect(stats!.distanceTraveled).toBeGreaterThan(0);
+      expect(stats!.activeTime).toBeCloseTo(2, 1);
+      expect(stats!.distanceTraveled).toBeCloseTo(60 / 3600, 6);
+      expect(stats!.actualDistance).toBeCloseTo(60 / 3600, 6);
       expect(stats!.avgSpeed).toBe(60);
       expect(stats!.idleTime).toBe(0);
     });
@@ -68,6 +80,32 @@ describe("AnalyticsAccumulator", () => {
       expect(stats!.idleTime).toBeCloseTo(2, 1);
       expect(stats!.activeTime).toBe(0);
       expect(stats!.distanceTraveled).toBe(0);
+    });
+
+    it("counts a vehicle held at a stop as idle, whatever speed it still reports", () => {
+      const vehicle = makeVehicle({ id: "v1", speed: 60 });
+      drive(vehicle);
+      const before = { ...accumulator.getStats("v1")! };
+
+      vehicle.speed = 5;
+      vehicle.dwellUntil = 60_000;
+      for (let i = 0; i < 30; i++) accumulator.updateVehicleStats(vehicle, 1000);
+
+      const stats = accumulator.getStats("v1")!;
+      expect(stats.distanceTraveled).toBe(before.distanceTraveled);
+      expect(stats.actualDistance).toBe(before.actualDistance);
+      expect(stats.activeTime).toBe(before.activeTime);
+      expect(stats.avgSpeed).toBe(before.avgSpeed);
+      expect(stats.idleTime).toBeCloseTo(before.idleTime + 30, 6);
+    });
+
+    it("does not count a relocation as driving", () => {
+      const vehicle = makeVehicle({ id: "v1", speed: 40 });
+      accumulator.updateVehicleStats(vehicle, 1000);
+      vehicle.progress = 0.9;
+      accumulator.updateVehicleStats(vehicle, 1000);
+
+      expect(accumulator.getStats("v1")!.distanceTraveled).toBe(0);
     });
 
     it("should compute rolling average speed", () => {
@@ -115,8 +153,8 @@ describe("AnalyticsAccumulator", () => {
       registry._set("v1", v1);
       registry._set("v2", v2);
 
-      accumulator.updateVehicleStats(v1, 1000);
-      accumulator.updateVehicleStats(v2, 1000);
+      drive(v1);
+      drive(v2);
 
       const fleetStats = accumulator.getFleetStats("fleet-1");
       expect(fleetStats.fleetId).toBe("fleet-1");
@@ -159,8 +197,8 @@ describe("AnalyticsAccumulator", () => {
       registry._set("v1", v1);
       registry._set("v2", v2);
 
-      accumulator.updateVehicleStats(v1, 1000);
-      accumulator.updateVehicleStats(v2, 1000);
+      drive(v1);
+      drive(v2);
 
       const summary = accumulator.getSummary();
       expect(summary.totalVehicles).toBe(2);
