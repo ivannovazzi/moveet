@@ -7,14 +7,11 @@ export interface Filters {
   filter: string;
   visible: string[];
   selected?: string;
-  hovered?: string;
 }
 
 export interface FiltersActions {
   onSelectVehicle: (id: string) => void;
   onUnselectVehicle: () => void;
-  onHoverVehicle: (id: string) => void;
-  onUnhoverVehicle: () => void;
   onFilterChange: (value: string) => void;
 }
 
@@ -25,29 +22,17 @@ export function useFilters(): {
     filter: "",
     visible: [],
     selected: undefined,
-    hovered: undefined,
   });
 
   const onSelectVehicle = useCallback((id: string) => {
     setFilters((prev) => ({
       ...prev,
       selected: prev.selected === id ? undefined : id,
-      // Picking from the list replaces the list with the Inspector, so the row
-      // never sees the pointer leave and its route would stay drawn for good.
-      hovered: prev.hovered === id ? undefined : prev.hovered,
     }));
   }, []);
 
   const onUnselectVehicle = useCallback(() => {
     setFilters((prev) => ({ ...prev, selected: undefined }));
-  }, []);
-
-  const onHoverVehicle = useCallback((id: string) => {
-    setFilters((prev) => ({ ...prev, hovered: id }));
-  }, []);
-
-  const onUnhoverVehicle = useCallback(() => {
-    setFilters((prev) => ({ ...prev, hovered: undefined }));
   }, []);
 
   const onFilterChange = useCallback((value: string) => {
@@ -58,8 +43,6 @@ export function useFilters(): {
     filters,
     onSelectVehicle,
     onUnselectVehicle,
-    onHoverVehicle,
-    onUnhoverVehicle,
     onFilterChange,
   };
 }
@@ -178,10 +161,10 @@ export function useVehicles(): UseVehicle {
   // Position swap + text/visibility filtering. Deliberately independent of
   // selection/hover: selecting or hovering a vehicle no longer re-maps the
   // whole array, so it can't fan re-renders into Heatmap/PendingDispatch/the
-  // vehicle list. Live selection and hover are exposed as the scalar
-  // `filters.selected`/`filters.hovered` and derived per-row by the consumers
-  // that actually need them (the map reads them via refs; the list derives
-  // them inline).
+  // vehicle list. Live selection is the scalar `filters.selected`, derived
+  // per-row by the consumers that actually need it (the map reads it via refs;
+  // the list derives it inline). Hover is not here at all: see
+  // `hoveredVehicle`.
   const viewsRef = useRef(new Map<string, Vehicle>());
   // biome-ignore lint/correctness/useExhaustiveDependencies: `version` stands for the store's contents, which are read directly.
   const vehicles = useMemo(() => {
