@@ -14,6 +14,8 @@ import { IDLE_ICON_ALPHA, MOVING_ICON_ALPHA } from "./vehicleAppearance";
 interface Attribute {
   value: Float32Array | Float64Array | Uint8Array;
   size: number;
+  /** Bytes that stand for 0 to 1, as colours do. */
+  normalized?: boolean;
 }
 
 /** deck.gl's binary form of a layer's `data`. */
@@ -78,6 +80,10 @@ abstract class Instances {
     return { value: value.subarray(0, this.count * size), size } as Attribute;
   }
 
+  protected colorRows(): Attribute {
+    return { ...this.rows(this.colors, 4), normalized: true };
+  }
+
   protected abstract allocate(capacity: number): void;
   protected abstract rotate(index: number, angle: number): void;
 }
@@ -106,7 +112,7 @@ export class SpriteInstances extends Instances {
         this.iconDefs.set(iconDefOf(slot), i * ICON_DEF_SIZE);
       }
       this.looks = {
-        instanceColors: this.rows(this.colors, 4),
+        instanceColors: this.colorRows(),
         instanceIconDefs: this.rows(this.iconDefs, ICON_DEF_SIZE),
       };
     }
@@ -140,7 +146,7 @@ export class MeshInstances extends Instances {
       for (let i = 0; i < this.count; i++) {
         this.colors.set(styles.meshColorOf(this.slots[i]), i * 4);
       }
-      this.looks = { instanceColors: this.rows(this.colors, 4) };
+      this.looks = { instanceColors: this.colorRows() };
     }
     return {
       length: this.count,
