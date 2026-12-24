@@ -12,7 +12,7 @@ import { RecordingManager } from "./modules/RecordingManager";
 import { GenerationManager } from "./modules/GenerationManager";
 import { SimulationController } from "./modules/SimulationController";
 import { GeoFenceManager } from "./modules/GeoFenceManager";
-import { ScenarioManager } from "./modules/scenario";
+import { ScenarioManager, ScenarioRunRecorder } from "./modules/scenario";
 import { StateStore } from "./modules/StateStore";
 import { PersistenceManager } from "./modules/PersistenceManager";
 import { config, verifyConfig, logConfig } from "./utils/config";
@@ -205,6 +205,17 @@ const mapSwitcher = new MapSwitcher(
   initialMapId
 );
 mapSwitcher.recordGraphStats(initialMapId, network);
+
+// ─── Scenario run grading ───────────────────────────────────────────
+
+// The live simulation is not seeded, so a run has no seed to record.
+scenarioManager.setRunRecorder(
+  new ScenarioRunRecorder({
+    vehicles: vehicleManager,
+    jobs: jobManager,
+    context: () => ({ map: mapSwitcher.getActiveId(), seed: null }),
+  })
+);
 
 // ─── Map builds (Geofabrik + osmium, in a child process) ─────────────
 

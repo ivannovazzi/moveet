@@ -93,6 +93,8 @@ channels:
         $ref: "#/components/messages/scenarioStarted"
       scenarioEvent:
         $ref: "#/components/messages/scenarioEvent"
+      scenarioEventError:
+        $ref: "#/components/messages/scenarioEventError"
       scenarioPaused:
         $ref: "#/components/messages/scenarioPaused"
       scenarioResumed:
@@ -154,6 +156,7 @@ operations:
       - $ref: "#/components/messages/geofenceEvent"
       - $ref: "#/components/messages/scenarioStarted"
       - $ref: "#/components/messages/scenarioEvent"
+      - $ref: "#/components/messages/scenarioEventError"
       - $ref: "#/components/messages/scenarioPaused"
       - $ref: "#/components/messages/scenarioResumed"
       - $ref: "#/components/messages/scenarioCompleted"
@@ -617,6 +620,21 @@ components:
             const: scenario:event
           data:
             $ref: "#/components/schemas/ScenarioEventPayload"
+    scenarioEventError:
+      name: scenario:event-error
+      title: Scenario event failed
+      summary: A scenario step failed. The run goes on, but it cannot pass.
+      payload:
+        type: object
+        required:
+          - type
+          - data
+        properties:
+          type:
+            type: string
+            const: scenario:event-error
+          data:
+            $ref: "#/components/schemas/ScenarioEventPayload"
     scenarioPaused:
       name: scenario:paused
       title: Scenario paused
@@ -1075,7 +1093,7 @@ components:
           format: date-time
     ScenarioEventPayload:
       type: object
-      description: Loosely-typed payload shared by every `scenario:*` message; which fields are present depends on the lifecycle stage.
+      description: Loosely-typed payload shared by every `scenario:*` message; which fields are present depends on the lifecycle stage. `run` is on `scenario:completed` and `scenario:stopped`.
       properties:
         type:
           type: string
@@ -1083,7 +1101,7 @@ components:
           type: integer
         at:
           type: number
-          description: Offset in milliseconds from scenario start.
+          description: Offset in seconds from scenario start.
         action:
           type: object
           required:
@@ -1099,6 +1117,80 @@ components:
           type: number
         eventsExecuted:
           type: integer
+        error:
+          type: string
+          description: On `scenario:event-error`, why the step failed.
+        run:
+          $ref: "#/components/schemas/ScenarioRunResult"
+    ScenarioRunResult:
+      type: object
+      required:
+        - runId
+        - outcome
+        - verdict
+        - assertions
+        - eventErrors
+      properties:
+        runId:
+          type: string
+        outcome:
+          type: string
+          enum:
+            - running
+            - completed
+            - stopped
+        verdict:
+          type: string
+          description: "`not_graded` when the scenario has no assertions or was stopped early; never a pass."
+          enum:
+            - pending
+            - passed
+            - failed
+            - not_graded
+        assertions:
+          type: array
+          items:
+            type: object
+            required:
+              - type
+              - label
+              - state
+              - expected
+              - actual
+            properties:
+              type:
+                type: string
+              label:
+                type: string
+              state:
+                type: string
+                enum:
+                  - pending
+                  - passed
+                  - failed
+                  - skipped
+              expected:
+                type: string
+              actual:
+                type: string
+              detail:
+                type: string
+        eventErrors:
+          type: array
+          items:
+            type: object
+            required:
+              - at
+              - action
+              - error
+            properties:
+              at:
+                type: number
+                description: Offset in seconds from scenario start.
+              action:
+                type: string
+              error:
+                type: string
     BoundingBox:
       type: object
       required:

@@ -66,12 +66,101 @@ export interface ScenarioSummary {
   name: string;
   duration: number;
   eventCount: number;
+  description?: string;
+  /** 0 (or absent, from an older simulator) means the run cannot be graded. */
+  assertionCount?: number;
 }
 
 export interface ScenarioFile {
   fileName: string;
   fileSize: number;
   modifiedAt: string;
+}
+
+/**
+ * Verdict of a run. `pending` while it is still going; `not_graded` when there
+ * is nothing to grade (no assertions) or the run was stopped before its end.
+ * `not_graded` is never a pass.
+ */
+export type ScenarioVerdict = "pending" | "passed" | "failed" | "not_graded";
+
+/** `skipped`: the run was stopped, so the assertion was never judged. */
+export type ScenarioAssertionState = "pending" | "passed" | "failed" | "skipped";
+
+export interface ScenarioAssertionResult {
+  type: string;
+  label: string;
+  state: ScenarioAssertionState;
+  /** What the assertion asks for, human-readable. */
+  expected: string;
+  /** What the run produced (so far, while `pending`), human-readable. */
+  actual: string;
+  detail?: string;
+}
+
+/** An action that threw while the timeline ran. */
+export interface ScenarioRunError {
+  /** Seconds from the scenario start the event was authored at. */
+  at: number;
+  action: string;
+  error: string;
+}
+
+/** The grade of the current or most recent run. */
+export interface ScenarioRunResult {
+  runId: string;
+  outcome: "running" | "completed" | "stopped";
+  verdict: ScenarioVerdict;
+  assertions: ScenarioAssertionResult[];
+  eventErrors: ScenarioRunError[];
+}
+
+/** What a run was graded on. */
+export interface ScenarioRunMetrics {
+  /** Seconds of scenario time the run covered. */
+  simSeconds: number;
+  jobs: {
+    total: number;
+    complete: number;
+    failed: number;
+    cancelled: number;
+    unfinished: number;
+    slaBreached: number;
+    etaToPickupSeconds: number[];
+    etaToDropoffSeconds: number[];
+    errors: string[];
+  };
+  vehicles: {
+    count: number;
+    avgSpeedKph: number;
+    totalDistanceKm: number;
+    maxIdleSecondsById: Record<string, number>;
+  };
+}
+
+/** A finished run, as listed. */
+export interface ScenarioRunSummary {
+  id: string;
+  scenario: ScenarioSummary;
+  /** The seed the simulation ran on; `null` for an unseeded live run. */
+  seed: number | null;
+  /** Id of the map the run took place on. */
+  map: string | null;
+  startedAt: string;
+  endedAt: string;
+  outcome: "completed" | "stopped";
+  verdict: ScenarioVerdict;
+  assertionsPassed: number;
+  eventErrorCount: number;
+}
+
+/** A finished run in full. */
+export interface ScenarioRunRecord extends ScenarioRunSummary {
+  eventsExecuted: number;
+  elapsedSeconds: number;
+  metrics: ScenarioRunMetrics;
+  assertions: ScenarioAssertionResult[];
+  eventErrors: ScenarioRunError[];
 }
 
 export interface ScenarioLoadResponse {
@@ -86,6 +175,10 @@ export interface ScenarioStatus {
   eventIndex: number;
   eventsExecuted: number;
   upcomingEvents: Array<{ at: number; type: string }>;
+  /** False when the vehicles are not moving, which most assertions will fail on. */
+  simulationRunning?: boolean;
+  /** The current run, or the last one since the scenario was loaded. */
+  run?: ScenarioRunResult | null;
 }
 
 // ─── Analytics history (/analytics/history) ─────────────────────────

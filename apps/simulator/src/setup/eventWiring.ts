@@ -21,6 +21,7 @@ import type {
   IncidentClearedPayload,
   WaypointReachedPayload,
   RouteCompletedPayload,
+  ScenarioRunError,
   VehicleReroutedPayload,
 } from "@moveet/shared-types";
 import { config } from "../utils/config";
@@ -298,6 +299,11 @@ export function wireEvents(ctx: EventWiringContext): {
   // ─── Scenario events → WS broadcaster ─────────────────────────────
   scenarioManager.on("scenario:started", (data) => broadcaster.broadcast("scenario:started", data));
   scenarioManager.on("scenario:event", (data) => broadcaster.broadcast("scenario:event", data));
+  scenarioManager.on(
+    "scenario:event-error",
+    ({ action, ...data }: ScenarioRunError & { index: number }) =>
+      broadcaster.broadcast("scenario:event-error", { ...data, action: { type: action } })
+  );
   scenarioManager.on("scenario:paused", (data) => broadcaster.broadcast("scenario:paused", data));
   scenarioManager.on("scenario:resumed", (data) => broadcaster.broadcast("scenario:resumed", data));
   scenarioManager.on("scenario:completed", (data) =>

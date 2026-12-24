@@ -506,5 +506,20 @@ describe("wireEvents", () => {
       scenarioManager.emit("scenario:stopped", data);
       expect(broadcaster.broadcast).toHaveBeenCalledWith("scenario:stopped", data);
     });
+
+    it("should broadcast failed scenario actions in the shape of the other events", () => {
+      scenarioManager.emit("scenario:event-error", {
+        index: 2,
+        at: 30,
+        action: "dispatch",
+        error: "Vehicle x not found",
+      });
+      expect(broadcaster.broadcast).toHaveBeenCalledWith("scenario:event-error", {
+        index: 2,
+        at: 30,
+        action: { type: "dispatch" },
+        error: "Vehicle x not found",
+      });
+    });
   });
 });

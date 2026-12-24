@@ -109,6 +109,19 @@ export function createScenarioRoutes(ctx: RouteContext): Router {
     })
   );
 
+  // ─── Resume paused scenario ───────────────────────────────────────
+  router.post(
+    "/scenarios/resume",
+    asyncHandler(async (_req, res) => {
+      if (scenarioManager.getStatus().state !== "paused") {
+        res.status(409).json({ error: "Scenario is not paused" });
+        return;
+      }
+      scenarioManager.resume();
+      res.json(scenarioManager.getStatus());
+    })
+  );
+
   // ─── Stop running scenario ────────────────────────────────────────
   router.post(
     "/scenarios/stop",

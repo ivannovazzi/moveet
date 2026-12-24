@@ -597,8 +597,14 @@ Assertion types (all optional fields have defaults):
 
 Every assertion also accepts `label` to override the generated description. Scenarios can
 dispatch work with the `create_job` action (pickup + dropoff + `strategy`), which is what the
-job assertions grade. Assertions are evaluated only by this harness — a scenario played live
-from the UI has no exit code to fail, so `ScenarioManager` ignores them there.
+job assertions grade.
+
+A scenario played live from the UI is graded by the same evaluator. `GET /scenarios/status`
+reports the result under `run`, and the `scenario:completed` and `scenario:stopped` messages
+carry it. A run with no assertions, or one stopped early, is `not_graded`, never `passed`. A
+live run shares its world with whatever came before, so it is measured from its own start: only
+jobs the scenario created count, and speed and distance are what vehicles did during the run.
+It is not seeded, so use the harness when you need the same numbers twice.
 
 The run is reproducible for a fixed `--seed`: RNG is seeded, waypoint dwell and the
 pathfind-retry cooldown are measured on the simulation clock rather than wall time, and
