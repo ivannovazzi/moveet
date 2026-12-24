@@ -14,6 +14,13 @@ info:
     data-carrying messages, and `{ "type": <message type> }` for the
     `connect`/`disconnect` control frames.
 
+    The one exception is opt-in: a client that offers the WebSocket
+    subprotocol `moveet.vehicles.v1` receives its vehicle batches as binary
+    frames (message `vehiclesBinary`) instead of `vehicles` text frames. Text
+    frames still carry everything else, including the `vehicles` batches of a
+    replay, so such a client tells the two apart by frame type. Clients that
+    offer no subprotocol are never sent a binary frame.
+
     This document is checked against `packages/shared-types/src/ws.ts` — the
     single source of truth for the message union — by
     `npm run check:api-specs`, which fails CI on drift. Payload shapes are
@@ -117,6 +124,8 @@ channels:
         $ref: "#/components/messages/connect"
       disconnect:
         $ref: "#/components/messages/disconnect"
+      vehiclesBinary:
+        $ref: "#/components/messages/vehiclesBinary"
 operations:
   receiveSimulationEvents:
     action: receive
@@ -166,6 +175,14 @@ operations:
       - $ref: "#/components/messages/mapjob"
       - $ref: "#/components/messages/connect"
       - $ref: "#/components/messages/disconnect"
+  receiveBinaryVehicleFrames:
+    action: receive
+    channel:
+      $ref: "#/channels/simulation"
+    title: Binary vehicle frames
+    summary: Vehicle batches for clients connected with the `moveet.vehicles.v1` subprotocol.
+    messages:
+      - $ref: "#/components/messages/vehiclesBinary"
   sendClientCommands:
     action: send
     channel:
@@ -208,6 +225,42 @@ components:
             type: array
             items:
               $ref: ./openapi.yaml#/components/schemas/VehicleDTO
+    vehiclesBinary:
+      name: vehiclesBinary
+      title: Vehicle batch update (binary)
+      summary: The `vehicles` batch as a binary frame, for clients that offered `moveet.vehicles.v1`.
+      contentType: application/octet-stream
+      description: |-
+        Little-endian. A 16-byte header, then one column per field, then an
+        optional JSON tail. `n` is the number of vehicles in the frame.
+
+        | Field      | Type     | Content |
+        |------------|----------|---------|
+        | magic      | u32      | `0x3156564d`, the ASCII bytes `MVV1` |
+        | epoch      | u32      | identifies the roster the handles refer to |
+        | count      | u32      | `n` |
+        | tailLength | u32      | bytes of JSON after the columns, 0 when there is none |
+        | handle     | u32 x n  | names the vehicle within this epoch |
+        | latitude   | i32 x n  | 1e-7 degrees |
+        | longitude  | i32 x n  | 1e-7 degrees |
+        | etaSeconds | f32 x n  | NaN when the vehicle has no route |
+        | speed      | u16 x n  | 0.01 km/h |
+        | heading    | u16 x n  | 0.01 degrees, 0 to 35999 |
+        | tail       | UTF-8    | `VehicleFrameTail` as JSON |
+
+        A vehicle's id, name, type and fleet are sent in the tail of the first
+        frame that contains it on this connection, and again if they change.
+        Keep them by handle, and drop them all when the epoch changes, which
+        happens when the simulation resets. Ignore a handle that was never
+        defined.
+
+        Delta and `subscribe` filtering are the same as for `vehicles`. The
+        reference codec is `packages/shared-types/src/vehicleFrame.ts`.
+      payload:
+        type: string
+        format: binary
+      x-tail-schema:
+        $ref: "#/components/schemas/VehicleFrameTail"
     status:
       name: status
       title: Simulation status
@@ -841,6 +894,48 @@ components:
               - $ref: "#/components/schemas/SubscribeFilter"
               - type: "null"
   schemas:
+    VehicleFrameTail:
+      type: object
+      description: The JSON tail of a `vehiclesBinary` frame.
+      properties:
+        vehicles:
+          type: array
+          description: Vehicles this connection has not been told about, or that changed since.
+          items:
+            type: object
+            required:
+              - handle
+              - id
+              - name
+              - type
+            properties:
+              handle:
+                type: integer
+              id:
+                type: string
+              name:
+                type: string
+              type:
+                $ref: ./openapi.yaml#/components/schemas/VehicleType
+              fleetId:
+                type: string
+        samples:
+          type: array
+          description: Fields only vehicles with a device-fault profile carry.
+          items:
+            type: object
+            required:
+              - index
+            properties:
+              index:
+                type: integer
+                description: Position of the vehicle in this frame's columns.
+              timestamp:
+                type: number
+                description: Device fix timestamp (epoch ms).
+              faults:
+                type: object
+                description: Device faults that shaped this sample, as in `VehicleDTO.faults`.
     VehicleDirection:
       type: object
       description: A vehicle's active route and ETA.

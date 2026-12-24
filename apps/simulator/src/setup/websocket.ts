@@ -6,6 +6,7 @@ import {
   DEFAULT_PONG_TIMEOUT_MS,
 } from "../modules/WebSocketBroadcaster";
 import { selectBroadcastTransport } from "../modules/ws/selectTransport";
+import { selectSubprotocol } from "../modules/ws/subprotocol";
 import { parseSubscribeFilter } from "@moveet/shared-types";
 import { recordWsConnection, recordWsDisconnection } from "../metrics";
 import logger from "../utils/logger";
@@ -35,7 +36,7 @@ export function setupWebSocket(
   server: Server,
   options: WebSocketSetupOptions = {}
 ): WebSocketSetupResult {
-  const wss = new WebSocketServer({ server });
+  const wss = new WebSocketServer({ server, handleProtocols: selectSubprotocol });
   const transport = selectBroadcastTransport(wss, {
     pingIntervalMs: DEFAULT_PING_INTERVAL_MS,
     pongTimeoutMs: DEFAULT_PONG_TIMEOUT_MS,

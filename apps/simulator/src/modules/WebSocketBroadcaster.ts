@@ -105,7 +105,7 @@ export class WebSocketBroadcaster {
   }
 
   /**
-   * Removes a vehicle from the spatial index.
+   * Tells the transport that a vehicle is gone.
    * Call this when a vehicle is despawned to keep the index clean.
    */
   removeVehicle(vehicleId: string): void {
@@ -149,7 +149,7 @@ export class WebSocketBroadcaster {
 
   /**
    * Flushes all queued vehicle updates to the transport, which applies the
-   * per-client backpressure / spatial / delta filtering (in-process) or
+   * per-client backpressure / bbox / delta filtering (in-process) or
    * publishes them onto the bus (Redis).
    */
   private flush(): void {
@@ -174,7 +174,7 @@ export class WebSocketBroadcaster {
   }
 
   /**
-   * Returns the number of vehicles currently tracked in the spatial index.
+   * Returns the number of vehicles the transport currently knows of.
    * Useful for observability and for asserting the index does not leak.
    */
   get indexedVehicleCount(): number {

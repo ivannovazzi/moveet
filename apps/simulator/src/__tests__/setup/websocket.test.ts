@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import http from "http";
 import type { AddressInfo } from "net";
 import WebSocket from "ws";
+import { BINARY_VEHICLES_PROTOCOL, VehicleFrameReader } from "@moveet/shared-types";
 import { setupWebSocket } from "../../setup/websocket";
 import { WeatherManager, type FetchLike } from "../../modules/weather/WeatherManager";
 
@@ -44,5 +45,53 @@ describe("setupWebSocket", () => {
 
     expect(first.type).toBe("weather");
     expect(first.data).toEqual(weather.state());
+  });
+
+  describe("vehicle encoding negotiation", () => {
+    const update = {
+      id: "v1",
+      name: "Unit 1",
+      type: "car" as const,
+      position: [-1.25, 36.75] as [number, number],
+      speed: 30,
+      heading: 90,
+    };
+
+    async function firstFrame(protocols: string[]) {
+      const server = http.createServer();
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const { wss, broadcaster } = setupWebSocket(server);
+      cleanups.push(
+        () => new Promise<void>((resolve) => server.close(() => resolve())),
+        () => new Promise<void>((resolve) => wss.close(() => resolve())),
+        () => broadcaster.stop()
+      );
+      const port = (server.address() as AddressInfo).port;
+      const client = new WebSocket(`ws://127.0.0.1:${port}`, protocols);
+      cleanups.push(() => client.terminate());
+      await new Promise<void>((resolve, reject) => {
+        client.once("open", resolve);
+        client.once("error", reject);
+      });
+      const received = new Promise<{ data: Buffer; isBinary: boolean }>((resolve) =>
+        client.once("message", (data: Buffer, isBinary) => resolve({ data, isBinary }))
+      );
+      broadcaster.queueVehicleUpdate(update);
+      return { protocol: client.protocol, ...(await received) };
+    }
+
+    it("sends JSON text to a client that asks for nothing", async () => {
+      const { protocol, data, isBinary } = await firstFrame([]);
+      expect(protocol).toBe("");
+      expect(isBinary).toBe(false);
+      expect(JSON.parse(data.toString())).toEqual({ type: "vehicles", data: [update] });
+    });
+
+    it("sends binary frames to a client that offers the protocol", async () => {
+      const { protocol, data, isBinary } = await firstFrame([BINARY_VEHICLES_PROTOCOL]);
+      expect(protocol).toBe(BINARY_VEHICLES_PROTOCOL);
+      expect(isBinary).toBe(true);
+      expect(new VehicleFrameReader().read(data)).toEqual([update]);
+    });
   });
 });
