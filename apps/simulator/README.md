@@ -161,11 +161,25 @@ Get current simulation status.
 
 ```json
 {
-  "isRunning": true,
-  "vehicleCount": 10,
-  "updateInterval": 500
+  "interval": 500,
+  "running": true,
+  "ready": true,
+  "instanceId": "6f1c1c0e-6a53-4f0e-9d0c-3f1f7b1d2a11",
+  "resets": 0,
+  "clock": {
+    "currentTime": "2026-01-05T07:00:00.000Z",
+    "speedMultiplier": 1,
+    "hour": 7,
+    "timeOfDay": "morning_rush",
+    "timeline": 1767596400000,
+    "achievedMultiplier": 1
+  }
 }
 ```
+
+When no route can be planned, for example because the pathfinding worker was never built,
+`routingError` says why. Vehicles then wander without a destination. `GET /health` reports the
+same as `subsystems.pathfinding: false`, without the reason, because it is open to everybody.
 
 #### `POST /start`
 

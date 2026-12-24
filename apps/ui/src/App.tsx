@@ -81,6 +81,7 @@ import { useMapSwitchRequest, useResetRequest } from "./hooks/useResetRequest";
 import { pauseSimulation, startSimulation } from "./lib/transport";
 import { CircleQuestionMark, Pause, Play, Rss, Wifi, WifiOff } from "lucide-react";
 import StatusLedsView from "./Dock/StatusLeds";
+import { routingLeds } from "./Dock/routingLed";
 import { useAdapterConfig } from "./Controls/Adapter/useAdapterConfig";
 import { FEED_HEALTH_TONE, feedHealth } from "./Dock/FeedsSection";
 import { useWeather } from "./hooks/useWeather";
@@ -1144,6 +1145,8 @@ export default function App() {
                               ? "Simulation running"
                               : "Simulation paused",
                         },
+                        // Next to the state of the simulation, whose fault it is.
+                        ...(connected ? routingLeds(status) : []),
                         {
                           key: "feed",
                           // Rss, not Antenna: at 14px the antenna glyph's thin

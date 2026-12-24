@@ -362,6 +362,8 @@ export interface SimulationStatus {
   instanceId?: string;
   /** Resets since the simulator started, for a client that was disconnected during one. */
   resets?: number;
+  /** Why no route can be planned. Absent while routing works. */
+  routingError?: string;
   clock?: ClockState;
 }
 

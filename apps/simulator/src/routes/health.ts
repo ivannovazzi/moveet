@@ -18,12 +18,16 @@ export function createHealthRoutes({
   const startedAt = Date.now();
 
   router.get("/health", (_req, res) => {
+    const { ready, routingError } = simulationController.getStatus();
     res.json({
       status: "ok",
       uptime: Math.floor((Date.now() - startedAt) / 1000),
       subsystems: {
         roadNetwork: !!network,
-        simulation: simulationController.getStatus().ready,
+        simulation: ready,
+        // Why it does not work is in `/status`: this route is open to everybody,
+        // and the reason can name a path on the server.
+        pathfinding: routingError === undefined,
       },
       // Tells an adapter that is down (configured, not connected) from none at all.
       adapterConfigured: adapterSync.isEnabled(),
