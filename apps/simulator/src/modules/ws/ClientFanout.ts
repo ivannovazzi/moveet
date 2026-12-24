@@ -11,7 +11,8 @@ import { WS_BROADCASTER } from "../../constants";
 import { recordWsDroppedFlush, recordWsBackpressureDisconnect } from "../../metrics";
 import logger from "../../utils/logger";
 import { withoutEdges } from "../../utils/serializer";
-import { SentState } from "./SentState";
+import { Following, SentState } from "./SentState";
+import type { VehicleStep } from "./vehicleStep";
 import { VehicleHandles } from "./VehicleHandles";
 
 /**
@@ -75,6 +76,8 @@ interface Audience {
 /** One flush: the vehicles plus the columns every audience filters on. */
 interface Batch {
   vehicles: VehicleDTO[];
+  /** How they got there; undefined when the source does not say. */
+  step?: VehicleStep;
   handles: Uint32Array;
   lat: Float64Array;
   lng: Float64Array;
@@ -84,6 +87,25 @@ interface Batch {
    * the whole message at once is faster.
    */
   json?: string[];
+}
+
+/** What of a batch goes to one audience. */
+interface Selection {
+  /** Indexes of the vehicles to send. */
+  selected: number[];
+  /** Places in `selected` of those the client cannot have seen drive there. */
+  jumps: number[];
+  /** Handles of the vehicles the client no longer gets every move of. */
+  gone: number[];
+  /** Indexes of vehicles outside the bbox whose turn it is, for `SubscribeFilter.outside`. */
+  outside: number[];
+}
+
+const METERS_PER_DEGREE = 111_320;
+
+/** Whether several audiences take JSON, and can share what is serialized. */
+function shareJson(audiences: Iterable<Audience>): boolean {
+  return [...audiences].filter((audience) => !audience.binary).length > 1;
 }
 
 export interface ClientFanoutOptions {
@@ -117,6 +139,15 @@ export class ClientFanout {
   private readonly pongTimeoutMs: number;
   private readonly clientStates: WeakMap<WebSocket, ClientState> = new WeakMap();
   private readonly handles = new VehicleHandles();
+  /** Every vehicle's last update by handle, for clients that begin to look at it. */
+  private latest: (VehicleDTO | undefined)[] = [];
+  /** The update before a vehicle's last one, and the turn that took its place. By handle, too. */
+  private before: (VehicleDTO | undefined)[] = [];
+  private updatedIn: number[] = [];
+  /** The last step in which simulated time passed. */
+  private lastMove: VehicleStep | undefined;
+  private lastStep: VehicleStep | undefined;
+  private turn = 0;
   private readonly trackedVehicles = new Set<string>();
   private heartbeatTimer: NodeJS.Timeout | null = null;
 
@@ -167,6 +198,8 @@ export class ClientFanout {
   /** Notes that a vehicle is gone. */
   removeVehicle(vehicleId: string): void {
     this.trackedVehicles.delete(vehicleId);
+    const handle = this.handles.of(vehicleId);
+    if (handle !== undefined) this.latest[handle] = undefined;
   }
 
   /**
@@ -175,20 +208,63 @@ export class ClientFanout {
    */
   clearIndex(): void {
     this.trackedVehicles.clear();
+    this.latest = [];
+    this.before = [];
+    this.updatedIn = [];
+    this.lastMove = undefined;
     this.handles.reset();
   }
 
   /**
    * Sets or clears a subscribe filter for a specific client.
    * Passing null removes the filter (client receives all vehicle updates).
+   *
+   * The client is told at once where the vehicles are that the new filter lets
+   * in. Waiting for their next move would leave part of a panned map standing
+   * still, and a vehicle that stands nowhere at all.
    */
   setClientFilter(client: WebSocket, filter: SubscribeFilter | null): void {
     const state = this.getClientState(client);
+    const before = state.filterKey;
     state.filter = filter ?? undefined;
     // These pick messages, not vehicles, so they must not split an audience.
     const { signals: _signals, routeEdges: _routeEdges, ...vehicleFilter } = filter ?? {};
     const key = JSON.stringify(vehicleFilter);
     state.filterKey = key === "{}" ? "" : key;
+    if (state.filterKey !== before) this.catchUp(client, state);
+  }
+
+  /**
+   * Clients draw a step behind what they are told. So a vehicle that comes into
+   * view is told of twice, where it was before the last step and what it did in
+   * it, or it would stand still until the client got to the end of the step.
+   */
+  private catchUp(client: WebSocket, state: ClientState): void {
+    if (state.sent?.epoch !== this.handles.epoch || this.latest.length === 0) return;
+    if (client.readyState !== WebSocketReadyState.OPEN) return;
+    if (client.bufferedAmount > WS_BROADCASTER.BACKPRESSURE_THRESHOLD) return;
+    const audience = {
+      clients: [client],
+      binary: client.protocol === BINARY_VEHICLES_PROTOCOL,
+      filter: state.filter,
+    };
+    const step = this.lastMove;
+    const vehicles = this.wholeFleet();
+    if (step && audience.binary) {
+      const { sent } = state;
+      const start = { at: step.from, from: step.from, simMs: 0, paths: new Map() };
+      const unfollowed: VehicleDTO[] = [];
+      this.latest.forEach((vehicle, handle) => {
+        if (!vehicle || sent.following[handle] === Following.Yes) return;
+        const moved = this.updatedIn[handle] === this.turn;
+        unfollowed.push((moved ? this.before[handle] : undefined) ?? vehicle);
+      });
+      const inside = { ...audience, filter: { ...state.filter, outside: false } };
+      const batch = this.prepareBatch(unfollowed, start);
+      this.deliver(batch, inside, this.commonState([client]));
+    }
+    const batch = this.prepareBatch(vehicles, step);
+    this.deliver(batch, audience, this.commonState([client]));
   }
 
   /**
@@ -251,8 +327,10 @@ export class ClientFanout {
    * client: backpressure per client, then filtering, delta check and encoding
    * once per audience. This is the hot path.
    */
-  fanoutVehicles(vehicles: VehicleDTO[]): void {
+  fanoutVehicles(vehicles: VehicleDTO[], step?: VehicleStep): void {
     if (vehicles.length === 0) return;
+    const batch = this.prepareBatch(vehicles, step);
+    this.remember(batch);
 
     const audiences = new Map<string, Audience>();
     for (const client of this.wss.clients) {
@@ -266,9 +344,13 @@ export class ClientFanout {
       if (audience) audience.clients.push(client);
       else audiences.set(key, { clients: [client], binary, filter: state.filter });
     }
-    if (audiences.size === 0) return;
+    if (audiences.size === 0) {
+      this.lastStep = step;
+      return;
+    }
 
-    const batch = this.prepareBatch(vehicles, audiences.values());
+    if (shareJson(audiences.values())) batch.json = [];
+    let everything: Batch | undefined;
     for (const audience of audiences.values()) {
       // A client that has had nothing yet needs everything; the others only
       // what changed. From the next flush on they are served together.
@@ -278,12 +360,21 @@ export class ClientFanout {
         (sent?.epoch === this.handles.epoch ? known : fresh).push(client);
       }
       if (fresh.length > 0) {
-        this.deliver(batch, { ...audience, clients: fresh }, new SentState(this.handles.epoch));
+        if (!everything) {
+          everything = this.prepareBatch(this.wholeFleet(), step);
+          if (batch.json) everything.json = [];
+        }
+        this.deliver(
+          everything,
+          { ...audience, clients: fresh },
+          new SentState(this.handles.epoch)
+        );
       }
       if (known.length > 0) {
         this.deliver(batch, { ...audience, clients: known }, this.commonState(known));
       }
     }
+    this.lastStep = step;
   }
 
   /** Number of currently connected clients. */
@@ -342,9 +433,31 @@ export class ClientFanout {
     return false;
   }
 
-  private prepareBatch(vehicles: VehicleDTO[], audiences: Iterable<Audience>): Batch {
+  private wholeFleet(): VehicleDTO[] {
+    return this.latest.filter((vehicle) => vehicle !== undefined);
+  }
+
+  private remember({ vehicles, handles, step }: Batch): void {
+    // What comes between two steps is a few vehicles, not a round of them all.
+    const isRound = !step || step.simMs > 0;
+    if (isRound) {
+      this.turn++;
+      this.lastMove = step;
+    }
+    for (let i = 0; i < vehicles.length; i++) {
+      const handle = handles[i];
+      if (isRound) {
+        this.before[handle] = this.latest[handle];
+        this.updatedIn[handle] = this.turn;
+      }
+      this.latest[handle] = vehicles[i];
+    }
+  }
+
+  private prepareBatch(vehicles: VehicleDTO[], step?: VehicleStep): Batch {
     const batch: Batch = {
       vehicles,
+      step,
       handles: new Uint32Array(vehicles.length),
       lat: new Float64Array(vehicles.length),
       lng: new Float64Array(vehicles.length),
@@ -354,7 +467,6 @@ export class ClientFanout {
       batch.lat[i] = v.position[0];
       batch.lng[i] = v.position[1];
     });
-    if ([...audiences].filter((audience) => !audience.binary).length > 1) batch.json = [];
     return batch;
   }
 
@@ -385,16 +497,18 @@ export class ClientFanout {
   /** Filter and encode the batch once, then send it to the whole audience. */
   private deliver(batch: Batch, audience: Audience, sent: SentState): void {
     sent.reserve(this.handles.size);
-    const selected = this.select(batch, audience.filter, sent);
-    if (selected.length === 0) {
+    const selection = this.select(batch, audience, sent);
+    const { selected, outside } = selection;
+    if (selected.length + outside.length + selection.gone.length === 0) {
+      sent.at = batch.step?.at ?? 0;
       for (const client of audience.clients) this.hold(client, sent);
       return;
     }
 
     const { clients, binary } = audience;
     const payload = binary
-      ? this.encodeBinary(batch, selected, sent)
-      : this.encodeJson(batch, selected, clients.length > 1);
+      ? this.encodeBinary(batch, selection, sent)
+      : this.encodeJson(batch, [...selected, ...outside], clients.length > 1);
     // Guard each send so one failing socket cannot abort the flush for the
     // others. A client whose send failed keeps the state from before it, so
     // the vehicles are sent again once the socket recovers (or is closed).
@@ -406,54 +520,107 @@ export class ClientFanout {
     }
     if (failed.length > 0) {
       const before = sent.clone();
+      for (const handle of selection.gone) before.following[handle] = Following.Unknown;
       for (const client of failed) this.hold(client, before);
     }
 
-    for (const i of selected) {
+    for (const i of selected) sent.following[batch.handles[i]] = Following.Yes;
+    for (const i of [...selected, ...outside]) {
       const handle = batch.handles[i];
       sent.lat[handle] = batch.lat[i];
       sent.lng[handle] = batch.lng[i];
+      sent.speed[handle] = batch.vehicles[i].speed;
       if (binary) sent.revision[handle] = this.handles.revision(handle);
     }
+    if (binary) {
+      for (const handle of selection.gone) sent.revision[handle] = this.handles.revision(handle);
+    }
+    sent.at = batch.step?.at ?? 0;
     for (const client of clients) {
       if (!failed.includes(client)) this.hold(client, sent);
     }
   }
 
   /**
-   * Indexes of the vehicles that pass the filter and moved further than the
-   * delta threshold since they were last sent.
+   * The vehicles that pass the filter and moved, or changed speed, since they
+   * were last sent. One that is not sent is therefore one that stands still, and
+   * clients draw it as such: the thresholds must stay too small to see.
+   *
+   * Vehicles outside the bbox take turns when the client asked for them. One
+   * that stops or sets off does not wait for its turn, as it may be the last
+   * that is heard of it.
    */
-  private select(batch: Batch, filter: SubscribeFilter | undefined, sent: SentState): number[] {
+  private select(batch: Batch, { filter, binary }: Audience, sent: SentState): Selection {
     const { vehicles, handles, lat, lng } = batch;
-    const threshold = WS_BROADCASTER.POSITION_DELTA_THRESHOLD;
+    const threshold = WS_BROADCASTER.STANDING_DELTA_THRESHOLD;
+    const reach = this.drivableMeters(batch.step, sent);
     const bbox = filter?.bbox;
     const fleetIds = filter?.fleetIds?.length ? filter.fleetIds : undefined;
     const vehicleTypes = filter?.vehicleTypes?.length ? filter.vehicleTypes : undefined;
     const selected: number[] = [];
+    const jumps: number[] = [];
+    const gone: number[] = [];
+    const outside: number[] = [];
     for (let i = 0; i < vehicles.length; i++) {
-      if (
-        bbox &&
-        (lat[i] < bbox.minLat ||
-          lat[i] > bbox.maxLat ||
-          lng[i] < bbox.minLng ||
-          lng[i] > bbox.maxLng)
-      ) {
-        continue;
-      }
       const handle = handles[i];
-      if (
-        Math.abs(lat[i] - sent.lat[handle]) < threshold &&
-        Math.abs(lng[i] - sent.lng[handle]) < threshold
-      ) {
+      const { fleetId, type, speed } = vehicles[i];
+      const isWanted =
+        (!fleetIds || (fleetId !== undefined && fleetIds.includes(fleetId))) &&
+        (!vehicleTypes || vehicleTypes.includes(type));
+      const isInside =
+        !bbox ||
+        (lat[i] >= bbox.minLat &&
+          lat[i] <= bbox.maxLat &&
+          lng[i] >= bbox.minLng &&
+          lng[i] <= bbox.maxLng);
+      const isFollowed = sent.following[handle] === Following.Yes;
+      const dLat = Math.abs(lat[i] - sent.lat[handle]);
+      const dLng = Math.abs(lng[i] - sent.lng[handle]);
+      const isUnchanged =
+        dLat < threshold &&
+        dLng < threshold &&
+        Math.abs(speed - sent.speed[handle]) < WS_BROADCASTER.SPEED_DELTA_THRESHOLD;
+
+      if (!isWanted || !isInside) {
+        if (sent.following[handle] !== Following.No) {
+          sent.following[handle] = Following.No;
+          if (binary) gone.push(handle);
+        }
+        const isTurn =
+          handle % WS_BROADCASTER.OUTSIDE_TURNS === this.turn % WS_BROADCASTER.OUTSIDE_TURNS ||
+          (speed === 0) !== (sent.speed[handle] === 0);
+        if (isWanted && filter?.outside && isTurn && !isUnchanged) outside.push(i);
         continue;
       }
-      const { fleetId, type } = vehicles[i];
-      if (fleetIds && !(fleetId && fleetIds.includes(fleetId))) continue;
-      if (vehicleTypes && !vehicleTypes.includes(type)) continue;
+      if (isFollowed && isUnchanged) continue;
+      // Of a followed vehicle whose position is not agreed on (NaN), nothing is
+      // known that speaks against it having driven here.
+      if (
+        !isFollowed ||
+        Math.max(dLat, dLng * Math.cos((lat[i] * Math.PI) / 180)) * METERS_PER_DEGREE > reach
+      ) {
+        jumps.push(selected.length);
+      }
       selected.push(i);
     }
-    return selected;
+    return { selected, jumps, gone, outside };
+  }
+
+  /** Further than this no vehicle can have driven since the batch `sent` stands for. */
+  private drivableMeters(step: VehicleStep | undefined, sent: SentState): number {
+    if (!step) return Number.POSITIVE_INFINITY;
+    const span = step.at - step.from;
+    const missed = span > 0 ? (step.at - this.lastSentAt(step, sent)) / span : 1;
+    return (
+      WS_BROADCASTER.JUMP_MIN_METERS +
+      (WS_BROADCASTER.JUMP_SPEED_MPS * step.simMs * Math.max(1, missed)) / 1000
+    );
+  }
+
+  /** When the vehicles set off from what the holders of `sent` were last told. */
+  private lastSentAt(step: VehicleStep, sent: SentState): number {
+    const isCurrent = sent.at === 0 || sent.at === this.lastStep?.at;
+    return isCurrent ? step.from : Math.min(step.from, sent.at);
   }
 
   private encodeJson(batch: Batch, selected: number[], shared: boolean): string | Uint8Array {
@@ -473,21 +640,30 @@ export class ClientFanout {
     return shared ? Buffer.from(message) : message;
   }
 
-  private encodeBinary(batch: Batch, selected: number[], sent: SentState): Uint8Array {
+  private encodeBinary(batch: Batch, selection: Selection, sent: SentState): Uint8Array {
+    const { selected, jumps, gone, outside } = selection;
+    const { step } = batch;
     const definitions: VehicleDefinition[] = [];
-    const handles = selected.map((i) => {
-      const handle = batch.handles[i];
+    const define = (handle: number) => {
       if (sent.revision[handle] !== this.handles.revision(handle)) {
         definitions.push(this.handles.definition(handle));
       }
       return handle;
+    };
+    const sending = [...selected, ...outside];
+    const handles = sending.map((i) => define(batch.handles[i]));
+    for (const handle of gone) define(handle);
+    const vehicles = sending.map((i) => batch.vehicles[i]);
+    return encodeVehicleFrame(this.handles.epoch, vehicles, handles, definitions, {
+      times: step && { at: step.at, from: this.lastSentAt(step, sent) },
+      paths:
+        step && step.paths.size > 0
+          ? selected.map((i) => step.paths.get(batch.vehicles[i].id))
+          : undefined,
+      jumps,
+      gone,
+      outside: outside.length,
     });
-    return encodeVehicleFrame(
-      this.handles.epoch,
-      selected.map((i) => batch.vehicles[i]),
-      handles,
-      definitions
-    );
   }
 
   /**

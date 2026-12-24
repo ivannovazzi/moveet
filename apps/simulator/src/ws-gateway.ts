@@ -20,7 +20,7 @@ import { parseSubscribeFilter } from "@moveet/shared-types";
 import { createUpgradeVerifier } from "@moveet/server-kit";
 import { ClientFanout } from "./modules/ws/ClientFanout";
 import { selectSubprotocol } from "./modules/ws/subprotocol";
-import { decodeEnvelope } from "./modules/ws/wireEnvelope";
+import { decodeEnvelope, stepOf } from "./modules/ws/wireEnvelope";
 import { DEFAULT_PING_INTERVAL_MS, DEFAULT_PONG_TIMEOUT_MS } from "./modules/WebSocketBroadcaster";
 import { config } from "./utils/config";
 import logger from "./utils/logger";
@@ -108,7 +108,7 @@ export async function startGateway(): Promise<GatewayHandle> {
       for (const v of envelope.vehicles) {
         fanout.indexVehicle(v.id, v.position[0], v.position[1]);
       }
-      fanout.fanoutVehicles(envelope.vehicles);
+      fanout.fanoutVehicles(envelope.vehicles, stepOf(envelope));
     } else {
       // The roster is replaced, exactly as `clearVehicles` does in-process.
       if (envelope.type === "reset") fanout.clearIndex();

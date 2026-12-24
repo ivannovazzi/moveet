@@ -852,12 +852,20 @@ export interface BoundingBox {
  * All specified criteria must match (AND logic). Omitted fields are not filtered.
  */
 export interface SubscribeFilter {
-  /** Only send vehicles assigned to these fleet IDs. Vehicles with no fleetId are excluded. */
+  /**
+   * Only send vehicles assigned to these fleet IDs. Vehicles with no fleetId are excluded.
+   * An empty list filters nothing.
+   */
   fleetIds?: string[];
-  /** Only send vehicles of these types. */
+  /** Only send vehicles of these types. An empty list filters nothing. */
   vehicleTypes?: VehicleType[];
   /** Only send vehicles whose position is within this bounding box. */
   bbox?: BoundingBox;
+  /**
+   * Also send the vehicles outside `bbox`, each at a quarter of the rate, or at once when
+   * it stops or sets off. For a client that draws the area and lists the whole fleet.
+   */
+  outside?: boolean;
   /** Also send `signals` messages. Not a vehicle filter; off unless asked for. */
   signals?: boolean;
   /**

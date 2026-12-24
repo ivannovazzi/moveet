@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { BoundingBox } from "@moveet/shared-types";
 import { useSubscribeFilter } from "@/hooks/useSubscribeFilter";
-import type { Fleet, VehicleType } from "@/types";
 
 let viewport: BoundingBox | null = null;
 const listeners = new Set<() => void>();
@@ -20,19 +19,10 @@ function subscribe(listener: () => void): () => void {
 }
 
 /**
- * Tells the simulator which vehicles this page shows. Renders nothing: it is a
+ * Tells the simulator which part of the map this page shows. Renders nothing: it is a
  * component so that a pan re-renders this and not the app around it.
  */
-export default function ViewportSubscription({
-  fleets,
-  hiddenFleetIds,
-  hiddenVehicleTypes,
-}: {
-  fleets: Fleet[];
-  hiddenFleetIds: Set<string>;
-  hiddenVehicleTypes: Set<VehicleType>;
-}) {
-  const bbox = useSyncExternalStore(subscribe, () => viewport);
-  useSubscribeFilter(fleets, hiddenFleetIds, hiddenVehicleTypes, bbox);
+export default function ViewportSubscription() {
+  useSubscribeFilter(useSyncExternalStore(subscribe, () => viewport));
   return null;
 }

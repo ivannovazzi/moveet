@@ -1365,11 +1365,7 @@ export default function App() {
             />
           </ErrorBoundary>
         </div>
-        <ViewportSubscription
-          fleets={fleets}
-          hiddenFleetIds={hiddenFleetIds}
-          hiddenVehicleTypes={hiddenVehicleTypes}
-        />
+        <ViewportSubscription />
         {/* Keyboard-first surface over the same entities and dock actions.
           These are the very handlers the SearchBar and the fleet list use, so
           selecting from here flies the camera and opens the console's Inspect

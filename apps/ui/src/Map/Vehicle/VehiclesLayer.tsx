@@ -31,7 +31,6 @@ import {
   type VehicleHandlers,
 } from "./vehicleLayers";
 import { MESH_VEHICLE_TYPES } from "./vehicleMeshes";
-import { VehicleMotion } from "./vehicleMotion";
 import { nextUse3D } from "./vehicleRenderMode";
 import { VehicleStyles, type StyleInputs } from "./vehicleStyles";
 
@@ -81,8 +80,8 @@ const CROWDING_INTERVAL_MS = 500;
  * Draws the fleet: sprites, or lit 3D meshes close in.
  *
  * Everything per-frame happens in one animation frame loop and none of it in
- * React. The loop reads the vehicle store's columns, interpolates each vehicle
- * between updates (`VehicleMotion`), writes the visible ones into reused typed
+ * React. The loop looks up where each vehicle is by now on its way from one
+ * update to the next (`VehicleMotion`), writes the visible ones into reused typed
  * arrays (`SpriteInstances`, `MeshInstances`) and hands the layers straight to
  * deck.gl. Props are read through refs, so changing one never restarts it.
  *
@@ -100,13 +99,10 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
   mapRef.current = map;
 
   const [atlasManager] = useState(() => new VehicleIconAtlasManager());
-  // Set when the tab regains focus: the rAF loop is paused while hidden, so the
-  // next batch of updates is applied as a snap (not animated) to avoid a glide
-  // from the stale pre-hidden position to the current one.
-  const forceSnapRef = useRef(false);
 
   useEffect(() => {
-    const motion = new VehicleMotion();
+    const { motion } = vehicleStore;
+    let lastCount = 0;
     const styles = new VehicleStyles();
     const sprites = new SpriteInstances();
     const meshes = MESH_VEHICLE_TYPES.map(() => new MeshInstances());
@@ -164,6 +160,7 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
     // dropped when the publish gate skips the frame it was detected on.
     let structureChanged = false;
     let restyled = false;
+    let moved = false;
     // What the last publish showed, to skip publishing the same picture again
     // (e.g. a stationary fleet still streaming position updates).
     let lastPublish = Number.NEGATIVE_INFINITY;
@@ -204,14 +201,14 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
       }
       if (version !== lastVersion) {
         lastVersion = version;
-        structureChanged =
-          motion.apply(vehicleStore, now, forceSnapRef.current) || structureChanged;
-        // Consumed once per applied batch.
-        forceSnapRef.current = false;
+        structureChanged = vehicleStore.size !== lastCount || structureChanged;
+        lastCount = vehicleStore.size;
         restyled = styles.refresh(vehicleStore, lastInputs as StyleInputs) || restyled;
       } else if (inputsChanged) {
         restyled = styles.refresh(vehicleStore, lastInputs as StyleInputs) || restyled;
       }
+
+      moved = motion.advance(now) || moved;
 
       // Viewport bounds, used both as a rebuild trigger (panning must reveal
       // culled vehicles) and for the culling test below.
@@ -233,7 +230,7 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
       const isDirty =
         structureChanged ||
         restyled ||
-        now < motion.movingUntil ||
+        moved ||
         Math.abs(zoom - lastZoom) > 0.01 ||
         west !== lastWest ||
         south !== lastSouth ||
@@ -261,13 +258,15 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
       lastAggregated = aggregated;
       use3D = nextIs3D;
 
+      moved = false;
+      motion.beginDrawing();
       const slots = vehicleStore.slots;
       const selectedSlot = selectedId === undefined ? -1 : vehicleStore.slotOf(selectedId);
       const hoveredSlot = hoveredId === undefined ? -1 : vehicleStore.slotOf(hoveredId);
       const highlighted: MarkedVehicle[] = [];
       const marked: MarkedVehicle[] = [];
 
-      // Viewport culling: skip interpolation/projection work for vehicles
+      // Viewport culling: skip rotation/projection work for vehicles
       // well outside the current viewport. A 25% margin keeps vehicles near
       // the edges (and their enter animations) intact while panning. Skipped
       // when bounds are degenerate (no viewport yet, e.g. in tests).
@@ -285,22 +284,23 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
       for (let slot = 0; slot < slots && !aggregated; slot++) {
         const info = vehicleStore.infoAt(slot);
         if (!info || styles.hidden[slot]) continue;
-        const lat = vehicleStore.lat[slot];
-        const lng = vehicleStore.lng[slot];
-        if (lat === 0 && lng === 0) continue; // not placed yet
+        if (vehicleStore.lat[slot] === 0 && vehicleStore.lng[slot] === 0) continue; // not placed yet
+        if (!motion.locate(slot)) continue;
+        const drawnLat = motion.at[0];
+        const drawnLng = motion.at[1];
         const isSelected = slot === selectedSlot;
         const isHovered = slot === hoveredSlot;
         if (
           cull &&
           !isSelected &&
           !isHovered &&
-          (lng < minLng || lng > maxLng || lat < minLat || lat > maxLat)
+          (drawnLng < minLng || drawnLng > maxLng || drawnLat < minLat || drawnLat > maxLat)
         ) {
           continue;
         }
 
-        motion.sample(slot, now);
-        const [drawnLat, drawnLng, heading] = motion.at;
+        motion.turn(slot);
+        const heading = motion.at[2];
         // Heading is compass degrees (0 = north, CW); both deck.gl's icon
         // rotation and the mesh's yaw turn CCW, so the same negated value
         // drives either representation.
@@ -366,17 +366,6 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
       densityGate.reset();
     };
   }, [atlasManager, publish]);
-
-  // While the tab is hidden the browser pauses requestAnimationFrame, so the
-  // interpolation state goes stale and WS updates queue up. On refocus, snap the
-  // next applied batch to the true positions instead of animating a fly-across.
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") forceSnapRef.current = true;
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, []);
 
   // Render nothing: the layers go to the map through `publish`.
   return null;

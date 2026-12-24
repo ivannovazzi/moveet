@@ -1085,6 +1085,7 @@ export class RouteManager extends EventEmitter {
         this.updateVehiclePositionAndBearing(vehicle);
 
         const completedEdge = vehicle.currentEdge;
+        this.onNodePassed?.(vehicle.id, vehicle.position);
         const nextEdgeResult = this.getNextEdgeForVehicle(vehicle, route);
         if (nextEdgeResult && this.closesAhead(vehicle, nextEdgeResult.edge)) {
           vehicle.speed = 0;
@@ -1397,6 +1398,9 @@ export class RouteManager extends EventEmitter {
   }
 
   // ─── Clock integration ────────────────────────────────────────────
+
+  /** Told of every junction a vehicle drives over, for whoever draws its path. */
+  onNodePassed?: (vehicleId: string, position: [number, number]) => void;
 
   /**
    * Set by the coordinator to provide clock hour for speed calculations.

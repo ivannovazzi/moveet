@@ -995,7 +995,8 @@ npm run format    # Biome format (write)
 
 The default (`WS_TRANSPORT=inprocess`) fan-out (delta filtering, bbox filtering,
 backpressure, encoding and the ping/pong heartbeat, all in `ClientFanout`) runs on the
-simulation's own event loop, once per flush (10 Hz by default). Clients with the same
+simulation's own event loop, once per flush: after every tick of the simulation, and at up to
+10 Hz for what changes in between. Clients with the same
 `subscribe` filter and encoding are served from one filtered, encoded buffer, so the cost
 follows the number of distinct filters rather than the number of clients. It still competes
 with the simulation tick for the same thread, and dashboards that each send their own
@@ -1017,6 +1018,10 @@ ws.onmessage = ({ data }) => {
   const vehicles = typeof data === "string" ? JSON.parse(data).data : reader.read(data);
 };
 ```
+
+Each frame also carries the time it is for, the corners the vehicles went around, which of them
+were moved rather than driven, and which of them the filter has begun to leave out. That is what
+the dashboard draws even motion from. A client that ignores it still has every position.
 
 It works the same through the Redis gateway, which does the encoding for its own clients.
 
