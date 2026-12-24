@@ -188,3 +188,42 @@ describe("Inspector hot-path isolation", () => {
     }
   });
 });
+
+describe("a selected road", () => {
+  const road = {
+    name: "Moi Avenue",
+    nodeIds: new Set<string>(),
+    streets: [
+      [
+        [36.82, -1.28],
+        [36.82, -1.29],
+        [36.82, -1.3],
+      ],
+    ] as [number, number][][],
+  };
+
+  it("titles the view, or says the road has no name", () => {
+    expect(inspectorTitle(undefined, undefined, road)).toBe("Moi Avenue");
+    expect(inspectorTitle(undefined, undefined, { ...road, name: "" })).toBe("Unnamed road");
+  });
+
+  it("shows what is known about it instead of an empty panel", () => {
+    render(<Inspector road={road} />);
+    const panel = screen.getByRole("region", { name: "Inspector" });
+    expect(panel).toHaveTextContent("Road");
+    expect(panel).toHaveTextContent("2.2 km");
+    expect(panel).toHaveTextContent("-1.29000, 36.82000");
+  });
+
+  it("gives way to a selected vehicle", () => {
+    render(<Inspector road={road} vehicle={createVehicle({ id: "v1" })} />);
+    expect(screen.queryByText("2.2 km")).not.toBeInTheDocument();
+  });
+});
+
+describe("a selected place", () => {
+  it("shows latitude before longitude, like every other position", () => {
+    render(<Inspector poi={createPOI({ coordinates: [-1.29, 36.82] })} />);
+    expect(screen.getByText("-1.29000, 36.82000")).toBeInTheDocument();
+  });
+});

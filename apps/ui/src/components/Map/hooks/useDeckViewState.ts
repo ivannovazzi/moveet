@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { WebMercatorViewport, FlyToInterpolator } from "@deck.gl/core";
-import type { MapViewState } from "@deck.gl/core";
+import type { InteractionState, MapViewState } from "@deck.gl/core";
 import type { RoadNetwork, Position } from "@/types";
 import { networkBounds } from "@/utils/coordinates";
 import type { PanToOptions, DeckViewStateControls } from "../providers/types";
@@ -105,6 +105,48 @@ const DEFAULT_VIEW_STATE: MapViewState = {
   maxPitch: MAX_PITCH,
 };
 
+type Bounds = [Position, Position];
+
+/** The camera that shows the whole of `bounds`. */
+function cameraForBounds(bounds: Bounds, width: number, height: number) {
+  const { longitude, latitude, zoom } = new WebMercatorViewport({ width, height }).fitBounds(
+    bounds,
+    // The first fit is the whole network, so it keeps plain padding: the
+    // chrome's bands would squeeze the city into whatever strip is left.
+    { padding: FIT_PADDING }
+  );
+  return { longitude, latitude, zoom };
+}
+
+/**
+ * True when the camera shows none of the network and its centre is more than
+ * one network's width or height past the edge: an empty screen with nothing on
+ * it to steer back by. Looking just past the last road is not lost.
+ */
+function isCameraLost(
+  [[west, south], [east, north]]: Bounds,
+  camera: MapViewState,
+  width: number,
+  height: number
+): boolean {
+  const { longitude, latitude } = camera;
+  const far =
+    longitude < west - (east - west) ||
+    longitude > east + (east - west) ||
+    latitude < south - (north - south) ||
+    latitude > north + (north - south);
+  if (!far) return false;
+  const [w, s, e, n] = new WebMercatorViewport({ ...camera, width, height }).getBounds();
+  return e < west || w > east || n < south || s > north;
+}
+
+/** Whether a hand or a running transition is moving the camera right now. */
+function isCameraMoving(state: InteractionState): boolean {
+  return Boolean(
+    state.isDragging || state.isPanning || state.isZooming || state.isRotating || state.inTransition
+  );
+}
+
 interface UseDeckViewStateOptions {
   data: RoadNetwork | null;
   width: number;
@@ -127,6 +169,28 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
     viewStateRef.current = viewState;
   }, [viewState]);
 
+  const boundsRef = useRef<Bounds | null>(null);
+  const movingRef = useRef(false);
+
+  /** Bring a camera that has come to rest far from the network back to it. */
+  const recoverCamera = useCallback(() => {
+    const bounds = boundsRef.current;
+    if (!bounds || movingRef.current || !width || !height) return;
+    if (!isCameraLost(bounds, viewStateRef.current, width, height)) return;
+    setViewState((prev) => ({
+      ...prev,
+      ...cameraForBounds(bounds, width, height),
+      transitionDuration: 500,
+      transitionInterpolator: new FlyToInterpolator(),
+      transitionEasing: easeInOutCubic,
+    }));
+  }, [width, height]);
+
+  // Declared before the fit: in the commit that fits a network the camera is
+  // still the old one, and must not be judged against the new bounds.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a camera that moved is the trigger; it is read through the ref.
+  useEffect(recoverCamera, [recoverCamera, viewState]);
+
   // Centre on the network the simulator actually served — on load, and again
   // whenever its bounds change.
   useEffect(() => {
@@ -141,32 +205,51 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
     const key = bounds.flat().join(",");
     if (fittedBoundsRef.current === key) return;
 
-    const vp = new WebMercatorViewport({ width, height });
-    const fit = vp.fitBounds(
-      bounds,
-      // The first fit is the whole network, so it keeps plain padding: the
-      // chrome's bands would squeeze the city into whatever strip is left.
-      { padding: FIT_PADDING }
-    );
+    const fit = cameraForBounds(bounds, width, height);
 
     setViewState((prev) => ({
       ...prev,
-      longitude: fit.longitude,
-      latitude: fit.latitude,
-      zoom: fit.zoom,
+      ...fit,
       // Floor the zoom-out at (fit − margin) so the network always roughly
       // fills the viewport and you can't zoom out into empty space around it.
       minZoom: fit.zoom - MIN_ZOOM_MARGIN,
     }));
     fittedBoundsRef.current = key;
+    boundsRef.current = bounds;
     setFitted(true);
   }, [data, width, height]);
 
+  /**
+   * Deck reports a camera for two reasons: something is moving it, or the canvas
+   * changed size and the controller "corrected" the camera it was last handed.
+   * The second is only an echo, and during load it can be the placeholder from
+   * before the first fit, which used to leave the map on null island for good.
+   * Nothing is lost by ignoring it: a gesture has already reported its last
+   * position by the time it reports that it ended.
+   */
   const onViewStateChange = useCallback(
-    ({ viewState: newViewState }: { viewState: MapViewState }) => {
+    ({
+      viewState: newViewState,
+      interactionState,
+    }: {
+      viewState: MapViewState;
+      interactionState?: InteractionState;
+    }) => {
+      if (interactionState) {
+        movingRef.current = isCameraMoving(interactionState);
+        if (!movingRef.current) return;
+      }
       setViewState(newViewState);
     },
     []
+  );
+
+  const onInteractionStateChange = useCallback(
+    (state: InteractionState) => {
+      movingRef.current = isCameraMoving(state);
+      recoverCamera();
+    },
+    [recoverCamera]
   );
 
   // Control methods. Zoom buttons/keyboard shortcuts ease with the same
@@ -285,5 +368,5 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
     toggleTilt,
   };
 
-  return { viewState, onViewStateChange, controls, fitted };
+  return { viewState, onViewStateChange, onInteractionStateChange, controls, fitted };
 }
