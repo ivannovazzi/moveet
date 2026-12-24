@@ -111,7 +111,7 @@ const recordingManager = new RecordingManager();
 const generationManager = new GenerationManager(() =>
   mapLibrary.networkPath(mapSwitcher.getActiveId())
 );
-const geoFenceManager = new GeoFenceManager();
+const geoFenceManager = new GeoFenceManager(() => vehicleManager.clock.timeline());
 const jobManager = new JobManager(vehicleManager, undefined, { timers });
 const dispatch = setupDispatch(jobManager, vehicleManager, config);
 

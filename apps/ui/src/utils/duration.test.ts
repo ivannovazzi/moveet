@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { anchorSimulatedTime, resetSimulatedTime } from "@/lib/simulatedTime";
 import { formatArrivalTime, formatDuration } from "./duration";
 
 describe("formatDuration", () => {
@@ -35,12 +36,30 @@ describe("formatDuration", () => {
 });
 
 describe("formatArrivalTime", () => {
+  afterEach(() => resetSimulatedTime());
+
+  it("counts from the simulated clock, not from the computer's", () => {
+    const seven = new Date(2024, 0, 1, 7, 0, 0);
+    anchorSimulatedTime(
+      {
+        currentTime: seven.toISOString(),
+        speedMultiplier: 1,
+        hour: 7,
+        timeOfDay: "morning_rush",
+        timeline: 50_000,
+      },
+      false
+    );
+    expect(formatArrivalTime(1800)).toBe("07:30");
+  });
+
   const now = new Date("2026-09-17T09:00:00Z").getTime();
 
   it("adds the ETA to the current time", () => {
     const expected = new Date(now + 1800 * 1000).toLocaleTimeString(undefined, {
       hour: "2-digit",
       minute: "2-digit",
+      hourCycle: "h23",
     });
     expect(formatArrivalTime(1800, now)).toBe(expected);
   });
@@ -49,6 +68,7 @@ describe("formatArrivalTime", () => {
     const expected = new Date(now).toLocaleTimeString(undefined, {
       hour: "2-digit",
       minute: "2-digit",
+      hourCycle: "h23",
     });
     expect(formatArrivalTime(0, now)).toBe(expected);
   });

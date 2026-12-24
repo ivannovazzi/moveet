@@ -79,7 +79,7 @@ export default function SourceTab({ health, config, loading, onConnect }: Source
         )}
 
         {!plugin && (
-          <p className="text-meta text-muted-foreground/60">
+          <p className="text-meta text-muted-foreground">
             Choose a source type to view its configuration.
           </p>
         )}

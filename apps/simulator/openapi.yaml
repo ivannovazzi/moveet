@@ -4280,6 +4280,9 @@ components:
                 $ref: "#/components/schemas/LatLngPair"
               distance:
                 type: number
+              seconds:
+                type: number
+                description: Driving time the leg is priced at
 
     Route:
       type: object
@@ -5577,8 +5580,13 @@ components:
           type: number
         etaToPickupSeconds:
           type: number
+          description: >
+            Seconds from assignment to the arrival at the pickup: the driving
+            time the route is priced at, plus the service and waiting at the
+            stops before it.
         etaToDropoffSeconds:
           type: number
+          description: The same to the arrival at the dropoff, service at the pickup included
         slaSeconds:
           type: number
         slaDeadline:

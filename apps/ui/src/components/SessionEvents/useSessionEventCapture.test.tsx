@@ -3,6 +3,8 @@ import { renderHook } from "@testing-library/react";
 import type { DirectionResult, ReplayStatus } from "@/types";
 import { useSessionEventCapture } from "./useSessionEventCapture";
 import { sessionEventStore } from "./sessionEventStore";
+import { vehicleStore } from "@/hooks/vehicleStore";
+import { anchorSimulatedTime, resetSimulatedTime } from "@/lib/simulatedTime";
 
 /** Handlers the hook registers, so we can drive WS frames by hand. */
 const handlers: Record<string, ((data: never) => void) | undefined> = {};
@@ -36,18 +38,22 @@ function mount(replayStatus: ReplayStatus = LIVE, dispatchResults: DirectionResu
 
 beforeEach(() => {
   sessionEventStore.reset();
+  resetSimulatedTime();
+  vehicleStore.replace([]);
 });
 
 describe("useSessionEventCapture", () => {
   it("records an incident tick with no replay offset while live", () => {
     mount();
 
-    fire("incident", { id: "inc-1", type: "road_closure" });
+    fire("incident", { id: "inc-1", type: "road_closure", position: [-1.29, 36.82] });
 
     const [event] = sessionEventStore.all();
     expect(event.category).toBe("incident");
     expect(event.label).toBe("road closure incident");
-    expect(event.detail).toBe("inc-1");
+    // Where it is, for the row to name and the map to show. Never the raw id.
+    expect(event.position).toEqual([-1.29, 36.82]);
+    expect(event.detail).toBeUndefined();
     expect(event.replayTime).toBeUndefined();
   });
 
@@ -70,8 +76,9 @@ describe("useSessionEventCapture", () => {
     expect(events.map((e) => e.category)).toEqual(["geofence-enter", "geofence-exit"]);
     expect(events[0].label).toBe("Van 1 entered CBD cordon");
     expect(events[0].vehicleId).toBe("v1");
+    expect(events[0].detail).toBeUndefined();
     expect(events[0].at).toBe(Date.parse("2026-01-01T08:00:00.000Z"));
-    expect(events[1].label).toBe("Van 1 exited CBD cordon");
+    expect(events[1].label).toBe("Van 1 left CBD cordon");
   });
 
   it("records one dispatch tick per vehicle in a batch", () => {
@@ -91,6 +98,45 @@ describe("useSessionEventCapture", () => {
     expect(events[0].vehicleId).toBe("v1");
     expect(events[1].label).toBe("Dispatch failed");
     expect(events[1].detail).toBe("no route");
+  });
+
+  it("names the vehicle a dispatch was about", () => {
+    vehicleStore.set({
+      id: "v1",
+      name: "Van 1",
+      type: "car",
+      position: [-1.29, 36.82],
+      speed: 0,
+      heading: 0,
+    });
+    const { rerender } = mount();
+    rerender({
+      replayStatus: LIVE,
+      dispatchResults: [
+        { vehicleId: "v1", status: "ok" },
+        { vehicleId: "v1", status: "error", error: "no route" },
+      ],
+    });
+    expect(sessionEventStore.all().map((e) => [e.label, e.detail])).toEqual([
+      ["Van 1 dispatched", undefined],
+      ["Van 1 could not be dispatched", "no route"],
+    ]);
+  });
+
+  it("stamps what it sees with the simulated time", () => {
+    anchorSimulatedTime(
+      {
+        currentTime: "2024-01-01T07:00:00.000Z",
+        speedMultiplier: 1,
+        hour: 7,
+        timeOfDay: "morning_rush",
+        timeline: 50_000,
+      },
+      false
+    );
+    mount();
+    fire("incident", { id: "inc-1", type: "accident", position: [-1.29, 36.82] });
+    expect(sessionEventStore.all()[0].at).toBe(50_000);
   });
 
   it("does not re-record the same dispatch batch on an unrelated re-render", () => {

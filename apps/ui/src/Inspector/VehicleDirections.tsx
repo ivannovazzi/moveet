@@ -125,11 +125,11 @@ export default function VehicleDirections({ vehicleId, position }: VehicleDirect
           <span className="text-foreground">{formatDistance(remaining)}</span>
           {eta && (
             <>
-              <span className="text-muted-foreground/40">·</span>
+              <span className="text-muted-foreground">·</span>
               <span>{eta}</span>
             </>
           )}
-          <span className="text-muted-foreground/40">·</span>
+          <span className="text-muted-foreground">·</span>
           <span>
             {turnCount} step{turnCount === 1 ? "" : "s"}
           </span>
@@ -152,7 +152,7 @@ export default function VehicleDirections({ vehicleId, position }: VehicleDirect
             style={{ width: `${travelledPct}%` }}
           />
         </div>
-        <span className={cn(mono, "shrink-0 text-micro text-muted-foreground/70")}>
+        <span className={cn(mono, "shrink-0 text-micro text-muted-foreground")}>
           {activeStep >= 0 ? `Step ${activeStep + 1}/${steps.length}` : "Not started"}
         </span>
       </div>
@@ -223,7 +223,7 @@ export default function VehicleDirections({ vehicleId, position }: VehicleDirect
                     {step.instruction}
                   </span>
                   {dist && (
-                    <span className={cn(mono, "mt-0.5 block text-micro text-muted-foreground/70")}>
+                    <span className={cn(mono, "mt-0.5 block text-micro text-muted-foreground")}>
                       {dist}
                     </span>
                   )}

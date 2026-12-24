@@ -3,7 +3,7 @@ import Incidents from "@/Controls/Incidents";
 import AnalyticsPanel from "@/Controls/AnalyticsPanel";
 import GeofencePanel from "@/Controls/GeofencePanel";
 import HeatzonePanel from "@/Controls/HeatzonePanel";
-import FaultsPanel from "@/Controls/FaultsPanel";
+import AlwaysOnFaults from "@/Controls/AlwaysOnFaults";
 import ConditionsPanel from "@/Controls/ConditionsPanel";
 import { EventsPanel } from "@/components/SessionEvents";
 import { SuppressPanelHeader } from "@/Controls/PanelPrimitives";
@@ -15,7 +15,7 @@ export interface MonitorPanelProps {
   incidents: ComponentProps<typeof Incidents>;
   analytics: ComponentProps<typeof AnalyticsPanel>;
   geofences: ComponentProps<typeof GeofencePanel>;
-  faults: ComponentProps<typeof FaultsPanel>;
+  faults: ComponentProps<typeof AlwaysOnFaults>;
   /** Optional so a caller wiring only the older tabs can leave it out. */
   conditions?: ComponentProps<typeof ConditionsPanel>;
   /** What happened this session — the log that replaced the timeline strip. */
@@ -25,8 +25,7 @@ export interface MonitorPanelProps {
 /**
  * Contents of the Monitor panel — everything here is something you *watch*:
  * live incidents, the session's event log, fleet analytics, geofences, heat
- * zones, device faults, conditions. Each
- * leaf also carries the controls that produce what it watches, because the
+ * zones, conditions (with the always-on device faults below them). Each leaf also carries the controls that produce what it watches, because the
  * thing observed and the knob that causes it belong side by side.
  *
  * The section switch is the Monitor dock's row of buttons; this renders the lit
@@ -51,8 +50,12 @@ export default function MonitorPanel({
         {tab === "analytics" && <AnalyticsPanel {...analytics} />}
         {tab === "geofences" && <GeofencePanel {...geofences} />}
         {tab === "heatzones" && <HeatzonePanel />}
-        {tab === "faults" && <FaultsPanel {...faults} />}
-        {tab === "conditions" && conditions && <ConditionsPanel {...conditions} />}
+        {tab === "conditions" && (
+          <>
+            {conditions && <ConditionsPanel {...conditions} />}
+            <AlwaysOnFaults {...faults} />
+          </>
+        )}
       </SuppressPanelHeader>
     </PanelScroll>
   );

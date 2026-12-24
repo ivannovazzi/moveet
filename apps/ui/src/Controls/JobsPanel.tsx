@@ -1,9 +1,13 @@
 import { Fragment, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import { simulatedNow } from "@/lib/simulatedTime";
+import { formatSimulatedTime, simulatedNow } from "@/lib/simulatedTime";
+import { showOnMap } from "@/lib/mapFocus";
 import { Button, SquaredButton } from "@/components/Inputs";
 import { Input } from "@/components/ui/input";
-import { Eyebrow, LList, LRow, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
+import { Chip, Eyebrow, LList, LRow, SegTabs, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
+import { useExternalDispatcher } from "@/hooks/useExternalDispatcher";
+import { usePlaceName } from "@/hooks/usePlaceName";
+import JobDetailsForm, { jobDetailsError } from "./jobs/JobDetailsForm";
 import { PanelEmptyState, PanelErrorState } from "./PanelPrimitives";
 import { JobIcon, Reset } from "@/components/Icons";
 import type { JobAssignmentStrategy, JobDTO, JobStatus } from "@/types";
@@ -39,7 +43,20 @@ const STATUS_TONE: Record<JobStatus, SevTone> = {
   failed: "error",
 };
 
-const STRATEGIES: { value: JobAssignmentStrategy; label: string; hint: string }[] = [
+interface Strategy {
+  value: JobAssignmentStrategy;
+  label: string;
+  hint: string;
+}
+
+/** Only when the simulator has one: it refuses jobs for a dispatcher it does not know. */
+const EXTERNAL: Strategy = {
+  value: "external",
+  label: "External",
+  hint: "Your own dispatcher decides",
+};
+
+const STRATEGIES: Strategy[] = [
   { value: "nearest", label: "Nearest", hint: "Closest free vehicle by distance" },
   { value: "best_eta", label: "Best ETA", hint: "Lowest driving time — pathfinds candidates" },
   {
@@ -65,12 +82,18 @@ function formatEta(seconds?: number): string | null {
   return `${Math.round(seconds / 60)}m`;
 }
 
-function formatCoord([lat, lng]: [number, number]): string {
-  return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+/**
+ * The ETA left now. The simulator gives it once, at the assignment, so it is
+ * counted down from there.
+ */
+function etaLeft(stop: string, job: JobDTO, seconds: number | undefined, now: number) {
+  if (seconds == null) return null;
+  const left = job.assignedAt === undefined ? seconds : seconds - (now - job.assignedAt) / 1000;
+  return left > 0 ? `${stop} in ${formatEta(left)}` : `${stop} due`;
 }
 
-/** One-line "what this job is doing right now" summary under the reference. */
-function jobSecondary(job: JobDTO): string {
+/** One-line "what this job is doing right now" summary under the route. */
+function jobProgress(job: JobDTO, now: number): string {
   if (job.status === "pending") {
     return job.error ?? "Queued — waiting for a vehicle";
   }
@@ -78,15 +101,15 @@ function jobSecondary(job: JobDTO): string {
 
   const unit = job.vehicleName ?? "unassigned";
   if (job.status === "en_route") {
-    const eta = formatEta(job.etaToPickupSeconds);
-    return eta ? `${unit} · pickup in ${eta}` : unit;
+    const eta = etaLeft("pickup", job, job.etaToPickupSeconds, now);
+    return eta ? `${unit} · ${eta}` : unit;
   }
   if (job.status === "transporting") {
-    const eta = formatEta(job.etaToDropoffSeconds);
-    return eta ? `${unit} · dropoff in ${eta}` : unit;
+    const eta = etaLeft("dropoff", job, job.etaToDropoffSeconds, now);
+    return eta ? `${unit} · ${eta}` : unit;
   }
-  if (job.status === "complete") {
-    return `${unit} · ${formatCoord(job.dropoff.position)}`;
+  if (job.status === "complete" && job.completedAt !== undefined) {
+    return `${unit} · delivered at ${formatSimulatedTime(job.completedAt)}`;
   }
   return unit;
 }
@@ -156,9 +179,20 @@ const REASSIGNABLE: ReadonlySet<JobStatus> = new Set<JobStatus>([
   "en_route",
 ]);
 
+type BoardView = "active" | "done";
+
+/** Newest first: the job just created, or just finished, is the one being watched. */
+function newestFirst(jobs: JobDTO[]): JobDTO[] {
+  const at = (job: JobDTO) => job.completedAt ?? job.createdAt;
+  return jobs.sort((a, b) => at(b) - at(a));
+}
+
 /**
  * The job board: create a pickup/dropoff job by clicking the map twice, then
  * watch each job move through its lifecycle with a live SLA countdown.
+ *
+ * Finished jobs are on a tab of their own. They only ever pile up, and among
+ * them the few that still need watching could not be found.
  *
  * Rendered as the Fleet panel's "Jobs" tab — jobs are dispatch work, and putting
  * them beside the vehicle list keeps "who is free" and "what needs doing" in one
@@ -186,36 +220,42 @@ export default function JobsPanel({
     return () => clearInterval(interval);
   }, [counts.live]);
 
-  // Newest first: the job just created is the one being watched.
-  const ordered = [...jobs].sort((a, b) => b.createdAt - a.createdAt);
+  const external = useExternalDispatcher();
+  const strategies = external ? [...STRATEGIES, EXTERNAL] : STRATEGIES;
+  const { strategy: chosenStrategy, setStrategy } = draft;
+  useEffect(() => {
+    // The simulator came back without its dispatcher.
+    if (external === false && chosenStrategy === "external") setStrategy("nearest");
+  }, [external, chosenStrategy, setStrategy]);
+
+  const place = usePlaceName();
+  const active = newestFirst(jobs.filter(isJobLive));
+  const done = newestFirst(jobs.filter((job) => !isJobLive(job)));
+  const [chosenView, setView] = useState<BoardView | null>(null);
+  // Until someone picks: the live jobs, unless only finished ones are left.
+  const view = chosenView ?? (active.length === 0 && done.length > 0 ? "done" : "active");
+  const shown = view === "active" ? active : done;
 
   return (
     <div className="flex flex-col">
       <div className="flex flex-col gap-2.5 px-[15px] pb-3 pt-1">
         <div className="flex items-center justify-between gap-2">
           <Eyebrow>Assignment</Eyebrow>
-          <div className="flex gap-0.5" role="group" aria-label="Assignment strategy">
-            {STRATEGIES.map((option) => {
-              const selected = draft.strategy === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={selected}
-                  title={option.hint}
-                  onClick={() => draft.setStrategy(option.value)}
-                  className={cn(
-                    "rounded-md px-2 py-[3px] text-micro font-medium",
-                    "transition-[color,background-color] duration-fast ease-standard",
-                    selected
-                      ? "bg-foreground/[0.06] text-foreground shadow-[inset_0_0_0_1px_var(--color-border-soft)]"
-                      : "text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground"
-                  )}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
+          <div
+            className="flex flex-wrap justify-end gap-1"
+            role="group"
+            aria-label="Assignment strategy"
+          >
+            {strategies.map((option) => (
+              <Chip
+                key={option.value}
+                pressed={draft.strategy === option.value}
+                title={option.hint}
+                onClick={() => draft.setStrategy(option.value)}
+              >
+                {option.label}
+              </Chip>
+            ))}
           </div>
         </div>
 
@@ -247,13 +287,15 @@ export default function JobsPanel({
               variant="default"
               size="sm"
               onClick={draft.start}
-              isDisabled={draft.submitting}
+              isDisabled={draft.submitting || jobDetailsError(draft.details) !== null}
               aria-label="New job"
             >
               {draft.submitting ? "Creating…" : "New job"}
             </Button>
           )}
         </div>
+
+        <JobDetailsForm details={draft.details} onChange={draft.setDetails} />
 
         {draft.active && (
           <p
@@ -273,7 +315,24 @@ export default function JobsPanel({
         </div>
       ) : null}
 
-      {ordered.length === 0 && !error ? (
+      {jobs.length > 0 && (
+        <SegTabs
+          tabs={[
+            { value: "active", label: "Active", count: active.length },
+            { value: "done", label: "Done", count: done.length },
+          ]}
+          value={view}
+          onChange={setView}
+          ariaLabel="Jobs shown"
+        />
+      )}
+      {jobs.length > 0 && shown.length === 0 && (
+        <p className="px-[15px] pb-3 text-meta text-muted-foreground">
+          {view === "active" ? "No active jobs." : "No finished jobs yet."}
+        </p>
+      )}
+
+      {jobs.length === 0 && !error ? (
         <div className="px-[15px] pb-3">
           <PanelEmptyState icon={<JobIcon />}>
             No jobs yet. Press New job to place a pickup and a dropoff.
@@ -282,15 +341,21 @@ export default function JobsPanel({
       ) : null}
 
       <LList className="px-2 pb-2.5 pt-0">
-        {ordered.map((job) => {
+        {shown.map((job) => {
           const live = isJobLive(job);
           const tone: SevTone = job.slaBreached && live ? "error" : STATUS_TONE[job.status];
           const reassignable = REASSIGNABLE.has(job.status);
           const details = jobDetails(job, live, now);
+          const route = `${place(job.pickup.position, job.pickup.label)} to ${place(
+            job.dropoff.position,
+            job.dropoff.label
+          )}`;
           return (
             <Fragment key={job.id}>
               <LRow
                 tone={tone}
+                onSelect={() => showOnMap(job.pickup.position, job.dropoff.position)}
+                selectLabel={`Show ${job.reference} on the map`}
                 primary={
                   <span className="flex items-center gap-1.5">
                     <span className={mono}>{job.reference}</span>
@@ -298,20 +363,18 @@ export default function JobsPanel({
                   </span>
                 }
                 secondary={
-                  details ? (
-                    <>
-                      {jobSecondary(job)}
+                  <>
+                    <span className="block truncate font-sans text-foreground/85">{route}</span>
+                    <span className="block whitespace-normal">{jobProgress(job, now)}</span>
+                    {details && (
                       <span
-                        className="block truncate text-micro"
-                        title={details}
+                        className="block whitespace-normal text-micro"
                         data-testid="job-details"
                       >
                         {details}
                       </span>
-                    </>
-                  ) : (
-                    jobSecondary(job)
-                  )
+                    )}
+                  </>
                 }
                 meta={
                   <>
@@ -370,6 +433,7 @@ export default function JobsPanel({
                   job={job}
                   vehicles={vehicles}
                   jobByVehicleId={jobByVehicleId}
+                  strategies={strategies}
                   onAssign={async (body) => {
                     setReassigningId(null);
                     await onAssignJob(job.id, body);
@@ -396,9 +460,11 @@ function ReassignRow({
   job,
   vehicles,
   jobByVehicleId,
+  strategies,
   onAssign,
 }: {
   job: JobDTO;
+  strategies: Strategy[];
   vehicles: { id: string; name: string }[];
   jobByVehicleId: Map<string, JobDTO>;
   onAssign: (body: { vehicleId?: string; strategy?: JobAssignmentStrategy }) => Promise<void>;
@@ -417,7 +483,7 @@ function ReassignRow({
         onChange={(e) => {
           const value = e.target.value;
           if (!value) return;
-          const strategy = STRATEGIES.find((s) => s.value === value);
+          const strategy = strategies.find((s) => s.value === value);
           void onAssign(strategy ? { strategy: strategy.value } : { vehicleId: value });
         }}
         className={cn(
@@ -426,7 +492,7 @@ function ReassignRow({
         )}
       >
         <option value="">Choose…</option>
-        {STRATEGIES.map((option) => (
+        {strategies.map((option) => (
           <option key={option.value} value={option.value}>
             Re-run {option.label}
           </option>

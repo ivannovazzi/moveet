@@ -147,14 +147,13 @@ describe("dock section row", () => {
       "Analytics",
       "Geofences",
       "Heat zones",
-      "Faults",
       "Conditions",
     ]);
 
     // …and the views live in the panel, not in the bar: the wing is always the
     // four keys, whatever is open.
     const panel = screen.getByRole("region", { name: "Monitor" });
-    expect(within(panel).getAllByRole("tab")).toHaveLength(7);
+    expect(within(panel).getAllByRole("tab")).toHaveLength(6);
     const wing = document.querySelector('[data-dock="sections"]') as HTMLElement;
     expect(within(wing).getAllByRole("button")).toHaveLength(4);
     expect(within(wing).queryAllByRole("tab")).toHaveLength(0);
@@ -222,11 +221,14 @@ describe("dock section row", () => {
     await user.click(pill("Monitor"));
     expect(screen.getByRole("tab", { name: /Incidents/ })).toHaveAttribute("aria-selected", "true");
 
-    await user.click(screen.getByRole("tab", { name: /Faults/ }));
+    await user.click(screen.getByRole("tab", { name: /Conditions/ }));
     await user.click(pill("Monitor"));
     await user.click(pill("Monitor"));
 
-    expect(screen.getByRole("tab", { name: /Faults/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /Conditions/ })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
   });
 
   it("keeps the other sections one click away while one is expanded", async () => {
@@ -273,7 +275,7 @@ describe("dock section row", () => {
     expect(expanded("Session")).toBe(false);
   });
 
-  it("gives Monitor's seven views room to spell themselves out", async () => {
+  it("gives Monitor's six views room to spell themselves out", async () => {
     const user = userEvent.setup();
     renderDock();
 
@@ -292,15 +294,7 @@ describe("dock section row", () => {
       within(panel)
         .getAllByRole("tab")
         .map((t) => t.textContent)
-    ).toEqual([
-      "Incidents",
-      "Events",
-      "Analytics",
-      "Geofences",
-      "Heat zones",
-      "Faults",
-      "Conditions",
-    ]);
+    ).toEqual(["Incidents", "Events", "Analytics", "Geofences", "Heat zones", "Conditions"]);
     // Tabs never shrink or wrap — a clipped tab is worse than a tight strip.
     for (const tab of within(panel).getAllByRole("tab")) {
       expect(tab.className).toContain("shrink-0");
@@ -377,7 +371,7 @@ describe("dock section row", () => {
 
     // Expanded: it moves to the button it actually belongs to, and stops being
     // counted twice on the key above it.
-    expect(screen.getByRole("tab", { name: /Faults/ })).toHaveTextContent("3");
+    expect(screen.getByRole("tab", { name: /Conditions/ })).toHaveTextContent("3");
     expect(screen.getByRole("tab", { name: /Incidents/ })).not.toHaveTextContent("3");
     expect(pill("Monitor")).not.toHaveTextContent("3");
   });
@@ -396,7 +390,7 @@ describe("rollUpBadge", () => {
   it("takes the larger of two counts in the same tone", () => {
     const badges: DockBadges = {
       incidents: { count: 2, tone: "error", label: "2 incidents" },
-      faults: { count: 5, tone: "error", label: "5 devices" },
+      conditions: { count: 5, tone: "error", label: "5 devices" },
     };
 
     expect(rollUpBadge("monitor", badges)?.label).toBe("5 devices");

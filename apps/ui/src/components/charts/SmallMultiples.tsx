@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Eyebrow } from "@/Dock/DockPanelKit";
 import { cn } from "@/lib/utils";
-import { formatTimeReadout, formatTimeTick } from "./geometry";
+import { type ChartClock, formatTimeReadout, formatTimeTick } from "./geometry";
 import { FACET_INSETS, TimeSeriesFacet, type FacetSeries } from "./TimeSeriesFacet";
 import { useElementWidth } from "./useElementWidth";
 
@@ -11,6 +11,8 @@ export interface SmallMultiplesProps {
   /** The shared time axis — every facet's values are parallel to this. */
   timestamps: number[];
   series: FacetSeries[];
+  /** Which clock the timestamps are on. Default: the simulated one. */
+  clock?: ChartClock;
   facetHeight?: number;
   className?: string;
 }
@@ -31,6 +33,7 @@ export function SmallMultiples({
   title,
   timestamps,
   series,
+  clock,
   facetHeight,
   className,
 }: SmallMultiplesProps) {
@@ -56,8 +59,8 @@ export function SmallMultiples({
           data-testid="small-multiples-readout"
         >
           {readIndex != null
-            ? formatTimeReadout(timestamps[readIndex])
-            : `latest · ${formatTimeReadout(timestamps[timestamps.length - 1])}`}
+            ? formatTimeReadout(timestamps[readIndex], clock)
+            : `latest · ${formatTimeReadout(timestamps[timestamps.length - 1], clock)}`}
         </span>
       </div>
 
@@ -86,9 +89,9 @@ export function SmallMultiples({
         style={{ paddingLeft: FACET_INSETS.left, paddingRight: FACET_INSETS.right }}
         data-testid="shared-time-axis"
       >
-        <span>{formatTimeTick(timestamps[0])}</span>
-        {timestamps.length > 2 ? <span>{formatTimeTick(timestamps[midIndex])}</span> : null}
-        <span>{formatTimeTick(timestamps[timestamps.length - 1])}</span>
+        <span>{formatTimeTick(timestamps[0], clock)}</span>
+        {timestamps.length > 2 ? <span>{formatTimeTick(timestamps[midIndex], clock)}</span> : null}
+        <span>{formatTimeTick(timestamps[timestamps.length - 1], clock)}</span>
       </div>
     </section>
   );

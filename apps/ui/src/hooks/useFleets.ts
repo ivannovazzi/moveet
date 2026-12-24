@@ -7,7 +7,7 @@ export interface UseFleets {
   fleets: Fleet[];
   createFleet: (name: string) => Promise<void>;
   deleteFleet: (id: string) => Promise<void>;
-  assignVehicle: (fleetId: string, vehicleId: string) => Promise<void>;
+  assignVehicle: (fleetId: string, vehicleIds: string[]) => Promise<void>;
   unassignVehicle: (fleetId: string, vehicleId: string) => Promise<void>;
   hiddenFleetIds: Set<string>;
   toggleFleetVisibility: (fleetId: string) => void;
@@ -114,10 +114,10 @@ export function useFleets(): UseFleets {
     }
   }, []);
 
-  const assignVehicle = useCallback(async (fleetId: string, vehicleId: string) => {
+  const assignVehicle = useCallback(async (fleetId: string, vehicleIds: string[]) => {
     setError(null);
     try {
-      const res = await client.assignVehicles(fleetId, [vehicleId]);
+      const res = await client.assignVehicles(fleetId, vehicleIds);
       if (res.error) {
         setError(res.error);
         console.warn("useFleets: assignVehicle failed", res.error);

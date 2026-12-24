@@ -9,32 +9,31 @@ export interface UseIncidents {
   remove: (id: string) => Promise<void>;
   createAtPosition: (lat: number, lng: number, type: IncidentType) => Promise<void>;
   error: string | null;
+  /** Reads the list again, and drops the error when that works. */
+  retry: () => Promise<void>;
 }
 
 export function useIncidents(): UseIncidents {
   const [incidents, setIncidents] = useState<IncidentDTO[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  const load = useCallback(async () => {
+    try {
+      const res = await client.getIncidents();
+      setError(res.error ?? null);
+      if (res.data) setIncidents(res.data);
+      if (res.error) console.warn("useIncidents: failed to fetch incidents", res.error);
+      return !res.error;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Unknown error";
+      setError(msg);
+      console.warn("useIncidents: failed to fetch incidents", msg);
+      return false;
+    }
+  }, []);
+
   useEffect(() => {
-    const stopResync = loadAndResync(() =>
-      client
-        .getIncidents()
-        .then((res) => {
-          if (res.error) {
-            setError(res.error);
-            console.warn("useIncidents: failed to fetch incidents", res.error);
-            return false;
-          }
-          if (res.data) setIncidents(res.data);
-          return true;
-        })
-        .catch((e) => {
-          const msg = e instanceof Error ? e.message : "Unknown error";
-          setError(msg);
-          console.warn("useIncidents: failed to fetch incidents", msg);
-          return false;
-        })
-    );
+    const stopResync = loadAndResync(load);
 
     const createdHandler = (incident: IncidentDTO) => {
       setIncidents((prev) => [...prev, incident]);
@@ -52,7 +51,7 @@ export function useIncidents(): UseIncidents {
       client.offIncidentCreated(createdHandler);
       client.offIncidentCleared(clearedHandler);
     };
-  }, []);
+  }, [load]);
 
   const createRandom = useCallback(async () => {
     setError(null);
@@ -99,5 +98,7 @@ export function useIncidents(): UseIncidents {
     }
   }, []);
 
-  return { incidents, createRandom, remove, createAtPosition, error };
+  const retry = useCallback(async () => void (await load()), [load]);
+
+  return { incidents, createRandom, remove, createAtPosition, error, retry };
 }

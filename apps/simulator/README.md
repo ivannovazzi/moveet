@@ -12,7 +12,7 @@ Vehicle location simulator for fleet management systems. Simulates multiple vehi
 - **Incidents**: accidents/closures/construction that re-cost the network and trigger reroutes
 - **Geofences**: enter/exit detection with events
 - **Fleets**: fleet definitions and vehicle assignment
-- **Jobs**: pickup/dropoff work orders with vehicle assignment (nearest / best-ETA / manual), a full status lifecycle driven by the vehicle's own routing events, per-leg ETAs, and SLA-breach tracking
+- **Jobs**: pickup/dropoff work orders with vehicle assignment (nearest / best-ETA / manual), a full status lifecycle driven by the vehicle's own routing events, per-leg ETAs priced like the planned route (road speeds, turns, signals, and the service time at the stops before), and SLA-breach tracking
 - **Device Fault Injection**: per-vehicle device faults — frozen GPS, clock skew/drift, duplicate and out-of-order messages, battery death, teleport/spoofing, correlated GPS drift, uplink loss with store-and-forward, per-device reporting cadence — reproducible under a fixed seed and configurable at runtime
 - **Conditions**: named, time-bounded situations applied to vehicles, fleets, vehicle types or a seeded share of the fleet. Several stack on one vehicle (weak signal, drift, low battery and parked at once), from boot config, REST or a scenario
 - **Start Points and Parking**: spawn vehicles at given coordinates (per vehicle id, per type or for all, with spread, heading and a first destination), relocate them at runtime, and park them with stationary GPS wander
@@ -325,6 +325,9 @@ fields:
   that arrives late still serves the stop, and the delay is recorded in `lateSeconds`.
 - `serviceSeconds` is how long the stop takes: `JOB_PICKUP_DWELL_SECONDS` at the pickup and 0 at the
   dropoff unless given.
+- `etaToPickupSeconds` and `etaToDropoffSeconds` on the job run from its assignment to the arrival
+  at the stop. They use the driving time the route is priced at, plus the service and the waiting
+  for opening hours at the stops before it.
 - A stop goes to the nearest road node. If that road is cut off from the main part of the map, the
   stop moves to the nearest node of the main part within 500 m of it. With none that close, the job
   is refused when it is created. The destinations of `POST /direction` and the `dispatch` action

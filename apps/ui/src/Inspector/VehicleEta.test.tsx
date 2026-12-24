@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import VehicleEta from "./VehicleEta";
+import { formatSimulatedTime, simulatedNow } from "@/lib/simulatedTime";
 import { DirectionContext, type DirectionMap } from "@/data/context";
 import type { EtaBreakdown, Route } from "@/types";
 
@@ -59,12 +60,9 @@ describe("VehicleEta", () => {
     expect(screen.getByText("12 min")).toBeInTheDocument();
   });
 
-  it("turns the remaining ETA into a wall-clock arrival time", () => {
+  it("turns the remaining ETA into an arrival time on the simulated clock", () => {
     const { container } = renderEta({ etaSeconds: 30 * 60 });
-    const expected = new Date(Date.now() + 30 * 60 * 1000).toLocaleTimeString(undefined, {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    const expected = formatSimulatedTime(simulatedNow() + 30 * 60 * 1000);
     expect(container.textContent).toContain(expected);
   });
 

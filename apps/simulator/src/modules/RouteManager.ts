@@ -1631,10 +1631,15 @@ export class RouteManager extends EventEmitter {
       distance,
       waypointIndex,
     }));
-    const legResults = legs.map(({ distance }, i) => ({
+    const legResults = legs.map(({ edges, distance }, i) => ({
       start: starts[i].coordinates,
       end: nodes[i].coordinates,
       distance,
+      seconds: this.price(
+        vehicleId,
+        { edges, distance },
+        i === 0 ? found.arrival : legs[i - 1].edges.at(-1)
+      ).totalSeconds,
     }));
     const totalDistance = legs.reduce((sum, leg) => sum + leg.distance, 0);
     const allEdges = legs.flatMap((leg) => leg.edges);

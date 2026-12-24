@@ -1,3 +1,4 @@
+import { count } from "@/lib/plural";
 import { countMisbehavingDevices } from "@/lib/faultPresets";
 import { DispatchState } from "@/hooks/useDispatchState";
 import type { DispatchFlow } from "@/hooks/useDispatchFlow";
@@ -35,35 +36,40 @@ export function buildDockBadges({
     dispatch.dispatchState !== DispatchState.BROWSE ? dispatch.selectedForDispatch.length : 0;
   const faultyDevices = countMisbehavingDevices(faults.config, faults.status);
 
+  const inForce = `${count(activeConditions, "condition")} in force`;
+
   return {
     dispatch:
       dispatchCount > 0
         ? {
             count: dispatchCount,
             tone: "accent",
-            label: `${dispatchCount} vehicles selected for dispatch`,
+            label: `${count(dispatchCount, "vehicle")} selected for dispatch`,
           }
         : undefined,
     jobs:
       breachedJobs > 0
-        ? { count: breachedJobs, tone: "error", label: `${breachedJobs} jobs past SLA` }
+        ? { count: breachedJobs, tone: "error", label: `${count(breachedJobs, "job")} past SLA` }
         : undefined,
     incidents:
       openIncidents > 0
-        ? { count: openIncidents, tone: "error", label: `${openIncidents} open incidents` }
+        ? { count: openIncidents, tone: "error", label: count(openIncidents, "open incident") }
         : undefined,
-    faults:
-      faultyDevices > 0
-        ? { count: faultyDevices, tone: "error", label: `${faultyDevices} misbehaving devices` }
-        : undefined,
+    // A bad device outranks the conditions, which are there because someone
+    // asked for them.
     conditions:
-      activeConditions > 0
+      faultyDevices > 0
         ? {
-            count: activeConditions,
-            tone: "accent",
-            label: `${activeConditions} conditions in force`,
+            count: faultyDevices,
+            tone: "error",
+            label: [
+              count(faultyDevices, "misbehaving device"),
+              ...(activeConditions > 0 ? [inForce] : []),
+            ].join(", "),
           }
-        : undefined,
+        : activeConditions > 0
+          ? { count: activeConditions, tone: "accent", label: inForce }
+          : undefined,
     recordings: isRecording
       ? { count: 1, tone: "error", label: "Recording in progress" }
       : undefined,

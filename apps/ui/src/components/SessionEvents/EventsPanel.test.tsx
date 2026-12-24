@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import EventsPanel from "./EventsPanel";
 import { sessionEventStore, type SessionEventInput } from "./sessionEventStore";
 import type { ReplayStatus } from "@/types";
+import { RoadsContext } from "@/data/context";
+import { controlsRef, setMapControlsRef } from "@/components/Map/providers/controls";
 
 /**
  * The session's events as a log.
@@ -93,6 +95,39 @@ describe("the session event log", () => {
     // would be worse than a line of text.
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.getByText("2 vehicles dispatched")).toBeInTheDocument();
+  });
+
+  it("names the street an incident is on and shows it on the map", async () => {
+    const user = userEvent.setup();
+    const focusOn = vi.fn();
+    const original = controlsRef;
+    setMapControlsRef({ ...original, focusOn });
+    record({ label: "accident incident", position: [-1.29, 36.81] });
+    render(
+      <RoadsContext.Provider
+        value={{
+          roads: [
+            {
+              name: "First Avenue",
+              nodeIds: new Set(),
+              streets: [
+                [
+                  [36.8, -1.29],
+                  [36.82, -1.29],
+                ],
+              ],
+            },
+          ],
+          setRoads: vi.fn(),
+        }}
+      >
+        <EventsPanel replayStatus={LIVE} onSeek={vi.fn()} onSelectVehicle={vi.fn()} />
+      </RoadsContext.Provider>
+    );
+
+    await user.click(screen.getByRole("button", { name: /accident incident.*First Avenue/ }));
+    expect(focusOn).toHaveBeenCalledWith(36.81, -1.29, 15, expect.anything());
+    setMapControlsRef(original);
   });
 
   it("owns up to what fell out of its window", () => {

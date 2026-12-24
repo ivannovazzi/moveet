@@ -49,7 +49,7 @@ export default function HeatzonePanel() {
           onClick={() => modeEntry.start("draw-heatzone")}
           title="Draw a heat zone on the map (freehand lasso)"
         >
-          + Draw zone
+          + Draw heat zone
         </button>
       )}
 
@@ -103,7 +103,7 @@ export default function HeatzonePanel() {
                     {`Heat zone ${i + 1}`}
                     {selected && " · editing"}
                   </div>
-                  <div className="mt-0.5 truncate font-mono text-micro tabular-nums text-muted-foreground/60">
+                  <div className="mt-0.5 truncate font-mono text-micro tabular-nums text-muted-foreground">
                     {Math.round(z.properties.intensity * 100)}% intensity
                   </div>
                 </button>

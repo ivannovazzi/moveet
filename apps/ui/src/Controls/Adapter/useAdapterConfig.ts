@@ -13,11 +13,24 @@ export function getBadgeStatus(health: HealthResponse | null): AdapterStatus {
   return sourceOk && sinksOk ? "healthy" : "unhealthy";
 }
 
+/** How often the adapter is asked how it is, with its settings open and closed. */
+const POLL_OPEN_MS = 5_000;
+const POLL_CLOSED_MS = 30_000;
+/** The longest wait between two questions while nothing answers. */
+const MAX_WAIT_OPEN_MS = 60_000;
+const MAX_WAIT_CLOSED_MS = 300_000;
+
 interface AdapterState {
   health: HealthResponse | null;
   config: ConfigResponse | null;
   loading: boolean;
   error: string | null;
+  /**
+   * Nothing has ever answered: most setups run without an adapter, so that is
+   * how things are rather than a failure. An adapter that answered and then
+   * stopped is one.
+   */
+  missing: boolean;
 }
 
 export function useAdapterConfig(isOpen: boolean) {
@@ -26,16 +39,22 @@ export function useAdapterConfig(isOpen: boolean) {
     config: null,
     loading: false,
     error: null,
+    missing: false,
   });
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  /** Questions in a row that got no answer. */
+  const failures = useRef(0);
+  const seen = useRef(false);
 
   const fetchHealth = useCallback(async () => {
     try {
       const health = await api.getHealth();
+      failures.current = 0;
+      seen.current = true;
       setState((prev) => ({
         ...prev,
         health,
         error: null,
+        missing: false,
         config:
           prev.config && prev.config.realism && health.realism
             ? {
@@ -45,10 +64,14 @@ export function useAdapterConfig(isOpen: boolean) {
             : prev.config,
       }));
     } catch {
-      setState((prev) => {
-        if (prev.health === null && prev.error === "Connections unreachable") return prev;
-        return { ...prev, health: null, error: "Connections unreachable" };
-      });
+      failures.current += 1;
+      const missing = !seen.current;
+      const error = missing ? null : "The adapter does not answer.";
+      setState((prev) =>
+        prev.health === null && prev.error === error && prev.missing === missing
+          ? prev
+          : { ...prev, health: null, error, missing }
+      );
     }
   }, []);
 
@@ -67,25 +90,36 @@ export function useAdapterConfig(isOpen: boolean) {
       setState((prev) => ({
         ...prev,
         loading: false,
-        error: "Failed to load config",
+        error: "The adapter's settings could not be read.",
       }));
     }
   }, []);
 
-  // Poll health at different rates depending on drawer state
+  // Asked more often while its settings are open, and less and less while
+  // nothing answers.
   useEffect(() => {
-    const interval = isOpen ? 5_000 : 30_000;
-    void fetchHealth();
-    timerRef.current = setInterval(() => void fetchHealth(), interval);
+    let timer: ReturnType<typeof setTimeout>;
+    let stopped = false;
+    const poll = async () => {
+      await fetchHealth();
+      if (stopped) return;
+      const every = isOpen ? POLL_OPEN_MS : POLL_CLOSED_MS;
+      const longest = isOpen ? MAX_WAIT_OPEN_MS : MAX_WAIT_CLOSED_MS;
+      timer = setTimeout(() => void poll(), Math.min(every * 2 ** failures.current, longest));
+    };
+    void poll();
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
+      stopped = true;
+      clearTimeout(timer);
     };
   }, [isOpen, fetchHealth]);
 
-  // Load full config when drawer opens
+  // The full configuration, once its settings are open and there is an adapter
+  // to ask. That can be later than the opening.
+  const reachable = state.health !== null;
   useEffect(() => {
-    if (isOpen) void fetchConfig();
-  }, [isOpen, fetchConfig]);
+    if (isOpen && reachable) void fetchConfig();
+  }, [isOpen, reachable, fetchConfig]);
 
   const setSource = useCallback(
     async (type: string, config?: Record<string, unknown>) => {
@@ -162,6 +196,9 @@ export function useAdapterConfig(isOpen: boolean) {
     config: state.config,
     loading: state.loading,
     error: state.error,
+    missing: state.missing,
+    /** Asks now rather than at the next poll. */
+    retry: fetchHealth,
     status: getBadgeStatus(state.health),
     setSource,
     addSink,

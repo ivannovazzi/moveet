@@ -2,10 +2,11 @@ import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button, Switch, SquaredButton } from "@/components/Inputs";
 import { Input } from "@/components/ui/input";
-import { Eyebrow, LList, LRow, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
+import { Chip, Eyebrow, LList, LRow, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
 import { PanelEmptyState, PanelErrorState, PanelLoadingState } from "./PanelPrimitives";
 import { WarningTriangle } from "@/components/Icons";
 import { FAULT_KIND_LABEL, FAULT_PRESETS, describeProfile, matchPreset } from "@/lib/faultPresets";
+import { profileEffects } from "@/lib/conditions";
 import type { UseFaults } from "@/hooks/useFaults";
 import type { DeviceFaultKind, DeviceFaultStatus } from "@/types";
 
@@ -103,7 +104,7 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
             variant="outline"
             size="sm"
             onClick={() => void faults.reset()}
-            title="Clear dead batteries, frozen windows and withheld samples — keeps the configuration"
+            title="Clear dead batteries, frozen windows and withheld samples. Keeps the configuration."
           >
             Clear state
           </Button>
@@ -111,7 +112,7 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
 
         {nothingArmed && (
           <p className="rounded-md border border-status-warn/35 bg-status-warn/[0.07] px-2.5 py-1.5 text-meta text-foreground">
-            Armed, but no profile is set — pick a fleet-wide preset or arm one device below.
+            Armed, but no profile is set. Pick an effect for every vehicle, or for one device below.
           </p>
         )}
       </div>
@@ -165,7 +166,7 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
       {/* ── Fleet-wide profile ────────────────────────────────────── */}
       <div className="flex flex-col gap-2 px-[15px] pb-3">
         <div className="flex items-center justify-between gap-2">
-          <Eyebrow>Fleet default</Eyebrow>
+          <Eyebrow>On every vehicle</Eyebrow>
           {config?.default && (
             <button
               type="button"
@@ -180,33 +181,25 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
           {FAULT_PRESETS.map((preset) => {
             const active = activePreset?.id === preset.id;
             return (
-              <button
+              <Chip
                 key={preset.id}
-                type="button"
                 title={preset.hint}
-                aria-pressed={active}
+                pressed={active}
                 onClick={() => void faults.configure({ default: preset.profile })}
-                className={cn(
-                  "rounded-md px-2 py-[3px] text-micro font-medium",
-                  "transition-[color,background-color] duration-fast ease-standard",
-                  active
-                    ? "bg-foreground/[0.06] text-foreground shadow-[inset_0_0_0_1px_var(--color-border-soft)]"
-                    : "text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground"
-                )}
               >
                 {preset.label}
-              </button>
+              </Chip>
             );
           })}
         </div>
-        <p className={cn(mono, "text-micro text-muted-foreground/60")}>
-          {config?.default ? describeProfile(config.default) : "No fleet-wide profile"}
+        <p className={cn(mono, "text-micro text-muted-foreground")}>
+          {config?.default ? describeProfile(config.default) : "No effect on every vehicle"}
         </p>
       </div>
 
       {/* ── Per-device profiles ───────────────────────────────────── */}
       <div className="flex flex-col gap-2 px-[15px] pb-2">
-        <Eyebrow>Per device</Eyebrow>
+        <Eyebrow>On one vehicle</Eyebrow>
         <div className="flex items-center gap-1.5">
           <select
             value={target}
@@ -240,7 +233,7 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
               "disabled:cursor-not-allowed disabled:opacity-40"
             )}
           >
-            <option value="">Arm preset…</option>
+            <option value="">Pick an effect…</option>
             {FAULT_PRESETS.map((preset) => (
               <option key={preset.id} value={preset.id}>
                 {preset.label}
@@ -253,7 +246,7 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
       {vehicleProfiles.length === 0 ? (
         <div className="px-[15px] pb-3">
           <PanelEmptyState icon={<WarningTriangle />}>
-            No device has its own profile — every vehicle uses the fleet default
+            No vehicle has effects of its own
           </PanelEmptyState>
         </div>
       ) : (
@@ -263,7 +256,7 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
               key={vehicleId}
               tone="warn"
               primary={nameById.get(vehicleId) ?? vehicleId}
-              secondary={describeProfile(profile)}
+              secondary={`${profileEffects(profile).join(", ")} · ${describeProfile(profile)}`}
               meta={
                 <SquaredButton
                   className="flex-shrink-0"
@@ -287,9 +280,7 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
 function TriggerCounts({ counts }: { counts: Record<DeviceFaultKind, number> }) {
   const fired = (Object.entries(counts) as [DeviceFaultKind, number][]).filter(([, n]) => n > 0);
   if (fired.length === 0) {
-    return (
-      <p className={cn(mono, "text-micro text-muted-foreground/60")}>No faults injected yet</p>
-    );
+    return <p className={cn(mono, "text-micro text-muted-foreground")}>No faults injected yet</p>;
   }
   return (
     <div className="flex flex-wrap gap-1">
