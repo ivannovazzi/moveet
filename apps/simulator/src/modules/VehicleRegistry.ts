@@ -5,7 +5,7 @@ import { config } from "../utils/config";
 import { CircularBuffer } from "../utils/CircularBuffer";
 import { serializeVehicle } from "../utils/serializer";
 import type { FleetManager } from "./FleetManager";
-import { getProfile, distributeByWeight } from "../utils/vehicleProfiles";
+import { distributeByWeight } from "../utils/vehicleProfiles";
 import type { Rng } from "../utils/rng";
 import type { EtaProvider } from "./GameLoop";
 
@@ -58,14 +58,14 @@ export class VehicleRegistry {
   ): void {
     const startEdge = this.pickStartEdge(seedPosition, heading);
 
-    const profile = getProfile(vehicleType);
     this.vehicles.set(id, {
       id,
       name,
       type: vehicleType,
       currentEdge: startEdge,
       position: startEdge.start.coordinates,
-      speed: profile.minSpeed,
+      // It has not set off yet.
+      speed: 0,
       bearing: startEdge.bearing,
       progress: 0,
       ...(metadata !== undefined ? { sourceMetadata: metadata } : {}),
@@ -118,7 +118,7 @@ export class VehicleRegistry {
     vehicle.position = edge.start.coordinates;
     vehicle.bearing = edge.bearing;
     vehicle.progress = 0;
-    vehicle.speed = getProfile(vehicle.type).minSpeed;
+    vehicle.speed = 0;
     vehicle.dwellUntil = undefined;
     const buffer = new CircularBuffer<string>(VEHICLE_CONSTANTS.MAX_VISITED_EDGES);
     buffer.add(edge.id);

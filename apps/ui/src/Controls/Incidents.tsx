@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Shuffle } from "lucide-react";
 import type { IncidentDTO, IncidentType } from "@/types";
 import { Switch, SquaredButton } from "@/components/Inputs";
 import {
@@ -8,9 +9,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { IncidentMenuItems } from "@/components/IncidentMenuItems";
 import { usePlaceName } from "@/hooks/usePlaceName";
 import { showOnMap } from "@/lib/mapFocus";
 import { count } from "@/lib/plural";
+import {
+  DEFAULT_INCIDENT_SETTINGS,
+  hasSeverity,
+  severityName,
+  type IncidentSettings,
+} from "@/lib/incidents";
 import { cn } from "@/lib/utils";
 import { simulatedNow } from "@/lib/simulatedTime";
 import { formatClock } from "@/utils/duration";
@@ -32,16 +40,13 @@ interface IncidentsProps {
   remove: (id: string) => Promise<void>;
   /** Asks where on the map an incident of this type goes. */
   onPlace: (type: IncidentType) => void;
+  /** How long the next one lasts and how severe it is. */
+  settings?: IncidentSettings;
+  onSettingsChange?: (settings: IncidentSettings) => void;
   error?: string | null;
   /** Reads the list again after an error. */
   onRetry?: () => void;
 }
-
-const TYPES: { value: IncidentType; label: string }[] = [
-  { value: "accident", label: "Accident" },
-  { value: "closure", label: "Closure" },
-  { value: "construction", label: "Construction" },
-];
 
 /**
  * Bucket the 0–1 severity float into a three-tier tag tone so the row
@@ -55,18 +60,12 @@ function severityTone(severity: number): SevTone {
   return "idle";
 }
 
-/** The word for it: a bare "42%" did not say of what. The number is in the tooltip. */
-const SEVERITY_LABEL: Partial<Record<SevTone, string>> = {
-  error: "Critical",
-  warn: "Elevated",
-  idle: "Minor",
-};
-
 function formatSeverity(severity: number): string {
   return `${Math.round((severity ?? 0) * 100)}%`;
 }
 
-function formatTimeRemaining(expiresAt: number): string {
+function formatTimeRemaining(expiresAt: number | null): string {
+  if (expiresAt === null) return "until removed";
   if (!Number.isFinite(expiresAt)) return "—";
   return formatClock((expiresAt - simulatedNow()) / 1000);
 }
@@ -76,6 +75,8 @@ export default function Incidents({
   createRandom,
   remove,
   onPlace,
+  settings = DEFAULT_INCIDENT_SETTINGS,
+  onSettingsChange,
   error,
   onRetry,
 }: IncidentsProps) {
@@ -142,14 +143,15 @@ export default function Incidents({
               <CreateButton>Create incident</CreateButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {TYPES.map((type) => (
-                <DropdownMenuItem key={type.value} onSelect={() => onPlace(type.value)}>
-                  {type.label}
-                </DropdownMenuItem>
-              ))}
+              <IncidentMenuItems
+                settings={settings}
+                onSettingsChange={(next) => onSettingsChange?.(next)}
+                onCreate={onPlace}
+              />
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => void createRandom()}>
-                Random type and place
+                <Shuffle />
+                Random incident
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -163,7 +165,8 @@ export default function Incidents({
 
         <LList className="-mt-3">
           {incidents.map((incident) => {
-            const tone = severityTone(incident.severity);
+            const graded = hasSeverity(incident.type);
+            const tone = graded ? severityTone(incident.severity) : "error";
             const where = place(incident.position);
             return (
               <LRow
@@ -173,13 +176,13 @@ export default function Incidents({
                 onSelect={() => showOnMap(incident.position)}
                 selectLabel={`Show ${incident.type} at ${where} on the map`}
                 badge={
-                  incident.type === "closure" ? (
+                  !graded ? (
                     // Closed is closed: its severity changes nothing in the simulation.
                     <Tag tone="error">Road closed</Tag>
                   ) : (
                     <Tag tone={tone}>
                       <span title={`Severity ${formatSeverity(incident.severity)}`}>
-                        {SEVERITY_LABEL[tone]}
+                        {severityName(incident.severity)}
                       </span>
                     </Tag>
                   )

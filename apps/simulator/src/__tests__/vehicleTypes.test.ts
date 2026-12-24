@@ -153,34 +153,12 @@ describe("Vehicle Types", () => {
   // 3. Type-specific speed bounds
   // ────────────────────────────────────────────────────────────────
   describe("Type-specific speed bounds", () => {
-    it("each vehicle starts at its own profile minSpeed", () => {
-      const vehicles = getInternalVehicles(manager);
-      for (const vehicle of vehicles.values()) {
-        const profile = getProfile(vehicle.type);
-        expect(vehicle.speed).toBe(profile.minSpeed);
-      }
-    });
-
     it("truck has lower maxSpeed than car", () => {
       expect(VEHICLE_PROFILES.truck.maxSpeed).toBeLessThan(VEHICLE_PROFILES.car.maxSpeed);
     });
 
     it("motorcycle has higher maxSpeed than car", () => {
       expect(VEHICLE_PROFILES.motorcycle.maxSpeed).toBeGreaterThan(VEHICLE_PROFILES.car.maxSpeed);
-    });
-
-    it("vehicles of different types start at their own profile minSpeed", () => {
-      cleanupManager(manager);
-      manager = createManager(network, {
-        car: 1,
-        truck: 1,
-        motorcycle: 1,
-      });
-      const vehicles = getInternalVehicles(manager);
-      for (const vehicle of vehicles.values()) {
-        const profile = getProfile(vehicle.type);
-        expect(vehicle.speed).toBe(profile.minSpeed);
-      }
     });
   });
 

@@ -40,6 +40,7 @@ export interface EventsPanelProps {
 
 const CATEGORY_NAME: Record<SessionEventCategory, string> = {
   incident: "Incident",
+  "incident-over": "Cleared",
   "geofence-enter": "Geofence in",
   "geofence-exit": "Geofence out",
   dispatch: "Dispatch",
@@ -47,6 +48,7 @@ const CATEGORY_NAME: Record<SessionEventCategory, string> = {
 
 const CATEGORY_TONE: Record<SessionEventCategory, StatusTone> = {
   incident: "error",
+  "incident-over": "ok",
   "geofence-enter": "accent",
   "geofence-exit": "accent",
   dispatch: "ok",

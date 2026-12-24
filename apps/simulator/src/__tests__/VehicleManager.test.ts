@@ -3,7 +3,6 @@ import { VehicleManager } from "../modules/VehicleManager";
 import { FleetManager } from "../modules/FleetManager";
 import { RoadNetwork } from "../modules/RoadNetwork";
 import { config } from "../utils/config";
-import { getProfile } from "../utils/vehicleProfiles";
 import type { Vehicle } from "../types";
 import path from "path";
 
@@ -89,11 +88,10 @@ describe("VehicleManager", () => {
       }
     });
 
-    it("should assign initial speed equal to minSpeed from vehicle profile", () => {
-      for (const v of internalVehicles().values()) {
-        const profile = getProfile(v.type);
-        expect(v.speed).toBe(profile.minSpeed);
-      }
+    it("should stand still until the simulation starts, also after a reset", async () => {
+      for (const v of internalVehicles().values()) expect(v.speed).toBe(0);
+      await manager.reset();
+      expect(manager.getVehicles().map((v) => v.speed)).toEqual(manager.getVehicles().map(() => 0));
     });
 
     it("should place each vehicle at start of its assigned edge", () => {

@@ -109,6 +109,9 @@ export const SPATIAL_GRID = {
  */
 export const MAX_STOP_SNAP_KM = 0.5;
 
+/** How far from the nearest road an incident may be placed (km). */
+export const MAX_INCIDENT_SNAP_KM = 0.25;
+
 // Fleet color palette (10 distinct colors for fleet grouping)
 export const FLEET_COLORS = [
   "#ef4444", // red

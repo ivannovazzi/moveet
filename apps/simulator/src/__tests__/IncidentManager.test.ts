@@ -65,6 +65,18 @@ describe("IncidentManager", () => {
       expect(incident.speedFactor).toBeCloseTo(0.45);
     });
 
+    it.each(["accident", "construction"] as const)(
+      "slows traffic more the worse the %s",
+      (type) => {
+        const factors = [0.1, 0.5, 0.9].map(
+          (severity) => im.createIncident(["e1"], type, 60000, severity).speedFactor
+        );
+        expect(factors).toEqual([...factors].sort((a, b) => b - a));
+        expect(factors[0]).toBeGreaterThan(factors[2]);
+        expect(Math.min(...factors)).toBeGreaterThan(0);
+      }
+    );
+
     it("should emit incident:created event with DTO (expiresAt included)", () => {
       const handler = vi.fn();
       im.on("incident:created", handler);
@@ -72,7 +84,7 @@ describe("IncidentManager", () => {
       const incident = im.createIncident(["e1"], "accident", 5000);
       expect(handler).toHaveBeenCalledOnce();
       expect(handler).toHaveBeenCalledWith(im.toDTO(incident));
-      expect(handler.mock.calls[0][0].expiresAt).toBe(incident.startTime + incident.duration);
+      expect(handler.mock.calls[0][0].expiresAt).toBe(incident.startTime + 5000);
     });
 
     it("should set startTime to approximately now", () => {
@@ -107,6 +119,8 @@ describe("IncidentManager", () => {
       expect(handler).toHaveBeenCalledWith({
         id: incident.id,
         reason: "manual",
+        type: "accident",
+        position: incident.position,
       });
     });
 
@@ -231,6 +245,22 @@ describe("IncidentManager", () => {
       expect(im.getActiveIncidents()).toHaveLength(0);
       expect(handler).toHaveBeenCalledWith(expect.objectContaining({ reason: "expired" }));
 
+      vi.useRealTimers();
+    });
+
+    it("keeps an incident without a duration until it is removed", () => {
+      vi.useFakeTimers();
+      const incident = im.createIncident(["e1"], "closure", null);
+      expect(incident.autoClears).toBe(false);
+      expect(im.toDTO(incident).expiresAt).toBeNull();
+      im.startCleanup(60_000);
+      vi.advanceTimersByTime(24 * 3_600_000);
+      expect(im.getActiveIncidents()).toHaveLength(1);
+
+      const cleared = vi.fn();
+      im.on("incident:cleared", cleared);
+      im.removeIncident(incident.id);
+      expect(cleared).toHaveBeenCalledOnce();
       vi.useRealTimers();
     });
 

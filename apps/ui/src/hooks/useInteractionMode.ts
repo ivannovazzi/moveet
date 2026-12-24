@@ -197,6 +197,8 @@ export interface GlobalKeyContext {
   canConfirmMode: boolean;
   hasSelection: boolean;
   panelOpen: boolean;
+  /** One of the dock's popovers (tempo, launcher) lies over everything else. */
+  popoverOpen?: boolean;
   /**
    * An overlay that owns its own keyboard (the map context menu, the
    * CreateZoneDialog, the command palette) is open. The global dispatcher must
@@ -211,7 +213,7 @@ export interface GlobalKeyContext {
 /**
  * Pure routing for the single window-level keyboard listener.
  *
- * Escape priority: exit the active map mode → clear the selection (closes the
+ * Escape priority: close the popover on top → exit the active map mode → clear the selection (closes the
  * inspector) → close the open dock panel. Enter runs the active mode's primary
  * action (close the polygon, submit the pending dispatch) when it is available.
  * A bare letter in `MODE_SHORTCUTS` starts that mode, but only from browse —
@@ -226,6 +228,7 @@ export function keyActionFor(key: string, ctx: GlobalKeyContext): GlobalKeyActio
   const inMode = ctx.modeKind !== "browse";
 
   if (key === "Escape") {
+    if (ctx.popoverOpen) return "close-panel";
     if (inMode) return "exit-mode";
     if (ctx.hasSelection) return "clear-selection";
     if (ctx.panelOpen) return "close-panel";

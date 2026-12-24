@@ -3,7 +3,6 @@ import { VehicleRegistry } from "../modules/VehicleRegistry";
 import { FleetManager } from "../modules/FleetManager";
 import { RoadNetwork } from "../modules/RoadNetwork";
 import { config } from "../utils/config";
-import { getProfile } from "../utils/vehicleProfiles";
 import type { VehicleType } from "../types";
 import path from "path";
 
@@ -82,11 +81,11 @@ describe("VehicleRegistry", () => {
       expect(vehicle!.progress).toBe(0);
     });
 
-    it("should assign correct type and profile speed", () => {
+    it("should assign correct type and no speed", () => {
       registry.addVehicle("v1", "Truck 1", undefined, "truck");
       const vehicle = registry.get("v1")!;
       expect(vehicle.type).toBe("truck");
-      expect(vehicle.speed).toBe(getProfile("truck").minSpeed);
+      expect(vehicle.speed).toBe(0);
     });
 
     it("should default to car type", () => {

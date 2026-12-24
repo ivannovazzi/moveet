@@ -231,6 +231,26 @@ describe("the state of a road", () => {
     expect(levelAt(await watched.roads(), 0, 6, 5)).toBe(1);
   });
 
+  it("shows a road closed both ways as closed both ways, until it opens", async () => {
+    const watched = await new Watched().start();
+    const { network } = watched.world;
+    const there = watched.world.edge("p5", "p6");
+    const back = network.getOppositeEdge(there) as Edge;
+    network.setIncidentEdges(
+      new Map([
+        [there.id, 0],
+        [back.id, 0],
+      ])
+    );
+    watched.run(2);
+    expect(levelAt(await watched.roads(), 0, 5, 6)).toBe(4);
+    expect(levelAt(await watched.roads(), 0, 6, 5)).toBe(4);
+    network.clearIncidentEdges();
+    watched.run(2);
+    expect(levelAt(await watched.roads(), 0, 5, 6)).toBe(1);
+    expect(levelAt(await watched.roads(), 0, 6, 5)).toBe(1);
+  });
+
   it("without vehicles is how fast one could drive there", async () => {
     const watched = new Watched();
     watched.background = 0.6;

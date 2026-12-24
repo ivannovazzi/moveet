@@ -860,7 +860,10 @@ paths:
   /incidents/at-position:
     post:
       operationId: createIncidentAtPosition
-      summary: Create an incident near a geographic position
+      summary: Create an incident on the road nearest to a position
+      description: >
+        Takes the road segment nearest to the position, within 250 m, and both of
+        its directions unless the road is one-way.
       tags: [Incidents]
       requestBody:
         required: true
@@ -878,6 +881,22 @@ paths:
                   description: Longitude
                 type:
                   $ref: "#/components/schemas/IncidentType"
+                duration:
+                  type: number
+                  nullable: true
+                  description: >
+                    Simulated milliseconds, or null to last until the incident is
+                    removed. Random, 30 seconds to 5 minutes, when left out.
+                  minimum: 0
+                  exclusiveMinimum: true
+                severity:
+                  type: number
+                  description: >
+                    How much it slows traffic, from hardly (0) to the worst of its
+                    type (1). Has no effect on a closure. Random, 0.3 to 0.8, when
+                    left out.
+                  minimum: 0
+                  maximum: 1
       responses:
         "201":
           description: Incident created at position
@@ -886,7 +905,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/IncidentDTO"
         "400":
-          description: Validation error
+          description: Validation error, or no road within 250 m of the position
           content:
             application/json:
               schema:
@@ -4628,10 +4647,14 @@ components:
           $ref: "#/components/schemas/IncidentType"
         severity:
           type: number
+          description: >
+            From hardly in the way (0) to the worst of its type (1). Says nothing
+            about a closure.
           minimum: 0
           maximum: 1
         speedFactor:
           type: number
+          description: What is left of the speed on the road; 0 for a closure
           minimum: 0
           maximum: 1
         startTime:
@@ -4639,10 +4662,13 @@ components:
           description: Unix timestamp in milliseconds
         duration:
           type: number
-          description: Duration in milliseconds
+          nullable: true
+          description: Duration in milliseconds; null when it lasts until it is removed
         expiresAt:
           type: number
-          description: Unix timestamp in milliseconds
+          nullable: true
+          description: >
+            Unix timestamp in milliseconds; null when it lasts until it is removed
         autoClears:
           type: boolean
         position:
@@ -4661,11 +4687,14 @@ components:
           $ref: "#/components/schemas/IncidentType"
         duration:
           type: number
-          description: Duration in milliseconds
+          nullable: true
+          description: Duration in milliseconds, or null to last until it is removed
           minimum: 0
           exclusiveMinimum: true
         severity:
           type: number
+          description: >
+            How much it slows traffic, 0.5 by default. Has no effect on a closure.
           minimum: 0
           maximum: 1
 

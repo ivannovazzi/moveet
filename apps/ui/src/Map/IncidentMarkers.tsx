@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { IncidentDTO, IncidentType } from "@/types";
+import { describeIncident } from "@/lib/incidents";
 import { resolveMapColor } from "@/lib/mapColor";
 import HTMLMarker from "../components/Map/components/HTMLMarker";
 
@@ -21,7 +22,6 @@ interface IncidentMarkersProps {
 
 function IncidentMarker({ incident }: { incident: IncidentDTO }) {
   const [hovered, setHovered] = useState(false);
-  const label = `${incident.type} — severity ${Math.round(incident.severity * 100)}%`;
 
   return (
     <HTMLMarker position={[incident.position[1], incident.position[0]]}>
@@ -32,7 +32,7 @@ function IncidentMarker({ incident }: { incident: IncidentDTO }) {
       >
         {hovered && (
           <div className="animate-in fade-in absolute -top-2 left-1/2 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md border border-border bg-card/90 p-1.5 text-xs backdrop-blur-md">
-            {label}
+            {describeIncident(incident)}
           </div>
         )}
         <svg viewBox="0 0 24 24" className="h-5 w-5" style={{ fill: COLORS[incident.type] }}>

@@ -180,6 +180,9 @@ function toLatLng(value: unknown): { lat: number; lng: number } | undefined {
   return typeof lat === "number" && typeof lng === "number" ? { lat, lng } : undefined;
 }
 
+/** Longer than any recording. */
+const UNTIL_REMOVED_S = 7 * 24 * 3600;
+
 function buildIncidentAction(data: Record<string, unknown>): ScenarioAction | null {
   const incidentType = data.type as string | undefined;
   if (!incidentType || !["accident", "closure", "construction"].includes(incidentType)) {
@@ -187,10 +190,12 @@ function buildIncidentAction(data: Record<string, unknown>): ScenarioAction | nu
   }
 
   // A recorded incident is an IncidentDTO, which counts in milliseconds and
-  // always says when it expires. A scenario counts in seconds.
+  // always says when it expires: null for one that lasts until it is removed. A
+  // scenario counts in seconds.
   const inMs = typeof data.expiresAt === "number";
-  const duration =
-    typeof data.duration === "number" ? (inMs ? data.duration / 1000 : data.duration) : 120;
+  let duration = 120;
+  if (typeof data.duration === "number") duration = inMs ? data.duration / 1000 : data.duration;
+  else if (data.autoClears === false) duration = UNTIL_REMOVED_S;
   const severity = typeof data.severity === "number" ? data.severity : undefined;
   const edgeIds = Array.isArray(data.edgeIds) ? (data.edgeIds as string[]) : undefined;
   const position = toLatLng(data.position);
