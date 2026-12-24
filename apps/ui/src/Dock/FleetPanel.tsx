@@ -24,7 +24,7 @@ export interface FleetPanelProps {
   fleets: Fleet[];
   onCreateFleet: (name: string) => Promise<void>;
   onDeleteFleet: (id: string) => Promise<void>;
-  onAssignVehicle: (fleetId: string, vehicleId: string) => Promise<void>;
+  onAssignVehicle: (fleetId: string, vehicleIds: string[]) => Promise<void>;
   onUnassignVehicle: (fleetId: string, vehicleId: string) => Promise<void>;
   fleetsError?: string | null;
   dispatch: DispatchFlow;

@@ -196,10 +196,10 @@ describe("useFleets", () => {
     const { result } = renderHook(() => useFleets());
 
     await act(async () => {
-      await result.current.assignVehicle("f1", "v1");
+      await result.current.assignVehicle("f1", ["v1", "v2"]);
     });
 
-    expect(client.assignVehicles).toHaveBeenCalledWith("f1", ["v1"]);
+    expect(client.assignVehicles).toHaveBeenCalledWith("f1", ["v1", "v2"]);
   });
 
   it("unassignVehicle calls client.unassignVehicles with array", async () => {
@@ -297,7 +297,7 @@ describe("useFleets error handling", () => {
     const { result } = renderHook(() => useFleets());
 
     await act(async () => {
-      await result.current.assignVehicle("f1", "v1");
+      await result.current.assignVehicle("f1", ["v1"]);
     });
 
     expect(result.current.error).toBe("Vehicle already assigned");
