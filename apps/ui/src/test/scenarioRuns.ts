@@ -45,12 +45,14 @@ export function run(id: string, patch: Partial<ScenarioRunRecord> = {}): Scenari
       },
     ],
     eventErrors: [],
+    routing: { failed: 0 },
     ...patch,
   };
 }
 
 /** What the list endpoint returns for it. */
 export function summary(record: ScenarioRunRecord): ScenarioRunSummary {
-  const { metrics, assertions, eventErrors, eventsExecuted, elapsedSeconds, ...rest } = record;
+  const { metrics, assertions, eventErrors, routing, eventsExecuted, elapsedSeconds, ...rest } =
+    record;
   return rest;
 }

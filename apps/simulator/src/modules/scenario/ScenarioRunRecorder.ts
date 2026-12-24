@@ -10,10 +10,11 @@ import type {
   VehicleStats,
 } from "@moveet/shared-types";
 import { TERMINAL_JOB_STATUSES } from "@moveet/shared-types";
+import { wallTimers, type TimerHandle, type Timers } from "../../utils/timers";
 import { evaluateAssertions, type ScenarioMetrics } from "./assertions";
 import type { Scenario } from "./types";
 
-/** How often the fleet is sampled for idle time and distance, in wall-clock ms. */
+/** How often the fleet is sampled for idle time and distance, in ms on the run's timers. */
 const SAMPLE_INTERVAL_MS = 1000;
 
 const TERMINAL = new Set<string>(TERMINAL_JOB_STATUSES);
@@ -25,6 +26,7 @@ export interface RunVehicleSource {
   analytics: {
     getAllStats(): ReadonlyMap<string, Pick<VehicleStats, "distanceTraveled" | "activeTime">>;
   };
+  routeManager: { getRoutingStats(): ScenarioRunResult["routing"] };
 }
 
 /** The slice of `JobManager` a run is measured on. */
@@ -44,6 +46,8 @@ export interface ScenarioRunRecorderOptions {
   vehicles: RunVehicleSource;
   jobs?: RunJobSource;
   context?: () => RunContext;
+  /** What samples are scheduled on: the simulation's timers, in the server. Default: real time. */
+  timers?: Timers;
 }
 
 interface VehicleTrack {
@@ -67,7 +71,11 @@ interface ActiveRun {
   tracks: Map<string, VehicleTrack>;
   jobs: Map<string, JobDTO>;
   errors: ScenarioRunError[];
-  timer: NodeJS.Timeout | null;
+  /** Route searches that broke down during the run. */
+  routing: ScenarioRunResult["routing"];
+  /** Cumulative count of those at the last sample. */
+  lastRoutingFailed: number;
+  timer: TimerHandle | null;
 }
 
 /**
@@ -85,8 +93,11 @@ interface ActiveRun {
 export class ScenarioRunRecorder {
   private active: ActiveRun | null = null;
   private last: ScenarioRunResult | null = null;
+  private readonly timers: Timers;
 
-  constructor(private readonly options: ScenarioRunRecorderOptions) {}
+  constructor(private readonly options: ScenarioRunRecorderOptions) {
+    this.timers = options.timers ?? wallTimers;
+  }
 
   /** Starts measuring. Returns the id of the new run. */
   begin(scenario: Scenario, elapsedMs: () => number): string {
@@ -96,12 +107,16 @@ export class ScenarioRunRecorder {
       id: randomUUID(),
       scenario,
       context: this.options.context?.() ?? { map: null, seed: null },
+      // When it really happened, for the history. Simulated time restarts with the
+      // server and can run ahead of the wall clock, so runs would sort wrongly by it.
       startedAt: Date.now(),
       elapsedMs,
       sampledAtMs: elapsedMs(),
       tracks: new Map(),
       jobs: new Map(),
       errors: [],
+      routing: { failed: 0 },
+      lastRoutingFailed: this.options.vehicles.routeManager.getRoutingStats().failed,
       timer: null,
     };
     this.options.jobs?.on("job:updated", this.onJobUpdated);
@@ -120,13 +135,14 @@ export class ScenarioRunRecorder {
   suspend(): void {
     if (!this.active?.timer) return;
     this.sample();
-    clearInterval(this.active.timer);
+    this.timers.clear(this.active.timer);
     this.active.timer = null;
   }
 
   unsuspend(): void {
     if (!this.active || this.active.timer) return;
     // Vehicles kept driving while the scenario was paused; that is not the run's.
+    this.active.lastRoutingFailed = this.options.vehicles.routeManager.getRoutingStats().failed;
     const stats = this.options.vehicles.analytics.getAllStats();
     for (const [id, track] of this.active.tracks) {
       track.lastDistance = stats.get(id)?.distanceTraveled ?? 0;
@@ -136,8 +152,7 @@ export class ScenarioRunRecorder {
   }
 
   private startSampling(run: ActiveRun): void {
-    run.timer = setInterval(() => this.sample(), SAMPLE_INTERVAL_MS);
-    run.timer.unref();
+    run.timer = this.timers.setInterval(() => this.sample(), SAMPLE_INTERVAL_MS);
   }
 
   /**
@@ -178,7 +193,7 @@ export class ScenarioRunRecorder {
     if (!run) return null;
     if (run.timer) {
       this.sample();
-      clearInterval(run.timer);
+      this.timers.clear(run.timer);
     }
     this.options.jobs?.off("job:updated", this.onJobUpdated);
     this.active = null;
@@ -209,6 +224,7 @@ export class ScenarioRunRecorder {
       metrics,
       assertions: result.assertions,
       eventErrors: result.eventErrors,
+      routing: result.routing,
     };
   }
 
@@ -223,6 +239,12 @@ export class ScenarioRunRecorder {
     const seconds = (now - run.sampledAtMs) / 1000;
     run.sampledAtMs = now;
     const stats = this.options.vehicles.analytics.getAllStats();
+
+    const { failed, lastError } = this.options.vehicles.routeManager.getRoutingStats();
+    // As below: a count that went down was reset, so all of it is new.
+    const broken = failed >= run.lastRoutingFailed ? failed - run.lastRoutingFailed : failed;
+    run.lastRoutingFailed = failed;
+    if (broken > 0) run.routing = { failed: run.routing.failed + broken, lastError };
 
     for (const vehicle of this.options.vehicles.getTrueVehicles()) {
       const [lat, lng] = vehicle.position;
@@ -319,22 +341,25 @@ function grade(
   return {
     runId: run.id,
     outcome,
-    verdict: verdictOf(assertions, run.errors, outcome),
+    verdict: verdictOf(assertions, run, outcome),
     assertions,
     eventErrors: [...run.errors],
+    routing: run.routing,
   };
 }
 
 /**
- * Same rule as the headless runner's exit code (every assertion held and no
- * action threw), except that nothing to grade is `not_graded`, not a pass.
+ * Same rule as the headless runner's exit code (every assertion held, no action
+ * threw and no route search broke down), except that nothing to grade is
+ * `not_graded`, not a pass.
  */
 function verdictOf(
   assertions: ScenarioAssertionResult[],
-  errors: ScenarioRunError[],
+  { errors, routing }: Pick<ActiveRun, "errors" | "routing">,
   outcome: ScenarioRunResult["outcome"]
 ): ScenarioVerdict {
   if (assertions.length === 0 || outcome === "stopped") return "not_graded";
   if (outcome === "running") return "pending";
-  return errors.length === 0 && assertions.every((a) => a.state === "passed") ? "passed" : "failed";
+  const ran = errors.length === 0 && routing.failed === 0;
+  return ran && assertions.every((a) => a.state === "passed") ? "passed" : "failed";
 }

@@ -299,7 +299,9 @@ describe("ScenariosPanel", () => {
       data: { ...loadedStatus, simulationRunning: false },
     });
     render(<ScenariosPanel />);
-    expect(await screen.findByText(/vehicles will not move/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/simulation is stopped, so the scenario waits/)
+    ).toBeInTheDocument();
   });
 
   describe("run result", () => {
@@ -324,6 +326,7 @@ describe("ScenariosPanel", () => {
         },
       ],
       eventErrors: [{ at: 65, action: "dispatch", error: "Vehicle x not found" }],
+      routing: { failed: 1, lastError: "worker crashed" },
     };
     const withRun = (run: ScenarioRunResult) => ({ data: { ...loadedStatus, run } });
 
@@ -344,6 +347,7 @@ describe("ScenariosPanel", () => {
       expect(within(result).getByRole("list", { name: "Events that failed" })).toHaveTextContent(
         "1:05Dispatch Vehicle x not found"
       );
+      expect(result).toHaveTextContent("Last route search error: worker crashed");
     });
 
     it("says not graded, never passed, when there are no assertions", async () => {

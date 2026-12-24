@@ -158,6 +158,14 @@ export interface ScenarioRunResult {
   verdict: ScenarioVerdict;
   assertions: ScenarioAssertionResult[];
   eventErrors: ScenarioRunError[];
+  routing: ScenarioRunRouting;
+}
+
+/** Route searches that broke down during a run. A run with any cannot pass. */
+export interface ScenarioRunRouting {
+  failed: number;
+  /** Message of the latest one. */
+  lastError?: string;
 }
 
 /** What a run was graded on. */
@@ -215,6 +223,7 @@ export interface ScenarioRunRecord extends ScenarioRunSummary {
   metrics: ScenarioRunMetrics;
   assertions: ScenarioAssertionResult[];
   eventErrors: ScenarioRunError[];
+  routing: ScenarioRunRouting;
 }
 
 export interface ScenarioLoadResponse {
@@ -231,7 +240,7 @@ export interface ScenarioStatus {
   eventIndex: number;
   eventsExecuted: number;
   upcomingEvents: Array<{ at: number; type: string }>;
-  /** False when the vehicles are not moving, which most assertions will fail on. */
+  /** False when simulated time stands still, and with it a running scenario. */
   simulationRunning?: boolean;
   /** The current run, or the last one since the scenario was loaded. */
   run?: ScenarioRunResult | null;

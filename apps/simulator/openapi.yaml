@@ -5485,7 +5485,7 @@ components:
 
     ScenarioRunResult:
       type: object
-      required: [runId, outcome, verdict, assertions, eventErrors]
+      required: [runId, outcome, verdict, assertions, eventErrors, routing]
       properties:
         runId:
           type: string
@@ -5503,6 +5503,19 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ScenarioRunError"
+        routing:
+          $ref: "#/components/schemas/ScenarioRunRouting"
+
+    ScenarioRunRouting:
+      type: object
+      required: [failed]
+      description: Route searches that broke down during the run. A run with any cannot pass.
+      properties:
+        failed:
+          type: integer
+        lastError:
+          type: string
+          description: Message of the latest one
 
     ScenarioRunSummary:
       type: object
@@ -5541,7 +5554,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/ScenarioRunSummary"
         - type: object
-          required: [eventsExecuted, elapsedSeconds, metrics, assertions, eventErrors]
+          required: [eventsExecuted, elapsedSeconds, metrics, assertions, eventErrors, routing]
           properties:
             eventsExecuted:
               type: integer
@@ -5603,6 +5616,8 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/ScenarioRunError"
+            routing:
+              $ref: "#/components/schemas/ScenarioRunRouting"
 
     ScenarioStatus:
       type: object
@@ -5635,7 +5650,7 @@ components:
                 type: string
         simulationRunning:
           type: boolean
-          description: Whether vehicles are moving at all
+          description: False when simulated time stands still, and with it a running scenario
         run:
           nullable: true
           description: The current run, or the last one since the scenario was loaded

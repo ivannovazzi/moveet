@@ -224,6 +224,7 @@ scenarioManager.setRunRecorder(
     vehicles: vehicleManager,
     jobs: jobManager,
     context: () => ({ map: mapSwitcher.getActiveId(), seed: null }),
+    timers,
   })
 );
 

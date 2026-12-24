@@ -58,6 +58,11 @@ export default function RunResult({ run }: { run: ScenarioRunResult }) {
           ))}
         </ul>
       )}
+      {run.routing.lastError && (
+        <p className="break-words text-meta text-status-error">
+          Last route search error: {run.routing.lastError}
+        </p>
+      )}
       {run.eventErrors.length > 0 && (
         <>
           <Eyebrow className="mt-1 text-status-error">Events that failed</Eyebrow>

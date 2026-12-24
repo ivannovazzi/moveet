@@ -7,6 +7,8 @@ import type { SimulationController } from "../modules/SimulationController";
 import type { VehicleManager } from "../modules/VehicleManager";
 import { ScenarioManager } from "../modules/scenario/ScenarioManager";
 import { ScenarioRunRecorder } from "../modules/scenario/ScenarioRunRecorder";
+import { SimulationClock } from "../modules/SimulationClock";
+import { SimulationTimers } from "../utils/timers";
 
 const PICKUP = { lat: 0, lng: 0 };
 
@@ -15,18 +17,20 @@ describe("live scenario grading", () => {
   let jobs: EventEmitter & { createJob: ReturnType<typeof vi.fn> };
   let setDirections: ReturnType<typeof vi.fn>;
   let onMap: VehicleDTO[];
+  let vehicles: VehicleManager;
   const events: Array<[string, Record<string, unknown>]> = [];
 
   beforeEach(() => {
     vi.useFakeTimers();
     events.length = 0;
     onMap = [];
-    const vehicles = {
+    vehicles = {
       isRunning: () => true,
       getVehicles: () => onMap,
       spawnVehicle: (id: string) => onMap.push({ id } as VehicleDTO),
       getTrueVehicles: () => [{ id: "a", position: [0, 0] } as unknown as VehicleDTO],
       analytics: { getAllStats: () => new Map() },
+      routeManager: { getRoutingStats: () => ({ failed: 0 }) },
     } as unknown as VehicleManager;
     jobs = Object.assign(new EventEmitter(), {
       createJob: vi.fn(async () => {
@@ -197,6 +201,44 @@ describe("live scenario grading", () => {
     vi.advanceTimersByTime(8000);
     // 10 s of scenario time, all of it idle: not the 70 s of wall time.
     expect(manager.getStatus().run?.assertions[0].actual).toBe("1 stranded, worst idle 10s");
+  });
+
+  it("measures on simulated time: frozen while the simulation is, faster at a higher speed", () => {
+    const clock = new SimulationClock({ timelineStart: 0 });
+    const timers = new SimulationTimers(clock);
+    const live = new ScenarioManager(
+      vehicles,
+      {} as IncidentManager,
+      {} as SimulationController,
+      undefined,
+      undefined,
+      timers
+    );
+    live.setRunRecorder(new ScenarioRunRecorder({ vehicles, timers }));
+    live.loadScenarioFromJSON({
+      name: "live",
+      duration: 10,
+      events: [],
+      assertions: [{ type: "no_stranded_vehicles", idleSeconds: 8 }],
+    });
+    live.start();
+    const worstIdle = () => live.getStatus().run?.assertions[0].actual;
+
+    vi.advanceTimersByTime(60_000);
+    expect(worstIdle()).toBe("0 stranded, worst idle 0s");
+    // No real time passes here at all.
+    for (let i = 0; i < 5; i++) {
+      clock.advance(1000);
+      timers.runDue();
+    }
+    expect(worstIdle()).toBe("0 stranded, worst idle 5s");
+    for (let i = 0; i < 5; i++) {
+      clock.advance(1000);
+      timers.runDue();
+    }
+    expect(live.getStatus().run).toMatchObject({ outcome: "completed", verdict: "failed" });
+    expect(worstIdle()).toBe("1 stranded, worst idle 10s");
+    expect(timers.size).toBe(0);
   });
 
   it("leaves headless runs to their own runner", async () => {

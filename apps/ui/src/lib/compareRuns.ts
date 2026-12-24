@@ -35,6 +35,7 @@ const METRICS: Metric[] = [
   { label: "Scenario time", unit: "s", read: (r) => r.elapsedSeconds },
   { label: "Events run", read: (r) => r.eventsExecuted },
   { label: "Events failed", read: (r) => r.eventErrors.length },
+  { label: "Route searches failed", read: (r) => r.routing.failed },
   { label: "Vehicles", read: (r) => r.metrics.vehicles.count },
   { label: "Average speed", unit: "km/h", read: (r) => r.metrics.vehicles.avgSpeedKph },
   { label: "Distance", unit: "km", read: (r) => r.metrics.vehicles.totalDistanceKm },

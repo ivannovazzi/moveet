@@ -24,8 +24,10 @@ function makeWorld() {
     analytics: { getAllStats: () => stats },
   };
   const jobs = new EventEmitter();
+  const routing: { failed: number; lastError?: string } = { failed: 0 };
   return {
-    vehicles,
+    routing,
+    vehicles: { ...vehicles, routeManager: { getRoutingStats: () => ({ ...routing }) } },
     jobs,
     stats,
     move(id: string) {
@@ -131,6 +133,35 @@ describe("ScenarioRunRecorder", () => {
     expect(record.assertions[0].state).toBe("passed");
     expect(record.verdict).toBe("failed");
     expect(record.eventErrors).toHaveLength(1);
+  });
+
+  it("fails a run in which a route search broke down, like the headless runner", () => {
+    Object.assign(world.routing, { failed: 4, lastError: "before the run" });
+    begin([{ type: "job_failures" }]);
+    tick(1);
+    expect(recorder.result()?.routing).toEqual({ failed: 0 });
+    Object.assign(world.routing, { failed: 6, lastError: "worker crashed" });
+    tick(1);
+    recorder.suspend();
+    // Not the run's: the scenario was paused.
+    Object.assign(world.routing, { failed: 9, lastError: "while paused" });
+    recorder.unsuspend();
+    // A simulation reset starts the count again.
+    Object.assign(world.routing, { failed: 1, lastError: "worker stuck" });
+    const record = recorder.finish("completed", 0)!;
+    expect(record.assertions[0].state).toBe("passed");
+    expect(record.verdict).toBe("failed");
+    expect(record.routing).toEqual({ failed: 3, lastError: "worker stuck" });
+    expect(recorder.result()?.routing).toEqual(record.routing);
+  });
+
+  it("does not hold earlier route failures against a run", () => {
+    Object.assign(world.routing, { failed: 4, lastError: "before the run" });
+    begin([{ type: "job_failures" }]);
+    tick(2);
+    const record = recorder.finish("completed", 0)!;
+    expect(record.verdict).toBe("passed");
+    expect(record.routing).toEqual({ failed: 0 });
   });
 
   it("ignores an error that belongs to an earlier run", () => {

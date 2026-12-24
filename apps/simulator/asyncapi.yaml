@@ -1136,6 +1136,7 @@ components:
         - verdict
         - assertions
         - eventErrors
+        - routing
       properties:
         runId:
           type: string
@@ -1197,6 +1198,17 @@ components:
                 type: string
               error:
                 type: string
+        routing:
+          type: object
+          description: Route searches that broke down during the run. A run with any cannot pass.
+          required:
+            - failed
+          properties:
+            failed:
+              type: integer
+            lastError:
+              type: string
+              description: Message of the latest one.
     BoundingBox:
       type: object
       required:

@@ -16,7 +16,8 @@ export interface ScenarioRunStore {
 
 /** The part of a record a list shows. */
 export function summarizeRun(record: ScenarioRunRecord): ScenarioRunSummary {
-  const { eventsExecuted, elapsedSeconds, metrics, assertions, eventErrors, ...summary } = record;
+  const { eventsExecuted, elapsedSeconds, metrics, assertions, eventErrors, routing, ...summary } =
+    record;
   return summary;
 }
 

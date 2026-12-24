@@ -11,6 +11,7 @@ const run = (
   verdict: "passed",
   assertions: states.map((state) => ({ type: "t", label: "l", state, expected: "e", actual: "a" })),
   eventErrors: [],
+  routing: { failed: 0 },
   ...patch,
 });
 
@@ -37,6 +38,17 @@ describe("explainVerdict", () => {
         })
       )
     ).toBe("1 of 1 assertion held, and 1 event failed to run.");
+  });
+
+  it("says when route searches failed", () => {
+    const routing = { failed: 2, lastError: "worker crashed" };
+    expect(explainVerdict(run(["passed"], { verdict: "failed", routing }))).toBe(
+      "1 of 1 assertion held, and 2 route searches failed."
+    );
+    const eventErrors = [{ at: 1, action: "dispatch", error: "x" }];
+    expect(explainVerdict(run(["passed"], { verdict: "failed", eventErrors, routing }))).toBe(
+      "1 of 1 assertion held, 1 event failed to run and 2 route searches failed."
+    );
   });
 
   it("does not claim a result while the run is going", () => {

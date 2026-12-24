@@ -27,8 +27,13 @@ export function explainVerdict(run: ScenarioRunResult): string {
   const passed = run.assertions.filter((a) => a.state === "passed").length;
   const held = `${passed} of ${total} assertion${total === 1 ? "" : "s"} held`;
   const errors = run.eventErrors.length;
-  if (errors === 0) return `${held}.`;
-  return `${held}, and ${errors} event${errors === 1 ? "" : "s"} failed to run.`;
+  const searches = run.routing.failed;
+  const broken = [
+    ...(errors > 0 ? [`${errors} event${errors === 1 ? "" : "s"} failed to run`] : []),
+    ...(searches > 0 ? [`${searches} route search${searches === 1 ? "" : "es"} failed`] : []),
+  ];
+  if (broken.length === 0) return `${held}.`;
+  return broken.length === 1 ? `${held}, and ${broken[0]}.` : `${held}, ${broken.join(" and ")}.`;
 }
 
 /** A file name the simulator accepts, from any text. */

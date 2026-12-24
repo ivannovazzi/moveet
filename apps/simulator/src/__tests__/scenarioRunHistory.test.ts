@@ -43,6 +43,7 @@ const record = (id: string, patch: Partial<ScenarioRunRecord> = {}): ScenarioRun
     { type: "job_failures", label: "failed jobs", state: "passed", expected: "<= 0", actual: "0" },
   ],
   eventErrors: [],
+  routing: { failed: 0 },
   ...patch,
 });
 
@@ -69,6 +70,7 @@ describe.each(["sqlite", "memory"] as const)("scenario run history (%s)", (kind)
     expect(body.runs.map((r: { id: string }) => r.id)).toEqual(["2", "1"]);
     expect(body.runs[0]).toMatchObject({ seed: 42, verdict: "failed", map: "demo" });
     expect(body.runs[0]).not.toHaveProperty("metrics");
+    expect(body.runs[0]).not.toHaveProperty("routing");
   });
 
   it("limits the list and rejects a nonsense limit", async () => {

@@ -204,8 +204,7 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
                 className="rounded-md border border-status-warn/30 bg-status-warn/10 px-2.5 py-1.5 text-meta text-foreground"
                 role="status"
               >
-                The simulation is stopped, so vehicles will not move during this run. Start it
-                first.
+                The simulation is stopped, so the scenario waits until you start it.
               </p>
             )}
 

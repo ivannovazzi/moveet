@@ -623,8 +623,8 @@ plain file name and answers 409 instead of replacing a file, unless `overwrite` 
 `GET /scenarios/schema` returns the format as JSON Schema and `POST /scenarios/validate` checks a
 draft without loading it, listing each problem with its path. A top-level `variables` object is
 accepted for older files but has no effect, since nothing in a scenario can refer to it: validating,
-listing or loading such a file returns a warning, and the harness prints one on stderr. Vehicles from `spawn_vehicles` get
-the ids `scenario-0`, `scenario-1` and so on, whatever else is on the map.
+listing or loading such a file returns a warning, and the harness prints one on stderr. Vehicles from
+`spawn_vehicles` get the ids `scenario-0`, `scenario-1` and so on, whatever else is on the map.
 `POST /scenarios/convert` turns a recording into a scenario: requested trips become `dispatch`
 events and incidents become `create_incident`. Vehicles are referred to by id and are not spawned,
 so run the result against a fleet with the same ids.
@@ -634,6 +634,7 @@ reports the result under `run`, and the `scenario:completed` and `scenario:stopp
 carry it. A run with no assertions, or one stopped early, is `not_graded`, never `passed`. A
 live run shares its world with whatever came before, so it is measured from its own start: only
 jobs the scenario created count, and speed and distance are what vehicles did during the run.
+As in the harness, it does not pass if an event or a route search failed while it ran.
 It is not seeded, so use the harness when you need the same numbers twice.
 
 Finished live runs are listed by `GET /scenarios/runs` with their verdict, map and start time;

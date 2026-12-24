@@ -294,6 +294,7 @@ function RunDetail({
           verdict: run.verdict,
           assertions: run.assertions,
           eventErrors: run.eventErrors,
+          routing: run.routing,
         }}
       />
       <Eyebrow>Metrics</Eyebrow>
