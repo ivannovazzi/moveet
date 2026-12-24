@@ -1,16 +1,21 @@
+import { memo } from "react";
 import { cn } from "@/lib/utils";
 import type { ClockState, ReplayStatus, StartOptions } from "@/types";
 import type { InteractionModeKind } from "@/hooks/useInteractionMode";
 import type { ModeGuard } from "@/hooks/useModeGuard";
 import DockStateRail from "./DockStateRail";
 import GuardPrompt from "./GuardPrompt";
-import ModeLauncher from "./ModeLauncher";
+import ModeLauncherView from "./ModeLauncher";
 import ModeRail from "./ModeRail";
 import ReplayRail from "./ReplayRail";
 import TempoInline from "./TempoInline";
-import TransportCluster from "./TransportCluster";
+import TransportClusterView from "./TransportCluster";
 import { TONE_TINT } from "./DockBarKit";
 import type { ModeDescriptor } from "./modeDescriptors";
+
+// Neither shows the clock, whose tick renders the deck every second.
+const ModeLauncher = memo(ModeLauncherView);
+const TransportCluster = memo(TransportClusterView);
 
 /**
  * What the operator is doing. One at a time, in precedence order: a pending

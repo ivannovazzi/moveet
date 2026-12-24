@@ -10,6 +10,8 @@ import type { Heatzone } from "@/types";
 vi.mock("@/utils/client", () => ({
   default: {
     getHeatzones: vi.fn(),
+    onConnect: vi.fn(),
+    offConnect: vi.fn(),
     onHeatzones: vi.fn(),
     offHeatzones: vi.fn(),
   },

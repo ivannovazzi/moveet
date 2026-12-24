@@ -90,6 +90,12 @@ export const directionSchema = z
 
 export const coordinatesSchema = coordinatePair;
 
+// ─── Directions listing ─────────────────────────────────────────────
+
+export const directionsQuerySchema = z.object({
+  edges: z.enum(["true", "false"], "'edges' must be true or false").optional(),
+});
+
 // ─── Search ─────────────────────────────────────────────────────────
 
 export const searchSchema = z.object({

@@ -63,6 +63,12 @@ describe("VehicleDirections", () => {
     expect(screen.getByText("No active route.")).toBeInTheDocument();
   });
 
+  it("does not deny a route whose edges are still loading", () => {
+    renderWithDirection("v1", { route: { edges: [], distance: 4.2 } });
+    expect(screen.queryByText("No active route.")).not.toBeInTheDocument();
+    expect(screen.getByText("Loading route…")).toBeInTheDocument();
+  });
+
   it("lists each turn with its road name and the arrival step", () => {
     renderWithDirection("v1", {
       route: {

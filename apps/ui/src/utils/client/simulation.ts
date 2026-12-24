@@ -57,6 +57,7 @@ export class SimulationSegment {
     this.getOptions = this.getOptions.bind(this);
     this.updateOptions = this.updateOptions.bind(this);
     this.getDirections = this.getDirections.bind(this);
+    this.getDirection = this.getDirection.bind(this);
     this.getHeatzones = this.getHeatzones.bind(this);
     this.createHeatzone = this.createHeatzone.bind(this);
     this.updateHeatzone = this.updateHeatzone.bind(this);
@@ -135,8 +136,14 @@ export class SimulationSegment {
     return this.deps.http.post<StartOptions, void>("/options", options);
   }
 
-  async getDirections(): Promise<ApiResponse<Direction[]>> {
-    return this.deps.http.get<Direction[]>("/directions");
+  /** Every active route. Without `edges`, only its distance and ETA. */
+  async getDirections({ edges = true } = {}): Promise<ApiResponse<Direction[]>> {
+    return this.deps.http.get<Direction[]>(edges ? "/directions" : "/directions?edges=false");
+  }
+
+  /** One vehicle's whole trip; an error when it has no route. */
+  async getDirection(vehicleId: string): Promise<ApiResponse<Direction>> {
+    return this.deps.http.get<Direction>(`/directions/${encodeURIComponent(vehicleId)}`);
   }
 
   async getHeatzones(): Promise<ApiResponse<Heatzone[]>> {

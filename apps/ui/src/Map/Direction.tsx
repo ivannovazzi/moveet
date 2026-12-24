@@ -258,7 +258,7 @@ function useRouteProgress(
 }
 
 export default function DirectionMap({ selected, hovered }: DirectionProps) {
-  const directions = useDirections();
+  const directions = useDirections({ selected, hovered });
 
   // Only the selected/hovered vehicles are ever rendered (at most 2 entries).
   // Key the memo on THEIR direction data rather than the whole `directions`

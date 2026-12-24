@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import client from "@/utils/client";
+import { loadAndResync } from "@/utils/loadAndResync";
 import { toast } from "@/lib/toast";
 import type { FaultConfigPatch } from "@/utils/client/faults";
 import type { DeviceFaultConfig, DeviceFaultProfile, DeviceFaultStatus } from "@/types";
@@ -50,35 +51,37 @@ export function useFaults(live: boolean): UseFaults {
   useEffect(() => {
     mounted.current = true;
 
-    const load = () => {
+    const load = () =>
       client
         .getFaults()
         .then((res) => {
-          if (!mounted.current) return;
+          if (!mounted.current) return true;
           if (res.error || !res.data) {
             setError(res.error ?? "Failed to load fault configuration");
-            return;
+            return false;
           }
           const { status: snapshot, ...rest } = res.data;
           setConfig(rest);
           setStatus(snapshot);
           setError(null);
+          return true;
         })
         .finally(() => {
           if (mounted.current) setLoading(false);
         });
-    };
+    const reload = () => void load();
 
-    load();
+    const stopResync = loadAndResync(load);
 
     const onConfig = (pushed: DeviceFaultConfig) => setConfig(pushed);
     client.onFaultsConfig(onConfig);
-    client.onReset(load);
+    client.onReset(reload);
 
     return () => {
       mounted.current = false;
+      stopResync();
       client.offFaultsConfig(onConfig);
-      client.offReset(load);
+      client.offReset(reload);
     };
   }, []);
 

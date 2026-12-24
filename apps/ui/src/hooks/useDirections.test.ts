@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import React, { useState } from "react";
-import { useDirections } from "./useDirections";
+import { HOVER_REST_MS, useDirections } from "./useDirections";
 import type { DirectionMap } from "@/data/context";
 import { DirectionContext } from "@/data/context";
 import type { EtaBreakdown, Route, VehicleDirection, VehicleEtaUpdate } from "@/types";
@@ -10,6 +10,7 @@ import client from "@/utils/client";
 vi.mock("@/utils/client", () => ({
   default: {
     getDirections: vi.fn(),
+    getDirection: vi.fn(),
     onDirection: vi.fn(),
     onConnect: vi.fn(),
     onReset: vi.fn(),
@@ -22,6 +23,8 @@ vi.mock("@/utils/client", () => ({
     offReset: vi.fn(),
     offWaypointReached: vi.fn(),
     offRouteCompleted: vi.fn(),
+    onReplayStatus: vi.fn(),
+    offReplayStatus: vi.fn(),
   },
 }));
 
@@ -263,5 +266,133 @@ describe("useDirections eta channel", () => {
     const { unmount } = renderHook(() => useDirections(), { wrapper: createWrapper() });
     unmount();
     expect(client.offEta).toHaveBeenCalled();
+  });
+});
+
+describe("useDirections route edges", () => {
+  const edges = (id: string) => [{ id }] as unknown as Route["edges"];
+  const lean = (vehicleId: string, distance = 5): VehicleDirection => ({
+    vehicleId,
+    route: createRoute({ distance }),
+  });
+  const full = (vehicleId: string, edgeId: string, distance = 5): VehicleDirection => ({
+    vehicleId,
+    route: createRoute({ edges: edges(edgeId), distance }),
+  });
+  const answers: Record<string, (direction?: VehicleDirection) => Promise<void>> = {};
+
+  async function mount(selected?: string, hovered?: string) {
+    vi.mocked(client.getDirections).mockResolvedValue({
+      data: [lean("v1"), lean("v2"), lean("v3")],
+    });
+    vi.mocked(client.getDirection).mockImplementation(
+      (id) =>
+        new Promise((resolve) => {
+          answers[id] = (data) => act(async () => resolve({ data }));
+        })
+    );
+    const hook = renderHook((props) => useDirections(props), {
+      wrapper: createWrapper(),
+      initialProps: { selected, hovered } as { selected?: string; hovered?: string },
+    });
+    await act(async () => {});
+    return hook;
+  }
+
+  const edgeIds = (directions: DirectionMap, id: string) =>
+    directions.get(id)?.route.edges.map((edge) => edge.id);
+
+  it("asks for the list without edges, and for no route while nothing is selected", async () => {
+    await mount();
+    expect(client.getDirections).toHaveBeenCalledWith({ edges: false });
+    expect(client.getDirection).not.toHaveBeenCalled();
+  });
+
+  it("loads the selected vehicle's route and lets go of it on deselection", async () => {
+    const { result, rerender } = await mount("v1");
+    expect(vi.mocked(client.getDirection).mock.calls).toEqual([["v1"]]);
+    await answers.v1(full("v1", "e1"));
+    expect(edgeIds(result.current, "v1")).toEqual(["e1"]);
+    expect(edgeIds(result.current, "v2")).toEqual([]);
+
+    rerender({ selected: "v2" });
+    expect(edgeIds(result.current, "v1")).toEqual([]);
+    expect(result.current.get("v1")?.route.distance).toBe(5);
+    await answers.v2(full("v2", "e2"));
+    expect(edgeIds(result.current, "v2")).toEqual(["e2"]);
+  });
+
+  it("loads a hovered vehicle's route once the pointer rests on it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = await mount();
+      rerender({ hovered: "v1" });
+      rerender({ hovered: "v2" });
+      act(() => void vi.advanceTimersByTime(HOVER_REST_MS));
+      expect(vi.mocked(client.getDirection).mock.calls).toEqual([["v2"]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a route when a hovered vehicle is selected and the pointer leaves", async () => {
+    const { result, rerender } = await mount("v1");
+    await answers.v1(full("v1", "e1"));
+    rerender({ selected: "v1", hovered: "v1" });
+    rerender({ selected: "v1", hovered: undefined });
+    expect(edgeIds(result.current, "v1")).toEqual(["e1"]);
+    expect(client.getDirection).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the old route until the new one has loaded", async () => {
+    const { result } = await mount("v1");
+    await answers.v1(full("v1", "e1"));
+    const announce = vi.mocked(client.onDirection).mock.calls[0][0];
+    act(() => announce(lean("v1", 9)));
+    expect(edgeIds(result.current, "v1")).toEqual(["e1"]);
+    await answers.v1(full("v1", "e9", 9));
+    expect(edgeIds(result.current, "v1")).toEqual(["e9"]);
+  });
+
+  it("ignores an answer that a newer route has overtaken", async () => {
+    const { result } = await mount("v1");
+    const late = answers.v1;
+    const announce = vi.mocked(client.onDirection).mock.calls[0][0];
+    act(() => announce(lean("v1", 9)));
+    await answers.v1(full("v1", "new", 9));
+    await late(full("v1", "old"));
+    expect(edgeIds(result.current, "v1")).toEqual(["new"]);
+  });
+
+  it("does not bring a completed route back", async () => {
+    const { result } = await mount("v1");
+    act(() => vi.mocked(client.onRouteCompleted).mock.calls[0][0]({ vehicleId: "v1" }));
+    await answers.v1(full("v1", "e1"));
+    expect(result.current.has("v1")).toBe(false);
+  });
+
+  it("swaps the live routes for the recorded ones when a replay starts, and back", async () => {
+    const { result } = await mount("v1");
+    await answers.v1(full("v1", "live"));
+    const status = vi.mocked(client.onReplayStatus).mock.calls[0][0];
+
+    vi.mocked(client.getDirections).mockResolvedValue({ data: [lean("v2")] });
+    await act(async () => status({ mode: "replay", file: "a.ndjson", currentTime: 0 }));
+    expect([...result.current.keys()]).toEqual(["v2"]);
+    await act(async () => status({ mode: "replay", file: "a.ndjson", currentTime: 500 }));
+    expect(client.getDirections).toHaveBeenCalledTimes(2);
+
+    vi.mocked(client.getDirections).mockResolvedValue({ data: [lean("v1")] });
+    await act(async () => status({ mode: "live" }));
+    expect([...result.current.keys()]).toEqual(["v1"]);
+    await answers.v1(full("v1", "live"));
+    expect(edgeIds(result.current, "v1")).toEqual(["live"]);
+  });
+
+  it("keeps what it knows when the route cannot be loaded", async () => {
+    const { result } = await mount("v1");
+    await answers.v1(undefined);
+    expect(result.current.get("v1")?.route.distance).toBe(5);
+    expect(client.getDirection).toHaveBeenCalledTimes(1);
   });
 });

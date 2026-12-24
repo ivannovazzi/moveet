@@ -6,6 +6,9 @@ import type { ReplayStatus } from "@/types";
 
 vi.mock("@/utils/client", () => ({
   default: {
+    getReplayStatus: vi.fn(),
+    onConnect: vi.fn(),
+    offConnect: vi.fn(),
     onReplayStatus: vi.fn(),
     offReplayStatus: vi.fn(),
     startReplay: vi.fn(),
@@ -19,6 +22,7 @@ vi.mock("@/utils/client", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(client.getReplayStatus).mockResolvedValue({ data: { mode: "live" } });
   vi.mocked(client.onReplayStatus).mockImplementation(() => {});
   vi.mocked(client.startReplay).mockResolvedValue({ data: undefined });
   vi.mocked(client.pauseReplay).mockResolvedValue({ data: undefined });
@@ -233,5 +237,27 @@ describe("useReplay error handling", () => {
     });
 
     expect(result.current.error).toBe("Invalid speed");
+  });
+});
+
+describe("useReplay on connecting", () => {
+  const replaying: ReplayStatus = { mode: "replay", file: "recording.json", progress: 0.5 };
+
+  it("shows a replay that was already running when the page loaded", async () => {
+    vi.mocked(client.getReplayStatus).mockResolvedValue({ data: replaying });
+    const { result } = renderHook(() => useReplay());
+    await vi.waitFor(() => expect(result.current.replayStatus).toEqual(replaying));
+  });
+
+  it("leaves a replay that a simulator restart ended", async () => {
+    vi.mocked(client.getReplayStatus).mockResolvedValue({ data: replaying });
+    const { result } = renderHook(() => useReplay());
+    await vi.waitFor(() => expect(result.current.replayStatus.mode).toBe("replay"));
+
+    const connect = vi.mocked(client.onConnect).mock.calls[0][0];
+    act(() => connect()); // the page's first connection
+    vi.mocked(client.getReplayStatus).mockResolvedValue({ data: { mode: "live" } });
+    await act(async () => connect());
+    expect(result.current.replayStatus).toEqual({ mode: "live" });
   });
 });

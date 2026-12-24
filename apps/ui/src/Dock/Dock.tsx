@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { memo, useRef } from "react";
 import { cn } from "@/lib/utils";
 import type { ReplayStatus, SimulationStatus, StartOptions } from "@/types";
 import type { DockNavigation } from "@/hooks/useDockNavigation";
@@ -9,10 +9,13 @@ import AnchoredPanel from "./AnchoredPanel";
 import DockSurface from "./DockSurface";
 import DockDeck, { dockActivity } from "./DockDeck";
 import TempoPanel from "./TempoPanel";
-import SectionRail from "./SectionRail";
+import SectionRailView from "./SectionRail";
 import { PanelHeaderRow } from "./DockPanelKit";
 import type { DockBadges } from "./dockSections";
 import type { ModeDescriptor } from "./modeDescriptors";
+
+// The clock ticks every second and is drawn in the deck only.
+const SectionRail = memo(SectionRailView);
 
 /**
  * The dock row: three columns pinned across the viewport, bottom aligned.

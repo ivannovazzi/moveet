@@ -1123,6 +1123,47 @@ describe("WebSocketBroadcaster", () => {
       expect(asking.send).toHaveBeenCalledTimes(2);
     });
 
+    it("(route edges) are left out for clients that said so", () => {
+      const [plain, lean] = [0, 1].map(() => createMockClient());
+      const wss = createMockWSS([plain, lean]);
+      const broadcaster = new WebSocketBroadcaster(wss as unknown as WebSocketServer);
+      broadcaster.setClientFilter(lean as unknown as WebSocket, { routeEdges: false });
+      const route = { edges: [{ id: "e1" }], distance: 2 };
+      const direction = { vehicleId: "v1", route, eta: 60, reason: "random" };
+      const last = (client: MockWebSocket) => JSON.parse(client.send.mock.lastCall![0] as string);
+
+      broadcaster.broadcast("direction", direction as never);
+      expect(last(plain).data).toEqual(direction);
+      expect(last(lean)).toEqual({
+        type: "direction",
+        data: { ...direction, route: { edges: [], distance: 2 } },
+      });
+
+      const vehicles = [makeVehicle("v1")];
+      broadcaster.broadcast("reset", { vehicles, directions: [direction] } as never);
+      expect(last(plain).data.directions).toEqual([direction]);
+      expect(last(lean).data.directions).toEqual([
+        { ...direction, route: { edges: [], distance: 2 } },
+      ]);
+      expect(last(lean).data.vehicles).toEqual(last(plain).data.vehicles);
+
+      const rerouted = { vehicleId: "v1", incidentId: "i1", newRoute: route };
+      broadcaster.broadcast("vehicle:rerouted", rerouted);
+      expect(last(plain).data).toEqual(rerouted);
+      expect(last(lean).data).toEqual({ vehicleId: "v1", incidentId: "i1" });
+
+      broadcaster.broadcast("clock", {} as never);
+      expect(lean.send).toHaveBeenCalledTimes(4);
+      broadcaster.setClientFilter(lean as unknown as WebSocket, { routeEdges: true });
+      broadcaster.broadcast("direction", direction as never);
+      expect(last(lean).data).toEqual(direction);
+    });
+
+    it("(route edges) are declined with a boolean", () => {
+      expect(parseSubscribeFilter({ routeEdges: false })).toEqual({ routeEdges: false });
+      expect(parseSubscribeFilter({ routeEdges: 0 })).toBeNull();
+    });
+
     it("are asked for with a boolean", () => {
       expect(parseSubscribeFilter({ signals: true })).toEqual({ signals: true });
       expect(parseSubscribeFilter({ signals: "yes" })).toBeNull();

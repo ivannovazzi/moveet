@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import client from "../utils/client";
+import { loadAndResync } from "../utils/loadAndResync";
 import type { Fleet } from "../types";
 
 export interface UseFleets {
@@ -19,21 +20,26 @@ export function useFleets(): UseFleets {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    client
-      .getFleets()
-      .then((res) => {
-        if (res.error) {
-          setError(res.error);
-          console.warn("useFleets: failed to fetch fleets", res.error);
-          return;
-        }
-        if (res.data) setFleets(res.data);
-      })
-      .catch((e) => {
-        const msg = e instanceof Error ? e.message : "Unknown error";
-        setError(msg);
-        console.warn("useFleets: failed to fetch fleets", msg);
-      });
+    const stopResync = loadAndResync(() =>
+      client
+        .getFleets()
+        .then((res) => {
+          if (res.error) {
+            setError(res.error);
+            console.warn("useFleets: failed to fetch fleets", res.error);
+            return false;
+          }
+          setError(null);
+          if (res.data) setFleets(res.data);
+          return true;
+        })
+        .catch((e) => {
+          const msg = e instanceof Error ? e.message : "Unknown error";
+          setError(msg);
+          console.warn("useFleets: failed to fetch fleets", msg);
+          return false;
+        })
+    );
 
     const createdHandler = (fleet: Fleet) => {
       setFleets((prev) => [...prev, fleet]);
@@ -72,6 +78,7 @@ export function useFleets(): UseFleets {
     client.onFleetAssigned(assignedHandler);
 
     return () => {
+      stopResync();
       client.offFleetCreated(createdHandler);
       client.offFleetDeleted(deletedHandler);
       client.offFleetAssigned(assignedHandler);

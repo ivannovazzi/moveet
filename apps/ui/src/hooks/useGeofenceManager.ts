@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import client from "@/utils/client";
+import { loadAndResync } from "@/utils/loadAndResync";
 import { toast } from "@/lib/toast";
 import { useFallingEdge } from "./useFallingEdge";
 import type { GeoFence, GeoFenceEvent, CreateGeoFenceRequest } from "@moveet/shared-types";
@@ -40,15 +41,15 @@ export function useGeofenceManager({
   const [pendingPolygon, setPendingPolygon] = useState<[number, number][] | null>(null);
 
   // ─── Data loading ─────────────────────────────────────────────────
-  const fetchFences = useCallback(() => {
-    client.getGeofences().then((response) => {
-      if (response.data) setFences(response.data);
-    });
-  }, []);
-
-  useEffect(() => {
-    fetchFences();
-  }, [fetchFences]);
+  useEffect(
+    () =>
+      loadAndResync(async () => {
+        const { data } = await client.getGeofences();
+        if (data) setFences(data);
+        return data !== undefined;
+      }),
+    []
+  );
 
   // ─── Live alerts ──────────────────────────────────────────────────
   useEffect(() => {

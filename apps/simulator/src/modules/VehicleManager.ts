@@ -676,8 +676,14 @@ export class VehicleManager extends EventEmitter {
     return this.routeManager.getEtaUpdates();
   }
 
-  public getDirections(): Direction[] {
-    return this.routeManager.getDirections();
+  /** Every active route. See {@link RouteManager.getDirections}. */
+  public getDirections(options?: { edges?: boolean }): Direction[] {
+    return this.routeManager.getDirections(options);
+  }
+
+  /** One vehicle's whole trip. See {@link RouteManager.getDirection}. */
+  public getDirection(vehicleId: string): Direction | undefined {
+    return this.routeManager.getDirection(vehicleId);
   }
 
   // ─── Route delegation ─────────────────────────────────────────────

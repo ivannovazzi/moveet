@@ -20,6 +20,8 @@ vi.mock("@/utils/client", () => ({
     offJobSlaBreach: vi.fn(),
     onJobDeleted: vi.fn(),
     offJobDeleted: vi.fn(),
+    onConnect: vi.fn(),
+    offConnect: vi.fn(),
     onReset: vi.fn(),
     offReset: vi.fn(),
   },
@@ -290,5 +292,32 @@ describe("useJobs", () => {
     expect(client.offJobSlaBreach).toHaveBeenCalled();
     expect(client.offJobDeleted).toHaveBeenCalled();
     expect(client.offReset).toHaveBeenCalled();
+  });
+});
+
+describe("useJobs after a simulator restart", () => {
+  it("drops what the restarted simulator no longer has", async () => {
+    vi.mocked(client.getJobs).mockResolvedValue({ data: [createJob()] });
+    const { result } = renderHook(() => useJobs());
+    await vi.waitFor(() => expect(result.current.jobs).toHaveLength(1));
+
+    const connect = vi.mocked(client.onConnect).mock.calls[0][0];
+    act(() => connect()); // the page's first connection
+    expect(client.getJobs).toHaveBeenCalledTimes(1);
+
+    vi.mocked(client.getJobs).mockResolvedValue({ data: [] });
+    await act(async () => connect());
+    expect(result.current.jobs).toEqual([]);
+  });
+
+  it("drops the error of a request the simulator did not answer", async () => {
+    vi.mocked(client.getJobs).mockResolvedValueOnce({ error: "The simulator does not answer." });
+    const { result } = renderHook(() => useJobs());
+    await vi.waitFor(() => expect(result.current.error).toBe("The simulator does not answer."));
+
+    vi.mocked(client.getJobs).mockResolvedValue({ data: [createJob()] });
+    await act(async () => vi.mocked(client.onConnect).mock.calls[0][0]());
+    expect(result.current.jobs).toHaveLength(1);
+    expect(result.current.error).toBeNull();
   });
 });

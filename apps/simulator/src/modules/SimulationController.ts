@@ -2,7 +2,7 @@ import type { VehicleManager } from "./VehicleManager";
 import type { IncidentManager } from "./IncidentManager";
 import type { SimulationClock } from "./SimulationClock";
 import { ReplayManager } from "./ReplayManager";
-import type { ResetPayload } from "@moveet/shared-types";
+import type { ResetPayload, VehicleDirection } from "@moveet/shared-types";
 import type {
   ClockState,
   DirectionRequest,
@@ -56,6 +56,8 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
   private _mode: "live" | "replay" = "live";
   private replayManager?: ReplayManager;
   private _isStartingReplay = false;
+  /** The routes the replay has announced and not completed, by vehicle. */
+  private replayDirections = new Map<string, VehicleDirection>();
 
   // Bound listener references for proper cleanup on stop/reset
   private _onIncidentCreated?: (incident: Incident) => void;
@@ -432,6 +434,7 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
       }
 
       this._mode = "replay";
+      this.replayDirections.clear();
 
       // Create a fresh ReplayManager and wire up event forwarding.
       // Hold a local ref so a concurrent call can't swap it out from under us.
@@ -493,6 +496,8 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
    */
   seekReplay(timestamp: number): void {
     if (this._mode !== "replay" || !this.replayManager) return;
+    // The seek announces every route in force at its target.
+    this.replayDirections.clear();
     this.replayManager.seekTo(timestamp);
   }
 
@@ -512,6 +517,14 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
       return this.replayManager.getStatus();
     }
     return { mode: "live" };
+  }
+
+  /**
+   * The routes on clients' maps while a recording plays, by vehicle; undefined
+   * outside a replay. The live ones belong to a simulation nobody is watching.
+   */
+  getReplayDirections(): ReadonlyMap<string, VehicleDirection> | undefined {
+    return this._mode === "replay" ? this.replayDirections : undefined;
   }
 
   /**
@@ -539,6 +552,14 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
         (this.emit as (event: string, ...args: unknown[]) => boolean)(target, data);
       });
     }
+
+    rm.on("direction", (data) => {
+      const direction = data as VehicleDirection;
+      this.replayDirections.set(direction.vehicleId, direction);
+    });
+    rm.on("route:completed", (data) => {
+      this.replayDirections.delete((data as { vehicleId: string }).vehicleId);
+    });
 
     rm.on("replay:status", (status: ReplayStatus) => {
       this.emit("replay:status", status);
