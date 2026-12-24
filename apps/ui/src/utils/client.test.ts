@@ -632,6 +632,7 @@ describe("SimulationService", () => {
       // recording / replay / generation
       "startRecording",
       "stopRecording",
+      "getRecordingStatus",
       "getRecordings",
       "startReplay",
       "pauseReplay",

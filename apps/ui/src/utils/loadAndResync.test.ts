@@ -46,6 +46,14 @@ describe("loadAndResync", () => {
     stop();
   });
 
+  it.each(["replay-started", "new-run"] as const)("does not load again after: %s", (change) => {
+    const load = vi.fn().mockResolvedValue(true);
+    const stop = loadAndResync(load);
+    announceWorldChange(change);
+    expect(load).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
   it("stops listening on cleanup", () => {
     const load = vi.fn().mockResolvedValue(true);
     const stop = loadAndResync(load);

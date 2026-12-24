@@ -100,6 +100,14 @@ describe("SimulationController lifecycle", () => {
       expect(status.running).toBe(false);
     });
 
+    it("tells one simulator from the next, and counts resets", async () => {
+      const { instanceId, resets } = controller.getStatus();
+      expect(resets).toBe(0);
+      await controller.reset();
+      expect(controller.getStatus()).toMatchObject({ instanceId, resets: 1 });
+      expect(new SimulationController(manager).getStatus().instanceId).not.toBe(instanceId);
+    });
+
     it("emits updateStatus event when state changes", async () => {
       const handler = vi.fn();
       controller.on("updateStatus", handler);
@@ -355,8 +363,89 @@ describe("SimulationController lifecycle", () => {
       expect(controller.getReplayStatus()).toEqual({ mode: "live" });
     });
 
-    it("startReplay throws on a missing file", async () => {
+    it("a recording that cannot be read leaves the live simulation as it was", async () => {
+      await controller.start({});
+      const status = vi.fn();
+      controller.on("replay:status", status);
+
       await expect(controller.startReplay("/nonexistent/path.ndjson")).rejects.toThrow();
+      fs.writeFileSync(tmpFile("broken.ndjson"), "{}\n");
+      await expect(controller.startReplay(tmpFile("broken.ndjson"))).rejects.toThrow(/format/);
+
+      expect(controller.mode).toBe("live");
+      expect(controller.getReplayDirections()).toBeUndefined();
+      expect(manager.isRunning()).toBe(true);
+      expect(status).not.toHaveBeenCalled();
+    });
+
+    describe("and the simulation it stopped", () => {
+      const record = (name: string, ...timestamps: number[]) => {
+        writeTestRecording(
+          tmpFile(name),
+          timestamps.map((timestamp) => ({ timestamp, type: "vehicle", data: { vehicles: [] } }))
+        );
+        return tmpFile(name);
+      };
+      let long: string;
+      beforeEach(() => {
+        long = record("long.ndjson", 0, 60_000);
+      });
+
+      it("runs again after stopReplay, and says so before it says the replay is over", async () => {
+        await controller.start({});
+        await controller.startReplay(long);
+        const messages: string[] = [];
+        controller.on("updateStatus", (s) => messages.push(s.running ? "running" : "stopped"));
+        controller.on("replay:status", (s) => messages.push(s.mode));
+        controller.stopReplay();
+        expect(manager.isRunning()).toBe(true);
+        expect(messages).toEqual(["running", "live"]);
+      });
+
+      it("runs again when the recording has played to its end", async () => {
+        await controller.start({});
+        const over = new Promise<void>((resolve) => {
+          controller.on("replay:status", (s) => s.mode === "live" && resolve());
+        });
+        await controller.startReplay(record("short.ndjson", 0, 10));
+        await over;
+        expect(controller.mode).toBe("live");
+        expect(manager.isRunning()).toBe(true);
+      });
+
+      it("runs again after a second replay took over from the first", async () => {
+        await controller.start({});
+        await controller.startReplay(long);
+        const status = vi.fn();
+        controller.on("replay:status", status);
+        await controller.startReplay(long);
+        expect(status.mock.calls.map(([s]) => s.mode)).toEqual(["replay"]);
+        controller.stopReplay();
+        expect(manager.isRunning()).toBe(true);
+      });
+
+      it("stays paused when it was paused before, or was stopped or reset meanwhile", async () => {
+        await controller.startReplay(long);
+        controller.stopReplay();
+        expect(manager.isRunning()).toBe(false);
+
+        for (const interrupt of [() => controller.stop(), () => controller.reset()]) {
+          await controller.start({});
+          await controller.startReplay(long);
+          await interrupt();
+          controller.stopReplay();
+          expect(manager.isRunning()).toBe(false);
+        }
+      });
+
+      it("is not touched by a replay stopped while its recording was being read", async () => {
+        await controller.start({});
+        const starting = controller.startReplay(long);
+        controller.stopReplay();
+        await expect(starting).rejects.toThrow(/stopped before it started/);
+        expect(controller.mode).toBe("live");
+        expect(manager.isRunning()).toBe(true);
+      });
     });
 
     it("replay methods no-op when not in replay mode", () => {

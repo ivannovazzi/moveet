@@ -3,11 +3,14 @@ import { renderHook, act } from "@testing-library/react";
 import { useReplay } from "./useReplay";
 import client from "@/utils/client";
 import { onWorldChange } from "@/data/worldChange";
+import { toast } from "@/lib/toast";
 import type { ReplayStatus } from "@/types";
 
+vi.mock("@/lib/toast", () => ({ toast: { error: vi.fn(), info: vi.fn() } }));
 vi.mock("@/utils/client", () => ({
   default: {
     getReplayStatus: vi.fn(),
+    getStatus: vi.fn(),
     onConnect: vi.fn(),
     offConnect: vi.fn(),
     onReplayStatus: vi.fn(),
@@ -24,6 +27,7 @@ vi.mock("@/utils/client", () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(client.getReplayStatus).mockResolvedValue({ data: { mode: "live" } });
+  vi.mocked(client.getStatus).mockResolvedValue({ data: undefined });
   vi.mocked(client.onReplayStatus).mockImplementation(() => {});
   vi.mocked(client.startReplay).mockResolvedValue({ data: undefined });
   vi.mocked(client.pauseReplay).mockResolvedValue({ data: undefined });
@@ -67,7 +71,7 @@ describe("useReplay", () => {
     expect(result.current.replayStatus).toEqual(wsStatus);
   });
 
-  it("announces that the live simulation is back, once, when a replay ends", () => {
+  it("announces a replay once when it starts and once when it ends", () => {
     const seen = vi.fn();
     const stop = onWorldChange(seen);
     renderHook(() => useReplay());
@@ -75,11 +79,39 @@ describe("useReplay", () => {
 
     act(() => handler({ mode: "live" }));
     act(() => handler({ mode: "replay" }));
-    expect(seen).not.toHaveBeenCalled();
+    act(() => handler({ mode: "replay" }));
     act(() => handler({ mode: "live" }));
     act(() => handler({ mode: "live" }));
-    expect(seen).toHaveBeenCalledExactlyOnceWith("replay-ended");
+    expect(seen.mock.calls).toEqual([["replay-started"], ["replay-ended"]]);
     stop();
+  });
+
+  it.each([
+    [false, 1],
+    [true, 0],
+  ])(
+    "after a replay, with the simulation running: %s, says it is paused %i times",
+    async (running, times) => {
+      vi.mocked(client.getStatus).mockResolvedValue({
+        data: { interval: 500, ready: true, running },
+      });
+      renderHook(() => useReplay());
+      const handler = vi.mocked(client.onReplayStatus).mock.calls[0][0];
+      await act(async () => {}); // the status read at page load
+      await act(async () => handler({ mode: "replay" }));
+      await act(async () => handler({ mode: "live" }));
+      expect(client.getStatus).toHaveBeenCalledOnce();
+      expect(toast.info).toHaveBeenCalledTimes(times);
+    }
+  );
+
+  it("says why a replay did not start", async () => {
+    vi.mocked(client.startReplay).mockResolvedValue({ error: "Recording not found: a.ndjson" });
+    const { result } = renderHook(() => useReplay());
+    await act(() => result.current.startReplay("a.ndjson"));
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      "Could not start the replay. Recording not found: a.ndjson"
+    );
   });
 
   it("startReplay calls client.startReplay with file and speed", async () => {

@@ -36,7 +36,8 @@ export function useIncidents(): UseIncidents {
     const stopResync = loadAndResync(load);
 
     const createdHandler = (incident: IncidentDTO) => {
-      setIncidents((prev) => [...prev, incident]);
+      // Seeking in a replay announces again what was open at that moment.
+      setIncidents((prev) => [...prev.filter((inc) => inc.id !== incident.id), incident]);
     };
 
     const clearedHandler = ({ id }: { id: string }) => {

@@ -2,7 +2,17 @@ import { useState, useEffect, useCallback } from "react";
 import client from "@/utils/client";
 import { announceWorldChange } from "@/data/worldChange";
 import { loadAndResync } from "@/utils/loadAndResync";
+import { toast } from "@/lib/toast";
 import type { ReplayStatus } from "@/types";
+
+/**
+ * The simulator carries on with the run it stopped for the replay. When there
+ * was none, or someone paused it meanwhile, nothing moves: say why.
+ */
+async function sayIfPaused(): Promise<void> {
+  const { data } = await client.getStatus();
+  if (data && !data.running) toast.info("Replay ended. The simulation is paused.");
+}
 
 export function useReplay() {
   const [replayStatus, setReplayStatus] = useState<ReplayStatus>({
@@ -13,12 +23,16 @@ export function useReplay() {
   useEffect(() => {
     let mode: ReplayStatus["mode"] = "live";
     const handler = (data: ReplayStatus) => {
-      const ended = mode === "replay" && data.mode === "live";
+      const changed = mode !== data.mode;
       mode = data.mode;
       setReplayStatus(data);
-      if (ended) announceWorldChange("replay-ended");
+      if (changed) announceWorldChange(mode === "replay" ? "replay-started" : "replay-ended");
+      return changed && mode === "live";
     };
-    client.onReplayStatus(handler);
+    const onStatus = (data: ReplayStatus) => {
+      if (handler(data)) void sayIfPaused();
+    };
+    client.onReplayStatus(onStatus);
     const stopResync = loadAndResync(async () => {
       const { data } = await client.getReplayStatus();
       if (data) handler(data);
@@ -27,7 +41,7 @@ export function useReplay() {
 
     return () => {
       stopResync();
-      client.offReplayStatus(handler);
+      client.offReplayStatus(onStatus);
     };
   }, []);
 
@@ -38,11 +52,13 @@ export function useReplay() {
       if (res.error) {
         setError(res.error);
         console.warn("useReplay: startReplay failed", res.error);
+        toast.error(`Could not start the replay. ${res.error}`);
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Unknown error";
       setError(msg);
       console.warn("useReplay: startReplay failed", msg);
+      toast.error(`Could not start the replay. ${msg}`);
     }
   }, []);
 

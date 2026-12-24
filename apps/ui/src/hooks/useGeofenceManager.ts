@@ -58,16 +58,31 @@ export function useGeofenceManager({
     return () => client.offGeofences(setFences);
   }, []);
 
-  // Zones, crossings and a half-drawn polygon belong to the map they were made
-  // on. The list itself is read again by `loadAndResync`.
+  // Crossings belong to the run they happened in, and those a replay shows give
+  // way to the live ones again when it ends. Zones and a half-drawn polygon
+  // belong to the map they were made on. The list of zones itself is read again
+  // by `loadAndResync`.
+  const alertsRef = useRef(alerts);
+  alertsRef.current = alerts;
+  const liveAlerts = useRef<GeoFenceEvent[]>([]);
   const cancelDrawingRef = useRef<(() => void) | null>(null);
   cancelDrawingRef.current = drawingActive ? onExitDrawing : null;
   useEffect(
     () =>
       onWorldChange((change) => {
+        if (change === "replay-started") {
+          liveAlerts.current = alertsRef.current;
+          setAlerts([]);
+          return;
+        }
+        if (change === "replay-ended") {
+          setAlerts(liveAlerts.current);
+          return;
+        }
+        setAlerts([]);
+        liveAlerts.current = [];
         if (change !== "map") return;
         setFences([]);
-        setAlerts([]);
         setSelectedFenceId(undefined);
         setPendingPolygon(null);
         cancelDrawingRef.current?.();

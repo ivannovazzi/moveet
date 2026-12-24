@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
+import { announceWorldChange } from "@/data/worldChange";
 import client from "@/utils/client";
 import { useModeGuard } from "./useModeGuard";
 import {
@@ -12,8 +13,6 @@ import {
 vi.mock("@/utils/client", () => ({
   default: {
     reset: vi.fn().mockResolvedValue({ data: undefined }),
-    onReset: vi.fn(),
-    offReset: vi.fn(),
   },
 }));
 
@@ -64,8 +63,7 @@ describe("useResetRequest", () => {
 
   it("stops asking after a reset, although the old distance is still on screen", () => {
     const { result } = setup({ ...fresh, distance: 12.4 });
-    const onReset = vi.mocked(client.onReset).mock.calls[0][0];
-    act(() => onReset({ vehicles: [], directions: [] } as never));
+    act(() => announceWorldChange("new-run"));
     act(() => result.current.reset());
     expect(client.reset).toHaveBeenCalledOnce();
   });

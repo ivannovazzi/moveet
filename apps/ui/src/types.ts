@@ -29,6 +29,7 @@ export type {
   DeviceFaultStatus,
   DeviceFaultState,
   RecordingMetadata,
+  RecordingStatus,
   ReplayStatus,
   // Moved from this file into shared-types (single cross-service source of truth).
   Heatzone,

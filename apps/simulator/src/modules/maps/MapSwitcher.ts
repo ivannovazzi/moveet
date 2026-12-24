@@ -207,8 +207,9 @@ export class MapSwitcher extends EventEmitter<{ map: [MapStatusPayload] }> {
       stateStore,
     } = this.deps;
 
-    const wasRunning = vehicleManager.isRunning();
+    // The end of a replay may set the simulation going again, so ask after it.
     if (simulationController.mode === "replay") simulationController.stopReplay();
+    const wasRunning = vehicleManager.isRunning();
     simulationController.stop();
     if (scenarioManager.getStatus().state !== "idle") scenarioManager.stop();
     // Learned speeds are per edge: persist what the outgoing map learned

@@ -80,6 +80,15 @@ describe("useIncidents", () => {
     expect(result.current.incidents).toEqual([incident]);
   });
 
+  it("lists an incident once that a replay announces again after a seek", async () => {
+    const { result } = renderHook(() => useIncidents());
+    const created = vi.mocked(client.onIncidentCreated).mock.calls[0][0];
+    const incident = createIncident();
+    act(() => created(incident));
+    act(() => created(incident));
+    expect(result.current.incidents).toEqual([incident]);
+  });
+
   it("handles fetch returning no data gracefully", async () => {
     vi.mocked(client.getIncidents).mockResolvedValue({ data: undefined });
 

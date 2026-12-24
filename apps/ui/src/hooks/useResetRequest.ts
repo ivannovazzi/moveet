@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import client from "@/utils/client";
+import { onWorldChange } from "@/data/worldChange";
 import { resetSimulation } from "@/lib/transport";
 import type { ModeGuard } from "./useModeGuard";
 
@@ -26,14 +26,15 @@ function useHasRun(run: RunState): () => boolean {
   // is distance added since the last reset, not the figure itself.
   const distanceAtReset = useRef(0);
 
-  useEffect(() => {
-    const onReset = () => {
-      hasRun.current = false;
-      distanceAtReset.current = runRef.current.distance;
-    };
-    client.onReset(onReset);
-    return () => client.offReset(onReset);
-  }, []);
+  useEffect(
+    () =>
+      onWorldChange((change) => {
+        if (change !== "new-run") return;
+        hasRun.current = false;
+        distanceAtReset.current = runRef.current.distance;
+      }),
+    []
+  );
 
   return useCallback(() => {
     const { distance } = runRef.current;

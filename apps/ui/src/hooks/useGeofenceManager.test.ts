@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import type { GeoFence, GeoFenceEvent } from "@moveet/shared-types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleMapStatus, resetMapRevision } from "@/data/mapRevision";
+import { announceWorldChange, type WorldChange } from "@/data/worldChange";
 import { toast } from "@/lib/toast";
 import client from "@/utils/client";
 import type { MapStatusPayload } from "@/utils/wsTypes";
@@ -109,5 +110,33 @@ describe("useGeofenceManager after a map switch", () => {
     expect(result.current.alerts).toEqual([]);
     expect(result.current.selectedFenceId).toBeUndefined();
     expect(onExitDrawing).toHaveBeenCalledOnce();
+  });
+});
+
+describe("useGeofenceManager alerts", () => {
+  const cross = (vehicleId: string) =>
+    act(() => vi.mocked(client.onGeofenceEvent).mock.calls[0][0]({ vehicleId } as GeoFenceEvent));
+  const change = (what: WorldChange) => act(async () => announceWorldChange(what));
+
+  beforeEach(() => void vi.mocked(client.getGeofences).mockResolvedValue({ data: [fence] }));
+
+  it("go with the run they happened in, the zones stay", async () => {
+    const { result } = renderHook(() => useManager());
+    await vi.waitFor(() => expect(result.current.fences).toHaveLength(1));
+    cross("v1");
+    await change("new-run");
+    expect(result.current.alerts).toEqual([]);
+    expect(result.current.fences).toEqual([fence]);
+  });
+
+  it("are the recorded ones during a replay, and the live ones again after it", async () => {
+    const { result } = renderHook(() => useManager());
+    const vehicles = () => result.current.alerts.map((alert) => alert.vehicleId);
+    cross("live");
+    await change("replay-started");
+    cross("recorded");
+    expect(vehicles()).toEqual(["recorded"]);
+    await change("replay-ended");
+    expect(vehicles()).toEqual(["live"]);
   });
 });

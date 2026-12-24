@@ -21,7 +21,9 @@ export function loadAndResync(load: () => Promise<boolean>): () => void {
     current = false;
   };
   client.onConnect(onConnect);
-  const stopWatching = onWorldChange(() => void load());
+  const stopWatching = onWorldChange((change) => {
+    if (change === "map" || change === "replay-ended") void load();
+  });
   return () => {
     client.offConnect(onConnect);
     stopWatching();

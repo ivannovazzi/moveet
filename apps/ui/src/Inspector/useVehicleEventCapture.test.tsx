@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
+import { announceWorldChange } from "@/data/worldChange";
 import { useVehicleEventCapture } from "./useVehicleEventCapture";
 import { vehicleEventStore } from "./vehicleEventStore";
 
@@ -49,6 +50,15 @@ describe("useVehicleEventCapture", () => {
     expect(event.label).toBe("Rerouted around incident");
     expect(event.detail).toBeUndefined();
   });
+
+  it.each(["map", "new-run", "replay-started", "replay-ended"] as const)(
+    "forgets the history at: %s",
+    (change) => {
+      fire("completed", { vehicleId: "v1" });
+      announceWorldChange(change);
+      expect(vehicleEventStore.size()).toBe(0);
+    }
+  );
 
   it("records geofence entries and exits with the fence name", () => {
     fire("geofence", {

@@ -75,6 +75,10 @@ export function createRecordingRoutes(ctx: RouteContext): Router {
     })
   );
 
+  router.get("/recording/status", (_req, res) => {
+    res.json({ recording: recordingManager.isRecording() });
+  });
+
   router.get(
     "/recordings",
     asyncHandler(async (_req, res) => {

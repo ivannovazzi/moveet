@@ -7,6 +7,7 @@ import type { RecordingFile, RecordingMetadata } from "@/types";
 vi.mock("@/utils/client", () => ({
   default: {
     getRecordings: vi.fn(),
+    getRecordingStatus: vi.fn(),
     startRecording: vi.fn(),
     stopRecording: vi.fn(),
     onConnectionStateChange: vi.fn(() => () => {}),
@@ -37,6 +38,7 @@ function createRecordingMetadata(overrides: Partial<RecordingMetadata> = {}): Re
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(client.getRecordings).mockResolvedValue({ data: [] });
+  vi.mocked(client.getRecordingStatus).mockResolvedValue({ data: undefined });
   vi.mocked(client.startRecording).mockResolvedValue({ data: undefined });
   vi.mocked(client.stopRecording).mockResolvedValue({ data: undefined });
 });
@@ -58,6 +60,20 @@ describe("useRecording", () => {
     });
     await vi.waitFor(() => expect(result.current.recordings).toHaveLength(1));
     expect(result.current.listError).toBeNull();
+  });
+
+  it("knows of a recording that was already on, and that a restart ended it", async () => {
+    vi.mocked(client.getRecordingStatus).mockResolvedValue({ data: { recording: true } });
+    const { result } = renderHook(() => useRecording());
+    await vi.waitFor(() => expect(result.current.isRecording).toBe(true));
+
+    vi.mocked(client.getRecordingStatus).mockResolvedValue({ data: { recording: false } });
+    const state = vi.mocked(client.onConnectionStateChange).mock.calls[0][0];
+    act(() => {
+      state({ state: "reconnecting", attempt: 1, maxAttempts: 10 });
+      state({ state: "connected", attempt: 0, maxAttempts: 10 });
+    });
+    await vi.waitFor(() => expect(result.current.isRecording).toBe(false));
   });
 
   it("initializes with isRecording=false and empty recordings", () => {

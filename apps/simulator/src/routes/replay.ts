@@ -27,7 +27,10 @@ export function createReplayRoutes(ctx: RouteContext): Router {
         const header = await simulationController.startReplay(filePath, speed);
         res.json({ status: "replaying", header });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Failed to start replay";
+        const missing = (err as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+        const reason = err instanceof Error ? err.message : "Failed to start replay";
+        // The system's own message names the full path on this machine.
+        const message = missing ? `Recording not found: ${file}` : reason;
         res.status(400).json({ error: message });
       }
     })

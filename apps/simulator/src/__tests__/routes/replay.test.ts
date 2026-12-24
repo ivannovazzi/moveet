@@ -89,6 +89,15 @@ describe("Replay routes", () => {
       expect(res.status).toBe(400);
       expect(res.body.error).toBe("File not found");
     });
+
+    it("names a missing recording without the path on this machine", async () => {
+      vi.mocked(ctx.simulationController.startReplay).mockRejectedValue(
+        Object.assign(new Error("ENOENT: no such file, open '/srv/x'"), { code: "ENOENT" })
+      );
+      const res = await request(app).post("/replay/start").send({ file: "missing.ndjson" });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Recording not found: missing.ndjson");
+    });
   });
 
   describe("POST /replay/pause", () => {
