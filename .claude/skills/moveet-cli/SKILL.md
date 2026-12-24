@@ -63,9 +63,10 @@ Read `verdict`, not `passed`, which is `true` for an ungraded run. A pipe hides 
 | Any vehicle without a route at the end? | `routing.unroutedVehicles`, `routing.unroutedVehicleIds` |
 | Did routing work? | `routing.failed` must be 0. `routing.noRoute` counts searches that found no way, common around a closure and harmless when `routing.unroutedVehicles` is 0 |
 | Distance and empty driving? | `metrics.vehicles.totalDistanceKm`, `metrics.fleetUse.emptyKm` (on the way to a pickup), `metrics.fleetUse.otherKm` (without a job), `metrics.fleetUse.utilisation` |
+| Lost time in traffic? | `metrics.traffic.signalDelaySeconds`, `metrics.traffic.maxQueue` (vehicles), over the whole fleet, with or without a job |
 | Did telemetry arrive? | `telemetry.pushes`, `telemetry.failedPushes` (only with `--adapter`) |
 
-`metrics.jobs.etaToPickupSeconds` is the promise made at assignment, at cruise speed. Real waits are often two to five times longer. Set limits on the wait.
+`metrics.jobs.etaToPickupSeconds` is the estimate made at assignment. It allows for signals but not for queues, and real waits are usually 1.2 to 2.5 times longer. Set limits on the wait.
 
 A recording replays in the Moveet UI: copy it into `apps/simulator/recordings/` and activate the map the run used.
 
@@ -77,12 +78,14 @@ A recording replays in the Moveet UI: copy it into `apps/simulator/recordings/` 
 4. Add jobs and disruptions. `at` is simulated seconds from the start.
 5. Leave time to finish: a 2 km job takes 5 to 15 simulated minutes including the drive to the pickup, and a vehicle that serves two jobs needs twice that. With more jobs than vehicles, the second round of customers waits for the first to end.
 6. Add assertions, run a few seeds, then set each limit a little above the worst value you saw.
-7. Prove each assertion can fail: `--max-seconds 300` leaves jobs unfinished, and a copy with one vehicle makes customers wait (drop the events that name the others).
+7. Prove each assertion can fail: `--max-seconds 300` leaves jobs unfinished, and a copy with one vehicle makes customers wait (change `count` and `vehicleTypes`, and drop the events that name the others).
+
+Vehicles stop at signals, queue and follow each other. That is the `realistic` traffic model, the default. Put `"trafficModel": "simple"` at the top level of the scenario, or run with `TRAFFIC_MODEL=simple`, to have them ignore signals and each other, for example to compare with old runs. `simple` is the slower of the two (on average 12 km/h on the demo map, against 27), so limits found with one do not fit the other.
 
 ```json
 {
   "name": "Lunch deliveries",
-  "duration": 2400,
+  "duration": 1800,
   "events": [
     { "at": 0, "action": { "type": "spawn_vehicles", "count": 2, "vehicleTypes": { "car": 2 } } },
     { "at": 0, "action": { "type": "relocate_vehicle", "vehicleId": "scenario-0", "position": [-1.283, 36.82] } },
@@ -98,7 +101,7 @@ A recording replays in the Moveet UI: copy it into `apps/simulator/recordings/` 
   ],
   "assertions": [
     { "type": "all_jobs_completed" },
-    { "type": "job_wait_percentile", "percentile": 100, "lessThanSeconds": 600 }
+    { "type": "job_wait_percentile", "percentile": 100, "lessThanSeconds": 300 }
   ]
 }
 ```
@@ -112,7 +115,7 @@ moveet benchmark delivery-day --seed 1 --report out/benchmark.json
 moveet benchmark delivery-day --strategies insertion,external --dispatch-url http://127.0.0.1:8080 --seed 1
 ```
 
-The strategies are `nearest`, `best_eta`, `insertion` and `external` (your own dispatcher over HTTP). `external` joins by itself when there is a `--dispatch-url`. `--strategies` replaces any strategy set in the file. Exit 1 means the comparison is not fair: see `results[].problems`, usually the fallback did part of your dispatcher's work. Read `Jobs done` too, since exit 0 does not mean the jobs were delivered. One seed is one day, so compare several before naming a winner.
+The strategies are `nearest`, `best_eta`, `insertion` and `external` (your own dispatcher over HTTP). `external` joins by itself when there is a `--dispatch-url`. `--strategies` replaces any strategy set in the file. Exit 1 means the comparison is not fair: see `results[].problems`, usually because the fallback did part of your dispatcher's work or its plans were refused. Read `Jobs done` too: jobs that ran out of time, or that your dispatcher chose to leave waiting, do not change the exit code. One seed is one day, so compare several before naming a winner.
 
 Vehicles without a job wait in place in a benchmark and drive around in `moveet run`. That alone can change the winner. `--idle roam` makes the benchmark behave like `run`, and `IDLE_VEHICLES=hold moveet run ...` does the opposite.
 
@@ -159,7 +162,7 @@ npx tsx apps/network/src/cli.ts prepare --geofabrik europe/monaco --bbox 7.40,43
 moveet run my-scenario.json --network monaco.geojson      # in the project
 ```
 
-`--bbox` is west,south,east,north. `--geofabrik` is a path on download.geofabrik.de; pick the smallest extract that holds the box, since it is downloaded whole. The path is right when `https://download.geofabrik.de/<path>.html` opens. `--dry-run` shows the steps without downloading. The map is ready at `Network ready`, though the process can take two more minutes to exit. Then change every position in the scenario and find new limits.
+`--bbox` is west,south,east,north. `--geofabrik` is a path on download.geofabrik.de; pick the smallest extract that holds the box, since it is downloaded whole. The path is right when `https://download.geofabrik.de/<path>.html` opens. `--dry-run` shows the steps without downloading. The map is ready at `Network ready`. Then change every position in the scenario and find new limits.
 
 ## When a run goes wrong
 
@@ -172,7 +175,8 @@ moveet run my-scenario.json --network monaco.geojson      # in the project
 | `cut off from the main road network` | No connected road within 500 m of the stop. Move it onto a street |
 | `No vehicle could reach this pickup` | No route to the pickup **or on to the dropoff**, for example past a closure, or for a truck or bus that may not use residential streets. Move the stop or change the vehicle |
 | `passed` with 0 jobs or 0 vehicles | `all_jobs_completed`, `late_jobs` and `no_stranded_vehicles` hold when there is nothing to count, and `late_jobs` also when the deadline falls after `duration`. Add `job_wait_percentile`, which fails without jobs |
-| `Cannot read properties of undefined (reading 'minSpeed')` | Unknown vehicle type. Use `car`, `truck`, `motorcycle`, `ambulance` or `bus` |
+| `Unknown vehicle type` (exit 2) | Use `car`, `truck`, `motorcycle`, `ambulance` or `bus` |
+| Times changed after an update of Moveet | Older versions had only the `simple` traffic model. Find new limits, or set `trafficModel` |
 | Vehicles still unrouted at the end | One or two can be between routes. More than a tenth (`routing.warning`) points to the map: a small clip or one that was not pruned. Use a larger `--bbox` |
 | `worker bundle not found` | Incomplete build. Run `npm run build --workspace @moveet/cli` again |
 | Different results in the checkout and elsewhere | Without `--network` the CLI uses the active map in `data/maps` of the current directory, if there is one. Pass `--network bundled` |
