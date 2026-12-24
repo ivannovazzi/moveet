@@ -115,4 +115,25 @@ describe("EmitJobRunner", () => {
     expect(status.state).toBe("error");
     expect(status.error).toContain("404");
   });
+
+  it("sends the simulator token and keeps URL credentials out of the status", async () => {
+    const fetchFn = vi.fn(async () => new Response(null, { status: 500 }));
+    const runner = new EmitJobRunner({
+      simulatorUrl: "http://user:pw@sim.test:5010",
+      apiToken: "sim-token-1",
+      fetchFn: fetchFn as unknown as typeof fetch,
+      realismConfig: {},
+      publish: async () => ({ status: "success", sinks: [] }),
+    });
+
+    runner.start({ recordingId: 7, realism: "off" });
+    await waitSettled(runner);
+
+    expect(fetchFn).toHaveBeenCalledWith(expect.any(String), {
+      headers: { Authorization: "Bearer sim-token-1" },
+    });
+    expect(runner.getStatus().error).toBe(
+      "Simulator returned 500 for http://••••••@sim.test:5010/recordings/7/download"
+    );
+  });
 });

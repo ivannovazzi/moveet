@@ -76,6 +76,9 @@ All config is parsed and validated through a single zod schema in `src/utils/con
 | Variable                      | Description                                                                              | Default                |
 | ----------------------------- | ---------------------------------------------------------------------------------------- | ---------------------- |
 | `PORT`                        | HTTP server port                                                                         | 5010                   |
+| `HOST`                        | Interface the servers bind to; `0.0.0.0` exposes them to the network                      | 127.0.0.1              |
+| `CORS_ORIGINS`                | Browser origins allowed to call the API and open WebSockets (comma list, or `*`)         | local UI and API docs  |
+| `API_TOKEN`                   | Token required on REST and WebSocket; empty = off. See [Access control](#access-control) | (empty)                |
 | `MAPS_DIR`                    | Map library root (maps + persisted active map); which map runs is chosen at runtime      | ./data/maps            |
 | `ALLOW_MAP_BUILDS`            | Allow `POST /maps` builds (Geofabrik + osmium); false answers 403                        | true                   |
 | `MAP_BUILD_MAX_AREA_KM2`      | Largest build bbox, km²                                                                  | 2500                   |
@@ -95,6 +98,7 @@ All config is parsed and validated through a single zod schema in `src/utils/con
 | `VEHICLE_COUNT`               | Number of synthetic vehicles when running without an adapter                             | 70                     |
 | `VEHICLE_TYPES`               | Optional JSON vehicle-type distribution override (empty = built-in weighting)            | (built-in)             |
 | `ADAPTER_URL`                 | URL of the external adapter service. **Presence enables the adapter**; empty = disabled  | (empty)                |
+| `ADAPTER_API_TOKEN`           | Token sent to the adapter; set it to the adapter's `API_TOKEN`                           | (empty)                |
 | `ADAPTER_SYNC_INTERVAL`       | How often (ms) vehicle positions are pushed to the adapter. 0 = follow `UPDATE_INTERVAL` | 0                      |
 | `SYNC_ADAPTER_TIMEOUT`        | Timeout (ms) for each adapter sync request                                               | 5000                   |
 | `PATHFIND_COOLDOWN_MS`        | Minimum time (ms) between pathfinding retries for an unrouted vehicle                    | 3000                   |
@@ -118,6 +122,20 @@ All config is parsed and validated through a single zod schema in `src/utils/con
 | `START_POINTS`                | Start points as a JSON array (same schema as `PUT /start-points`); empty = random spawn   | (empty)                |
 
 > Note: there is no `USE_ADAPTER` or `SYNC_ADAPTER` flag. The adapter is enabled simply by setting `ADAPTER_URL`.
+
+## Access control
+
+The API can start, stop and reconfigure a run, so it is closed to the network by default:
+
+- **Bind address.** The server and the WebSocket gateway listen on `127.0.0.1`. Set `HOST=0.0.0.0` to accept other machines (the Docker images do, and the compose files publish the ports on `127.0.0.1`).
+- **Browser origins.** Only origins in `CORS_ORIGINS` can read responses, send state-changing requests or open a WebSocket; others get `403`. The default is the local UI (`http://localhost:5012`) and this server's own `/api-docs`, on `localhost` and `127.0.0.1`. Set it when the UI runs elsewhere. Clients that send no `Origin` header, such as curl, services and CI jobs, are not affected.
+- **API token.** Off by default. With `API_TOKEN` set, every request except `GET /health` needs `Authorization: Bearer <token>` (`401` otherwise), including `/metrics` and `/api-docs`. WebSocket clients send the same header, or `?access_token=<token>` from a browser. Set one whenever `HOST` is not loopback.
+
+```bash
+curl -H "Authorization: Bearer $API_TOKEN" localhost:5010/vehicles
+```
+
+If the adapter has its own `API_TOKEN`, give it to the simulator as `ADAPTER_API_TOKEN`. In the other direction the adapter reads `SIMULATOR_API_TOKEN`.
 
 ## API Endpoints
 
@@ -512,7 +530,7 @@ and both version stamps against this package's version. Any drift fails the buil
 
 ```bash
 docker build -t moveet-simulator .
-docker run -p 5010:3000 -v $(pwd)/data/network.geojson:/app/data/network.geojson moveet-simulator
+docker run -p 127.0.0.1:5010:3000 -v $(pwd)/data/network.geojson:/app/data/network.geojson moveet-simulator
 ```
 
 ### Using Docker Compose

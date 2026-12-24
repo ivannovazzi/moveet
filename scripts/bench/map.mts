@@ -107,7 +107,9 @@ function startServer(fleet: SyntheticFleet, dist: string) {
     res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
     res.end(readFileSync(file));
   });
-  const { wss, broadcaster } = setupWebSocket(server);
+  const { wss, broadcaster } = setupWebSocket(server, {
+    access: { allowedOrigins: [`http://127.0.0.1:${port}`] },
+  });
   // One tick moves the whole fleet, exactly like the simulator's game loop.
   const timer = setInterval(() => {
     fleet.advance(interval);
