@@ -5,13 +5,9 @@ import MapInstruments from "./MapInstruments";
 vi.mock("@/Zoom", () => ({ default: () => <button type="button">Zoom in</button> }));
 
 const LAYERS = (
-  <>
-    {/* First in the document and hidden on a phone, where it cannot take the focus. */}
-    <button type="button">Hide names</button>
-    <button type="button" aria-pressed>
-      Network
-    </button>
-  </>
+  <div role="group" aria-label="Layer visibility" tabIndex={-1}>
+    <button type="button">Network</button>
+  </div>
 );
 
 function renderInstruments(layers = LAYERS) {
@@ -39,7 +35,9 @@ describe("MapInstruments", () => {
     const { key } = renderInstruments();
     fireEvent.click(key);
     expect(key).toHaveAttribute("aria-expanded", "true");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Network" })).toHaveFocus());
+    await waitFor(() =>
+      expect(screen.getByRole("group", { name: "Layer visibility" })).toHaveFocus()
+    );
   });
 
   it("closes on Escape, gives the focus back and lets nothing else close", () => {

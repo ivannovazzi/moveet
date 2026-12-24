@@ -37,9 +37,10 @@ export default function MapInstruments({
     setOpen(!open);
     if (open) return;
     // The layers come before their key in the document, so opening them moves
-    // the focus there, to the first layer. Next frame: folded, it cannot take it.
+    // the focus there. To the group: on a key it would bring up that key's
+    // tooltip. Next frame, because folded it cannot take the focus.
     requestAnimationFrame(() =>
-      layersRef.current?.querySelector<HTMLElement>("[aria-pressed]")?.focus()
+      layersRef.current?.querySelector<HTMLElement>('[role="group"]')?.focus()
     );
   };
 

@@ -147,8 +147,10 @@ export default function VisibilityRail({
     <div
       role="group"
       aria-label="Layer visibility"
+      // Takes the focus when the keys open on a phone (see `MapInstruments`).
+      tabIndex={-1}
       className={cn(
-        "flex animate-fade-up flex-col gap-0.5 rounded-surface border border-border surface-glass glass-frost p-1 shadow-elevated",
+        "flex animate-fade-up flex-col gap-0.5 rounded-surface outline-none border border-border surface-glass glass-frost p-1 shadow-elevated",
         named
           ? "w-40 map-low:w-auto map-low:map-short:grid map-low:map-short:grid-cols-2 map-low:map-squat:grid-cols-4"
           : "map-short:grid map-short:grid-cols-2 map-squat:grid-cols-4",
