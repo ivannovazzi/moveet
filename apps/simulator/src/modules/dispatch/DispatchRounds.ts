@@ -49,6 +49,8 @@ export interface ExternalDispatchStats {
   rejections: Partial<Record<RejectionCode, number>>;
   /** Jobs the fallback strategy had to assign. */
   fallbackJobs: number;
+  /** Jobs without a vehicle because the last plan for them was refused; left out when there are none. */
+  refusedJobs?: number;
   /** Message of the latest failure or rejection. */
   lastError?: string;
 }
@@ -74,6 +76,8 @@ export class DispatchRounds implements ExternalStrategy {
   /** Consecutive refusals per job. */
   private refusals = new Map<string, number>();
   private fallbackIds = new Set<string>();
+  /** Jobs whose last plan was refused. */
+  private refusedIds = new Set<string>();
   private readonly warn = createThrottledLog((message) => logger.warn(message));
 
   constructor(private readonly options: DispatchRoundsOptions) {}
@@ -92,8 +96,12 @@ export class DispatchRounds implements ExternalStrategy {
   }
 
   getStats(): ExternalDispatchStats {
+    const refusedJobs = [...this.refusedIds].filter(
+      (id) => this.options.jobs.getJob(id)?.status === "pending"
+    ).length;
     return {
       ...this.stats,
+      ...(refusedJobs > 0 ? { refusedJobs } : {}),
       failures: { ...this.stats.failures },
       rejections: { ...this.stats.rejections },
     };
@@ -111,6 +119,7 @@ export class DispatchRounds implements ExternalStrategy {
     this.latencies = [];
     this.refusals.clear();
     this.fallbackIds.clear();
+    this.refusedIds.clear();
   }
 
   dispose(): void {
@@ -252,6 +261,7 @@ export class DispatchRounds implements ExternalStrategy {
     const reasons = new Map(answer.unassigned.map(({ jobId, reason }) => [jobId, reason]));
     for (const job of this.movableJobs()) {
       if (job.status !== "pending" || rejected.has(job.id)) continue;
+      this.refusedIds.delete(job.id);
       const reason = reasons.get(job.id);
       const message = `Left waiting by the dispatcher${reason ? `: ${reason}` : ""}`;
       jobs.setPendingReason(job.id, message);
@@ -280,6 +290,7 @@ export class DispatchRounds implements ExternalStrategy {
     this.stats.lastError = `${job?.reference ?? jobId}: ${reason}`;
     this.warn(`Dispatcher's plan for ${this.stats.lastError} (${code})`);
     if (!job) return;
+    this.refusedIds.add(jobId);
     this.refusals.set(jobId, (this.refusals.get(jobId) ?? 0) + 1);
     this.options.jobs.setPendingReason(jobId, `Dispatcher's plan rejected: ${reason}`);
   }

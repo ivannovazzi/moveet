@@ -216,6 +216,33 @@ describe("external dispatch rounds", () => {
     expect(asked).toHaveLength(4);
   });
 
+  it("counts the jobs still waiting because their plan was refused", async () => {
+    setup("none", vehicle("v", 0));
+    const tooBig = await create({ demand: 5 });
+    const fits = await create();
+    await settle(1);
+    expect(get(tooBig).status).toBe("pending");
+    expect(get(fits).status).toBe("en_route");
+    expect(rounds.getStats().refusedJobs).toBe(1);
+
+    // Left out on purpose is a decision, not a refusal.
+    answer = () => ({ unassigned: [{ jobId: tooBig.id, reason: "too big" }] });
+    await settle(INTERVAL_MS);
+    expect(rounds.getStats()).not.toHaveProperty("refusedJobs");
+  });
+
+  it("forgets a refusal once the job has a vehicle", async () => {
+    setup("none", vehicle("v", 0), vehicle("w", 90));
+    fleet.capacities.set("w", 5);
+    const a = await create({ demand: 5 });
+    await settle(1);
+    expect(rounds.getStats().refusedJobs).toBe(1);
+    answer = ({ jobs: [job] }) => ({ assignments: [{ jobId: job.id, vehicleId: "w" }] });
+    await settle(INTERVAL_MS);
+    expect(get(a).vehicleId).toBe("w");
+    expect(rounds.getStats()).not.toHaveProperty("refusedJobs");
+  });
+
   it("does not blame the dispatcher for a vehicle taken by somebody else", async () => {
     fleet.answer = () => {
       fleet.answer = () => undefined;
