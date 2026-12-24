@@ -6,18 +6,17 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render } from "@testing-library/react";
-import type { VehicleDTO } from "@moveet/shared-types";
+import { drawnVehicles, type DrawnVehicle } from "@/test/vehicleLayers";
 import type { Fleet, VehicleType } from "@/types";
 
 // ── Capture registered layers ──────────────────────────────────────
 const { registeredLayers } = vi.hoisted(() => ({
   registeredLayers: new Map<string, unknown[]>(),
 }));
-vi.mock("@/components/Map/hooks/useDeckLayers", () => ({
-  useRegisterLayers: (id: string, layers: unknown[]) => {
-    registeredLayers.set(id, layers);
-  },
-}));
+vi.mock("@/components/Map/hooks/useDeckLayers", () => {
+  const publish = (layers: unknown[]) => registeredLayers.set("vehicles", layers);
+  return { useLayerPublisher: () => publish };
+});
 
 // ── Mock viewport ──────────────────────────────────────────────────
 const { ctx } = vi.hoisted(() => ({ ctx: { zoom: 16, pitch: 0 } }));
@@ -34,18 +33,9 @@ vi.mock("@/components/Map/hooks", () => ({
   }),
 }));
 
-// ── Mock the vehicle store ─────────────────────────────────────────
-const { state } = vi.hoisted(() => ({
-  state: { store: new Map<string, VehicleDTO>(), version: 0 },
-}));
-vi.mock("@/hooks/vehicleStore", () => ({
-  vehicleStore: {
-    getAll: () => state.store,
-    getVersion: () => state.version,
-  },
-}));
-
+import { vehicleStore } from "@/hooks/vehicleStore";
 import VehiclesLayer, { MIN_MESH_PX, MESH_PAINTS } from "./VehiclesLayer";
+import type { BinaryData } from "./vehicleInstances";
 import { MESH_REFERENCE_LENGTH_M } from "./vehicleMeshes";
 import {
   MESH_MIN_PITCH_DEG,
@@ -82,18 +72,16 @@ interface Seed {
 }
 
 function seed(vehicles: Seed[]) {
-  state.store.clear();
-  vehicles.forEach((v, i) => {
-    state.store.set(v.id, {
+  vehicleStore.replace(
+    vehicles.map((v, i) => ({
       id: v.id,
       name: v.id,
       type: v.type as VehicleType,
       position: [-1.28 + i * 0.001, 36.82],
       speed: v.speed ?? 30,
       heading: v.heading ?? 0,
-    } as unknown as VehicleDTO);
-  });
-  state.version++;
+    }))
+  );
 }
 
 function renderLayer(props: { selectable?: boolean; selectedId?: string } = {}) {
@@ -126,21 +114,17 @@ function meshLayers(): LayerLike[] {
   return layers().filter((l) => l.id.startsWith("vehicles-mesh-"));
 }
 
-interface MeshDatum {
-  id: string;
-  orientation: [number, number, number];
-  meshColor: [number, number, number, number];
-  meshType: string;
+function binaryData(id: string): BinaryData {
+  return (layerById(id) as LayerLike).props.data as BinaryData;
 }
 
-function meshData(type: string): MeshDatum[] {
-  return (layerById(`vehicles-mesh-${type}`)?.props.data ?? []) as MeshDatum[];
+function meshData(type: string): DrawnVehicle[] {
+  return drawnVehicles(layers(), `vehicles-mesh-${type}`);
 }
 
 beforeEach(() => {
   registeredLayers.clear();
-  state.store.clear();
-  state.version = 0;
+  vehicleStore.replace([]);
   rafQueue = [];
   clock = 1000;
   ctx.zoom = MESH_TOP_DOWN_MIN_ZOOM;
@@ -231,7 +215,7 @@ describe("VehiclesLayer 3D meshes", () => {
       ctx.zoom = SPRITE_ZOOM;
       pumpFrames();
       expect(meshLayers()).toHaveLength(0);
-      expect((layerById("vehicles")?.props.data as unknown[]) ?? []).toHaveLength(1);
+      expect(drawnVehicles(layers())).toHaveLength(1);
     });
 
     it("keeps the selection ring and halo in both representations", () => {
@@ -291,11 +275,14 @@ describe("VehiclesLayer 3D meshes", () => {
       renderLayer();
       pumpFrames();
 
-      const sprites = (layerById("vehicles")?.props.data ?? []) as MeshDatum[];
-      expect(sprites).toHaveLength(2);
-      // Shared placeholders, not per-vehicle values.
-      expect(sprites[0].orientation).toBe(sprites[1].orientation);
-      expect(sprites[0].meshColor).toBe(sprites[1].meshColor);
+      expect(drawnVehicles(layers())).toHaveLength(2);
+      const { attributes } = binaryData("vehicles");
+      expect(Object.keys(attributes)).not.toContain("instanceModelMatrix");
+      // White, not the neutral paint a mesh would get.
+      expect(drawnVehicles(layers()).map((d) => d.color)).toEqual([
+        [255, 255, 255, 255],
+        [255, 255, 255, 255],
+      ]);
     });
   });
 
@@ -348,10 +335,14 @@ describe("VehiclesLayer 3D meshes", () => {
       renderLayer();
       pumpFrames();
 
-      const [datum] = meshData("car");
-      expect(datum.orientation[0]).toBe(0);
-      expect(datum.orientation[1]).toBeCloseTo(-90, 6);
-      expect(datum.orientation[2]).toBe(0);
+      const { attributes } = binaryData("vehicles-mesh-car");
+      // A quarter turn clockwise about the vertical axis, in columns: x to -y,
+      // y to x, z untouched, no offset.
+      const expected = [0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0];
+      const matrix = [...attributes.instanceModelMatrix.value];
+      expect(matrix).toHaveLength(expected.length);
+      matrix.forEach((value, i) => expect(value).toBeCloseTo(expected[i], 6));
+      expect(meshData("car")[0].angle).toBeCloseTo(-90, 6);
     });
 
     it("matches the sprite rotation it replaces", () => {
@@ -359,14 +350,14 @@ describe("VehiclesLayer 3D meshes", () => {
       seed([{ id: "v1", type: "car", heading: 215 }]);
       renderLayer();
       pumpFrames();
-      const meshYaw = meshData("car")[0].orientation[1];
+      const meshYaw = meshData("car")[0].angle;
 
       ctx.zoom = SPRITE_ZOOM;
       pumpFrames();
-      const sprites = (layerById("vehicles")?.props.data ?? []) as { angle: number }[];
-      const spriteAngle = sprites[0].angle;
+      const spriteAngle = drawnVehicles(layers())[0].angle;
 
-      expect(meshYaw).toBeCloseTo(spriteAngle, 6);
+      // One digit short of exact: the yaw comes back out of a 32-bit matrix.
+      expect(meshYaw).toBeCloseTo(spriteAngle, 5);
     });
   });
 
@@ -379,7 +370,7 @@ describe("VehiclesLayer 3D meshes", () => {
       renderLayer();
       pumpFrames();
 
-      const [r, g, b] = meshData("bus")[0].meshColor;
+      const [r, g, b] = meshData("bus")[0].color;
       expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(40);
     });
 
@@ -393,9 +384,9 @@ describe("VehiclesLayer 3D meshes", () => {
       pumpFrames();
 
       const [moving, idle] = meshData("car");
-      expect(moving.meshColor[3]).toBe(255);
-      expect(idle.meshColor[3]).toBe(255);
-      expect(idle.meshColor[0]).toBeLessThan(moving.meshColor[0]);
+      expect(moving.color[3]).toBe(255);
+      expect(idle.color[3]).toBe(255);
+      expect(idle.color[0]).toBeLessThan(moving.color[0]);
     });
 
     it("finishes vehicles in more than one paint", () => {
@@ -404,31 +395,30 @@ describe("VehiclesLayer 3D meshes", () => {
       renderLayer();
       pumpFrames();
 
-      const distinct = new Set(meshData("car").map((d) => d.meshColor.join(",")));
+      const distinct = new Set(meshData("car").map((d) => d.color.join(",")));
       expect(distinct.size).toBeGreaterThan(1);
     });
 
-    it("interns colours so a large fleet holds only a handful of references", () => {
+    it("paints a large fleet in only a handful of colours", () => {
       const ids = Array.from({ length: 200 }, (_, i) => ({ id: `v${i}`, type: "car" }));
       seed(ids);
       renderLayer();
       pumpFrames();
 
-      // One fleet colour x one idle state x the paint palette, and every datum
-      // holds a shared reference rather than its own array.
-      const refs = new Set(meshData("car").map((d) => d.meshColor));
-      expect(refs.size).toBeLessThanOrEqual(MESH_PAINTS.length);
+      // One fleet colour x one idle state x the paint palette.
+      const colors = new Set(meshData("car").map((d) => d.color.join(",")));
+      expect(colors.size).toBeLessThanOrEqual(MESH_PAINTS.length);
     });
 
     it("gives a vehicle the same paint on every publish", () => {
       seed([{ id: "steady", type: "car" }]);
       renderLayer();
       pumpFrames();
-      const first = meshData("car")[0].meshColor;
+      const first = meshData("car")[0].color;
 
       seed([{ id: "steady", type: "car" }]);
       pumpFrames();
-      expect(meshData("car")[0].meshColor).toBe(first);
+      expect(meshData("car")[0].color).toEqual(first);
     });
   });
 

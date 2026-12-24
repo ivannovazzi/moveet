@@ -144,6 +144,13 @@ class VehicleStore {
     for (const id of [...this.slotById.keys()]) {
       if (!kept.has(id)) this.release(id);
     }
+    // Hand free slots out from the bottom, so that the columns stay as short as
+    // the fleet and a new fleet is laid out in the order it came in.
+    this.freeSlots.sort((a, b) => b - a);
+    while (this.freeSlots.length > 0 && this.freeSlots[0] === this.infos.length - 1) {
+      this.freeSlots.shift();
+      this.infos.pop();
+    }
     const slots = this.slotById;
     this.slotById = new Map();
     this.dtoById.clear();

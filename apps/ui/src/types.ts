@@ -83,8 +83,9 @@ export interface Modifiers {
   showBreadcrumbs: boolean;
   showSpeedLimits: boolean;
   /**
-   * Aggregated (hexagon) density view for high vehicle counts. Optional so
-   * existing default-modifier objects stay valid; absent reads as off.
+   * Aggregated (hexagon) density view for high vehicle counts. Absent until the
+   * user presses its key, and until then the map turns it on by itself for a
+   * large fleet seen from far out (see `densityGate`).
    */
   showDensity?: boolean;
   /**

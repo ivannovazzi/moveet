@@ -38,6 +38,8 @@ export interface VisibilityRailProps {
    * plate appearing as you zoom out is its own feedback.
    */
   vehicleCount: number;
+  /** Density came on by itself for a large fleet; its key says so. */
+  densityAuto?: boolean;
 }
 
 /**
@@ -75,6 +77,7 @@ export default function VisibilityRail({
   hiddenVehicleTypes,
   onToggleVehicleType,
   vehicleCount,
+  densityAuto = false,
 }: VisibilityRailProps) {
   const trail = useTrailLength();
   const densityHintId = useId();
@@ -122,9 +125,11 @@ export default function VisibilityRail({
             ? "Buildings: no building data on the simulator"
             : key === "showBuildings"
               ? `${on ? "Hide" : "Show"} ${label} (zoom 14+)`
-              : on
-                ? `Hide ${label}`
-                : `Show ${label}`;
+              : key === "showDensity" && densityAuto
+                ? "Hide Density (on by itself for a large fleet)"
+                : on
+                  ? `Hide ${label}`
+                  : `Show ${label}`;
         return (
           <Fragment key={key}>
             <div className="relative flex flex-col items-center">

@@ -2,22 +2,21 @@
  * Density-mode interaction with the vehicle hot path.
  *
  * Drives the RAF loop by hand (jsdom has no compositor) and asserts on the
- * constructed layer props — the IconLayer's `data`, not pixels.
+ * constructed layer props: the IconLayer's `data`, not pixels.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render } from "@testing-library/react";
-import type { VehicleDTO } from "@moveet/shared-types";
+import { drawnVehicles, type DrawnVehicle } from "@/test/vehicleLayers";
 import type { Fleet, VehicleType } from "@/types";
 
 // ── Capture registered layers ──────────────────────────────────────
 const { registeredLayers } = vi.hoisted(() => ({
   registeredLayers: new Map<string, unknown[]>(),
 }));
-vi.mock("@/components/Map/hooks/useDeckLayers", () => ({
-  useRegisterLayers: (id: string, layers: unknown[]) => {
-    registeredLayers.set(id, layers);
-  },
-}));
+vi.mock("@/components/Map/hooks/useDeckLayers", () => {
+  const publish = (layers: unknown[]) => registeredLayers.set("vehicles", layers);
+  return { useLayerPublisher: () => publish };
+});
 
 // ── Mock viewport ──────────────────────────────────────────────────
 const { ctx } = vi.hoisted(() => ({ ctx: { zoom: 11 } }));
@@ -33,20 +32,16 @@ vi.mock("@/components/Map/hooks", () => ({
   }),
 }));
 
-// ── Mock the vehicle store ─────────────────────────────────────────
-const { state } = vi.hoisted(() => ({
-  state: { store: new Map<string, VehicleDTO>(), version: 0 },
-}));
-vi.mock("@/hooks/vehicleStore", () => ({
-  vehicleStore: {
-    getAll: () => state.store,
-    getVersion: () => state.version,
-  },
-}));
-
+import { vehicleStore } from "@/hooks/vehicleStore";
 import VehiclesLayer from "./VehiclesLayer";
 import { MESH_PITCHED_MIN_ZOOM } from "./vehicleRenderMode";
-import { DENSITY_MIN_VEHICLES, DENSITY_ZOOM_THRESHOLD } from "./densityView";
+import { densityGate } from "./densityGate";
+import {
+  AUTO_DENSITY_ENTER_VEHICLES,
+  AUTO_DENSITY_ENTER_ZOOM,
+  DENSITY_MIN_VEHICLES,
+  DENSITY_ZOOM_THRESHOLD,
+} from "./densityView";
 
 // ── RAF driver ─────────────────────────────────────────────────────
 let rafQueue: FrameRequestCallback[] = [];
@@ -64,18 +59,16 @@ function pumpFrames(count = 3) {
 }
 
 function seedVehicles(count: number, offset = 0) {
-  state.store.clear();
-  for (let i = 0; i < count; i++) {
-    state.store.set(`v${i}`, {
+  vehicleStore.replace(
+    Array.from({ length: count }, (_, i) => ({
       id: `v${i}`,
       name: `V${i}`,
-      type: "car" as VehicleType,
+      type: "car",
       position: [-1.28 + (i % 20) * 0.001 + offset, 36.82 + Math.floor(i / 20) * 0.001],
       speed: 30,
       heading: 90,
-    } as unknown as VehicleDTO);
-  }
-  state.version++;
+    }))
+  );
 }
 
 interface Props {
@@ -95,18 +88,13 @@ function renderLayer({ densityMode }: Props = {}) {
   );
 }
 
-type LayerLike = { id: string; props: Record<string, unknown> };
-
-function iconLayerData(): unknown[] {
-  const layers = (registeredLayers.get("vehicles") ?? []) as LayerLike[];
-  const icons = layers.find((l) => l.id === "vehicles");
-  return (icons?.props.data ?? []) as unknown[];
+function iconLayerData(): DrawnVehicle[] {
+  return drawnVehicles(registeredLayers.get("vehicles") ?? []);
 }
 
 beforeEach(() => {
   registeredLayers.clear();
-  state.store.clear();
-  state.version = 0;
+  vehicleStore.replace([]);
   rafQueue = [];
   clock = 1000;
   ctx.zoom = 11;
@@ -140,6 +128,41 @@ describe("VehiclesLayer density mode", () => {
     pumpFrames();
 
     expect(iconLayerData()).toHaveLength(DENSITY_MIN_VEHICLES + 50);
+  });
+
+  it("stands down by itself for a large fleet, once the plate is up, and comes back", () => {
+    seedVehicles(AUTO_DENSITY_ENTER_VEHICLES);
+    ctx.zoom = AUTO_DENSITY_ENTER_ZOOM - 1;
+    const { unmount } = renderLayer();
+    pumpFrames();
+    expect(densityGate.isEngaged()).toBe(true);
+    expect(iconLayerData()).toHaveLength(AUTO_DENSITY_ENTER_VEHICLES);
+
+    densityGate.setCovered(true);
+    pumpFrames();
+    expect(iconLayerData()).toHaveLength(0);
+
+    ctx.zoom = DENSITY_ZOOM_THRESHOLD;
+    pumpFrames();
+    expect(densityGate.isEngaged()).toBe(false);
+    expect(iconLayerData()).toHaveLength(AUTO_DENSITY_ENTER_VEHICLES);
+
+    ctx.zoom = AUTO_DENSITY_ENTER_ZOOM - 1;
+    pumpFrames();
+    expect(densityGate.isEngaged()).toBe(true);
+    densityGate.setCovered(false);
+    unmount(); // the Vehicles layer switched off: nothing left to replace
+    expect(densityGate.isEngaged()).toBe(false);
+  });
+
+  it("keeps a large fleet as sprites when the user has switched density off", () => {
+    seedVehicles(AUTO_DENSITY_ENTER_VEHICLES);
+    ctx.zoom = AUTO_DENSITY_ENTER_ZOOM - 1;
+    renderLayer({ densityMode: false });
+    densityGate.setCovered(true);
+    pumpFrames();
+    densityGate.setCovered(false);
+    expect(iconLayerData()).toHaveLength(AUTO_DENSITY_ENTER_VEHICLES);
   });
 
   it("suppresses sprites when density mode is on and the view is aggregated", () => {
@@ -199,7 +222,7 @@ describe("VehiclesLayer density mode", () => {
     // gate, so the sprite layer is what comes back.
     ctx.zoom = MESH_PITCHED_MIN_ZOOM - 1;
     pumpFrames();
-    const data = iconLayerData() as { position: [number, number] }[];
+    const data = iconLayerData();
     expect(data).toHaveLength(DENSITY_MIN_VEHICLES + 50);
     expect(data[0].position[1]).toBeCloseTo(-1.23, 2);
   });

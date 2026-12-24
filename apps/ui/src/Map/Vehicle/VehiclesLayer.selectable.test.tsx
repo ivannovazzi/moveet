@@ -10,17 +10,15 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render } from "@testing-library/react";
-import type { VehicleDTO } from "@moveet/shared-types";
 import type { Fleet, VehicleType } from "@/types";
 
 const { registeredLayers } = vi.hoisted(() => ({
   registeredLayers: new Map<string, unknown[]>(),
 }));
-vi.mock("@/components/Map/hooks/useDeckLayers", () => ({
-  useRegisterLayers: (id: string, layers: unknown[]) => {
-    registeredLayers.set(id, layers);
-  },
-}));
+vi.mock("@/components/Map/hooks/useDeckLayers", () => {
+  const publish = (layers: unknown[]) => registeredLayers.set("vehicles", layers);
+  return { useLayerPublisher: () => publish };
+});
 
 vi.mock("@/components/Map/hooks", () => ({
   useMapContext: () => ({
@@ -35,16 +33,7 @@ vi.mock("@/components/Map/hooks", () => ({
   }),
 }));
 
-const { state } = vi.hoisted(() => ({
-  state: { store: new Map<string, VehicleDTO>(), version: 0 },
-}));
-vi.mock("@/hooks/vehicleStore", () => ({
-  vehicleStore: {
-    getAll: () => state.store,
-    getVersion: () => state.version,
-  },
-}));
-
+import { vehicleStore } from "@/hooks/vehicleStore";
 import VehiclesLayer from "./VehiclesLayer";
 import { MESH_PITCHED_MIN_ZOOM } from "./vehicleRenderMode";
 
@@ -63,16 +52,9 @@ function pumpFrames(count = 3) {
 }
 
 function seedVehicle(id = "v1") {
-  state.store.clear();
-  state.store.set(id, {
-    id,
-    name: `Unit ${id}`,
-    type: "car" as VehicleType,
-    position: [-1.28, 36.82],
-    speed: 30,
-    heading: 90,
-  } as unknown as VehicleDTO);
-  state.version++;
+  vehicleStore.replace([
+    { id, name: `Unit ${id}`, type: "car", position: [-1.28, 36.82], speed: 30, heading: 90 },
+  ]);
 }
 
 type LayerLike = { id: string; props: Record<string, unknown> };
@@ -105,8 +87,7 @@ function renderLayer(selectable?: boolean) {
 
 beforeEach(() => {
   registeredLayers.clear();
-  state.store.clear();
-  state.version = 0;
+  vehicleStore.replace([]);
   rafQueue = [];
   clock = 1000;
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => rafQueue.push(cb));

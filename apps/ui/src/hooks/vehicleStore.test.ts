@@ -123,6 +123,19 @@ describe("vehicleStore — slots", () => {
     expect(vehicleStore.get("v999")?.position).toEqual([999, -999]);
   });
 
+  it("lays a new fleet out in order and gives up slots a smaller one does not need", () => {
+    const fleet = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, i) => createVehicleDTO({ id: `${prefix}${i}` }));
+    vehicleStore.replace(fleet("a", 500));
+    vehicleStore.replace(fleet("b", 3));
+    expect(vehicleStore.slots).toBe(3);
+    expect(["b0", "b1", "b2"].map((id) => vehicleStore.slotOf(id))).toEqual([0, 1, 2]);
+    // The slots given up are free to use again.
+    vehicleStore.replace([...fleet("b", 3), ...fleet("c", 400)]);
+    expect(vehicleStore.slots).toBe(403);
+    expect(vehicleStore.get("c399")?.id).toBe("c399");
+  });
+
   it("keeps the order of the last replacement", () => {
     vehicleStore.replace(["a", "b", "c"].map((id) => createVehicleDTO({ id })));
     vehicleStore.replace(["c", "a"].map((id) => createVehicleDTO({ id })));

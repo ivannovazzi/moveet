@@ -3,6 +3,7 @@ import client from "./utils/client";
 import Dock from "./Dock/Dock";
 import useTracking from "./Controls/useTracking";
 import MapView from "./Map/Map";
+import { useAutoDensity } from "./Map/Vehicle/densityGate";
 import VisibilityRail from "./Map/VisibilityRail";
 import SearchBar from "./SearchBar";
 import ShellGrid from "./shell/ShellGrid";
@@ -390,6 +391,14 @@ export default function App() {
     [setModifiers]
   );
 
+  // The rail and the palette show what is on the map, so a density view that
+  // came on by itself reads as on there, and pressing it turns it off for good.
+  const autoDensity = useAutoDensity();
+  const shownModifiers = useMemo(
+    () => ({ ...modifiers, showDensity: modifiers.showDensity ?? autoDensity }),
+    [modifiers, autoDensity]
+  );
+
   const conditionMarks = useConditionMarks(conditions.conditions, conditions.clock);
   const activeConditionCount = useMemo(() => {
     const now = Math.max(conditions.clock, Date.now());
@@ -762,7 +771,7 @@ export default function App() {
         onClearFaultState: clearFaultState,
         onCreateRandomIncident: incidents.createRandom,
         heatzones: heatzoneEditor,
-        modifiers,
+        modifiers: shownModifiers,
         onChangeModifiers,
         onClearSelection: resetSelection,
       }),
@@ -790,7 +799,7 @@ export default function App() {
       clearFaultState,
       incidents.createRandom,
       heatzoneEditor,
-      modifiers,
+      shownModifiers,
       onChangeModifiers,
       resetSelection,
     ]
@@ -1041,7 +1050,8 @@ export default function App() {
                           Settings › Visibility tab and the bottom-left type
                           legend. */}
                       <VisibilityRail
-                        modifiers={modifiers}
+                        modifiers={shownModifiers}
+                        densityAuto={autoDensity}
                         onChangeModifiers={onChangeModifiers}
                         hiddenVehicleTypes={hiddenVehicleTypes}
                         onToggleVehicleType={toggleVehicleType}
