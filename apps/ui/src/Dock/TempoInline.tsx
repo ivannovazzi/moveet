@@ -72,7 +72,7 @@ export default function TempoInline({
       <span
         className={cn(
           "font-mono text-label font-semibold tabular-nums",
-          isRealTime ? "text-foreground/80" : "text-accent"
+          isRealTime ? "text-foreground" : "text-accent"
         )}
       >
         {clock.speedMultiplier}×

@@ -69,7 +69,7 @@ function AdapterTab({
        * instead of two.
        */}
       <div className="flex h-7 items-center justify-end gap-1.5 px-[15px]">
-        <span className="text-micro font-bold uppercase tracking-[0.12em] text-muted-foreground/75">
+        <span className="text-micro font-bold uppercase tracking-[0.12em] text-muted-foreground">
           Adapter ·
         </span>
         <HealthChip tone={FEED_HEALTH_TONE[status]}>{status}</HealthChip>

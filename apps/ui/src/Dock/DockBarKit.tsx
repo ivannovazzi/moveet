@@ -52,7 +52,7 @@ export function Kbd({ children, className }: { children: React.ReactNode; classN
 const RAIL_BUTTON_VARIANT = {
   /** The mode's Enter action. One per rail, filled, accent. */
   primary: cn(
-    "bg-accent text-primary-foreground shadow-raised",
+    "bg-accent-solid text-primary-foreground shadow-raised",
     "hover:brightness-110 disabled:pointer-events-none disabled:opacity-40"
   ),
   /** Leaving / cancelling. Quiet, bordered. */

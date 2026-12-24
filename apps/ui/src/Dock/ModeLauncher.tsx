@@ -37,7 +37,7 @@ export default function ModeLauncher({
           <button
             type="button"
             disabled={disabled}
-            aria-label="Start a map action"
+            aria-label="New map action"
             className={cn(
               "flex h-[42px] items-center gap-1.5 rounded-[10px] pl-2.5 pr-3",
               "text-label font-semibold",
@@ -46,7 +46,7 @@ export default function ModeLauncher({
               "disabled:pointer-events-none disabled:opacity-40",
               open
                 ? "bg-accent/[0.14] text-accent shadow-[inset_0_0_0_1px_var(--color-accent-line,oklch(0.62_0.15_250/0.30))]"
-                : "text-accent/90 hover:bg-accent/[0.10] hover:text-accent"
+                : "text-accent hover:bg-accent/[0.10] hover:text-accent"
             )}
           >
             <PlusGlyph />
@@ -54,6 +54,7 @@ export default function ModeLauncher({
           </button>
         </PopoverTrigger>
         <PopoverContent
+          aria-label="New map action"
           align="start"
           side="top"
           sideOffset={12}

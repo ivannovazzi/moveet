@@ -9,11 +9,11 @@ import { setFitNetwork } from "./fitNetwork";
 /** Rail-key styling, shared by the three cluster keys. */
 const KEY_CLASS = cn(
   "flex size-[34px] shrink-0 cursor-pointer items-center justify-center rounded-md",
-  "text-muted-foreground/70 transition-[background-color,color] duration-fast ease-standard",
+  "text-muted-foreground transition-[background-color,color] duration-fast ease-standard",
   "hover:bg-foreground/[0.05] hover:text-foreground",
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
   "disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent",
-  "disabled:hover:text-muted-foreground/70",
+  "disabled:hover:text-muted-foreground",
   "[&_svg]:size-4"
 );
 

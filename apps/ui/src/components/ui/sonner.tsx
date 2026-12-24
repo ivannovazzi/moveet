@@ -101,7 +101,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
           // utility class, so it came through as a solid black chip on the glass.
           closeButton: cn(
             "relative order-last flex size-5 shrink-0 items-center justify-center self-center rounded-md",
-            "border-0! bg-transparent! text-muted-foreground/50!",
+            "border-0! bg-transparent! text-muted-foreground!",
             "transition-colors duration-fast ease-standard",
             "hover:bg-foreground/[0.08]! hover:text-foreground!",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",

@@ -60,7 +60,7 @@ export function Eyebrow({
   return (
     <div
       className={cn(
-        "text-micro font-semibold uppercase tracking-[0.12em] text-muted-foreground/70",
+        "text-micro font-semibold uppercase tracking-[0.12em] text-muted-foreground",
         className
       )}
     >
@@ -218,7 +218,7 @@ export function SegTabs<T extends string>({
           >
             {t.label}
             {t.count != null && (
-              <span className={cn(mono, "text-micro text-muted-foreground/70")}>{t.count}</span>
+              <span className={cn(mono, "text-micro text-muted-foreground")}>{t.count}</span>
             )}
           </button>
         );
@@ -381,7 +381,7 @@ export function LRow({
       <div className="min-w-0">
         <div className="truncate text-label font-medium text-foreground">{primary}</div>
         {secondary != null && (
-          <div className={cn(mono, "mt-0.5 truncate text-meta text-muted-foreground/60")}>
+          <div className={cn(mono, "mt-0.5 truncate text-meta text-muted-foreground")}>
             {secondary}
           </div>
         )}

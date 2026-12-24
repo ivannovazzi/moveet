@@ -376,8 +376,8 @@ export default function SearchBar({
                           </span>
                           <span
                             className={cn(
-                              "shrink-0 text-micro font-semibold uppercase tracking-wider text-muted-foreground opacity-70",
-                              i === activeIdx && "text-accent opacity-100"
+                              "shrink-0 text-micro font-semibold uppercase tracking-wider text-muted-foreground",
+                              i === activeIdx && "text-accent"
                             )}
                           >
                             {vehicle

@@ -73,7 +73,7 @@ const SectionPill = forwardRef<HTMLButtonElement, SectionPillProps>(function Sec
           className={cn(
             "absolute -right-0.5 top-0 flex h-[15px] min-w-[15px] items-center justify-center rounded-full",
             "border-[1.5px] border-glass-bot px-[3px] font-mono text-micro font-bold leading-none tabular-nums text-white",
-            badge.tone === "error" ? "bg-status-error" : "bg-accent"
+            badge.tone === "error" ? "bg-error-solid" : "bg-accent-solid"
           )}
         >
           {badge.count > 9 ? "9+" : badge.count}

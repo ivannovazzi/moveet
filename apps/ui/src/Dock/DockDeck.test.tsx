@@ -111,7 +111,7 @@ function deckKeys(): string[] {
 
 const hasKey = (pattern: RegExp) => deckKeys().some((k) => pattern.test(k));
 
-const LAUNCHER = /^Start a map action$/;
+const LAUNCHER = /^New map action$/;
 const PLAY = /simulation$/;
 const RESET = /^Reset$/;
 const RECORD = /recording$/;
@@ -144,7 +144,7 @@ describe("dock deck", () => {
       const user = userEvent.setup();
       renderDock();
 
-      await user.click(screen.getByRole("button", { name: "Start a map action" }));
+      await user.click(screen.getByRole("button", { name: "New map action" }));
 
       for (const label of ["Dispatch vehicles", "New job", "Draw geofence", "Draw heat zone"]) {
         expect(screen.getByRole("button", { name: new RegExp(label) })).toBeInTheDocument();
@@ -156,7 +156,7 @@ describe("dock deck", () => {
       const user = userEvent.setup();
       renderDock({ onStartMode });
 
-      await user.click(screen.getByRole("button", { name: "Start a map action" }));
+      await user.click(screen.getByRole("button", { name: "New map action" }));
       await user.click(screen.getByRole("button", { name: /Draw heat zone/ }));
 
       expect(onStartMode).toHaveBeenCalledWith("draw-heatzone");
@@ -168,7 +168,7 @@ describe("dock deck", () => {
       }
       render(<Harness />);
 
-      expect(screen.getByRole("button", { name: "Start a map action" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "New map action" })).toBeDisabled();
       expect(screen.getByRole("button", { name: "Pause simulation" })).toBeDisabled();
       expect(screen.getByRole("button", { name: "Reset" })).toBeDisabled();
     });

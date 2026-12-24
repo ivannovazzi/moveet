@@ -152,7 +152,7 @@ export default function VisibilityRail({
                   "[&_svg]:relative [&_svg]:size-4",
                   on
                     ? "bg-accent/[0.10] text-accent"
-                    : "text-muted-foreground/70 hover:bg-foreground/[0.05] hover:text-foreground",
+                    : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
                   (densityStarved || buildingsMissing) && "opacity-55"
                 )}
               >
@@ -209,7 +209,7 @@ export default function VisibilityRail({
                       "cursor-pointer transition-colors duration-fast ease-standard",
                       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       trailOpen
-                        ? "bg-accent text-white"
+                        ? "bg-accent-solid text-white"
                         : "bg-muted-foreground text-background hover:bg-foreground"
                     )}
                   >

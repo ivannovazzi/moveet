@@ -398,8 +398,8 @@ export default function CommandPalette({
                       {row.hint && (
                         <span
                           className={cn(
-                            "shrink-0 text-micro font-semibold uppercase tracking-wider text-muted-foreground opacity-70",
-                            active && "text-accent opacity-100"
+                            "shrink-0 text-micro font-semibold uppercase tracking-wider text-muted-foreground",
+                            active && "text-accent"
                           )}
                         >
                           {row.hint}

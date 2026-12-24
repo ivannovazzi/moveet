@@ -81,7 +81,7 @@ export default function SectionTabs({
                 className={cn(
                   "flex h-[14px] min-w-[14px] items-center justify-center rounded-full px-[3px]",
                   "font-mono text-micro font-bold leading-none tabular-nums text-white",
-                  badge.tone === "error" ? "bg-status-error" : "bg-accent"
+                  badge.tone === "error" ? "bg-error-solid" : "bg-accent-solid"
                 )}
               >
                 {badge.count > 9 ? "9+" : badge.count}

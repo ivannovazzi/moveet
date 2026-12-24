@@ -132,7 +132,7 @@ export default function TransportCluster({
           <IconButton
             onClick={handlePlayPause}
             disabled={disabled}
-            className={running ? "text-status-ok" : "text-status-ok/90"}
+            className="text-status-ok"
             aria-label={running ? "Pause simulation" : "Start simulation"}
             title={running ? "Pause simulation" : "Start simulation"}
           >

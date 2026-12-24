@@ -246,7 +246,7 @@ describe("dock section row", () => {
 
     expect(screen.getByRole("button", { name: "Pause simulation" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Tempo/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Start a map action" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New map action" })).toBeInTheDocument();
   });
 
   it("gives the panel one header: the section, its views, and the way out", async () => {
@@ -309,7 +309,7 @@ describe("dock section row", () => {
     const user = userEvent.setup();
     renderDock();
 
-    const launcher = () => screen.getByRole("button", { name: "Start a map action" });
+    const launcher = () => screen.getByRole("button", { name: "New map action" });
     const tempo = () => screen.getByRole("button", { name: /^Tempo/ });
     const isOpen = (b: HTMLElement) => b.getAttribute("aria-expanded") === "true";
 
