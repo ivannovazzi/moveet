@@ -185,6 +185,9 @@ const envObjectSchema = z.object({
   /** Path to the SQLite state database */
   STATE_DB_PATH: z.string().default("data/state.db"),
 
+  /** Finished scenario runs kept in the state database; the oldest are dropped */
+  SCENARIO_RUN_HISTORY_LIMIT: z.coerce.number().int().min(1).default(500),
+
   /** How often (ms) to broadcast/persist the analytics snapshot */
   ANALYTICS_INTERVAL: z.coerce.number().int().min(1).default(5000),
 
@@ -499,6 +502,7 @@ function buildConfig(env: EnvConfig) {
     persistenceInterval: env.PERSISTENCE_INTERVAL,
     restoreState: env.RESTORE_STATE,
     stateDbPath: env.STATE_DB_PATH,
+    scenarioRunHistoryLimit: env.SCENARIO_RUN_HISTORY_LIMIT,
     analyticsInterval: env.ANALYTICS_INTERVAL,
     jobSlaSeconds: env.JOB_SLA_SECONDS,
     jobPickupDwellSeconds: env.JOB_PICKUP_DWELL_SECONDS,

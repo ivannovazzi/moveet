@@ -97,6 +97,20 @@ export interface SpeedProfileRow {
   counts: Uint16Array;
 }
 
+/** A finished scenario run as stored: columns to look at in SQL, and the whole record. */
+export interface ScenarioRunRow {
+  id: string;
+  scenario: string;
+  seed: number | null;
+  map: string | null;
+  started_at: string;
+  verdict: string;
+  /** JSON of the listed fields. */
+  summary: string;
+  /** JSON of the full record, metrics and assertion results included. */
+  record: string;
+}
+
 interface RawSpeedProfileRow {
   edge_id: string;
   way_id: string | null;
@@ -318,6 +332,7 @@ function withMeta(rows: AnalyticsHistoryRow[], meta: AnalyticsHistoryMeta): Anal
  * - `analytics_history` — time-series analytics for historical queries
  * - `recordings` — recording file metadata index
  * - `speed_profiles` — learned per-edge speed profiles (one row per observed edge)
+ * - `scenario_runs`: finished scenario runs with their metrics and assertion results
  *
  * Uses WAL mode for concurrent reads and prepared statements for performance.
  */
@@ -348,6 +363,14 @@ export class StateStore {
   private upsertSpeedProfileStmt: Database.Statement;
   private selectSpeedProfilesStmt: Database.Statement;
   private clearSpeedProfilesStmt: Database.Statement;
+
+  // ─── Scenario run statements ──────────────────────────────────────
+  private insertScenarioRunStmt: Database.Statement;
+  private listScenarioRunsStmt: Database.Statement;
+  private countScenarioRunsStmt: Database.Statement;
+  private getScenarioRunStmt: Database.Statement;
+  private deleteScenarioRunStmt: Database.Statement;
+  private pruneScenarioRunsStmt: Database.Statement;
 
   // Key/value metadata
   private getMetaStmt: Database.Statement;
@@ -465,6 +488,23 @@ export class StateStore {
 
     this.clearSpeedProfilesStmt = this.db.prepare(`DELETE FROM speed_profiles`);
 
+    // ─── Scenario run prepared statements ─────────────────────────
+    this.insertScenarioRunStmt = this.db.prepare(`
+      INSERT INTO scenario_runs (id, scenario, seed, map, started_at, verdict, summary, record)
+      VALUES (@id, @scenario, @seed, @map, @started_at, @verdict, @summary, @record)
+    `);
+    this.listScenarioRunsStmt = this.db.prepare(
+      `SELECT summary FROM scenario_runs ORDER BY started_at DESC, rowid DESC LIMIT ?`
+    );
+    this.countScenarioRunsStmt = this.db.prepare(`SELECT COUNT(*) AS count FROM scenario_runs`);
+    this.getScenarioRunStmt = this.db.prepare(`SELECT record FROM scenario_runs WHERE id = ?`);
+    this.deleteScenarioRunStmt = this.db.prepare(`DELETE FROM scenario_runs WHERE id = ?`);
+    this.pruneScenarioRunsStmt = this.db.prepare(`
+      DELETE FROM scenario_runs WHERE rowid NOT IN (
+        SELECT rowid FROM scenario_runs ORDER BY started_at DESC, rowid DESC LIMIT ?
+      )
+    `);
+
     // ─── Metadata prepared statements ─────────────────────────────
     this.getMetaStmt = this.db.prepare(`SELECT value FROM meta WHERE key = ?`);
     this.setMetaStmt = this.db.prepare(`
@@ -530,6 +570,22 @@ export class StateStore {
         counts       BLOB    NOT NULL,
         updated_at   TEXT    NOT NULL DEFAULT (datetime('now'))
       )
+    `);
+
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS scenario_runs (
+        id         TEXT PRIMARY KEY,
+        scenario   TEXT NOT NULL,
+        seed       INTEGER,
+        map        TEXT,
+        started_at TEXT NOT NULL,
+        verdict    TEXT NOT NULL,
+        summary    TEXT NOT NULL,
+        record     TEXT NOT NULL
+      )
+    `);
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_scenario_runs_started_at ON scenario_runs (started_at)
     `);
 
     // Small key/value facts about the database itself (e.g. which speed
@@ -835,6 +891,36 @@ export class StateStore {
 
   clearSpeedProfiles(): void {
     this.clearSpeedProfilesStmt.run();
+  }
+
+  // ─── Scenario run methods ────────────────────────────────────────
+
+  /** Adds a run and drops all but the newest `keep`. */
+  insertScenarioRun(row: ScenarioRunRow, keep: number): void {
+    this.db.transaction(() => {
+      this.insertScenarioRunStmt.run(row);
+      this.pruneScenarioRunsStmt.run(keep);
+    })();
+  }
+
+  /** The `summary` JSON of the newest runs, newest first. */
+  listScenarioRuns(limit: number): string[] {
+    return (this.listScenarioRunsStmt.all(limit) as Array<{ summary: string }>).map(
+      (row) => row.summary
+    );
+  }
+
+  countScenarioRuns(): number {
+    return (this.countScenarioRunsStmt.get() as { count: number }).count;
+  }
+
+  /** The `record` JSON of one run. */
+  getScenarioRun(id: string): string | undefined {
+    return (this.getScenarioRunStmt.get(id) as { record: string } | undefined)?.record;
+  }
+
+  deleteScenarioRun(id: string): boolean {
+    return this.deleteScenarioRunStmt.run(id).changes > 0;
   }
 
   // ─── Metadata methods ────────────────────────────────────────────

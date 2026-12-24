@@ -4,11 +4,6 @@
   "city": "nairobi",
   "version": 1,
   "duration": 360,
-  "variables": {
-    "fleetSize": 20,
-    "centralLat": -1.285,
-    "centralLng": 36.8235
-  },
   "events": [
     {
       "at": 0,

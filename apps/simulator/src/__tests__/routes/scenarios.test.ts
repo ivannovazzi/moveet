@@ -58,6 +58,7 @@ function createMockScenarioManager() {
     }),
     start: vi.fn(),
     pause: vi.fn(),
+    resume: vi.fn(),
     stop: vi.fn(),
     getStatus: vi.fn().mockReturnValue({
       state: "idle",
@@ -244,6 +245,29 @@ describe("Scenario routes", () => {
       const res = await request(app).post("/scenarios/pause");
       expect(res.status).toBe(409);
       expect(res.body.error).toBe("No scenario is running");
+    });
+  });
+
+  // ─── POST /scenarios/resume ──────────────────────────────────────────
+
+  describe("POST /scenarios/resume", () => {
+    const status = (state: string) =>
+      (ctx.scenarioManager.getStatus as ReturnType<typeof vi.fn>).mockReturnValue({ state });
+
+    it("should continue a paused scenario instead of starting it over", async () => {
+      status("paused");
+      const res = await request(app).post("/scenarios/resume");
+      expect(res.status).toBe(200);
+      expect(ctx.scenarioManager.resume).toHaveBeenCalled();
+      expect(ctx.scenarioManager.start).not.toHaveBeenCalled();
+    });
+
+    it.each(["idle", "running"])("should return 409 when the scenario is %s", async (state) => {
+      status(state);
+      const res = await request(app).post("/scenarios/resume");
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe("Scenario is not paused");
+      expect(ctx.scenarioManager.resume).not.toHaveBeenCalled();
     });
   });
 

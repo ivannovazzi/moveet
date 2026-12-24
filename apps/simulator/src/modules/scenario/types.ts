@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ScenarioRunResult, ScenarioSummary } from "@moveet/shared-types";
 import {
   incidentTypeEnum,
   jobStopSchema,
@@ -162,16 +163,18 @@ export const scenarioMetadataSchema = z.object({
 });
 
 // ─── Variables ──────────────────────────────────────────────────────
+//
+// Accepted so that files which have them keep loading, but never read: the
+// format has no way to refer to one. scenarioWarnings() says so.
 
 export const scenarioVariablesSchema = z.record(z.string(), z.union([z.string(), z.number()]));
 
 // ─── Assertions ─────────────────────────────────────────────────────
 //
 // Assertions are the pass/fail contract of a scenario: they turn a run into a
-// regression test. They are evaluated ONCE, against the metrics collected over
-// the whole run, by the headless runner (`headless/ScenarioRunner.ts`) — the
-// live, wall-clock `ScenarioManager` ignores them, because a scenario an
-// operator drives from the UI has no exit code to fail.
+// regression test. They are judged against the metrics collected over the whole
+// run, by the headless runner (`headless/ScenarioRunner.ts`) and, for a scenario
+// driven from the UI, by `ScenarioRunRecorder`. Both use `evaluateAssertions`.
 
 /** Every job the scenario created reached `complete`. */
 export const allJobsCompletedAssertionSchema = z.object({
@@ -268,9 +271,11 @@ export type ScenarioState = "idle" | "running" | "paused";
 
 export interface ScenarioStatus {
   state: ScenarioState;
-  scenario: { name: string; duration: number; eventCount: number } | null;
+  scenario: ScenarioSummary | null;
   elapsed: number; // seconds elapsed
   eventIndex: number; // next event index
   eventsExecuted: number;
   upcomingEvents: Array<{ at: number; type: string }>; // next 5 events
+  simulationRunning: boolean; // whether vehicles are moving at all
+  run: ScenarioRunResult | null; // current run, or the last one since loading
 }
