@@ -20,6 +20,7 @@ import type AnalyticsPanel from "@/Controls/AnalyticsPanel";
 import type RecordReplay from "@/Controls/RecordReplay";
 import type { useAdapterConfig } from "@/Controls/Adapter/useAdapterConfig";
 import { inspectorTitle } from "@/Inspector/inspectorTitle";
+import { mapLoaded } from "@/Map/LazyMap";
 import { preloadable } from "@/utils/preloadable";
 import { whenIdle } from "@/utils/whenIdle";
 import type { Fleet as FleetType, JobDTO, POI, Road } from "@/types";
@@ -152,7 +153,18 @@ export default function ConsoleSections({
 }: ConsoleSectionsProps) {
   useEffect(
     // A panel that fails to load here is asked for again when it is opened.
-    () => whenIdle(() => void preloadPanels().catch(() => {})),
+    // The map goes first: it is on screen, the panels are not.
+    () => {
+      let cancel = () => {};
+      let gone = false;
+      void mapLoaded().then(() => {
+        if (!gone) cancel = whenIdle(() => void preloadPanels().catch(() => {}));
+      });
+      return () => {
+        gone = true;
+        cancel();
+      };
+    },
     []
   );
 

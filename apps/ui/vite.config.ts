@@ -35,14 +35,40 @@ function buildStampPlugin(): Plugin {
 }
 
 /**
- * Fails the build when the page would load the WebGL stack before it can show
+ * Keeps the map's code out of the way of the page, but not behind it.
+ *
+ * The build fails when the page would load the WebGL stack before it can show
  * anything. One static import anywhere under `main.tsx` is enough for that, and
  * nothing about the running app gives it away.
+ *
+ * The HTML names the map's chunks at low priority, so that they are on their
+ * way before the app has started and asked for them.
  */
 function lazyMapPlugin(): Plugin {
   return {
     name: "moveet:lazy-map",
     apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler(_html, { bundle = {} }) {
+        const chunks = Object.values(bundle).filter((file) => file.type === "chunk");
+        const entry = chunks.find((chunk) => chunk.isEntry);
+        const map = chunks.find((chunk) => chunk.facadeModuleId?.endsWith("/src/Map/Map.tsx"));
+        if (!entry || !map) throw new Error("The map is not a chunk of its own any more");
+        return [map.fileName, ...map.imports]
+          .filter((file) => file !== entry.fileName && !entry.imports.includes(file))
+          .map((file) => ({
+            tag: "link",
+            attrs: {
+              rel: "modulepreload",
+              crossorigin: true,
+              fetchpriority: "low",
+              href: `/${file}`,
+            },
+            injectTo: "head" as const,
+          }));
+      },
+    },
     generateBundle(_options, bundle) {
       const seen = new Set<string>();
       const visit = (fileName: string, path: string[]) => {

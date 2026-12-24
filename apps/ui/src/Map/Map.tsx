@@ -24,15 +24,8 @@ import type { VehicleMark } from "@/lib/conditions";
 import { cursorForMode, placesPointOnClick } from "./modeCursor";
 import FleetLegend from "./FleetLegend";
 
-// Lazily load the WebGL canvas so the app shell + control panels can paint
-// before the deck.gl/luma.gl stack (its own `deckgl` vendor chunk) is fetched
-// and the GL context is created. DeckGLMap is a named export, so adapt it to a
-// default export for React.lazy.
-const DeckGLMap = lazy(() =>
-  import("@/components/Map/components/DeckGLMap").then((m) => ({
-    default: m.DeckGLMap,
-  }))
-);
+// This whole module loads lazily, WebGL stack included (see `LazyMap`).
+import { DeckGLMap } from "@/components/Map/components/DeckGLMap";
 import VehiclesLayer from "./Vehicle/VehiclesLayer";
 import { useAutoDensity } from "./Vehicle/densityGate";
 import { isVehicleLayer } from "./Vehicle/vehicleLayers";
