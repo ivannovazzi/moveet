@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowUp,
@@ -30,7 +30,7 @@ import {
   useDirectionHighlight,
 } from "@/hooks/directionHighlightStore";
 import { Eyebrow, Hairline, mono } from "@/Dock/DockPanelKit";
-import { formatDuration } from "@/utils/duration";
+import { count } from "@/lib/plural";
 
 /**
  * Turn-by-turn directions for the selected vehicle, rendered inside the
@@ -84,6 +84,18 @@ export default function VehicleDirections({ vehicleId, position }: VehicleDirect
 
   const { hovered, pinned } = useDirectionHighlight();
 
+  // A route is joined halfway more often than at its start: open the list at the
+  // step being driven. Once per route, so that it never moves under a reader.
+  const listRef = useRef<HTMLOListElement>(null);
+  const shownRoute = useRef<unknown>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || activeStep < 0 || shownRoute.current === direction?.route) return;
+    shownRoute.current = direction?.route;
+    const row = list.children[activeStep] as HTMLElement | undefined;
+    if (row) list.scrollTop = row.offsetTop - list.offsetTop;
+  }, [activeStep, direction]);
+
   // Clear the map highlight when the panel unmounts or the vehicle changes, so
   // a stale segment never lingers after switching / closing the inspector.
   useEffect(() => clearDirectionHighlight, [vehicleId]);
@@ -92,7 +104,7 @@ export default function VehicleDirections({ vehicleId, position }: VehicleDirect
     return (
       <div className="shrink-0">
         <Hairline />
-        <div className="px-[15px] pb-[10px] pt-[10px]">
+        <div className="px-4 py-3">
           <Eyebrow>Directions</Eyebrow>
           <div className="mt-1 text-meta text-muted-foreground">
             {lacksEdges(direction) ? "Loading route…" : "No active route."}
@@ -104,9 +116,6 @@ export default function VehicleDirections({ vehicleId, position }: VehicleDirect
 
   const total = totalDistanceKm(direction.route);
   const remaining = activeStep >= 0 ? remainingDistanceKm(steps, activeStep) : total;
-  // Steps minus the terminal "arrive" pseudo-step, for a "turns left" readout.
-  const turnCount = Math.max(0, steps.length - 1);
-  const eta = formatDuration(direction.eta, "");
 
   // Progress is measured against the summed step distances (not `route.distance`)
   // so the bar and the "remaining" readout can never disagree.
@@ -119,45 +128,38 @@ export default function VehicleDirections({ vehicleId, position }: VehicleDirect
   return (
     <div className="shrink-0">
       <Hairline />
-      <div className="flex shrink-0 items-baseline justify-between gap-3 px-[15px] pb-[6px] pt-[10px]">
+      <div className="flex shrink-0 items-baseline justify-between gap-3 px-4 pb-2 pt-3">
         <Eyebrow>Directions</Eyebrow>
-        <div className={cn(mono, "flex items-center gap-1.5 text-micro text-muted-foreground")}>
+        <div className={cn(mono, "flex items-center gap-1.5 text-meta text-muted-foreground")}>
           <span className="text-foreground">{formatDistance(remaining)}</span>
-          {eta && (
-            <>
-              <span className="text-muted-foreground">·</span>
-              <span>{eta}</span>
-            </>
-          )}
-          <span className="text-muted-foreground">·</span>
-          <span>
-            {turnCount} step{turnCount === 1 ? "" : "s"}
-          </span>
         </div>
       </div>
 
       {/* A div, not <progress>: the native element can't take the panel's 3px
           hairline treatment without heavy UA-stylesheet overrides. */}
-      <div className="flex shrink-0 items-center gap-2.5 px-[15px] pb-[9px]">
+      <div className="flex shrink-0 items-center gap-2.5 px-4 pb-2.5">
         <div
           role="progressbar"
           aria-label="Route progress"
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(travelledPct)}
-          className="h-[3px] min-w-0 flex-1 overflow-hidden rounded-full bg-border-soft"
+          className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-foreground/[0.09]"
         >
           <div
             className="h-full rounded-full bg-primary transition-[width] duration-normal ease-standard"
             style={{ width: `${travelledPct}%` }}
           />
         </div>
-        <span className={cn(mono, "shrink-0 text-micro text-muted-foreground")}>
-          {activeStep >= 0 ? `Step ${activeStep + 1}/${steps.length}` : "Not started"}
+        <span className={cn(mono, "shrink-0 text-meta text-muted-foreground")}>
+          {activeStep >= 0
+            ? `Step ${activeStep + 1} of ${steps.length}`
+            : count(steps.length, "step")}
         </span>
       </div>
 
       <ol
+        ref={listRef}
         className="max-h-[min(34vh,260px)] overflow-y-auto overscroll-contain pb-2"
         aria-label="Turn-by-turn directions"
       >
@@ -187,43 +189,40 @@ export default function VehicleDirections({ vehicleId, position }: VehicleDirect
                 onBlur={canHighlight ? () => setHoveredStep(null) : undefined}
                 onClick={canHighlight ? () => togglePinnedStep(ref) : undefined}
                 className={cn(
-                  "relative flex w-full items-start gap-2.5 border-t border-border-soft px-[15px] py-2 text-left transition-colors duration-fast",
+                  "relative flex w-full items-start gap-2.5 border-t border-border-soft px-4 py-2 text-left transition-colors duration-fast",
                   "first:border-t-0 disabled:cursor-default",
-                  canHighlight &&
-                    "hover:bg-accent/60 focus-visible:outline-none focus-visible:bg-accent/60",
-                  (isPinned || isHovered) && "bg-primary/10",
-                  isDone && !isPinned && !isHovered && "opacity-45"
+                  canHighlight && "hover:bg-hover active:bg-press focus-ring-inset",
+                  (isPinned || isHovered) && "bg-selected hover:bg-selected"
                 )}
               >
-                {isPinned && (
-                  <span
-                    className="absolute inset-y-1 left-0 w-[2px] rounded-r bg-primary"
-                    aria-hidden
-                  />
-                )}
                 <span
                   className={cn(
-                    "mt-px flex size-[22px] shrink-0 items-center justify-center rounded-full border",
+                    "mt-px flex size-5 shrink-0 items-center justify-center rounded-full",
+                    isDone && "opacity-55",
                     isActive
-                      ? "border-primary/50 bg-primary/15 text-primary"
+                      ? "bg-accent/15 text-accent-ink"
                       : isTerminal
-                        ? "border-status-ok/40 bg-status-ok/10 text-status-ok"
-                        : "border-border bg-muted text-muted-foreground"
+                        ? "bg-status-ok/12 text-status-ok"
+                        : "bg-muted text-muted-foreground"
                   )}
                 >
-                  <Icon className="size-3.5" strokeWidth={2.25} />
+                  <Icon className="size-3" strokeWidth={2.25} />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span
                     className={cn(
                       "block text-label leading-snug",
-                      isActive || isPinned ? "font-medium text-foreground" : "text-foreground/90"
+                      isActive || isPinned
+                        ? "font-medium text-foreground"
+                        : isDone
+                          ? "text-muted-foreground"
+                          : "text-foreground/90"
                     )}
                   >
                     {step.instruction}
                   </span>
                   {dist && (
-                    <span className={cn(mono, "mt-0.5 block text-micro text-muted-foreground")}>
+                    <span className={cn(mono, "mt-0.5 block text-meta text-muted-foreground")}>
                       {dist}
                     </span>
                   )}

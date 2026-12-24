@@ -2,8 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import type { MapMeta, MapSource } from "@moveet/shared-types";
 import { Button } from "@/components/Inputs";
 import { TrashIcon } from "@/components/Icons";
-import { PanelEmptyState, PanelErrorState, PanelLoadingState } from "@/Controls/PanelPrimitives";
-import { Eyebrow, Tag, mono } from "@/Dock/DockPanelKit";
+import {
+  CreateButton,
+  PanelEmptyState,
+  PanelErrorState,
+  PanelLoadingState,
+  PanelToolbar,
+} from "@/Controls/PanelPrimitives";
+import { Eyebrow, ROW, Tag, mono } from "@/Dock/DockPanelKit";
 import { useModeEntry } from "@/data/ModeEntryContext";
 import { count } from "@/lib/plural";
 import { cn } from "@/lib/utils";
@@ -19,9 +25,6 @@ import {
   type MapsState,
 } from "./mapsStore";
 import NewMapDialog from "./NewMapDialog";
-
-const FOCUS_RING =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent";
 
 function sourceText(source: MapSource | undefined): string | null {
   switch (source?.type) {
@@ -79,17 +82,17 @@ function Library({ state, onNewMap }: { state: MapsState; onNewMap: () => void }
   const limits = library?.builds?.limits;
 
   return (
-    <div className="flex flex-col gap-3 py-2" aria-busy={state.loading}>
-      <div role="status" aria-live="polite" className="px-[15px] empty:hidden">
+    <div className="flex flex-col gap-3 pb-2" aria-busy={state.loading}>
+      <div role="status" aria-live="polite" className="px-4 pt-3 empty:hidden">
         {switching && (
-          <div className="flex flex-col gap-1.5 rounded-md border border-accent/25 bg-accent/8 px-3 py-2">
+          <div className="flex flex-col gap-1.5 rounded-md bg-selected px-3 py-2">
             <span className="text-meta text-foreground">
               {switching.label ? `Switching to ${switching.label}…` : "Switching maps…"}
             </span>
-            <span className="text-micro text-muted-foreground">
+            <span className="text-meta text-muted-foreground">
               The simulation is paused while the new road network loads.
             </span>
-            <div className="h-[3px] overflow-hidden rounded-full bg-muted" aria-hidden>
+            <div className="h-1 overflow-hidden rounded-full bg-foreground/[0.09]" aria-hidden>
               <div className="h-full w-1/3 animate-pulse rounded-full bg-accent" />
             </div>
           </div>
@@ -99,42 +102,46 @@ function Library({ state, onNewMap }: { state: MapsState; onNewMap: () => void }
       {warning && (
         <div
           role="alert"
-          className="mx-[15px] flex items-start gap-2 rounded-md border border-status-warn/35 bg-status-warn/10 px-3 py-2 text-meta text-status-warn"
+          className="mx-4 flex items-start gap-2 rounded-md bg-status-warn/10 px-3 py-2 text-meta text-status-warn"
         >
           <span className="flex-1 leading-snug">{warning}</span>
           <button
             type="button"
             onClick={dismissWarning}
             aria-label="Dismiss warning"
-            className={cn("rounded px-1 text-micro hover:text-foreground", FOCUS_RING)}
+            className="rounded px-1 text-meta hover:text-foreground focus-ring"
           >
             Dismiss
           </button>
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-2 px-[15px]">
-        <Eyebrow>
-          Library{library ? ` · ${count(library.maps.length, "map")}` : ""}
-          {limits?.diskQuotaBytes != null && limits.diskUsedBytes != null && (
-            <span className={cn(mono, "ml-2 normal-case tracking-normal")}>
-              {formatBytes(limits.diskUsedBytes)} of {formatBytes(limits.diskQuotaBytes)}
-            </span>
-          )}
-        </Eyebrow>
+      <PanelToolbar
+        className="border-t border-border-soft first-of-type:border-t-0"
+        summary={
+          <>
+            {library ? count(library.maps.length, "map") : "Library"}
+            {limits?.diskQuotaBytes != null && limits.diskUsedBytes != null && (
+              <>
+                , {formatBytes(limits.diskUsedBytes)} of {formatBytes(limits.diskQuotaBytes)}
+              </>
+            )}
+          </>
+        }
+      >
         {buildSupport === "enabled" && (
-          <Button size="xs" variant="default" onClick={onNewMap} disabled={busy}>
+          <CreateButton onClick={onNewMap} disabled={busy}>
             New map
-          </Button>
+          </CreateButton>
         )}
-      </div>
+      </PanelToolbar>
 
       {limits?.diskQuotaBytes != null && limits.diskUsedBytes != null && (
         <DiskBar used={limits.diskUsedBytes} quota={limits.diskQuotaBytes} />
       )}
 
       {buildSupport === "disabled" && (
-        <p className="mx-[15px] rounded-md border border-border-soft bg-muted/40 px-3 py-2 text-meta leading-snug text-muted-foreground">
+        <p className="mx-4 rounded-md bg-foreground/[0.04] px-3 py-2 text-meta text-muted-foreground">
           Building new maps is turned off on this simulator (<code>ALLOW_MAP_BUILDS</code>). You can
           still switch between the maps already in the library.
         </p>
@@ -142,22 +149,17 @@ function Library({ state, onNewMap }: { state: MapsState; onNewMap: () => void }
 
       {!library && state.loading && <PanelLoadingState>Reading the map library…</PanelLoadingState>}
       {!library && !state.loading && state.error && (
-        <PanelErrorState className="mx-[15px]">
+        <PanelErrorState className="mx-4" onRetry={() => void refreshLibrary()}>
           Could not read the map library: {state.error}
-          <div className="mt-2">
-            <Button size="xs" onClick={() => void refreshLibrary()}>
-              Retry
-            </Button>
-          </div>
         </PanelErrorState>
       )}
 
       {library && library.maps.length === 0 && (
-        <PanelEmptyState className="mx-[15px]">The map library is empty.</PanelEmptyState>
+        <PanelEmptyState title="The map library is empty">Build one with New map.</PanelEmptyState>
       )}
 
       {library && library.maps.length > 0 && (
-        <ul aria-label="Map library" className="flex flex-col px-2">
+        <ul aria-label="Map library" className="-mt-3 flex flex-col">
           {library.maps.map((map) => (
             <MapRow
               key={map.id}
@@ -173,7 +175,7 @@ function Library({ state, onNewMap }: { state: MapsState; onNewMap: () => void }
 
       {buildSupport !== "unsupported" && jobs.length > 0 && (
         <div className="flex flex-col gap-1">
-          <Eyebrow className="px-[15px]">Builds</Eyebrow>
+          <Eyebrow className="px-4">Builds</Eyebrow>
           <MapJobs
             jobs={jobs}
             canCancel={buildSupport === "enabled"}
@@ -195,7 +197,7 @@ function DiskBar({ used, quota }: { used: number; quota: number }) {
       aria-valuemax={100}
       aria-valuenow={pct}
       aria-valuetext={`${formatBytes(used)} of ${formatBytes(quota)}`}
-      className="mx-[15px] h-[3px] overflow-hidden rounded-full bg-muted"
+      className="mx-4 mb-3 h-1 overflow-hidden rounded-full bg-foreground/[0.09]"
     >
       <div
         className={cn("h-full rounded-full", pct >= 90 ? "bg-status-warn" : "bg-accent/70")}
@@ -265,15 +267,8 @@ function MapRow({
       tabIndex={-1}
       aria-label={map.label}
       aria-current={active ? "true" : undefined}
-      className={cn(
-        "grid grid-cols-[3px_1fr_auto] items-center gap-2.5 border-t border-border-soft px-2 py-[9px] first:border-t-0",
-        "focus-visible:rounded-md focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
-      )}
+      className={cn("grid grid-cols-[1fr_auto] items-center gap-2.5 focus-ring-inset", ROW)}
     >
-      <span
-        className={cn("h-[34px] w-[3px] rounded-[2px]", active ? "bg-accent" : "bg-border")}
-        aria-hidden
-      />
       <div className="min-w-0">
         <div className="flex items-center gap-1.5">
           <span className="truncate text-label font-medium text-foreground" title={map.id}>
@@ -282,14 +277,14 @@ function MapRow({
           {active && <Tag tone="accent">Active</Tag>}
         </div>
         {map.bbox && span && (
-          <div className={cn(mono, "mt-0.5 truncate text-micro text-muted-foreground/70")}>
+          <div className={cn(mono, "mt-0.5 truncate text-meta text-muted-foreground")}>
             {formatCentre(map.bbox)} · {Math.round(span.widthKm)} × {Math.round(span.heightKm)} km
           </div>
         )}
-        <div className={cn(mono, "mt-0.5 truncate text-micro text-muted-foreground/70")}>
+        <div className={cn(mono, "mt-0.5 truncate text-meta text-muted-foreground")}>
           {facts.join(" · ")}
         </div>
-        <div className="mt-0.5 truncate text-micro text-muted-foreground/60">
+        <div className="mt-0.5 truncate text-meta text-muted-foreground">
           {[source, formatDate(map.createdAt)].filter(Boolean).join(" · ")}
         </div>
       </div>

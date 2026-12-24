@@ -2,14 +2,15 @@ import { Fragment, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { formatSimulatedTime, simulatedNow } from "@/lib/simulatedTime";
 import { showOnMap } from "@/lib/mapFocus";
-import { Button, SquaredButton } from "@/components/Inputs";
+import { formatClock, formatDuration } from "@/utils/duration";
+import { Button, NativeSelect, SquaredButton } from "@/components/Inputs";
 import { Input } from "@/components/ui/input";
-import { Chip, Eyebrow, LList, LRow, SegTabs, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
+import { Chip, LList, LRow, SegTabs, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
 import { useExternalDispatcher } from "@/hooks/useExternalDispatcher";
 import { usePlaceName } from "@/hooks/usePlaceName";
 import JobDetailsForm, { jobDetailsError } from "./jobs/JobDetailsForm";
-import { PanelEmptyState, PanelErrorState } from "./PanelPrimitives";
-import { JobIcon, Reset } from "@/components/Icons";
+import { CreateButton, PanelEmptyState, PanelErrorState, PanelToolbar } from "./PanelPrimitives";
+import { CloseIcon, JobIcon, ReassignIcon, TrashIcon } from "@/components/Icons";
 import type { JobAssignmentStrategy, JobDTO, JobStatus } from "@/types";
 import type { JobDraft } from "@/hooks/useJobDraft";
 import type { JobCounts } from "@/hooks/useJobs";
@@ -66,20 +67,10 @@ const STRATEGIES: Strategy[] = [
   },
 ];
 
-/** `mm:ss`, or `+mm:ss` once the deadline has passed. */
+/** `m:ss`, or `+m:ss` once the deadline has passed. */
 function formatCountdown(deadline: number, now: number): string {
-  const deltaMs = deadline - now;
-  const late = deltaMs < 0;
-  const totalSeconds = Math.floor(Math.abs(deltaMs) / 1000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${late ? "+" : ""}${minutes}:${String(seconds).padStart(2, "0")}`;
-}
-
-function formatEta(seconds?: number): string | null {
-  if (seconds == null || !Number.isFinite(seconds)) return null;
-  if (seconds < 60) return `${Math.round(seconds)}s`;
-  return `${Math.round(seconds / 60)}m`;
+  const seconds = (deadline - now) / 1000;
+  return `${seconds < 0 ? "+" : ""}${formatClock(Math.abs(seconds))}`;
 }
 
 /**
@@ -89,7 +80,7 @@ function formatEta(seconds?: number): string | null {
 function etaLeft(stop: string, job: JobDTO, seconds: number | undefined, now: number) {
   if (seconds == null) return null;
   const left = job.assignedAt === undefined ? seconds : seconds - (now - job.assignedAt) / 1000;
-  return left > 0 ? `${stop} in ${formatEta(left)}` : `${stop} due`;
+  return left > 0 ? `${stop} in ${formatDuration(left)}` : `${stop} due`;
 }
 
 /** One-line "what this job is doing right now" summary under the route. */
@@ -129,7 +120,7 @@ function stopFacts(kind: string, stop: JobDTO["pickup"], live: boolean, now: num
     if (live && stop.sequence !== undefined) facts.push(`stop ${stop.sequence}`);
     if (live && stop.window) facts.push(formatWindow(stop.window, now));
   } else if (stop.lateSeconds) {
-    facts.push(`${formatEta(stop.lateSeconds)} late`);
+    facts.push(`${formatDuration(stop.lateSeconds)} late`);
   }
   return facts.length === 0 ? [] : [`${kind} ${facts.join(", ")}`];
 }
@@ -235,12 +226,33 @@ export default function JobsPanel({
   // Until someone picks: the live jobs, unless only finished ones are left.
   const view = chosenView ?? (active.length === 0 && done.length > 0 ? "done" : "active");
   const shown = view === "active" ? active : done;
+  const late = active.filter((job) => job.slaBreached).length;
+  const summary =
+    active.length === 0
+      ? "No active jobs"
+      : `${active.length} active${late ? `, ${late} late` : ""}`;
 
   return (
     <div className="flex flex-col">
-      <div className="flex flex-col gap-2.5 px-[15px] pb-3 pt-1">
+      <PanelToolbar summary={summary}>
+        {draft.active ? (
+          <Button variant="outline" size="sm" onClick={draft.cancel}>
+            Cancel
+          </Button>
+        ) : (
+          <CreateButton
+            id="new-job"
+            onClick={draft.start}
+            isDisabled={draft.submitting || jobDetailsError(draft.details) !== null}
+            aria-label="New job"
+          >
+            {draft.submitting ? "Creating…" : "New job"}
+          </CreateButton>
+        )}
+      </PanelToolbar>
+      <div className="flex flex-col gap-2.5 border-b border-border-soft px-4 py-3">
         <div className="flex items-center justify-between gap-2">
-          <Eyebrow>Assignment</Eyebrow>
+          <span className="text-meta text-muted-foreground">Assign to</span>
           <div
             className="flex flex-wrap justify-end gap-1"
             role="group"
@@ -260,8 +272,8 @@ export default function JobsPanel({
         </div>
 
         <div className="flex items-center gap-2">
-          <label className="flex flex-1 items-center gap-2 text-micro text-muted-foreground">
-            <span className="whitespace-nowrap">SLA (min)</span>
+          <label className="flex flex-1 items-center justify-between gap-2 text-meta text-muted-foreground">
+            <span className="whitespace-nowrap">Deadline, minutes after creation</span>
             <Input
               type="number"
               min={1}
@@ -275,34 +287,15 @@ export default function JobsPanel({
                 const parsed = Number(e.target.value);
                 if (Number.isFinite(parsed)) draft.setSlaMinutes(parsed);
               }}
-              className={cn(mono, "h-7 w-16 text-meta")}
+              className={cn(mono, "h-7 w-16 text-right")}
             />
           </label>
-          {draft.active ? (
-            <Button variant="outline" size="sm" onClick={draft.cancel}>
-              Cancel
-            </Button>
-          ) : (
-            <Button
-              id="new-job"
-              variant="default"
-              size="sm"
-              onClick={draft.start}
-              isDisabled={draft.submitting || jobDetailsError(draft.details) !== null}
-              aria-label="New job"
-            >
-              {draft.submitting ? "Creating…" : "New job"}
-            </Button>
-          )}
         </div>
 
         <JobDetailsForm details={draft.details} onChange={draft.setDetails} />
 
         {draft.active && (
-          <p
-            className="rounded-md border border-accent/35 bg-accent/[0.07] px-2.5 py-1.5 text-meta text-foreground"
-            role="status"
-          >
+          <p className="rounded-md bg-selected px-3 py-2 text-meta text-foreground" role="status">
             {draft.stage === "pickup"
               ? "Click the map to set the pickup."
               : "Click the map to set the dropoff. Esc cancels."}
@@ -311,37 +304,37 @@ export default function JobsPanel({
       </div>
 
       {error ? (
-        <div className="px-[15px] pb-2">
+        <div className="px-4 pt-3">
           <PanelErrorState>{error}</PanelErrorState>
         </div>
       ) : null}
 
       {jobs.length > 0 && (
-        <SegTabs
-          tabs={[
-            { value: "active", label: "Active", count: active.length },
-            { value: "done", label: "Done", count: done.length },
-          ]}
-          value={view}
-          onChange={setView}
-          ariaLabel="Jobs shown"
-        />
+        <div className="px-4 pb-1.5 pt-3">
+          <SegTabs
+            tabs={[
+              { value: "active", label: "Active", count: active.length },
+              { value: "done", label: "Done", count: done.length },
+            ]}
+            value={view}
+            onChange={setView}
+            ariaLabel="Jobs shown"
+          />
+        </div>
       )}
       {jobs.length > 0 && shown.length === 0 && (
-        <p className="px-[15px] pb-3 text-meta text-muted-foreground">
+        <p className="px-4 py-3 text-meta text-muted-foreground">
           {view === "active" ? "No active jobs." : "No finished jobs yet."}
         </p>
       )}
 
       {jobs.length === 0 && !error ? (
-        <div className="px-[15px] pb-3">
-          <PanelEmptyState icon={<JobIcon />}>
-            No jobs yet. Press New job to place a pickup and a dropoff.
-          </PanelEmptyState>
-        </div>
+        <PanelEmptyState icon={<JobIcon />} title="No jobs yet">
+          Press New job to place a pickup and a dropoff on the map.
+        </PanelEmptyState>
       ) : null}
 
-      <LList className="px-2 pb-2.5 pt-0">
+      <LList>
         {shown.map((job) => {
           const live = isJobLive(job);
           const tone: SevTone = job.slaBreached && live ? "error" : STATUS_TONE[job.status];
@@ -354,24 +347,23 @@ export default function JobsPanel({
           return (
             <Fragment key={job.id}>
               <LRow
-                tone={tone}
                 onSelect={() => showOnMap(job.pickup.position, job.dropoff.position)}
                 selectLabel={`Show ${job.reference} on the map`}
-                primary={
-                  <span className="flex items-center gap-1.5">
-                    <span className={mono}>{job.reference}</span>
+                primary={<span className={mono}>{job.reference}</span>}
+                badge={
+                  <>
+                    <Tag tone={live && job.slaBreached ? "idle" : tone}>
+                      {STATUS_LABEL[job.status]}
+                    </Tag>
                     {job.slaBreached && <Tag tone="error">Late</Tag>}
-                  </span>
+                  </>
                 }
                 secondary={
                   <>
-                    <span className="block truncate font-sans text-foreground/85">{route}</span>
+                    <span className="block truncate text-foreground/85">{route}</span>
                     <span className="block whitespace-normal">{jobProgress(job, now)}</span>
                     {details && (
-                      <span
-                        className="block whitespace-normal text-micro"
-                        data-testid="job-details"
-                      >
+                      <span className="block whitespace-normal" data-testid="job-details">
                         {details}
                       </span>
                     )}
@@ -379,7 +371,6 @@ export default function JobsPanel({
                 }
                 meta={
                   <>
-                    <Tag tone={tone}>{STATUS_LABEL[job.status]}</Tag>
                     {live && (
                       <span
                         className={cn(
@@ -395,7 +386,7 @@ export default function JobsPanel({
                     {reassignable && (
                       <SquaredButton
                         className="flex-shrink-0"
-                        icon={<Reset />}
+                        icon={<ReassignIcon />}
                         variant="ghost"
                         active={reassigningId === job.id}
                         aria-label={`Reassign job ${job.reference}`}
@@ -409,7 +400,7 @@ export default function JobsPanel({
                     {live ? (
                       <SquaredButton
                         className="flex-shrink-0"
-                        icon={<span aria-hidden="true">×</span>}
+                        icon={<CloseIcon />}
                         variant="ghost"
                         tone="danger"
                         aria-label={`Cancel job ${job.reference}`}
@@ -419,7 +410,7 @@ export default function JobsPanel({
                     ) : (
                       <SquaredButton
                         className="flex-shrink-0"
-                        icon={<span aria-hidden="true">×</span>}
+                        icon={<TrashIcon />}
                         variant="ghost"
                         aria-label={`Remove job ${job.reference}`}
                         title="Remove from board"
@@ -476,9 +467,9 @@ function ReassignRow({
   });
 
   return (
-    <div className="flex items-center gap-1.5 border-t border-border-soft px-2 py-2 pl-[13px]">
-      <span className="text-micro text-muted-foreground">Reassign</span>
-      <select
+    <div className="flex items-center gap-2 bg-foreground/[0.03] px-4 py-2">
+      <span className="text-meta text-muted-foreground">Reassign to</span>
+      <NativeSelect
         defaultValue=""
         aria-label={`Reassign ${job.reference}`}
         onChange={(e) => {
@@ -487,10 +478,7 @@ function ReassignRow({
           const strategy = strategies.find((s) => s.value === value);
           void onAssign(strategy ? { strategy: strategy.value } : { vehicleId: value });
         }}
-        className={cn(
-          "h-7 min-w-0 flex-1 rounded-md border border-border bg-transparent px-1.5 text-meta text-foreground",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        )}
+        className="flex-1"
       >
         <option value="">Choose…</option>
         {strategies.map((option) => (
@@ -503,7 +491,7 @@ function ReassignRow({
             {v.name}
           </option>
         ))}
-      </select>
+      </NativeSelect>
     </div>
   );
 }

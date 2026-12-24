@@ -1,10 +1,13 @@
 import { formatSimulatedTime, simulatedNow } from "@/lib/simulatedTime";
 
 /**
- * Duration and arrival-time formatting, shared by every surface that prints an
- * ETA. It lived as three near-identical private copies (the telemetry
- * sparklines, the directions header, the jobs board) which had already drifted
- * on what to render for a missing value.
+ * The one place a length of time turns into text. It used to be eight private
+ * copies, which printed the same six minutes as "346s", "6m", "6 min" and
+ * "5m 46s". Three forms, by what the reader does with it:
+ *
+ *  • `formatDuration`: an estimate, to one or two units. "45 s", "6 min".
+ *  • `formatExactDuration`: a length somebody set or measured. "1 min 30 s".
+ *  • `formatClock`: something that ticks, or a position on a timeline. "5:46".
  */
 
 /**
@@ -23,6 +26,26 @@ export function formatDuration(seconds: number | null | undefined, empty = "—"
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
   return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
+}
+
+/** Seconds → "45 s" / "1 min 30 s" / "2 min" / "1 h 5 min". Seconds are dropped from an hour up. */
+export function formatExactDuration(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  if (total < 60) return `${total} s`;
+  if (total >= 3600) return formatDuration(total);
+  const rest = total % 60;
+  return rest ? `${Math.floor(total / 60)} min ${rest} s` : `${total / 60} min`;
+}
+
+/** Seconds → "0:45" / "5:46" / "1:02:05". Never negative. */
+export function formatClock(seconds: number): string {
+  const total = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const minutes = Math.floor(total / 60);
+  const rest = pad(total % 60);
+  return minutes < 60
+    ? `${minutes}:${rest}`
+    : `${Math.floor(minutes / 60)}:${pad(minutes % 60)}:${rest}`;
 }
 
 /**

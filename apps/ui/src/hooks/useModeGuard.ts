@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusReturn } from "@/lib/focusReturn";
 
 export interface PendingModeChange {
-  /** What the change would throw away, phrased as an object ("4-point zone"). */
+  /** What the change would throw away, phrased as an object ("the 4-point geofence"). */
   loses: string;
   /** The confirming button, when it is not "Discard". */
   label?: string;
@@ -102,4 +102,29 @@ export function useModeGuard(dirty: string | null): ModeGuard {
     () => ({ pending, request, confirm, dismiss }),
     [pending, request, confirm, dismiss]
   );
+}
+
+/**
+ * Leaving the active mode, by Escape or by the rail's Cancel: one act, one way.
+ *
+ * A drawn outline is minutes of careful clicking and Escape is one key, so a
+ * geofence is asked about like everything else that would discard it. The other
+ * modes hold a pick or two and just end.
+ */
+export function useGuardedExit(
+  descriptor: { kind: string; exit: () => void } | null | undefined,
+  request: ModeGuard["request"]
+): () => void {
+  const latest = useRef(descriptor);
+  latest.current = descriptor;
+  return useCallback(() => {
+    if (latest.current?.kind !== "draw-geofence") {
+      latest.current?.exit();
+      return;
+    }
+    request(() => {
+      // Finished while the question stood: nothing is left to leave.
+      if (latest.current?.kind === "draw-geofence") latest.current.exit();
+    });
+  }, [request]);
 }

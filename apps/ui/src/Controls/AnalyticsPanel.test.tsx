@@ -82,7 +82,7 @@ describe("AnalyticsPanel — loading and empty states", () => {
     renderPanel({ summary, summaryHistory: [summary] });
 
     expect(screen.getByText(/Collecting samples/i)).toBeInTheDocument();
-    expect(screen.getByText("Avg Speed")).toBeInTheDocument();
+    expect(screen.getByText("Avg speed")).toBeInTheDocument();
     expect(screen.queryByTestId("shared-time-axis")).not.toBeInTheDocument();
   });
 });

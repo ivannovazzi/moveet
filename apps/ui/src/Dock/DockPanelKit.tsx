@@ -1,3 +1,4 @@
+import { CloseIcon } from "@/components/Icons";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import { onTabListKeyDown, tabStop } from "@/lib/rovingTabs";
@@ -9,23 +10,24 @@ import { onTabListKeyDown, tabStop } from "@/lib/rovingTabs";
  * of re-deriving spacing/type — keep new panel chrome here, not inline.
  *
  * Conventions:
- *  • all numerics use `font-mono` + `tabular-nums` (see `mono` helper)
- *  • rows are separated by hairlines (`border-border-soft`), never cards
- *  • labels are 9px uppercase with wide tracking (`Eyebrow`)
+ *  • digits line up with `tabular-nums` (see `mono`); a code font is for code
+ *  • rows run edge to edge and are separated by hairlines, never boxed
+ *  • everything starts on one 16px gutter (`px-4`), header, toolbar and rows
+ *  • text is in sentence case; weight and colour rank it, not capitals
  *  • panel width is fixed by the surface that opens it — never set your own
  */
 
 /** Apply to any element holding aligned digits (IDs, speeds, ETAs, clocks). */
-export const mono = "font-mono tabular-nums";
+export const mono = "tabular-nums";
 
 export type StatusTone = "ok" | "warn" | "error" | "idle" | "accent";
 
 const TONE_DOT: Record<StatusTone, string> = {
-  ok: "bg-status-ok shadow-[0_0_6px_var(--color-status-ok)]",
-  warn: "bg-status-warn shadow-[0_0_6px_var(--color-status-warn)]",
-  error: "bg-status-error shadow-[0_0_6px_var(--color-status-error)]",
+  ok: "bg-status-ok",
+  warn: "bg-status-warn",
+  error: "bg-status-error",
   idle: "bg-status-idle",
-  accent: "bg-accent shadow-[0_0_6px_var(--color-accent)]",
+  accent: "bg-accent",
 };
 
 const TONE_TEXT: Record<StatusTone, string> = {
@@ -51,7 +53,7 @@ export function StatusDot({ tone }: { tone: StatusTone }) {
   return <span className={cn("size-1.5 shrink-0 rounded-full", TONE_DOT[tone])} />;
 }
 
-/** Micro uppercase label with wide tracking. */
+/** The heading of a section inside a panel. */
 export function Eyebrow({
   children,
   className,
@@ -60,14 +62,7 @@ export function Eyebrow({
   className?: string;
 }) {
   return (
-    <div
-      className={cn(
-        "text-micro font-semibold uppercase tracking-[0.12em] text-muted-foreground",
-        className
-      )}
-    >
-      {children}
-    </div>
+    <div className={cn("text-meta font-semibold text-foreground/90", className)}>{children}</div>
   );
 }
 
@@ -77,39 +72,11 @@ export function Hairline() {
 }
 
 /**
- * Panel header: eyebrow + title on the left, an optional right slot (summary
- * stats, a health chip). Matches the mockup's 13/15/11px header rhythm.
- */
-export function PanelHead({
-  eyebrow,
-  title,
-  right,
-}: {
-  eyebrow: string;
-  title: string;
-  right?: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-3 px-[15px] pb-[11px] pt-[13px]">
-      <div className="min-w-0">
-        <Eyebrow>{eyebrow}</Eyebrow>
-        <div className="mt-[3px] text-title font-semibold tracking-[-0.01em] text-foreground">
-          {title}
-        </div>
-      </div>
-      {right}
-    </div>
-  );
-}
-
-/**
- * The one header row every floating dock panel wears: what you opened on the
- * left, the panel's own switch in the middle, an optional caller slot and the
- * way out on the right.
+ * The header every dock panel wears: what you opened and the way out on the
+ * first line, the panel's own switch on a line of its own below it.
  *
- * It replaced two headings stacked on top of each other — the panel's eyebrow
- * ("Fleet › List") repeating a tab strip that was already saying the same
- * thing, over a second `PanelHead` inside the body. One row, one heading.
+ * They used to share one line. A section with five or six views then broke in
+ * two beside its title, at a different place for every section.
  */
 export function PanelHeaderRow({
   icon,
@@ -122,7 +89,7 @@ export function PanelHeaderRow({
   /** Section glyph, sized to the title. */
   icon?: React.ReactNode;
   title: string;
-  /** The panel's own switch (a tab strip), taking the middle of the row. */
+  /** The panel's own switch (a tab strip), on the second line. */
   children?: React.ReactNode;
   /** Caller slot before the close button (a health chip, a count). */
   right?: React.ReactNode;
@@ -130,65 +97,47 @@ export function PanelHeaderRow({
   closeLabel?: string;
 }) {
   return (
-    // Top-aligned: the switch can take a second line, and the title and the way
-    // out stay on the first.
-    <div className="flex shrink-0 items-start gap-2 border-b border-border-soft px-2.5 py-[7px]">
-      <div className="flex h-6 shrink-0 items-center gap-1.5 text-foreground [&_svg]:size-[15px]">
-        {icon}
-        {/* Takes the focus when the panel is opened from the keyboard. */}
-        <h2
-          data-panel-title=""
-          tabIndex={-1}
-          className="whitespace-nowrap rounded-sm text-label font-semibold tracking-[-0.01em] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {title}
-        </h2>
+    <div className="flex shrink-0 flex-col border-b border-border-soft">
+      <div className="flex h-11 items-center gap-2 pl-4 pr-2.5">
+        <div className="flex min-w-0 items-center gap-2 text-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground">
+          {icon}
+          {/* Takes the focus when the panel is opened from the keyboard. */}
+          <h2
+            data-panel-title=""
+            tabIndex={-1}
+            className="truncate rounded-sm text-title font-semibold tracking-[-0.01em] focus-ring"
+          >
+            {title}
+          </h2>
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {right}
+          <Tip label={closeLabel} keys="Esc" side="bottom">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={closeLabel}
+              className={cn(
+                "flex size-7 shrink-0 items-center justify-center rounded-md",
+                "text-muted-foreground transition-colors duration-fast ease-standard",
+                "hover:bg-hover hover:text-foreground active:bg-press",
+                "focus-ring"
+              )}
+            >
+              <CloseIcon className="size-4" />
+            </button>
+          </Tip>
+        </div>
       </div>
       {children}
-      {right}
-      <Tip label={closeLabel} keys="Esc" side="bottom">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={closeLabel}
-          className={cn(
-            "ml-auto flex size-6 shrink-0 items-center justify-center rounded-md",
-            "text-muted-foreground transition-colors duration-fast ease-standard",
-            "hover:bg-foreground/[0.06] hover:text-foreground",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          )}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden className="size-3" fill="none" stroke="currentColor">
-            <path d="M4 4l8 8M12 4l-8 8" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-        </button>
-      </Tip>
     </div>
-  );
-}
-
-/** A pill chip stating health/state in a semantic tone. */
-export function HealthChip({ tone, children }: { tone: StatusTone; children: React.ReactNode }) {
-  return (
-    <span
-      className={cn(
-        "shrink-0 self-center whitespace-nowrap rounded-full border px-2 py-[3px] text-micro font-bold uppercase tracking-wider",
-        TONE_TEXT[tone],
-        tone === "ok" && "border-status-ok/35 bg-status-ok/10",
-        tone === "warn" && "border-status-warn/35 bg-status-warn/10",
-        tone === "error" && "border-status-error/35 bg-status-error/10",
-        (tone === "idle" || tone === "accent") && "border-border bg-muted"
-      )}
-    >
-      {children}
-    </span>
   );
 }
 
 export interface SegTab<T extends string> {
   value: T;
   label: string;
-  /** Optional trailing count, rendered dimmed and monospace. */
+  /** Optional trailing count, rendered dimmed. */
   count?: number;
 }
 
@@ -209,7 +158,7 @@ export function SegTabs<T extends string>({
 }) {
   return (
     <div
-      className="flex gap-0.5 px-[15px] py-[9px]"
+      className="flex gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
       role="tablist"
       aria-label={ariaLabel}
       onKeyDown={onTabListKeyDown}
@@ -225,16 +174,20 @@ export function SegTabs<T extends string>({
             tabIndex={tabStop(selected)}
             onClick={() => onChange(t.value)}
             className={cn(
-              "flex flex-1 items-center justify-center gap-1.5 rounded-md py-[5px] text-meta font-medium",
+              "flex h-6 flex-1 items-center justify-center gap-1.5 rounded-[5px] px-2 text-meta font-medium focus-ring",
               "transition-[color,background-color,box-shadow] duration-fast ease-standard",
               selected
-                ? "bg-foreground/[0.06] text-foreground shadow-[inset_0_0_0_1px_var(--color-border-soft)]"
-                : "text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground"
+                ? "bg-foreground/[0.12] text-foreground shadow-raised"
+                : "text-muted-foreground hover:text-foreground"
             )}
           >
             {t.label}
             {t.count != null && (
-              <span className={cn(mono, "text-micro text-muted-foreground")}>{t.count}</span>
+              <span
+                className={cn(mono, "text-micro font-normal", selected && "text-foreground/85")}
+              >
+                {t.count}
+              </span>
             )}
           </button>
         );
@@ -264,80 +217,12 @@ export function PanelScroll({
   return <div className={cn(PANEL_BODY_H, "overflow-y-auto", className)}>{children}</div>;
 }
 
-export interface PanelTab<T extends string> {
-  id: T;
-  label: string;
-  /** Optional count rendered as a small mono error-tone badge (e.g. incidents). */
-  badge?: number;
-}
-
-/**
- * A quiet, horizontally-scrollable tab strip for panels with many sections
- * (Monitor, Settings). Unlike `SegTabs` it doesn't stretch tabs to equal
- * width — it scrolls, so a panel can carry 4-7 tabs without cramping.
- */
-export function PanelTabStrip<T extends string>({
-  tabs,
-  value,
-  onChange,
-  ariaLabel,
-}: {
-  tabs: PanelTab<T>[];
-  value: T;
-  onChange: (v: T) => void;
-  ariaLabel?: string;
-}) {
-  return (
-    <div
-      role="tablist"
-      aria-label={ariaLabel}
-      onKeyDown={onTabListKeyDown}
-      className="flex gap-0.5 overflow-x-auto border-b border-border-soft px-2.5 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-    >
-      {tabs.map(({ id, label, badge }) => {
-        const selected = id === value;
-        return (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            tabIndex={tabStop(selected)}
-            onClick={() => onChange(id)}
-            className={cn(
-              "flex-shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-micro font-medium",
-              "transition-[color,background-color] duration-fast ease-standard",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent",
-              selected
-                ? "bg-foreground/[0.06] text-foreground"
-                : "text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground"
-            )}
-          >
-            {label}
-            {badge != null && badge > 0 && (
-              <span className={cn(mono, "ml-1 text-micro text-status-error")}>{badge}</span>
-            )}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 // ── shared list-row language (mockup `.list`/`.lrow`/`.tag`) ─────────────────
 // The canonical dense row used across Sinks, Monitor, and Incidents. Lives here
 // (not in a panel) so every panel renders the exact same stripe/label/meta
 // rhythm instead of re-deriving it. `SevTone` is an alias of `StatusTone`.
 
 export type SevTone = StatusTone;
-
-const SEV_BAR: Record<SevTone, string> = {
-  ok: "bg-status-ok",
-  warn: "bg-status-warn",
-  error: "bg-status-error",
-  idle: "bg-border",
-  accent: "bg-accent",
-};
 
 const TAG_TONE: Record<SevTone, string> = {
   ok: "text-status-ok bg-status-ok/12",
@@ -347,13 +232,22 @@ const TAG_TONE: Record<SevTone, string> = {
   accent: "text-accent bg-accent/12",
 };
 
-/** A right-aligned uppercase state pill (mockup `.tag.ok`/`.tag.warn`). */
-export function Tag({ tone, children }: { tone: SevTone; children: React.ReactNode }) {
+/** A state in a word, tinted by what it means. */
+export function Tag({
+  tone,
+  className,
+  children,
+}: {
+  tone: SevTone;
+  className?: string;
+  children: React.ReactNode;
+}) {
   return (
     <span
       className={cn(
-        "inline-block rounded-[4px] px-1.5 py-0.5 text-micro font-bold uppercase tracking-wider",
-        TAG_TONE[tone]
+        "inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] px-1.5 py-px text-micro font-medium first-letter:uppercase",
+        TAG_TONE[tone],
+        className
       )}
     >
       {children}
@@ -376,13 +270,13 @@ export function Chip({
       type="button"
       aria-pressed={pressed}
       className={cn(
-        "rounded-md px-2 py-[3px] text-micro font-medium",
+        "h-6 rounded-md px-2 text-meta font-medium",
         "transition-[color,background-color,box-shadow] duration-fast ease-standard",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "focus-ring",
         "disabled:cursor-not-allowed disabled:opacity-40",
         pressed
-          ? "bg-accent/20 text-foreground shadow-[inset_0_0_0_1px_var(--color-accent)]"
-          : "text-muted-foreground shadow-[inset_0_0_0_1px_var(--color-border-soft)] enabled:hover:bg-foreground/[0.06] enabled:hover:text-foreground",
+          ? "bg-selected text-foreground shadow-[inset_0_0_0_1px_var(--color-accent)]"
+          : "text-muted-foreground shadow-[inset_0_0_0_1px_var(--color-input)] enabled:hover:bg-hover enabled:hover:text-foreground",
         className
       )}
       {...props}
@@ -390,64 +284,101 @@ export function Chip({
   );
 }
 
-/** Column wrapper for a run of `LRow`s: tight padding, first row un-ruled. */
+/**
+ * Column wrapper for a run of rows. It takes the panel's full width: a padded
+ * `PanelBody` gives its lists the gutter back, so that the rows carry it.
+ */
 export function LList({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("flex flex-col px-2 pb-2.5 pt-1", className)}>{children}</div>;
+  return (
+    <div data-list="" className={cn("flex flex-col", className)}>
+      {children}
+    </div>
+  );
 }
 
+/** What every row in a panel is made of, for the lists that build their own. */
+export const ROW = "border-t border-border-soft px-4 py-2 first:border-t-0";
+/** A row that does something when pressed. */
+export const ROW_ACTION =
+  "transition-colors duration-fast ease-standard hover:bg-hover active:bg-press focus-ring-inset";
+
 /**
- * A dense connection/status row: left severity stripe, a primary label over a
- * monospace secondary line, and a right-aligned meta slot (a `Tag`, digits, or
- * inline controls). The one row spec for every panel list.
+ * A row of a panel list: a name over one quiet line about it, and on the right
+ * its state, digits or controls. The one row spec for every panel list.
+ *
+ * The dot in front is there for a row that is in some state. Left out, the name
+ * starts on the gutter: a mark on every row that says nothing is a stripe.
  */
 export function LRow({
   tone,
+  lead,
   primary,
+  badge,
   secondary,
   meta,
+  selected,
   className,
   onSelect,
   selectLabel,
 }: {
-  tone: SevTone;
+  tone?: SevTone;
+  /** In place of the dot: a colour swatch, an icon, a tick box. */
+  lead?: React.ReactNode;
   primary: React.ReactNode;
+  /** State beside the name: a `Tag`. */
+  badge?: React.ReactNode;
   secondary?: React.ReactNode;
   meta?: React.ReactNode;
+  /** The row the rest of the screen is about. */
+  selected?: boolean;
   className?: string;
-  /** Makes the text of the row a control (locate it, open it). The meta slot keeps its own. */
+  /** Makes the row a control (locate it, open it). The meta slot keeps its own. */
   onSelect?: () => void;
   /** What `onSelect` does, naming the row: "Show JOB-0A7E on the map". */
   selectLabel?: string;
 }) {
+  const mark = lead ?? (tone && tone !== "idle" ? <StatusDot tone={tone} /> : null);
   return (
     <div
       className={cn(
-        "grid grid-cols-[3px_1fr_auto] items-center gap-2.5 border-t border-border-soft px-2 py-[9px] first:border-t-0",
+        ROW,
+        "group relative flex min-h-10 items-center gap-2.5",
+        onSelect && "transition-colors duration-fast ease-standard hover:bg-hover active:bg-press",
+        selected && "bg-selected hover:bg-selected",
         className
       )}
     >
-      <span className={cn("h-[26px] w-[3px] rounded-[2px]", SEV_BAR[tone])} />
-      <div className={cn("min-w-0", onSelect && "group relative")}>
-        <div className="truncate text-label font-medium text-foreground">
-          {onSelect ? (
-            // The button is the name; its hit area is stretched over the lines
-            // below it, which stay ordinary text for a screen reader.
-            <button
-              type="button"
-              onClick={onSelect}
-              aria-label={selectLabel}
-              title={selectLabel}
-              className={cn(
-                "max-w-full cursor-pointer truncate text-left align-bottom group-hover:text-accent",
-                "after:absolute after:-inset-x-1 after:-inset-y-1 after:rounded-md",
-                "focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
-              )}
-            >
-              {primary}
-            </button>
-          ) : (
-            primary
-          )}
+      {mark && (
+        <span
+          className={cn("flex shrink-0 items-center", secondary != null && "self-start pt-1.5")}
+        >
+          {mark}
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="min-w-0 truncate text-label font-medium text-foreground">
+            {onSelect ? (
+              // The button is the name; its hit area is stretched over the row,
+              // whose other lines stay ordinary text for a screen reader.
+              <button
+                type="button"
+                onClick={onSelect}
+                aria-label={selectLabel}
+                title={selectLabel}
+                className={cn(
+                  "max-w-full cursor-pointer truncate text-left align-bottom outline-none",
+                  "after:absolute after:inset-0",
+                  "focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent-ink"
+                )}
+              >
+                {primary}
+              </button>
+            ) : (
+              primary
+            )}
+          </div>
+          {badge}
         </div>
         {secondary != null && (
           <div className={cn(mono, "mt-0.5 truncate text-meta text-muted-foreground")}>
@@ -455,7 +386,12 @@ export function LRow({
           </div>
         )}
       </div>
-      <div className="flex items-center justify-self-end gap-1 text-right">{meta}</div>
+      {meta != null && (
+        // Above the stretched hit area, but only where it is a control itself.
+        <div className="pointer-events-none relative flex shrink-0 items-center gap-1.5 text-right [&_:is(button,select,input,label,a)]:pointer-events-auto">
+          {meta}
+        </div>
+      )}
     </div>
   );
 }

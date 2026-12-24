@@ -28,14 +28,14 @@ describe("CreateZoneDialog", () => {
     render(<CreateZoneDialog {...defaultProps} />);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Create geofence" })).toBeInTheDocument();
-    expect(screen.getByText("4 vertices")).toBeInTheDocument();
+    expect(screen.getByText("4 points drawn")).toBeInTheDocument();
   });
 
   it("shows the name input, type select, and color picker", () => {
     render(<CreateZoneDialog {...defaultProps} />);
     expect(screen.getByLabelText(/Name/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Type/)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Color/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Colour/)).toBeInTheDocument();
   });
 
   it("submit button is disabled when name is empty", () => {
@@ -90,7 +90,7 @@ describe("CreateZoneDialog", () => {
     await user.type(screen.getByLabelText(/Name/), "Bad Zone");
     await user.click(screen.getByRole("button", { name: /Create geofence/i }));
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Polygon edges must not cross each other.");
+    expect(screen.getByRole("alert")).toHaveTextContent("The outline must not cross itself.");
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
@@ -106,7 +106,7 @@ describe("CreateZoneDialog", () => {
     await user.type(screen.getByLabelText(/Name/), "Tiny Zone");
     await user.click(screen.getByRole("button", { name: /Create geofence/i }));
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Polygon must have at least 3 vertices.");
+    expect(screen.getByRole("alert")).toHaveTextContent("A geofence needs at least 3 points.");
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
@@ -143,7 +143,7 @@ describe("CreateZoneDialog", () => {
 
     await user.type(screen.getByLabelText(/Name/), "Colored Zone");
     // fireEvent for color input (userEvent doesn't support type="color" well)
-    const colorInput = screen.getByLabelText(/Color/);
+    const colorInput = screen.getByLabelText(/Colour/);
     // Use native input event for color picker
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
       colorInput,

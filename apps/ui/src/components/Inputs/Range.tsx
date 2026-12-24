@@ -28,9 +28,9 @@ export function Range({
   const helpId = useId();
   return (
     <div className="flex w-full flex-col">
-      <div className="mb-1 flex items-baseline justify-between">
-        {label && <Label className="text-sm text-muted-foreground">{label}</Label>}
-        <span className="min-w-[2.5ch] text-right text-sm font-medium tabular-nums text-foreground">
+      <div className="mb-1.5 flex items-baseline justify-between">
+        {label && <Label className="text-label font-normal text-foreground">{label}</Label>}
+        <span className="min-w-[2.5ch] text-right text-label font-semibold tabular-nums text-foreground">
           {format(value)}
         </span>
       </div>
@@ -44,7 +44,7 @@ export function Range({
         onValueChange={([v]) => onChange(v)}
       />
       {help ? (
-        <p id={helpId} className="mt-1.5 text-micro text-muted-foreground">
+        <p id={helpId} className="mt-1.5 text-meta text-muted-foreground">
           {help}
         </p>
       ) : null}

@@ -1,16 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
+import { formatClock } from "@/utils/duration";
 import type { StartOptions } from "@/types";
 import { Pause, Play, Record, Reset } from "@/components/Icons";
 import { pauseSimulation, startSimulation } from "@/lib/transport";
 import { IconButton } from "./DockBarKit";
-
-function formatTime(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
 
 export interface TransportClusterProps {
   /**
@@ -108,7 +103,7 @@ export default function TransportCluster({
           key on the bar. */}
       {(showRecord || isRecording) && (
         <Tip
-          label={isRecording ? `Recording ${formatTime(elapsed)}. Stop` : "Start recording"}
+          label={isRecording ? `Recording ${formatClock(elapsed)}. Stop` : "Start recording"}
           keys="R"
         >
           <IconButton
@@ -118,8 +113,8 @@ export default function TransportCluster({
             className={cn(isRecording && "text-status-error")}
           >
             {isRecording ? (
-              <span className="font-mono text-micro font-semibold tabular-nums text-status-error">
-                {formatTime(elapsed)}
+              <span className="text-micro font-semibold tabular-nums text-status-error">
+                {formatClock(elapsed)}
               </span>
             ) : (
               <Record className="fill-current" />

@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SectionTabs from "@/Dock/SectionTabs";
 import { DOCK_SECTIONS } from "@/Dock/dockSections";
-import { PanelTabStrip, SegTabs } from "@/Dock/DockPanelKit";
+import { SegTabs } from "@/Dock/DockPanelKit";
 
 const monitor = DOCK_SECTIONS.find((s) => s.id === "monitor");
 if (!monitor) throw new Error("no monitor section");
@@ -14,18 +14,11 @@ const tabs = [
   { id: "c", value: "c", label: "C" },
 ] as const;
 
-describe.each([
-  [
-    "SegTabs",
-    (onChange: (v: string) => void) => <SegTabs tabs={[...tabs]} value="b" onChange={onChange} />,
-  ],
-  [
-    "PanelTabStrip",
-    (onChange: (v: string) => void) => (
-      <PanelTabStrip tabs={[...tabs]} value="b" onChange={onChange} />
-    ),
-  ],
-])("%s by keyboard", (_name, strip) => {
+const strip = (onChange: (v: string) => void) => (
+  <SegTabs tabs={[...tabs]} value="b" onChange={onChange} />
+);
+
+describe("SegTabs by keyboard", () => {
   it("is one tab stop, on the selected tab", async () => {
     const user = userEvent.setup();
     render(

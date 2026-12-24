@@ -58,15 +58,12 @@ export function SeriesTable({
             <tr key={timestamps[i]} className="border-b border-border-soft/60 last:border-b-0">
               <th
                 scope="row"
-                className="py-1 pr-2 text-left font-mono font-normal tabular-nums text-muted-foreground"
+                className="py-1 pr-2 text-left font-normal tabular-nums text-muted-foreground"
               >
                 {formatTimeReadout(timestamps[i], clock)}
               </th>
               {series.map((s) => (
-                <td
-                  key={s.id}
-                  className="py-1 pl-2 text-right font-mono tabular-nums text-foreground"
-                >
+                <td key={s.id} className="py-1 pl-2 text-right tabular-nums text-foreground">
                   {s.format(s.values[i])}
                 </td>
               ))}

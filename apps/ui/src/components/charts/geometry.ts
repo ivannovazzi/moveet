@@ -122,6 +122,16 @@ export interface BuildSeriesOptions {
   yFloor?: number;
   /** Pin the top of the value axis. Same idea as `yFloor`, other end. */
   yCeiling?: number;
+  /**
+   * What the measure can be at all. The ticks still follow the data, but never
+   * step outside: a share near 100% is not drawn on an axis that runs to 150.
+   */
+  yBounds?: [number, number];
+  /**
+   * The least the value axis covers. Without it a steady 33.6 km/h fills the plot
+   * with its own noise, between two ticks that both read "33.6".
+   */
+  yMinSpan?: number;
 }
 
 /** One unbroken stretch of readings — the geometry between two gaps. */
@@ -202,7 +212,14 @@ export function buildSeries(data: Datum[], opts: BuildSeriesOptions): SeriesGeom
     const hi = opts.yCeiling ?? dataExtent[1];
     yExtent = [lo, hi > lo ? hi : lo + 1];
   } else {
-    yTicks = niceTicks(dataExtent[0], dataExtent[1], opts.tickCount ?? 2);
+    const short = Math.max(0, (opts.yMinSpan ?? 0) - (dataExtent[1] - dataExtent[0])) / 2;
+    yTicks = niceTicks(dataExtent[0] - short, dataExtent[1] + short, opts.tickCount ?? 2);
+    if (opts.yBounds) {
+      const [min, max] = opts.yBounds;
+      const inside = [...new Set(yTicks.map((t) => Math.min(max, Math.max(min, t))))];
+      // Every reading on one bound leaves a single tick, which is no axis.
+      yTicks = inside.length > 1 ? inside : [min, max];
+    }
     yExtent = [yTicks[0], yTicks[yTicks.length - 1]];
   }
   const ySpan = yExtent[1] - yExtent[0];
@@ -275,6 +292,15 @@ export type ChartClock = "simulated" | "real";
 /** `HH:MM` in the viewer's locale — the shared time axis' tick format. */
 export function formatTimeTick(epochMs: number, clock: ChartClock = "simulated"): string {
   return clock === "real" ? formatTimeOfDay(epochMs) : formatSimulatedTime(epochMs);
+}
+
+/**
+ * The ticks of one time axis. Over a few minutes `HH:MM` prints the same label
+ * three times, so a short span gets its seconds.
+ */
+export function formatTimeTicks(epochs: number[], clock: ChartClock = "simulated"): string[] {
+  const short = epochs[epochs.length - 1] - epochs[0] < 5 * 60_000;
+  return epochs.map((t) => (short ? formatTimeReadout(t, clock) : formatTimeTick(t, clock)));
 }
 
 /** `HH:MM:SS` — used by the crosshair readout, where seconds matter. */

@@ -125,14 +125,14 @@ export function useHeatzoneEditor(): HeatzoneEditor {
       geometry: toPolygon(coordinates),
       intensity: DEFAULT_HEATZONE_INTENSITY,
     });
-    if (res.error) toast.error(toErrorMessage(res.error, "Failed to create zone"));
+    if (res.error) toast.error(toErrorMessage(res.error, "Failed to create heat zone"));
   }, []);
 
   const commitGeometry = useCallback(async (id: string, coordinates: Position[]) => {
     const res = await client.updateHeatzone(id, {
       geometry: toPolygon(coordinates),
     });
-    if (res.error) toast.error(toErrorMessage(res.error, "Failed to reshape zone"));
+    if (res.error) toast.error(toErrorMessage(res.error, "Failed to reshape heat zone"));
     setDraftState((d) => (d && d.id === id ? null : d));
   }, []);
 
@@ -165,7 +165,7 @@ export function useHeatzoneEditor(): HeatzoneEditor {
   const remove = useCallback(async (id: string) => {
     const res = await client.deleteHeatzone(id);
     if (res.error) {
-      toast.error(toErrorMessage(res.error, "Failed to delete zone"));
+      toast.error(toErrorMessage(res.error, "Failed to delete heat zone"));
       return;
     }
     setSelectedId((sel) => (sel === id ? null : sel));
@@ -181,21 +181,21 @@ export function useHeatzoneEditor(): HeatzoneEditor {
   const clearAll = useCallback(async () => {
     const res = await client.clearHeatzones();
     if (res.error) {
-      toast.error(toErrorMessage(res.error, "Failed to clear zones"));
+      toast.error(toErrorMessage(res.error, "Failed to clear heat zones"));
       return;
     }
     deselect();
-    toast.success("Cleared all zones");
+    toast.success("Cleared all heat zones");
   }, [deselect]);
 
   const seed = useCallback(async (count?: number) => {
     const res = await client.seedHeatzones({ count });
     if (res.error) {
-      toast.error(toErrorMessage(res.error, "Failed to seed zones"));
+      toast.error(toErrorMessage(res.error, "Failed to seed heat zones"));
       return;
     }
     const total = res.data?.length ?? 0;
-    toast.success(`Seeded random zones (${total} total)`);
+    toast.success(`Seeded random heat zones (${total} total)`);
     setSeedNonce((n) => n + 1);
   }, []);
 

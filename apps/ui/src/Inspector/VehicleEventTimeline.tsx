@@ -24,12 +24,12 @@ const KIND_ICON: Record<VehicleEventKind, LucideIcon> = {
 };
 
 const KIND_TONE: Record<VehicleEventKind, string> = {
-  route: "border-border bg-muted text-muted-foreground",
-  reroute: "border-status-warn/40 bg-status-warn/10 text-status-warn",
-  waypoint: "border-border bg-muted text-muted-foreground",
-  arrival: "border-status-ok/40 bg-status-ok/10 text-status-ok",
-  "geofence-enter": "border-accent/40 bg-accent/10 text-accent",
-  "geofence-exit": "border-accent/40 bg-accent/10 text-accent",
+  route: "bg-muted text-muted-foreground",
+  reroute: "bg-status-warn/12 text-status-warn",
+  waypoint: "bg-muted text-muted-foreground",
+  arrival: "bg-status-ok/12 text-status-ok",
+  "geofence-enter": "bg-accent/12 text-accent",
+  "geofence-exit": "bg-accent/12 text-accent",
 };
 
 export default function VehicleEventTimeline({ vehicleId }: VehicleEventTimelineProps) {
@@ -40,17 +40,17 @@ export default function VehicleEventTimeline({ vehicleId }: VehicleEventTimeline
   return (
     <div className="shrink-0">
       <Hairline />
-      <div className="flex items-baseline justify-between gap-3 px-[15px] pb-[6px] pt-[10px]">
+      <div className="flex items-baseline justify-between gap-3 px-4 pb-2 pt-3">
         <Eyebrow>Events</Eyebrow>
         {ordered.length > 0 && (
-          <span className={cn(mono, "text-micro text-muted-foreground")}>
+          <span className={cn(mono, "text-meta text-muted-foreground")}>
             {ordered.length} recent
           </span>
         )}
       </div>
 
       {ordered.length === 0 ? (
-        <div className="px-[15px] pb-[10px] text-meta text-muted-foreground">
+        <div className="px-4 pb-3 text-meta text-muted-foreground">
           No events recorded for this vehicle.
         </div>
       ) : (
@@ -64,11 +64,11 @@ export default function VehicleEventTimeline({ vehicleId }: VehicleEventTimeline
               <li
                 key={event.id}
                 data-kind={event.kind}
-                className="flex items-start gap-2.5 border-t border-border-soft px-[15px] py-[7px] first:border-t-0"
+                className="flex items-start gap-2.5 border-t border-border-soft px-4 py-2 first:border-t-0"
               >
                 <span
                   className={cn(
-                    "mt-px flex size-[20px] shrink-0 items-center justify-center rounded-full border",
+                    "mt-px flex size-5 shrink-0 items-center justify-center rounded-full",
                     KIND_TONE[event.kind]
                   )}
                 >
@@ -80,7 +80,7 @@ export default function VehicleEventTimeline({ vehicleId }: VehicleEventTimeline
                   </span>
                   {event.detail && (
                     <span
-                      className={cn(mono, "mt-0.5 block truncate text-micro text-muted-foreground")}
+                      className={cn(mono, "mt-0.5 block truncate text-meta text-muted-foreground")}
                     >
                       {event.detail}
                     </span>
@@ -88,7 +88,7 @@ export default function VehicleEventTimeline({ vehicleId }: VehicleEventTimeline
                 </span>
                 <time
                   dateTime={new Date(toCalendar(event.at)).toISOString()}
-                  className={cn(mono, "shrink-0 pt-px text-micro text-muted-foreground")}
+                  className={cn(mono, "shrink-0 pt-px text-meta text-muted-foreground")}
                 >
                   {formatSimulatedTime(event.at, { seconds: true })}
                 </time>

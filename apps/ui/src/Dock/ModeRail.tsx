@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { StatusDot, toneTextClass } from "./DockPanelKit";
+import { toneTextClass } from "./DockPanelKit";
 import { RailButton, RailLabel, RailSpinner } from "./DockBarKit";
 import type { ModeDescriptor } from "./modeDescriptors";
 
@@ -33,20 +33,16 @@ export default function ModeRail({ descriptor }: ModeRailProps) {
     <div
       role="status"
       aria-live="polite"
-      className="flex min-h-[2.625rem] min-w-0 flex-wrap items-center gap-2.5 pl-2.5 pr-0.5"
+      className="flex min-h-[2.625rem] min-w-0 flex-wrap items-center gap-3 pl-3 pr-1.5"
     >
       <span className={cn("flex shrink-0 items-center gap-1.5", toneText)}>
-        {busy ? <RailSpinner /> : <StatusDot tone={tone} />}
-        <span className="flex items-center [&_svg]:size-[15px]">{icon}</span>
-        <RailLabel>{label}</RailLabel>
+        <span className="flex items-center [&_svg]:size-4">{busy ? <RailSpinner /> : icon}</span>
+        <RailLabel className="text-foreground">{label}</RailLabel>
       </span>
 
       {status && (
         <span
-          className={cn(
-            "shrink-0 whitespace-nowrap font-mono text-meta font-semibold tabular-nums",
-            toneText
-          )}
+          className={cn("shrink-0 whitespace-nowrap text-meta font-medium tabular-nums", toneText)}
         >
           {status}
         </span>
@@ -61,7 +57,7 @@ export default function ModeRail({ descriptor }: ModeRailProps) {
       {/* Now the only thing in the rail that isn't a key or a count — and it
           earns it: with no hint text left, this is what says panning is off. */}
       {locksPan && (
-        <span className="flex shrink-0 items-center gap-1 text-micro uppercase tracking-wider text-muted-foreground">
+        <span className="flex shrink-0 items-center gap-1 text-meta text-muted-foreground">
           <LockGlyph />
           Pan off
         </span>

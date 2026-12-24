@@ -16,7 +16,7 @@ export interface SectionTabsProps {
 }
 
 /**
- * The open section's views, as a compact strip inside the panel's header row.
+ * The open section's views, as a strip under the panel's title.
  *
  * They used to unfold *inside* the dock bar, beside the key that owns them.
  * That looked right at 1440px and fell apart below it: five buttons plus four
@@ -30,9 +30,7 @@ export interface SectionTabsProps {
  * nothing to say they were there. Counts ride on fixed buttons rather than adding or removing them, so the
  * strip's shape never depends on live data either.
  *
- * Labels are sentence case. Micro-caps are reserved for the things that report
- * state — the mode name, the corner lamps — so caps in this interface mean
- * "this is telling you something", never "this is a button".
+ * Labels are sentence case, like all text in the interface.
  */
 export default function SectionTabs({
   section,
@@ -48,7 +46,7 @@ export default function SectionTabs({
 
   return (
     <div
-      className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-px", className)}
+      className={cn("flex min-w-0 flex-wrap items-center gap-0.5 px-2.5 pb-2", className)}
       role="tablist"
       aria-label={`${section.label} views`}
       onKeyDown={onTabListKeyDown}
@@ -66,18 +64,15 @@ export default function SectionTabs({
             aria-controls={selected ? CONSOLE_VIEW_ID : undefined}
             tabIndex={tabStop(selected)}
             onClick={() => onSelectTab(tab.id)}
-            title={badge && badge.count > 0 ? `${tab.label} — ${badge.label}` : tab.label}
+            title={badge && badge.count > 0 ? `${tab.label}: ${badge.label}` : tab.label}
             className={cn(
-              "relative flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5",
+              "relative flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5",
               "text-meta font-medium",
               "transition-[color,background-color,box-shadow] duration-fast ease-standard",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent",
+              "focus-ring",
               selected
-                ? cn(
-                    "bg-accent/[0.14] text-accent",
-                    "shadow-[inset_0_0_0_1px_var(--color-accent-line,oklch(0.62_0.15_250/0.30))]"
-                  )
-                : "text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+                ? "bg-press text-foreground"
+                : "text-muted-foreground hover:bg-hover hover:text-foreground active:bg-press"
             )}
           >
             {tab.label}
@@ -85,7 +80,7 @@ export default function SectionTabs({
               <span
                 className={cn(
                   "flex h-[14px] min-w-[14px] items-center justify-center rounded-full px-[3px]",
-                  "font-mono text-micro font-bold leading-none tabular-nums text-white",
+                  "text-badge font-semibold leading-none tabular-nums text-white",
                   badge.tone === "error" ? "bg-error-solid" : "bg-accent-solid"
                 )}
               >

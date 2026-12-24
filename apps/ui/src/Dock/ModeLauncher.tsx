@@ -2,7 +2,9 @@ import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { InteractionModeKind } from "@/hooks/useInteractionMode";
 import { MODE_LAUNCH_ITEMS } from "./modeDescriptors";
+import { PlusIcon } from "@/components/Icons";
 import { Kbd } from "./DockBarKit";
+import { ROW_ACTION } from "./DockPanelKit";
 
 export interface ModeLauncherProps {
   /** Starts a map mode. Already guarded by the caller. */
@@ -40,17 +42,16 @@ export default function ModeLauncher({
             disabled={disabled}
             aria-label="New map action"
             className={cn(
-              "flex h-[2.625rem] items-center gap-1.5 rounded-[10px] pl-2.5 pr-3",
+              "flex h-[2.625rem] items-center gap-1.5 rounded-md pl-2.5 pr-3",
               "text-label font-semibold",
               "transition-[background-color,color,box-shadow] duration-fast ease-standard",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent",
+              "focus-ring",
               "disabled:pointer-events-none disabled:opacity-40",
-              open
-                ? "bg-accent/[0.14] text-accent shadow-[inset_0_0_0_1px_var(--color-accent-line,oklch(0.62_0.15_250/0.30))]"
-                : "text-accent hover:bg-accent/[0.10] hover:text-accent"
+              "text-accent-ink hover:bg-hover active:bg-press",
+              open && "bg-selected"
             )}
           >
-            <PlusGlyph />
+            <PlusIcon className="size-4" />
             New
           </button>
         </PopoverTrigger>
@@ -72,11 +73,10 @@ export default function ModeLauncher({
                   }}
                   className={cn(
                     "group flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left",
-                    "transition-colors duration-fast ease-standard hover:bg-accent/12",
-                    "focus-visible:outline-none focus-visible:bg-accent/12"
+                    ROW_ACTION
                   )}
                 >
-                  <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-foreground/[0.05] text-muted-foreground transition-colors duration-fast group-hover:text-accent [&_svg]:size-[15px]">
+                  <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground transition-colors duration-fast group-hover:text-foreground [&_svg]:size-4">
                     {item.icon}
                   </span>
                   <span className="min-w-0 flex-1">
@@ -95,13 +95,5 @@ export default function ModeLauncher({
         </PopoverContent>
       </Popover>
     </div>
-  );
-}
-
-function PlusGlyph() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden className="size-3.5" fill="none" stroke="currentColor">
-      <path d="M8 3.5v9M3.5 8h9" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
   );
 }

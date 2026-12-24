@@ -4,6 +4,7 @@ import {
   buildSeries,
   downsample,
   extent,
+  formatTimeTicks,
   formatTimeReadout,
   formatTimeTick,
   nearestIndexForFraction,
@@ -152,6 +153,31 @@ describe("buildSeries", () => {
     expect(geom?.yDomain).toEqual([28, 32]);
     // 28.4 sits 10% up a 28→32 domain of 50px → y = 50 - 5 = 45.
     expect(geom?.points[0]).toEqual({ x: 0, y: 45 });
+  });
+
+  it("keeps the ticks inside what the measure can be", () => {
+    const share = (values: number[], yMinSpan?: number) =>
+      buildSeries(
+        values.map((y, x) => ({ x, y })),
+        { width: 100, height: 50, tickCount: 2, yBounds: [0, 1], yMinSpan }
+      );
+    // A share near all of it used to get an axis up to 150%.
+    expect(share([0.6, 0.98])?.yDomain[1]).toBe(1);
+    expect(share([1, 1])?.yDomain).toEqual([0, 1]);
+    const steady = share([0.999, 1], 0.1)?.yDomain as [number, number];
+    expect(steady[1]).toBe(1);
+    expect(steady[0]).toBeLessThanOrEqual(0.95);
+  });
+
+  it("does not zoom into the noise of a steady series", () => {
+    const geom = buildSeries(
+      [
+        { x: 0, y: 33.58 },
+        { x: 1, y: 33.62 },
+      ],
+      { width: 100, height: 50, tickCount: 2, yMinSpan: 5 }
+    );
+    expect((geom?.yDomain[1] ?? 0) - (geom?.yDomain[0] ?? 0)).toBeGreaterThanOrEqual(5);
   });
 
   it("centres a flat series instead of pinning it to an edge", () => {
@@ -446,5 +472,19 @@ describe("formatTimeTick", () => {
     expect(formatTimeTick(now)).toMatch(/^0[67]:/);
     expect(formatTimeReadout(real, "real")).toBe("15:04:05");
     resetSimulatedTime();
+  });
+});
+
+describe("formatTimeTicks", () => {
+  const at = Date.UTC(2026, 0, 1, 7, 4, 0);
+  it("adds the seconds when minutes would repeat", () => {
+    const ticks = formatTimeTicks([at, at + 20_000, at + 40_000], "real");
+    expect(new Set(ticks).size).toBe(3);
+  });
+
+  it("leaves them out over a longer span", () => {
+    for (const tick of formatTimeTicks([at, at + 1_800_000, at + 3_600_000], "real")) {
+      expect(tick).toMatch(/^\d{2}:\d{2}$/);
+    }
   });
 });

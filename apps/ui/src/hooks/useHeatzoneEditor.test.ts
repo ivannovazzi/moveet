@@ -165,7 +165,7 @@ describe("useHeatzoneEditor - mutations", () => {
     await act(async () => {
       await result.current.clearAll();
     });
-    expect(toast.success).toHaveBeenCalledWith("Cleared all zones");
+    expect(toast.success).toHaveBeenCalledWith("Cleared all heat zones");
     expect(toast.error).not.toHaveBeenCalled();
   });
 
@@ -188,7 +188,7 @@ describe("useHeatzoneEditor - mutations", () => {
       await result.current.seed();
     });
     expect(result.current.seedNonce).toBe(1);
-    expect(toast.success).toHaveBeenCalledWith("Seeded random zones (3 total)");
+    expect(toast.success).toHaveBeenCalledWith("Seeded random heat zones (3 total)");
   });
 
   it("does not bump seedNonce or toast success when seeding fails", async () => {

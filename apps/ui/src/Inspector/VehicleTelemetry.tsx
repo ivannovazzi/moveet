@@ -17,16 +17,22 @@ export interface VehicleTelemetryProps {
 }
 
 const WINDOW_SECONDS = Math.round((TELEMETRY_CAPACITY * TELEMETRY_SAMPLE_MS) / 1000);
-const SAMPLE_HZ = 1000 / TELEMETRY_SAMPLE_MS;
 
 function Row({ label, chart, value }: { label: string; chart: React.ReactNode; value: string }) {
   return (
-    <div className="flex items-center gap-3 px-[15px] py-[5px]">
-      <Eyebrow className="w-[34px] shrink-0">{label}</Eyebrow>
+    <div className="flex items-center gap-3 px-4 py-1">
+      <span className="w-10 shrink-0 text-meta text-muted-foreground">{label}</span>
       {/* Holds the chart's width even when the series has no readings yet, so
           the value column stays put instead of sliding left. */}
       <div className="flex min-w-0 flex-1 items-center">{chart}</div>
-      <span className={cn(mono, "shrink-0 text-meta font-semibold text-foreground")}>{value}</span>
+      <span
+        className={cn(
+          mono,
+          "min-w-14 shrink-0 text-right text-label font-semibold text-foreground"
+        )}
+      >
+        {value}
+      </span>
     </div>
   );
 }
@@ -43,21 +49,19 @@ export default function VehicleTelemetry({ vehicleId }: VehicleTelemetryProps) {
   return (
     <div className="shrink-0">
       <Hairline />
-      <div className="flex items-baseline justify-between gap-3 px-[15px] pb-[4px] pt-[10px]">
+      <div className="flex items-baseline justify-between gap-3 px-4 pb-1.5 pt-3">
         <Eyebrow>Telemetry</Eyebrow>
-        <span className={cn(mono, "text-micro text-muted-foreground")}>
-          {WINDOW_SECONDS}s · {SAMPLE_HZ} Hz
+        <span className={cn(mono, "text-meta text-muted-foreground")}>
+          Last {formatDuration(WINDOW_SECONDS)}
         </span>
       </div>
 
       {!hasSeries ? (
-        <div className="px-[15px] pb-[10px] pt-[2px] text-meta text-muted-foreground">
-          Collecting telemetry…
-        </div>
+        <div className="px-4 pb-3 text-meta text-muted-foreground">Collecting telemetry…</div>
       ) : (
-        <div className="pb-[8px]">
+        <div className="pb-3">
           <Row
-            label="Spd"
+            label="Speed"
             chart={
               <Sparkline
                 data={speedSeries}

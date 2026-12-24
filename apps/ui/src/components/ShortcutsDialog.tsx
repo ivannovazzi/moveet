@@ -12,21 +12,19 @@ export default function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogP
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] gap-0 overflow-y-auto p-0 sm:max-w-2xl">
         <div className="border-b border-border-soft px-5 py-4 pr-12">
-          <DialogTitle className="text-sm">Keyboard shortcuts</DialogTitle>
-          <DialogDescription className="mt-1.5 text-xs">
+          <DialogTitle>Keyboard shortcuts</DialogTitle>
+          <DialogDescription className="mt-0.5">
             They stand down while you type in a field.
           </DialogDescription>
         </div>
         <div className="grid gap-x-8 gap-y-5 px-5 py-4 sm:grid-cols-2">
           {SHORTCUT_GROUPS.map(({ title, shortcuts }) => (
             <section key={title} aria-label={title}>
-              <h3 className="mb-1.5 text-micro font-semibold uppercase tracking-wider text-muted-foreground">
-                {title}
-              </h3>
+              <h3 className="mb-1 text-meta font-semibold text-foreground/90">{title}</h3>
               <dl>
                 {shortcuts.map(({ keys, label }) => (
                   <div key={label} className="flex items-baseline justify-between gap-4 py-1">
-                    <dt className="text-xs text-foreground">{label}</dt>
+                    <dt className="text-label text-muted-foreground">{label}</dt>
                     <dd className="flex shrink-0 gap-1">
                       {keys.map((key) => (
                         <kbd

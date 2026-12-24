@@ -10,7 +10,7 @@ import { extendTailwindMerge } from "tailwind-merge";
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {
-      text: ["micro", "meta", "label", "body", "title"],
+      text: ["badge", "micro", "meta", "label", "body", "title"],
     },
   },
 });

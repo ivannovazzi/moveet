@@ -29,7 +29,7 @@ export default function RecordingToScenario({ fileName }: { fileName: string }) 
   return (
     <>
       <Button
-        size="sm"
+        size="xs"
         onClick={() => setOpen(true)}
         aria-label={`Save recording ${fileName} as a scenario`}
       >

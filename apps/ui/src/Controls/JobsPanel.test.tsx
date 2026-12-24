@@ -118,13 +118,13 @@ describe("JobsPanel", () => {
   it("shows the assigned unit and pickup ETA while inbound", () => {
     renderPanel({ jobs: [createJob({ status: "en_route", etaToPickupSeconds: 180 })] });
 
-    expect(screen.getByText("Unit 1 · pickup in 3m")).toBeInTheDocument();
+    expect(screen.getByText("Unit 1 · pickup in 3 min")).toBeInTheDocument();
   });
 
   it("switches to the dropoff ETA once carrying", () => {
     renderPanel({ jobs: [createJob({ status: "transporting", etaToDropoffSeconds: 45 })] });
 
-    expect(screen.getByText("Unit 1 · dropoff in 45s")).toBeInTheDocument();
+    expect(screen.getByText("Unit 1 · dropoff in 45 s")).toBeInTheDocument();
   });
 
   it("explains why a queued job has no vehicle", () => {
@@ -186,7 +186,7 @@ describe("JobsPanel", () => {
           }),
         ],
       });
-      expect(details()).toBe("Dropoff 2m late");
+      expect(details()).toBe("Dropoff 2 min late");
     });
 
     it("offers the insertion strategy", async () => {
@@ -505,7 +505,7 @@ describe("JobsPanel", () => {
     renderPanel({
       jobs: [createJob({ assignedAt: NOW - 120_000, etaToPickupSeconds: 300 })],
     });
-    expect(screen.getByText("Unit 1 · pickup in 3m")).toBeInTheDocument();
+    expect(screen.getByText("Unit 1 · pickup in 3 min")).toBeInTheDocument();
   });
 
   it("does not count below zero", () => {

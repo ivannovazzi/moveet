@@ -7,20 +7,25 @@ import { useRepeatableRun } from "@/hooks/useRepeatableRun";
 import { useScenarioRun } from "@/hooks/useScenarioRun";
 import type { ScenarioDocument, ScenarioFile, ScenarioStartChoices } from "@/types";
 import {
+  CreateButton,
   PanelBadge,
   PanelBody,
   PanelEmptyState,
   PanelErrorState,
   PanelHeader,
   PanelLoadingState,
+  PanelProgress,
   PanelSectionLabel,
+  PanelToolbar,
 } from "./PanelPrimitives";
 import RunResult from "./scenarios/RunResult";
 import StartForm from "./scenarios/StartForm";
 import { liveOptions, repeatableOptions, useStartForm } from "./scenarios/startOptions";
 import { Button } from "@/components/Inputs";
 import { Play, Pause, Stop, ScenarioIcon } from "@/components/Icons";
-import { LList, Tag, mono } from "@/Dock/DockPanelKit";
+import { count } from "@/lib/plural";
+import { formatClock, formatExactDuration } from "@/utils/duration";
+import { LList, ROW_ACTION, Tag, mono } from "@/Dock/DockPanelKit";
 import { toast } from "@/lib/toast";
 import ScenarioEditor from "./scenarios/editor/ScenarioEditor";
 import type { PickControl } from "./scenarios/editor/SchemaForm";
@@ -50,17 +55,10 @@ function formatDate(iso: string): string {
   });
 }
 
-function formatSeconds(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return m > 0 ? `${m}m ${s}s` : `${s}s`;
-}
+const eventLabel = (n: number) => count(n, "event");
 
-const eventLabel = (count: number) => `${count} event${count === 1 ? "" : "s"}`;
-
-function assertionLabel(count = 0): string {
-  if (count === 0) return "no assertions";
-  return `${count} assertion${count === 1 ? "" : "s"}`;
+function assertionLabel(n = 0): string {
+  return n === 0 ? "no assertions" : count(n, "assertion");
 }
 
 const controlIconClass = "size-3.5";
@@ -177,23 +175,30 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
       />
 
       <PanelBody className="gap-4">
+        <PanelToolbar
+          summary={scenarios.length === 0 ? "No scenarios" : count(scenarios.length, "scenario")}
+        >
+          <CreateButton onClick={() => void edit(null)}>New scenario</CreateButton>
+        </PanelToolbar>
         {draft && <DraftStrip draft={draft} />}
 
         {/* ── Loaded scenario info + controls ── */}
         {hasScenario && (
           <>
-            <div className="flex flex-col gap-2 rounded-md border border-accent/15 bg-accent/5 p-3">
-              <div className="text-sm font-semibold text-foreground">{status.scenario!.name}</div>
+            <div className="flex flex-col gap-2 rounded-md bg-foreground/[0.04] p-3">
+              <div className="text-label font-semibold text-foreground">
+                {status.scenario!.name}
+              </div>
               {status.scenario!.description && (
                 <p className="text-meta text-muted-foreground">{status.scenario!.description}</p>
               )}
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-meta tabular-nums text-muted-foreground">
                 <span>{eventLabel(status.scenario!.eventCount)}</span>
                 <span>{assertionLabel(status.scenario!.assertionCount)}</span>
-                <span>{formatSeconds(status.scenario!.duration)}</span>
+                <span>{formatExactDuration(status.scenario!.duration)}</span>
                 <span
                   className={cn(
-                    "font-medium",
+                    "font-medium first-letter:uppercase",
                     isRunning && "text-status-ok",
                     isPaused && "text-status-warn",
                     status.state === "idle" && "text-muted-foreground"
@@ -214,7 +219,7 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
             )}
             {repeats && isRepeating && (
               <div className="flex flex-col gap-2">
-                <RunProgress
+                <PanelProgress
                   label="Repeatable run progress"
                   percent={repeatable.status.progress * 100}
                   left={`${repeatable.status.scenario}, seed ${repeatable.status.seed}`}
@@ -259,7 +264,7 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
 
             {status.simulationRunning === false && !repeats && (
               <p
-                className="rounded-md border border-status-warn/30 bg-status-warn/10 px-2.5 py-1.5 text-meta text-foreground"
+                className="rounded-md bg-status-warn/10 px-3 py-2 text-meta text-foreground"
                 role="status"
               >
                 The simulation is stopped, so the scenario waits until you start it.
@@ -268,10 +273,10 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
 
             {/* ── Progress bar ── */}
             {isActive && (
-              <RunProgress
+              <PanelProgress
                 label="Scenario progress"
                 percent={progress}
-                left={`${formatSeconds(status.elapsed)} / ${formatSeconds(duration)}`}
+                left={`${formatClock(status.elapsed)} / ${formatClock(duration)}`}
                 right={`${status.eventsExecuted} / ${status.scenario!.eventCount} events`}
               />
             )}
@@ -299,10 +304,10 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
                   {status.upcomingEvents.slice(0, 5).map((ev, i) => (
                     <div
                       key={i}
-                      className="flex items-center gap-3 rounded-sm px-2 py-1 text-xs text-muted-foreground"
+                      className="flex items-center gap-3 px-0 py-0.5 text-meta text-muted-foreground"
                     >
-                      <span className="min-w-10 font-mono tabular-nums text-muted-foreground">
-                        {formatSeconds(ev.at)}
+                      <span className="min-w-10 tabular-nums text-muted-foreground">
+                        {formatClock(ev.at)}
                       </span>
                       <span className="text-foreground">{humanize(ev.type)}</span>
                     </div>
@@ -314,18 +319,15 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
             {/* ── Event log ── */}
             {!repeats && log.length > 0 && (
               <>
-                <PanelSectionLabel>Event Log</PanelSectionLabel>
+                <PanelSectionLabel>Event log</PanelSectionLabel>
                 <div
                   className="flex max-h-[200px] flex-col gap-1 overflow-y-auto"
                   data-testid="event-log"
                 >
                   {log.map((entry) => (
-                    <div
-                      key={entry.id}
-                      className="flex items-baseline gap-3 rounded-sm bg-muted/30 px-2 py-1 text-xs"
-                    >
-                      <span className="min-w-10 font-mono tabular-nums text-muted-foreground">
-                        {entry.time === undefined ? "" : formatSeconds(entry.time)}
+                    <div key={entry.id} className="flex items-baseline gap-3 px-0 py-0.5 text-meta">
+                      <span className="min-w-10 tabular-nums text-muted-foreground">
+                        {entry.time === undefined ? "" : formatClock(entry.time)}
                       </span>
                       <span className="min-w-0 break-words text-muted-foreground">
                         {humanize(entry.label)}
@@ -340,46 +342,35 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
         )}
 
         {/* ── Available scenarios list ── */}
-        <div className="flex items-center justify-between gap-2">
-          <PanelSectionLabel>Available</PanelSectionLabel>
-          <Button size="sm" onClick={() => void edit(null)}>
-            New scenario
-          </Button>
-        </div>
+        {hasScenario && scenarios.length > 0 && <PanelSectionLabel>Available</PanelSectionLabel>}
         {listError && <PanelErrorState onRetry={fetchScenarios}>{listError}</PanelErrorState>}
         {files === null && !listError && <PanelLoadingState>Reading scenarios…</PanelLoadingState>}
         {files?.length === 0 && !listError && (
-          <PanelEmptyState icon={<ScenarioIcon />}>
-            <span className="block">No scenarios found</span>
-            <span className="block">Make one with New scenario, or save a recording as one.</span>
+          <PanelEmptyState icon={<ScenarioIcon />} title="No scenarios found">
+            Make one with New scenario, or save a recording as one.
           </PanelEmptyState>
         )}
         {scenarios.length > 0 && (
-          <LList>
+          <LList className={cn(!hasScenario && !draft && !listError ? "-mt-4" : "-mt-2")}>
             {scenarios.map((file) => {
               const isLoading = loading === file.fileName;
               return (
                 <div
                   key={file.fileName}
-                  className="flex items-center gap-1 border-t border-border-soft first:border-t-0"
+                  className="flex items-center border-t border-border-soft pr-2.5 first:border-t-0"
                 >
                   <button
                     type="button"
                     className={cn(
-                      "grid min-w-0 flex-1 grid-cols-[3px_1fr_auto] items-center gap-2.5 px-2 py-[9px] text-left transition-colors duration-fast ease-standard hover:bg-foreground/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent disabled:cursor-default disabled:opacity-60",
-                      isLoading && "bg-accent/10"
+                      "flex min-w-0 flex-1 items-center gap-2.5 px-4 py-2 text-left disabled:cursor-default disabled:opacity-60",
+                      ROW_ACTION,
+                      isLoading && "bg-selected"
                     )}
                     onClick={() => loadScenario(file.fileName)}
                     disabled={isLoading || isActive || file.error !== undefined}
                     aria-label={`Load scenario ${file.fileName}`}
                   >
-                    <span
-                      className={cn(
-                        "h-full min-h-[26px] w-[3px] rounded-[2px]",
-                        isLoading ? "bg-accent" : file.error ? "bg-status-error" : "bg-border"
-                      )}
-                    />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div
                         className="truncate text-label font-medium text-foreground"
                         title={file.fileName}
@@ -404,12 +395,14 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
                       <div
                         className={cn(
                           mono,
-                          "mt-0.5 flex flex-wrap gap-x-2 text-micro text-muted-foreground"
+                          "mt-0.5 flex flex-wrap gap-x-2 text-meta text-muted-foreground"
                         )}
                         title={`${formatFileSize(file.fileSize)}, saved ${formatDate(file.modifiedAt)}`}
                       >
                         <span className="truncate">{file.fileName}</span>
-                        {file.duration !== undefined && <span>{formatSeconds(file.duration)}</span>}
+                        {file.duration !== undefined && (
+                          <span>{formatExactDuration(file.duration)}</span>
+                        )}
                         {file.eventCount !== undefined && (
                           <span>{eventLabel(file.eventCount)}</span>
                         )}
@@ -436,40 +429,6 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
         )}
       </PanelBody>
     </>
-  );
-}
-
-function RunProgress({
-  label,
-  percent,
-  left,
-  right,
-}: {
-  label: string;
-  percent: number;
-  left: string;
-  right: string;
-}) {
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex justify-between gap-3 font-mono text-xs tabular-nums text-muted-foreground">
-        <span className="min-w-0 truncate">{left}</span>
-        <span className="shrink-0">{right}</span>
-      </div>
-      <div
-        className="h-[5px] overflow-hidden rounded-full bg-muted"
-        role="progressbar"
-        aria-label={label}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(percent)}
-      >
-        <div
-          className="h-full rounded-full bg-accent transition-[width] duration-normal ease-standard"
-          style={{ width: `${percent}%` }}
-        />
-      </div>
-    </div>
   );
 }
 

@@ -71,7 +71,7 @@ describe("ConditionsPanel", () => {
       })
     );
     expect(screen.getByText("Parked: Unit 1")).toBeInTheDocument();
-    expect(screen.getByText("Weak signal", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getAllByText("Weak signal")[0]).toBeInTheDocument();
     expect(screen.getByText(/fleet North · 30%/)).toBeInTheDocument();
     expect(screen.getByText("Active")).toBeInTheDocument();
     expect(screen.getByText("Scheduled")).toBeInTheDocument();

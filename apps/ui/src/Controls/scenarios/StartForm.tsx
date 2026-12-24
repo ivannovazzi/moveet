@@ -1,14 +1,14 @@
 import { useId, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { STRATEGY } from "@/lib/scenarioRuns";
-import { Button } from "@/components/Inputs";
+import { Button, NativeSelect } from "@/components/Inputs";
 import { Play } from "@/components/Icons";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { mono } from "@/Dock/DockPanelKit";
 import { SPEED_PRESETS } from "@/Dock/tempoScale";
 import type { ScenarioStartChoices } from "@/types";
-import { inputClass, selectClass } from "./editor/SchemaForm";
+import { inputClass } from "./editor/SchemaForm";
 import {
   DEFAULT_SEED,
   problemsOf,
@@ -72,10 +72,10 @@ export default function StartForm({
             key={value}
             className={cn(
               "flex min-h-7 cursor-pointer items-center rounded-md px-2.5 text-meta font-medium transition-[color,background-color] duration-fast ease-standard",
-              "has-focus-visible:ring-2 has-focus-visible:ring-ring",
+              "has-focus-visible:outline-2 has-focus-visible:outline-ring",
               form.mode === value
                 ? "bg-foreground/[0.08] text-foreground shadow-[inset_0_0_0_1px_var(--color-border)]"
-                : "text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground"
+                : "text-muted-foreground hover:bg-hover hover:text-foreground"
             )}
           >
             <input
@@ -104,9 +104,9 @@ export default function StartForm({
             : undefined
         }
       >
-        <select
+        <NativeSelect
           id={`${id}-strategy`}
-          className={selectClass}
+          className="w-full"
           value={strategy}
           onChange={(e) => setStartForm({ strategy: e.target.value as Form["strategy"] })}
         >
@@ -116,7 +116,7 @@ export default function StartForm({
               {STRATEGY[name]}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </Row>
 
       <Row
@@ -153,9 +153,9 @@ export default function StartForm({
 
       {live ? (
         <Row id={`${id}-tempo`} label="Tempo">
-          <select
+          <NativeSelect
             id={`${id}-tempo`}
-            className={selectClass}
+            className="w-full"
             value={form.tempo}
             onChange={(e) => setStartForm({ tempo: e.target.value })}
           >
@@ -165,7 +165,7 @@ export default function StartForm({
                 {preset}× until the run ends
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Row>
       ) : (
         <Row id={`${id}-seed`} label="Seed" error={problems.seed}>

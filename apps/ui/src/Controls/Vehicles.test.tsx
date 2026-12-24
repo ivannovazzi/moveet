@@ -183,9 +183,8 @@ describe("VehicleList", () => {
 
     render(<VehicleList {...defaultProps} filter="ghost" vehicles={vehicles} />);
 
-    expect(
-      screen.getByText("No vehicles match “ghost”. Clear the search to see all 2.")
-    ).toBeInTheDocument();
+    expect(screen.getByText("No vehicles match “ghost”")).toBeInTheDocument();
+    expect(screen.getByText("Clear the search to see all 2.")).toBeInTheDocument();
   });
 
   it("renders route distance when a direction exists for the vehicle", () => {
@@ -205,7 +204,7 @@ describe("VehicleList", () => {
       </DirectionContext.Provider>
     );
 
-    expect(screen.getByText("Route 12.4 km")).toBeInTheDocument();
+    expect(screen.getByText("12.4 km")).toBeInTheDocument();
   });
 
   describe("virtualization (fleetsim-all-k8sz)", () => {

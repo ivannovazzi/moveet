@@ -70,7 +70,7 @@ export default function SaveScenarioDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="w-[clamp(280px,90vw,400px)] gap-0 p-0">
         <DialogHeader className="border-b border-border px-4 py-3">
-          <DialogTitle className="text-sm">{title}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="text-meta">{description}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-3 px-4 py-3">

@@ -69,26 +69,26 @@ export default function ConfigForm({
   return (
     <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
       {fields.map((field) => (
-        <label key={field.name} className="flex flex-col gap-1 text-sm">
+        <label key={field.name} className="flex flex-col gap-1.5 text-label">
           <span className="font-medium text-foreground">
             {field.label}
             {field.required && <span className="ml-0.5 text-status-error">*</span>}
           </span>
           {field.placeholder && (
-            <span className="text-xs text-muted-foreground">{field.placeholder}</span>
+            <span className="text-meta text-muted-foreground">{field.placeholder}</span>
           )}
           {renderInput(field, values[field.name], set)}
         </label>
       ))}
-      {jsonError && <div className="text-sm text-status-error">{jsonError}</div>}
-      <Button type="submit" disabled={loading}>
+      {jsonError && <div className="text-meta text-status-error">{jsonError}</div>}
+      <Button type="submit" size="sm" className="self-start" disabled={loading}>
         {loading ? `${submitLabel}…` : submitLabel}
       </Button>
     </form>
   );
 }
 
-const inputCls = "h-9";
+const inputCls = "h-8";
 
 function renderInput(
   field: ConfigField,
@@ -99,7 +99,7 @@ function renderInput(
     case "boolean":
       return (
         <span className="flex items-center justify-between gap-2">
-          <span className="text-sm text-muted-foreground">
+          <span className="text-meta text-muted-foreground">
             {value === true ? "Enabled" : "Disabled"}
           </span>
           <Switch isSelected={Boolean(value)} onChange={(selected) => set(field.name, selected)} />
@@ -151,8 +151,8 @@ function renderInput(
       return (
         <textarea
           className={cn(
-            "min-h-[72px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30",
-            "font-mono"
+            "min-h-[72px] w-full rounded-md border border-input bg-field px-2.5 py-2 font-mono text-meta",
+            "transition-colors duration-fast ease-standard hover:border-foreground/25 focus-ring"
           )}
           value={
             typeof value === "string" ? value : value != null ? JSON.stringify(value, null, 2) : ""

@@ -13,8 +13,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /** Narrower than this and the vehicle list's rows start wrapping. */
 export const CONSOLE_MIN_WIDTH = 320;
 
-/** Wide enough for the analytics charts, which were the worst served before. */
-export const CONSOLE_DEFAULT_WIDTH = 420;
+/** Wide enough for the analytics charts, and for Monitor's six views on one line. */
+export const CONSOLE_DEFAULT_WIDTH = 440;
 
 /**
  * The console may take a little over half the window and no more. Past that the

@@ -129,7 +129,7 @@ describe("map library", () => {
   it("shows disk usage against the quota", async () => {
     server();
     render(<Harness />);
-    expect(await screen.findByText("1.0 GB of 5.0 GB")).toBeInTheDocument();
+    expect(await screen.findByText(/1\.0 GB of 5\.0 GB/)).toBeInTheDocument();
     expect(screen.getByRole("meter", { name: "Map library disk usage" })).toHaveAttribute(
       "aria-valuenow",
       "20"

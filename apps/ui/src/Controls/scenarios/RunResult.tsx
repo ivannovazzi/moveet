@@ -1,12 +1,7 @@
 import { cn } from "@/lib/utils";
-import { Eyebrow, HealthChip, Tag, mono } from "@/Dock/DockPanelKit";
-import {
-  ASSERTION_STATE,
-  VERDICT,
-  explainVerdict,
-  formatClock,
-  humanize,
-} from "@/lib/scenarioRuns";
+import { Eyebrow, Tag, mono } from "@/Dock/DockPanelKit";
+import { ASSERTION_STATE, VERDICT, explainVerdict, humanize } from "@/lib/scenarioRuns";
+import { formatClock } from "@/utils/duration";
 import type { ScenarioAssertionResult, ScenarioRunResult } from "@/types";
 
 function AssertionRow({ assertion }: { assertion: ScenarioAssertionResult }) {
@@ -21,9 +16,9 @@ function AssertionRow({ assertion }: { assertion: ScenarioAssertionResult }) {
             "mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 break-words text-meta text-muted-foreground"
           )}
         >
-          <dt className="text-muted-foreground">expected</dt>
+          <dt className="text-muted-foreground first-letter:uppercase">expected</dt>
           <dd className="min-w-0">{assertion.expected}</dd>
-          <dt className="text-muted-foreground">
+          <dt className="text-muted-foreground first-letter:uppercase">
             {assertion.state === "pending" ? "so far" : "actual"}
           </dt>
           <dd className={cn("min-w-0", assertion.state === "failed" && "text-status-error")}>
@@ -47,7 +42,7 @@ export default function RunResult({ run }: { run: ScenarioRunResult }) {
       <div className="flex items-center justify-between gap-2">
         <Eyebrow>Result</Eyebrow>
         <div role="status">
-          <HealthChip tone={verdict.tone}>{verdict.label}</HealthChip>
+          <Tag tone={verdict.tone}>{verdict.label}</Tag>
         </div>
       </div>
       <p className="text-meta text-muted-foreground">{explainVerdict(run)}</p>

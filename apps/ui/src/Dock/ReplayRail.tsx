@@ -1,18 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
+import { formatClock } from "@/utils/duration";
 import type { ReplayStatus } from "@/types";
 import { Pause, Play, Stop } from "@/components/Icons";
 import { Slider } from "@/components/ui/slider";
 import { IconButton, RailLabel } from "./DockBarKit";
 
 const SPEEDS = [1, 2, 4] as const;
-
-function formatTime(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
 
 /**
  * Server time ticks arrive about once a second; interpolate between them so the
@@ -91,8 +86,8 @@ export default function ReplayRail({
   const speed = replayStatus.speed ?? 1;
 
   return (
-    <div className="flex min-h-[2.625rem] min-w-0 flex-wrap items-center gap-2 pl-2.5 pr-0.5">
-      <span className="flex shrink-0 items-center gap-1.5 text-accent">
+    <div className="flex min-h-[2.625rem] min-w-0 flex-wrap items-center gap-2 pl-3 pr-1.5">
+      <span className="flex shrink-0 items-center gap-1.5 text-foreground">
         <RailLabel>Replay</RailLabel>
       </span>
 
@@ -126,8 +121,8 @@ export default function ReplayRail({
         className="w-[150px] shrink @min-[64rem]/shell:w-[210px]"
       />
 
-      <span className="shrink-0 whitespace-nowrap font-mono text-meta tabular-nums text-muted-foreground">
-        {formatTime(position / 1000)} / {formatTime(duration / 1000)}
+      <span className="shrink-0 whitespace-nowrap text-meta tabular-nums text-muted-foreground">
+        {formatClock(position / 1000)} / {formatClock(duration / 1000)}
       </span>
 
       <div className="flex shrink-0 items-center gap-px" role="group" aria-label="Replay speed">
@@ -138,12 +133,12 @@ export default function ReplayRail({
             aria-pressed={speed === s}
             onClick={() => void onSetReplaySpeed(s)}
             className={cn(
-              "h-7 rounded-md px-1.5 font-mono text-meta font-semibold tabular-nums",
+              "h-7 rounded-md px-1.5 text-meta font-semibold tabular-nums",
               "transition-colors duration-fast ease-standard",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent",
+              "focus-ring",
               speed === s
-                ? "bg-accent/18 text-accent"
-                : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
+                ? "bg-selected text-foreground"
+                : "text-muted-foreground hover:bg-hover hover:text-foreground"
             )}
           >
             {s}×

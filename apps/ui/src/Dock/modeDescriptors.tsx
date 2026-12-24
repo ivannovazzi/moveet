@@ -67,7 +67,7 @@ export interface ModeDescriptor {
   busy: boolean;
   /**
    * In-flight work that switching modes would throw away, phrased as an object
-   * ("4-point zone") so the guard can ask "Discard 4-point zone?". `null` when
+   * ("the 4-point geofence") so the guard can ask "Discard the 4-point geofence?". `null` when
    * there is nothing to lose.
    */
   dirty: string | null;
@@ -228,11 +228,11 @@ function describeGeofence(ctx: ModeContext["geofence"]): ModeDescriptor {
     // bar. It disables itself at zero points rather than disappearing, so the
     // key set keeps its shape for the whole draw.
     actions: [{ label: "Undo point", run: ctx.onUndo, enabled: ctx.vertexCount > 0 }],
-    primary: { label: "Finish zone", run: ctx.onConfirm, enabled: canConfirm },
+    primary: { label: "Finish geofence", run: ctx.onConfirm, enabled: canConfirm },
     exit: ctx.onCancel,
     exitLabel: "Cancel",
     busy: false,
-    dirty: ctx.vertexCount > 0 ? `${ctx.vertexCount}-point zone` : null,
+    dirty: ctx.vertexCount > 0 ? `the ${ctx.vertexCount}-point geofence` : null,
     locksPan: false,
   };
 }
@@ -258,7 +258,7 @@ function describeJob(ctx: ModeContext["job"]): ModeDescriptor {
 function describeHeatzoneDraw(ctx: ModeContext["heatzone"]): ModeDescriptor {
   return {
     kind: "draw-heatzone",
-    label: "Heat zone",
+    label: "Draw heat zone",
     icon: <DrawIcon />,
     tone: "warn",
     status: null,
@@ -274,7 +274,7 @@ function describeHeatzoneDraw(ctx: ModeContext["heatzone"]): ModeDescriptor {
 function describeHeatzoneEdit(ctx: ModeContext["heatzone"], zoneId: string): ModeDescriptor {
   return {
     kind: "edit-heatzone",
-    label: "Edit zone",
+    label: "Edit heat zone",
     icon: <HeatZone />,
     tone: "warn",
     status: null,
@@ -285,7 +285,7 @@ function describeHeatzoneEdit(ctx: ModeContext["heatzone"], zoneId: string): Mod
         <ZoneIntensityControl key={zoneId} value={ctx.intensity} onChange={ctx.onIntensityChange} />
       ),
     // Editing a zone is also where you decide it should not exist.
-    actions: ctx.onDelete ? [{ label: "Delete zone", run: ctx.onDelete, enabled: true }] : [],
+    actions: ctx.onDelete ? [{ label: "Delete", run: ctx.onDelete, enabled: true }] : [],
     primary: { label: "Done", run: ctx.onDeselect, enabled: true },
     exit: ctx.onDeselect,
     exitLabel: "Done",

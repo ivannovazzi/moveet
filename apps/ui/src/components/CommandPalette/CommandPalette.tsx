@@ -3,6 +3,7 @@ import type { POI, Road, Vehicle } from "@/types";
 import { CarIcon, POI as POIIcon, Road as RoadIcon, Search } from "@/components/Icons";
 import { isMappablePoi } from "@/Map/POI/categories";
 import { Highlight, score } from "@/SearchBar/fuzzy";
+import { Kbd } from "@/Dock/DockBarKit";
 import { cn } from "@/lib/utils";
 import type { PaletteAction } from "./types";
 
@@ -323,18 +324,14 @@ export default function CommandPalette({
     <div className="fixed inset-0 z-[100] flex items-start justify-center">
       {/* Click-out backdrop. Escape is the keyboard equivalent, so it carries
           no keyboard handler of its own. */}
-      <div
-        className="absolute inset-0 bg-background/70 backdrop-blur-[2px]"
-        onMouseDown={close}
-        aria-hidden="true"
-      />
+      <div className="absolute inset-0 bg-black/60" onMouseDown={close} aria-hidden="true" />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
         className={cn(
           "relative mt-[12vh] flex w-[min(640px,calc(100%-2rem))] flex-col overflow-hidden",
-          "origin-top animate-scale-in rounded-lg border border-border surface-glass glass-frost-strong",
+          "origin-top animate-scale-in rounded-surface border border-border surface-glass glass-frost-strong",
           "shadow-floating"
         )}
       >
@@ -366,7 +363,7 @@ export default function CommandPalette({
           className="max-h-[min(420px,60vh)] overflow-y-auto p-2"
         >
           {rows.length === 0 && (
-            <p className="px-2 py-6 text-center text-sm text-muted-foreground">No matches</p>
+            <p className="px-2 py-6 text-center text-label text-muted-foreground">No matches</p>
           )}
           {GROUP_ORDER.map((group) => {
             const groupRows = rows.filter((r) => r.group === group);
@@ -376,7 +373,7 @@ export default function CommandPalette({
               <div key={group} role="group" aria-labelledby={headingId}>
                 <div
                   id={headingId}
-                  className="px-2 pb-1 pt-2 text-micro font-semibold uppercase tracking-wider text-muted-foreground"
+                  className="px-2 pb-1 pt-2 text-meta font-medium text-muted-foreground"
                 >
                   {GROUP_LABEL[group]}
                 </div>
@@ -393,9 +390,9 @@ export default function CommandPalette({
                       role="option"
                       aria-selected={active}
                       className={cn(
-                        "flex min-h-9 cursor-pointer select-none items-center gap-3 rounded-sm px-2 py-2",
+                        "flex min-h-8 cursor-pointer select-none items-center gap-3 rounded-md px-2 py-1.5",
                         "text-foreground transition-colors duration-fast ease-standard",
-                        active && "bg-accent/10"
+                        active && "bg-press"
                       )}
                       onMouseDown={(e) => {
                         // Keep focus in the input so Escape stays scoped here.
@@ -407,21 +404,16 @@ export default function CommandPalette({
                       <span
                         className={cn(
                           "flex size-3.5 shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-3.5",
-                          active && "text-accent"
+                          active && "text-foreground"
                         )}
                       >
                         {row.icon}
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-sm leading-tight text-muted-foreground">
+                      <span className="min-w-0 flex-1 truncate text-label leading-tight text-foreground">
                         <Highlight text={row.label} positions={row.positions} />
                       </span>
                       {row.hint && (
-                        <span
-                          className={cn(
-                            "shrink-0 text-micro font-semibold uppercase tracking-wider text-muted-foreground",
-                            active && "text-accent"
-                          )}
-                        >
+                        <span className="shrink-0 text-meta tabular-nums text-muted-foreground">
                           {row.hint}
                         </span>
                       )}
@@ -434,10 +426,17 @@ export default function CommandPalette({
         </div>
 
         {/* ── Footer hints ── */}
-        <div className="flex items-center gap-4 border-t border-border px-4 py-2 text-micro uppercase tracking-wider text-muted-foreground">
-          <span>↑↓ Navigate</span>
-          <span>↵ Run</span>
-          <span>Esc Close</span>
+        <div className="flex items-center gap-4 border-t border-border px-4 py-2 text-meta text-muted-foreground">
+          {[
+            ["↑↓", "Navigate"],
+            ["↵", "Run"],
+            ["Esc", "Close"],
+          ].map(([key, does]) => (
+            <span key={key} className="flex items-center gap-1.5">
+              <Kbd>{key}</Kbd>
+              {does}
+            </span>
+          ))}
         </div>
       </div>
     </div>

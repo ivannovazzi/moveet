@@ -1,5 +1,5 @@
 import { Button } from "@/components/Inputs";
-import { Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
+import { ROW, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
 import { cn } from "@/lib/utils";
 import { formatBytes } from "./bbox";
 import { isJobActive } from "./mapsStore";
@@ -71,15 +71,12 @@ export function MapJobs({
       <div role="status" aria-live="polite" className="sr-only">
         {running ? `Building ${jobTitle(running)}: ${stepLabel(running.step)}` : ""}
       </div>
-      <ul className="flex flex-col px-2 pb-2">
+      <ul className="flex flex-col">
         {shown.map((job) => {
           const active = isJobActive(job);
           const pct = Math.round(job.progress * 100);
           return (
-            <li
-              key={job.id}
-              className="flex flex-col gap-1.5 border-t border-border-soft px-2 py-[9px] first:border-t-0"
-            >
+            <li key={job.id} className={cn("flex flex-col gap-1.5", ROW)}>
               <div className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate text-label font-medium text-foreground">
                   {jobTitle(job)}
@@ -99,7 +96,7 @@ export function MapJobs({
               </div>
               {active && (
                 <>
-                  <div className="flex justify-between gap-2 text-micro text-muted-foreground">
+                  <div className="flex justify-between gap-2 text-meta text-muted-foreground">
                     <span className="truncate">{stepLabel(job.step)}</span>
                     <span className={cn(mono, "shrink-0")}>
                       {job.bytesDownloaded != null && job.step === "download"
@@ -116,7 +113,7 @@ export function MapJobs({
                     aria-valuemax={100}
                     aria-valuenow={pct}
                     aria-valuetext={`${pct}%, ${stepLabel(job.step)}`}
-                    className="h-[5px] overflow-hidden rounded-full bg-muted"
+                    className="h-1 overflow-hidden rounded-full bg-foreground/[0.09]"
                   >
                     <div
                       className="h-full rounded-full bg-accent transition-[width] duration-normal ease-standard"
@@ -128,7 +125,7 @@ export function MapJobs({
               {job.error && (
                 <p
                   className={cn(
-                    "text-micro leading-snug",
+                    "text-meta",
                     job.status === "failed" ? "text-status-error" : "text-status-warn"
                   )}
                 >

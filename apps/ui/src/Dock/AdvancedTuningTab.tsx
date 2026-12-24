@@ -35,7 +35,7 @@ const sliders: {
   {
     key: "heatZoneSpeedFactor",
     label: "Speed in heat zones",
-    help: "Share of the normal speed kept inside a zone of medium intensity.",
+    help: "Share of the normal speed kept inside a heat zone of medium intensity.",
     format: percent,
     min: 0.1,
     max: 1,
@@ -96,7 +96,7 @@ export default memo(function AdvancedTuningTab({ maxSpeedRef }: AdvancedTuningTa
         {sliders.map(({ key, ...slider }) => (
           <Range key={key} {...slider} value={options[key]} onChange={handleChange(key)} />
         ))}
-        <p className="text-micro text-muted-foreground">
+        <p className="text-meta text-muted-foreground">
           Top speed and acceleration come with the type of vehicle.
         </p>
       </PanelBody>
