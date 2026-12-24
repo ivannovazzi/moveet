@@ -47,6 +47,11 @@ npm run dev      # Vite dev server on http://localhost:5012 with HMR
 | -------------- | ----------------------- | --------------------------- |
 | `VITE_API_URL` | `http://localhost:5010` | Simulator REST API base URL |
 | `VITE_WS_URL`  | `ws://localhost:5010`   | Simulator WebSocket URL     |
+| `VITE_ADAPTER_URL` | `http://localhost:5011` | Adapter REST API base URL |
+| `VITE_API_TOKEN` | _(empty)_ | Simulator API token, when the simulator sets `API_TOKEN` |
+| `VITE_ADAPTER_API_TOKEN` | _(empty)_ | Adapter API token, when the adapter sets `API_TOKEN` |
+
+Tokens are baked into the bundle at build time, so anyone who can load the UI can read them. When the UI is not served from one of the simulator's default origins, add its origin to `CORS_ORIGINS` on the simulator and the adapter.
 
 ## Available Commands
 

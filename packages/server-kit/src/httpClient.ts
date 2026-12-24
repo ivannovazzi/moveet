@@ -8,6 +8,8 @@
  * `AbortController` / `DOMException`, both available in Node's global scope.
  */
 
+import { redactUrlSecrets } from "./redactUrls";
+
 export class HttpClientError extends Error {
   constructor(
     message: string,
@@ -22,7 +24,7 @@ export class HttpClientError extends Error {
 
 export class HttpTimeoutError extends HttpClientError {
   constructor(url: string, timeoutMs: number) {
-    super(`Request to ${url} timed out after ${timeoutMs}ms`, undefined, true);
+    super(`Request to ${redactUrlSecrets(url)} timed out after ${timeoutMs}ms`, undefined, true);
     this.name = "HttpTimeoutError";
   }
 }

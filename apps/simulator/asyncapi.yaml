@@ -14,6 +14,12 @@ info:
     data-carrying messages, and `{ "type": <message type> }` for the
     `connect`/`disconnect` control frames.
 
+    The upgrade is refused with `403` when a browser `Origin` is not listed in
+    `CORS_ORIGINS`; clients that send no `Origin` are accepted. When
+    `API_TOKEN` is set, the upgrade needs `Authorization: Bearer <token>` or,
+    for browsers, `?access_token=<token>`, and is refused with `401` otherwise.
+    The standalone gateway applies the same rules.
+
     This document is checked against `packages/shared-types/src/ws.ts` — the
     single source of truth for the message union — by
     `npm run check:api-specs`, which fails CI on drift. Payload shapes are

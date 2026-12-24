@@ -272,4 +272,23 @@ describe("HttpClient", () => {
       expect(result.data).toBeUndefined();
     });
   });
+
+  describe("API token", () => {
+    it("is sent on every method, next to the other headers", async () => {
+      mockFetch.mockImplementation(async () => Response.json({}));
+      const withToken = new HttpClient("http://localhost:5010", "tok-1");
+
+      await withToken.get("/a");
+      await withToken.post("/a", { x: 1 });
+      await withToken.put("/a", { x: 1 });
+      await withToken.patch("/a", { x: 1 });
+      await withToken.delete("/a");
+
+      expect(mockFetch).toHaveBeenCalledTimes(5);
+      for (const [, init] of mockFetch.mock.calls) {
+        expect(init.headers.Authorization).toBe("Bearer tok-1");
+      }
+      expect(mockFetch.mock.calls[1][1].headers["Content-Type"]).toBe("application/json");
+    });
+  });
 });

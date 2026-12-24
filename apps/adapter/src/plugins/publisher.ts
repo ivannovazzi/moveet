@@ -2,6 +2,7 @@ import type { VehicleUpdate } from "../types";
 import type { DataSink, PublishContext, PublishResult, SinkResult } from "./types";
 import { createLogger } from "../utils/logger";
 import { metrics } from "../metrics";
+import { safeErrorMessage, scrubSecrets } from "../utils/secrets";
 import {
   CircuitBreaker,
   DEFAULT_BREAKER_OPTIONS,
@@ -135,7 +136,10 @@ export class Publisher {
         if (result && result.failures && result.failures.length > 0) {
           sinkResult.success = false;
           sinkResult.error = `${result.failures.length} of ${result.attempted} items failed`;
-          sinkResult.failures = result.failures;
+          sinkResult.failures = result.failures.map((f) => ({
+            ...f,
+            error: scrubSecrets(f.error),
+          }));
           sinkResult.attempted = result.attempted;
           sinkResult.succeeded = result.succeeded;
         } else if (result) {
@@ -167,7 +171,7 @@ export class Publisher {
       }
 
       const err = outcome.reason;
-      const error = err instanceof Error ? err.message : String(err);
+      const error = safeErrorMessage(err);
       logger.error({ err, sink: type }, `Sink ${type} error`);
       // A whole-sink throw: the entire publish to this sink failed.
       metrics.recordDelivery(type, "failure");

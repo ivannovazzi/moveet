@@ -9,6 +9,13 @@
 # After it's up, start the simulation loop (it boots paused):
 #   curl -XPOST localhost:5010/start -H 'content-type: application/json' -d '{}'
 #
+# Ports are published on 127.0.0.1 only. To serve other machines, set
+# MOVEET_BIND_ADDRESS=0.0.0.0 together with API_TOKEN (required by the simulator,
+# the adapter and the gateway) and CORS_ORIGINS (the origins the UI is opened
+# from). The UI needs the token too: pass it as VITE_API_TOKEN and
+# VITE_ADAPTER_API_TOKEN when building. It is baked into the bundle, so anyone
+# who can load the UI can read it.
+#
 # UI:        http://localhost:5012
 # Simulator: http://localhost:5010   Adapter: http://localhost:5011
 #
@@ -36,7 +43,9 @@ services:
       target: adapter
     environment:
       PORT: "5011"
-      CORS_ORIGINS: "*"
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5012,http://127.0.0.1:5012,http://localhost:5010,http://127.0.0.1:5010}
+      API_TOKEN: ${API_TOKEN:-}
+      SIMULATOR_API_TOKEN: ${API_TOKEN:-}
       # Where the adapter fetches generated recordings for POST /replay/emit.
       # Must point at the simulator service (not localhost, which is the adapter
       # container itself).
@@ -51,7 +60,7 @@ services:
       # dropouts (store-and-forward) + jittered cadence, applied to all sinks.
       # REALISM_CONFIG: '{"enabled":true,"reportingPeriodMs":5000,"jitterMs":800}'
     ports:
-      - "5011:5011"
+      - "${MOVEET_BIND_ADDRESS:-127.0.0.1}:5011:5011"
 
   simulator:
     build:
@@ -65,6 +74,9 @@ services:
       VEHICLE_COUNT: "30"
       USE_ADAPTER: "true"
       ADAPTER_URL: http://adapter:5011
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5012,http://127.0.0.1:5012,http://localhost:5010,http://127.0.0.1:5010}
+      API_TOKEN: ${API_TOKEN:-}
+      ADAPTER_API_TOKEN: ${API_TOKEN:-}
       # Map library root (infrastructure only; the active map is chosen at
       # runtime and persisted inside the library).
       MAPS_DIR: /data/maps
@@ -88,7 +100,7 @@ services:
       # - ./apps/simulator/data/network.geojson:/repo/apps/simulator/data/network.geojson:ro
       # - ./apps/simulator/data/buildings:/repo/apps/simulator/data/buildings:ro
     ports:
-      - "5010:3000"
+      - "${MOVEET_BIND_ADDRESS:-127.0.0.1}:5010:3000"
 
   ui:
     build:
@@ -99,8 +111,10 @@ services:
         # Defaults to a build timestamp, which makes every rebuild look new;
         # export BUILD_ID=$(git rev-parse --short HEAD) to tie it to the code.
         BUILD_ID: ${BUILD_ID:-}
+        VITE_API_TOKEN: ${VITE_API_TOKEN:-}
+        VITE_ADAPTER_API_TOKEN: ${VITE_ADAPTER_API_TOKEN:-}
     ports:
-      - "5012:8080"
+      - "${MOVEET_BIND_ADDRESS:-127.0.0.1}:5012:8080"
 
   # ── Scale-out WS fan-out (opt-in via `--profile scale`) ───────────────────
   # Off by default. Provides a Redis pub/sub bus + a standalone gateway that
@@ -109,7 +123,8 @@ services:
     image: redis:7-alpine
     profiles: ["scale"]
     ports:
-      - "6379:6379"
+      # Loopback whatever MOVEET_BIND_ADDRESS says: this Redis has no password.
+      - "127.0.0.1:6379:6379"
 
   ws-gateway:
     build:
@@ -124,8 +139,10 @@ services:
       WS_TRANSPORT: redis
       REDIS_URL: redis://redis:6379
       WS_PUBSUB_CHANNEL: ${WS_PUBSUB_CHANNEL:-moveet:ws:broadcast}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5012,http://127.0.0.1:5012,http://localhost:5010,http://127.0.0.1:5010}
+      API_TOKEN: ${API_TOKEN:-}
     ports:
-      - "5020:5020"
+      - "${MOVEET_BIND_ADDRESS:-127.0.0.1}:5020:5020"
 
 volumes:
   # The simulator's map library (MAPS_DIR).

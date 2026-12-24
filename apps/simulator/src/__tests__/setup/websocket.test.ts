@@ -45,4 +45,47 @@ describe("setupWebSocket", () => {
     expect(first.type).toBe("weather");
     expect(first.data).toEqual(weather.state());
   });
+
+  /** Resolves "open", or the HTTP status the upgrade was refused with. */
+  async function connect(
+    access: { allowedOrigins: string[] | "*"; token?: string } | undefined,
+    options: WebSocket.ClientOptions = {},
+    query = ""
+  ): Promise<"open" | number> {
+    const server = http.createServer();
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { wss, broadcaster } = setupWebSocket(server, access ? { access } : {});
+    cleanups.push(
+      () => new Promise<void>((resolve) => server.close(() => resolve())),
+      () => new Promise<void>((resolve) => wss.close(() => resolve())),
+      () => broadcaster.stop()
+    );
+    const { port } = server.address() as AddressInfo;
+    const client = new WebSocket(`ws://127.0.0.1:${port}/${query}`, options);
+    cleanups.push(() => client.terminate());
+    return new Promise((resolve, reject) => {
+      client.once("open", () => resolve("open"));
+      client.once("unexpected-response", (_req, res) => resolve(res.statusCode ?? 0));
+      client.once("error", reject);
+    });
+  }
+
+  it("refuses an upgrade from an unlisted browser origin by default", async () => {
+    expect(await connect(undefined, { origin: "http://other.example" })).toBe(403);
+  });
+
+  it("accepts the local UI origin and clients that send no Origin by default", async () => {
+    expect(await connect(undefined, { origin: "http://localhost:5012" })).toBe("open");
+    expect(await connect(undefined)).toBe("open");
+  });
+
+  it("requires the API token once one is set", async () => {
+    const access = { allowedOrigins: ["http://localhost:5012"], token: "s3cret-token" };
+    expect(await connect(access)).toBe(401);
+    expect(await connect(access, { headers: { authorization: "Bearer s3cret-token" } })).toBe(
+      "open"
+    );
+    expect(await connect(access, {}, "?access_token=s3cret-token")).toBe("open");
+    expect(await connect(access, {}, "?access_token=wrong")).toBe(401);
+  });
 });
