@@ -1,0 +1,112 @@
+/**
+ * What the traffic colours draw: which roads at which zoom, how wide, and where
+ * on the road.
+ */
+import type { TrafficLevel, TrafficRoad, TrafficSnapshot } from "@moveet/shared-types";
+import { roadWidthMeters } from "@/components/Map/components/roadStyle";
+import type { RoadNetwork } from "@/types";
+
+type RoadFeature = RoadNetwork["features"][number];
+
+/** The levels that are drawn, best first. The legend lists the same. */
+export const TRAFFIC_LEVELS = [
+  { level: 1, label: "Free flow", token: "var(--color-traffic-free)" },
+  { level: 2, label: "Slow", token: "var(--color-traffic-slow)" },
+  { level: 3, label: "Heavy", token: "var(--color-traffic-heavy)" },
+  { level: 4, label: "Jammed", token: "var(--color-traffic-jam)" },
+] as const satisfies ReadonlyArray<{
+  level: TrafficLevel;
+  label: string;
+  token: string;
+}>;
+
+/** The zoom from which a class of road is coloured; links go with their road. */
+const FROM_ZOOM: Record<string, number> = {
+  motorway: 0,
+  trunk: 0,
+  primary: 0,
+  secondary: 11.5,
+  tertiary: 13,
+};
+/** Small roads have a colour only while they are slow, and only from here on. */
+export const SMALL_ROADS_FROM_ZOOM = 14;
+
+/** The zooms at which more roads get their colours. */
+export const TRAFFIC_ZOOMS = [0, 11.5, 13, SMALL_ROADS_FROM_ZOOM] as const;
+
+export function trafficFromZoom(highway: string | undefined): number {
+  return FROM_ZOOM[(highway ?? "").replace("_link", "")] ?? SMALL_ROADS_FROM_ZOOM;
+}
+
+/**
+ * Width of the colour as a share of the road's. It grows with the level, so a
+ * jam stands out without its colour too. Each half of a two-way road holds one.
+ */
+const WIDTH_SHARE: Record<TrafficLevel, number> = {
+  0: 0,
+  1: 0.26,
+  2: 0.32,
+  3: 0.37,
+  4: 0.42,
+};
+/** One direction has the road to itself. */
+const ONE_WAY_SCALE = 1.5;
+/** Middle of each half, as a share of the road's width from its middle. */
+const HALF_MIDDLE = 0.25;
+
+/** Between these zooms the two directions part; further out they share one line. */
+const LANES_PART_FROM_ZOOM = 14.25;
+const LANES_PARTED_AT_ZOOM = 15.25;
+
+/** How far the two directions of a road are apart at a zoom, 0 to 1 in tenths. */
+export function laneSpread(zoom: number): number {
+  const share = (zoom - LANES_PART_FROM_ZOOM) / (LANES_PARTED_AT_ZOOM - LANES_PART_FROM_ZOOM);
+  return Math.round(Math.min(1, Math.max(0, share)) * 10) / 10;
+}
+
+/** One piece of road to draw. */
+export interface TrafficLine {
+  path: [number, number][];
+  level: TrafficLevel;
+  widthMeters: number;
+  /** To the driving side, in line widths; positive is to the right. */
+  offset: number;
+  /** Drawn from this zoom on. */
+  fromZoom: number;
+}
+
+/** Whether traffic has the whole width of a way to itself, by its OSM tags. */
+function isOneWay({ properties }: RoadFeature): boolean {
+  const { oneway, junction } = properties as {
+    oneway?: string;
+    junction?: string;
+  };
+  return (
+    junction === "roundabout" || ["yes", "1", "true", "-1", "reverse"].includes(String(oneway))
+  );
+}
+
+/** The line for a piece of road, or null if the network has no such piece. */
+export function trafficLine(
+  [way, from, to, level]: TrafficRoad,
+  features: readonly RoadFeature[],
+  driveSide: TrafficSnapshot["driveSide"]
+): TrafficLine | null {
+  const feature = features[way];
+  const coordinates = feature?.geometry.coordinates as [number, number][] | undefined;
+  if (!coordinates || Math.max(from, to) >= coordinates.length) return null;
+  const path = coordinates.slice(Math.min(from, to), Math.max(from, to) + 1);
+  if (from > to) path.reverse();
+
+  const { highway } = feature.properties;
+  const oneWay = isOneWay(feature);
+  const share = WIDTH_SHARE[level] * (oneWay ? ONE_WAY_SCALE : 1);
+  const toRight = oneWay ? 0 : HALF_MIDDLE / share;
+  return {
+    path,
+    level,
+    widthMeters: roadWidthMeters(highway) * share,
+    offset: driveSide === "right" ? toRight : -toRight,
+    fromZoom: trafficFromZoom(highway),
+  };
+}

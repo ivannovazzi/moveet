@@ -306,7 +306,7 @@ export default function Map({
           )}
           {modifiers.showTrafficOverlay && (
             <Suspense fallback={null}>
-              <TrafficOverlay visible={true} />
+              <TrafficOverlay network={network} />
             </Suspense>
           )}
           {modifiers.showHeatmap && (

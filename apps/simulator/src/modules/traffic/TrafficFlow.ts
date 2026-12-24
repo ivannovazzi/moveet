@@ -210,6 +210,9 @@ interface FlowVehicle {
   toLine: number;
   /** Still making up for a red signal. */
   recovering: boolean;
+  /** The signal that last held it up, until it is back to speed, and since when. */
+  delayedBy: SignalApproach | null;
+  delayedSince: number;
   /** Slowed by a stop line, a standing queue or a turn, or not yet back to speed after it. */
   disturbed: boolean;
   /** Sign or U-turn it has already stopped for, and since when it stands there. */
@@ -503,6 +506,19 @@ export class TrafficFlow implements SimulationSystem {
    */
   isDisturbed(vehicle: Vehicle): boolean {
     return this.vehicles.get(vehicle.id)?.disturbed ?? false;
+  }
+
+  /**
+   * Whether the vehicle's speed says how its road runs: it is in a lane, and not
+   * just waiting its turn. A queue that goes when the light turns green is no
+   * congestion. One that takes longer than a whole cycle is.
+   */
+  showsTraffic(vehicle: Vehicle): boolean {
+    const fv = this.vehicles.get(vehicle.id);
+    if (!fv?.inLane) return false;
+    const now = this.options.now();
+    if (fv.delayedBy) return now - fv.delayedSince > fv.delayedBy.controller.cycle * 1000;
+    return fv.holdSince === null || now - fv.holdSince > PATIENCE_S * 1000;
   }
 
   // ─── Looking ahead ──────────────────────────────────────────────────
@@ -861,6 +877,7 @@ export class TrafficFlow implements SimulationSystem {
     fv.standing = false;
     fv.stoppedAt = null;
     fv.recovering = false;
+    fv.delayedBy = null;
     fv.disturbed = true;
     fv.served = null;
     fv.holdSince = null;
@@ -896,6 +913,8 @@ export class TrafficFlow implements SimulationSystem {
       queue: null,
       toLine: 0,
       recovering: false,
+      delayedBy: null,
+      delayedSince: 0,
       disturbed: true,
       served: null,
       holdSince: null,
@@ -999,11 +1018,17 @@ export class TrafficFlow implements SimulationSystem {
     else if (next > 0.5) fv.stoppedAt = null;
 
     if (stopSignal) fv.recovering = true;
+    const signal = stopSignal ?? fv.queue;
+    if (signal && signal !== fv.delayedBy) {
+      fv.delayedBy = signal;
+      fv.delayedSince = now;
+    }
     if (fv.queue || fv.recovering) {
       const lost = dt * Math.max(0, 1 - next / desired);
       for (const tally of this.tallies) tally.signalDelay += lost;
       if (next >= 0.9 * desired) {
         fv.recovering = false;
+        fv.delayedBy = null;
         this.leaveQueue(fv);
       }
     }

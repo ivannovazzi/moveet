@@ -1,5 +1,5 @@
 import type { ClientDeps } from "./types";
-import type { ApiResponse, ClockState, TrafficEdge, WeatherDTO } from "@/types";
+import type { ApiResponse, ClockState, TrafficChanges, TrafficSnapshot, WeatherDTO } from "@/types";
 import type { SignalsDTO, SignalUpdate } from "@moveet/shared-types";
 import type { AnalyticsSnapshot, AnalyticsSummary, FleetAnalytics } from "@/hooks/analyticsStore";
 
@@ -49,15 +49,15 @@ export class TelemetrySegment {
 
   // ─── Traffic Congestion ──────────────────────────────────────────
 
-  async getTraffic(): Promise<ApiResponse<TrafficEdge[]>> {
-    return this.deps.http.get<TrafficEdge[]>("/traffic");
+  async getTraffic(): Promise<ApiResponse<TrafficSnapshot>> {
+    return this.deps.http.get<TrafficSnapshot>("/traffic");
   }
 
-  onTraffic(handler: (data: TrafficEdge[]) => void): void {
+  onTraffic(handler: (data: TrafficChanges) => void): void {
     this.deps.ws.on("traffic", handler);
   }
 
-  offTraffic(handler?: (data: TrafficEdge[]) => void): void {
+  offTraffic(handler?: (data: TrafficChanges) => void): void {
     this.deps.ws.off("traffic", handler);
   }
 

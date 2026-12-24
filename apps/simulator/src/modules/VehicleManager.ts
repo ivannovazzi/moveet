@@ -19,6 +19,7 @@ import { config as processConfig, type AppConfig } from "../utils/config";
 import { EventEmitter } from "events";
 import { serializeVehicle } from "../utils/serializer";
 import { TrafficManager } from "./TrafficManager";
+import { RoadState } from "./traffic/RoadState";
 import { TrafficFlow, type TrafficTally } from "./traffic/TrafficFlow";
 import { FleetManager } from "./FleetManager";
 import {
@@ -28,7 +29,7 @@ import {
   pickRandomType,
 } from "../utils/vehicleProfiles";
 import { VehicleRegistry } from "./VehicleRegistry";
-import { RouteManager } from "./RouteManager";
+import { RouteManager, heatZoneSpeedFactorFor } from "./RouteManager";
 import { GameLoop } from "./GameLoop";
 import type { VehicleStep } from "./ws/vehicleStep";
 import { splitIntoSteps, type SimulationEngine } from "./SimulationEngine";
@@ -47,6 +48,7 @@ import {
 import logger from "../utils/logger";
 import { SimulationRandom } from "../utils/simulationRandom";
 import type { Timers } from "../utils/timers";
+import type { TrafficSnapshot } from "@moveet/shared-types";
 
 /** What one simulation is built from. Everything defaults to the live server's setup. */
 export interface VehicleManagerOptions {
@@ -92,6 +94,8 @@ export class VehicleManager extends EventEmitter {
   private readonly traffic: TrafficManager;
   /** The realistic traffic model; idle while `trafficModel` is `simple`. */
   public readonly trafficFlow: TrafficFlow;
+  /** How every road runs, for the map. Idle until somebody watches. */
+  public readonly roadState: RoadState;
   public readonly fleets = new FleetManager();
 
   private pendingVehicleTypes?: Partial<Record<VehicleType, number>>;
@@ -157,6 +161,25 @@ export class VehicleManager extends EventEmitter {
       config.updateInterval
     );
     this.engine.addSystem(this.trafficFlow);
+    this.roadState = new RoadState({
+      network,
+      vehicles: () => this.registry.getAll().values(),
+      isTelling: (vehicle) =>
+        this.trafficFlow.enabled
+          ? this.trafficFlow.isDriving(vehicle) && this.trafficFlow.showsTraffic(vehicle)
+          : vehicle.dwellUntil === undefined && vehicle.speed > 0,
+      // The simple model has no traffic besides the simulated vehicles.
+      background: (highway) =>
+        this.trafficFlow.enabled ? this.traffic.getBackgroundFactor(highway) : 1,
+      heatZoneFactor: (position) =>
+        network.isPositionInHeatZone(position)
+          ? heatZoneSpeedFactorFor(
+              this.options.heatZoneSpeedFactor,
+              network.getHeatZoneIntensityAt(position)
+            )
+          : 1,
+    });
+    this.engine.addSystem(this.roadState);
     this.adapterSync = new AdapterSyncManager(config);
     this.analytics = new AnalyticsAccumulator(
       this.registry,
@@ -462,6 +485,7 @@ export class VehicleManager extends EventEmitter {
     // more after a map switch).
     this.traffic.clear();
     this.trafficFlow.reset();
+    this.roadState.reset();
     this.fleets.reset();
     this.analytics.resetStats();
     // Announced after the new roster is in (the announcement is deferred).
@@ -782,8 +806,9 @@ export class VehicleManager extends EventEmitter {
     this.traffic.setProfile(profile);
   }
 
-  public getTrafficSnapshot() {
-    return this.traffic.getTrafficSnapshot((id) => this.network.getEdge(id));
+  /** How every road runs now; see `RoadState`. */
+  public getTrafficSnapshot(): Promise<TrafficSnapshot> {
+    return this.roadState.getSnapshot();
   }
 
   /** How vehicles drive at the moment. */

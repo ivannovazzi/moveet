@@ -38,10 +38,14 @@ describe("wireEvents", () => {
   let weatherManager: EventEmitter;
   let getEtaUpdates: ReturnType<typeof vi.fn>;
   let signalChanges: ReturnType<typeof vi.fn>;
+  let roadChanges: ReturnType<typeof vi.fn>;
+  let hideRoads: ReturnType<typeof vi.fn>;
   let result: ReturnType<typeof wireEvents>;
 
   beforeEach(() => {
     signalChanges = vi.fn().mockReturnValue([]);
+    roadChanges = vi.fn().mockReturnValue(null);
+    hideRoads = vi.fn();
     network = createMockEmitter();
     vehicleManager = createMockEmitter();
     fleetManager = createMockEmitter();
@@ -58,7 +62,12 @@ describe("wireEvents", () => {
     const ctx: EventWiringContext = {
       network: network as unknown as EventWiringContext["network"],
       vehicleManager: Object.assign(vehicleManager, {
-        getTrafficSnapshot: vi.fn().mockReturnValue({ edges: {} }),
+        roadState: {
+          activate: vi.fn(),
+          changes: roadChanges,
+          forgetHeatZones: vi.fn(),
+          hide: hideRoads,
+        },
         getEtaUpdates,
         trafficFlow: { signalChanges },
         faults: createMockEmitter(),
@@ -147,6 +156,24 @@ describe("wireEvents", () => {
 
   it("should return a traffic broadcast interval", () => {
     expect(result.trafficBroadcastInterval).toBeDefined();
+  });
+
+  it("broadcasts the roads whose traffic changed, and nothing when none did", async () => {
+    const changes = { seq: 3, roads: [[0, 0, 4, 2]] };
+    roadChanges.mockReturnValueOnce(changes);
+    await vi.waitFor(() => expect(roadChanges.mock.calls.length).toBeGreaterThan(1), 5000);
+    const sent = vi.mocked(broadcaster.broadcast).mock.calls.filter(([type]) => type === "traffic");
+    expect(sent).toEqual([["traffic", changes]]);
+  });
+
+  it("takes the live traffic off the map for a replay, at once, and puts it back after", () => {
+    const restart = { seq: 5, roads: [] };
+    roadChanges.mockReturnValueOnce(restart);
+    simulationController.emit("replay:status", { mode: "replay" });
+    expect(hideRoads).toHaveBeenLastCalledWith(true);
+    expect(broadcaster.broadcast).toHaveBeenCalledWith("traffic", restart);
+    simulationController.emit("replay:status", { mode: "live" });
+    expect(hideRoads).toHaveBeenLastCalledWith(false);
   });
 
   it("broadcasts the signals that changed, and nothing when none did", async () => {

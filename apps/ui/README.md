@@ -8,7 +8,7 @@ A React/TypeScript dashboard for the [Moveet](../simulator/) vehicle simulator. 
 - **WebGL map renderer** built on deck.gl 9 + luma.gl (`IconLayer`, `PathLayer`, `ScatterplotLayer`, `PolygonLayer`) over a `MapView` / `WebMercatorViewport`
 - **Smooth vehicle animation** — a `requestAnimationFrame` hot path interpolates positions/headings between WebSocket ticks
 - **Route visualization** with direction paths, multi-stop waypoints, and ETAs
-- **Traffic overlay** (Google-Maps-style congestion ramp), **heat zones**, and a vehicle **heatmap**
+- **Traffic on the roads** per direction (free, slow, heavy, jammed), **heat zones**, and a vehicle **heatmap**
 - **Incidents, geofences (draw + alerts), POIs, speed-limit signs, breadcrumb trails**
 - **Jobs** with load, time windows and service time, assigned by a built-in strategy or, when the simulator has one configured, an external dispatcher
 - **One clock**: arrivals, alerts, events and live charts read in simulated time. Stored analytics history and device reports are in real time, and say so
@@ -156,6 +156,8 @@ Built for fleets of 10,000. A vehicle update creates no objects between the sock
 **Density view.** The Density key cycles Auto, On and Off, and starts on Auto until the page is reloaded. On Auto the map switches to hexagons when vehicles pile up on screen: 1,000 or more in view, four or more to a spot the size of a sprite, below zoom 14.5. It switches back at zoom 15, under 800 in view or under three to a spot. On works from 200 vehicles below zoom 15; closer in, the key says to zoom out.
 
 **Roads.** Drawn at a width in metres per OSM class with a minimum in pixels, so they stay visible zoomed out and hold their vehicles close in. Minor roads are left out only when zoomed out well beyond the fitted view. Street names show from zoom 15, turned along the road and kept clear of each other by `src/lib/mapLabels.ts`.
+
+**Traffic.** Colours show how each direction of a road runs compared with free flow, in four steps that also get wider as they get worse. Main roads always have a colour: trunk and primary roads at every zoom, secondary ones from 11.5, tertiary ones from 13. Smaller roads show from zoom 14, and only while they are slow. The two directions part from zoom 14.25, each on its driving side. States come from `GET /traffic` and then the `traffic` WebSocket channel, which carries only the roads that changed. During a replay the roads have no colours, because a recording does not say how they ran.
 
 **Traffic signals.** From zoom 15.5, in the realistic traffic model: a red square with a bar, an amber diamond or a green disc with an arrow before each stop line. States come from `GET /traffic/signals` and then the `signals` WebSocket channel, which is subscribed only while signals are on screen. The Signals key turns them off.
 

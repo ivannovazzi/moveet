@@ -13,13 +13,15 @@ vi.mock("../../utils/logger", () => ({
   },
 }));
 
+const TRAFFIC = { seq: 1, ways: 1, driveSide: "right", roads: [[0, 0, 4, 1]] };
+
 function createMockContext(): RouteContext {
   return {
     network: {} as RouteContext["network"],
     jobManager: {} as RouteContext["jobManager"],
     vehicleManager: {
       getOptions: vi.fn().mockReturnValue({ minSpeed: 20, maxSpeed: 60 }),
-      getTrafficSnapshot: vi.fn().mockReturnValue({ edges: {} }),
+      getTrafficSnapshot: vi.fn().mockResolvedValue(TRAFFIC),
     } as unknown as RouteContext["vehicleManager"],
     fleetManager: {} as RouteContext["fleetManager"],
     incidentManager: {} as RouteContext["incidentManager"],
@@ -219,7 +221,7 @@ describe("Simulation routes", () => {
     it("should return traffic snapshot", async () => {
       const res = await request(app).get("/traffic");
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ edges: {} });
+      expect(res.body).toEqual(TRAFFIC);
     });
   });
 

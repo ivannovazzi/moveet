@@ -134,15 +134,38 @@ export interface VehicleDirection {
 }
 
 /**
- * Per-edge congestion snapshot, broadcast on the `traffic` channel.
- * Matches `TrafficManager.getTrafficSnapshot` exactly.
+ * How a road runs compared with its free-flow speed: 1 free, 2 slow, 3 heavy,
+ * 4 jammed. 0 is a road nothing is known about, and takes back an earlier level.
  */
-export interface TrafficEdge {
-  edgeId: string;
-  congestion: number; // 0.2 (jammed) to 1.0 (free flow)
-  coordinates: [number, number][];
-  highway: string;
-  streetId: string;
+export type TrafficLevel = 0 | 1 | 2 | 3 | 4;
+
+/**
+ * The traffic on a piece of road in one direction. `way` is the place of the
+ * road among the features of `GET /network`; `from` and `to` are places in its
+ * coordinates, in driving order, so `from > to` is the direction against the way.
+ * The same three numbers always name the same piece while a map is loaded.
+ */
+export type TrafficRoad = [way: number, from: number, to: number, level: TrafficLevel];
+
+/** `GET /traffic`: every piece of road with a level above 0. */
+export interface TrafficSnapshot {
+  /** The last `traffic` frame this already includes. */
+  seq: number;
+  /** Number of features in the `GET /network` that `way` refers to. */
+  ways: number;
+  /** The side of the road traffic keeps to. */
+  driveSide: "left" | "right";
+  roads: TrafficRoad[];
+}
+
+/**
+ * The `traffic` channel: the pieces whose level changed. `seq` goes up by one
+ * per frame. After a gap, which a reset or a map switch also makes, read
+ * `GET /traffic` again.
+ */
+export interface TrafficChanges {
+  seq: number;
+  roads: TrafficRoad[];
 }
 
 /**
@@ -312,7 +335,7 @@ export interface WsMessageMap {
   "generate:complete": GenerateCompletePayload;
   "generate:error": GenerateErrorPayload;
   clock: ClockState;
-  traffic: TrafficEdge[];
+  traffic: TrafficChanges;
   analytics: AnalyticsSnapshot;
   "geofence:event": GeoFenceEvent;
   /** The set of geofences changed (created, edited, removed, or cleared). The whole list. */
