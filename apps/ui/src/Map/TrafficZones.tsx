@@ -97,7 +97,14 @@ function openRing(ring: Position[]): Position[] {
  * mousedown in the capture phase to suppress deck.gl's pan - the same approach
  * as `GeofenceDrawTool` / `PendingDispatch` (deck.gl 9 has no editable-layers).
  */
-export default function Heatzones({ visible }: { visible: boolean }) {
+export default function Heatzones({
+  visible,
+  selectable = true,
+}: {
+  visible: boolean;
+  /** False while a click on the map places something: then it does only that. */
+  selectable?: boolean;
+}) {
   const heatzones = useHeatzones();
   const editor = useHeatzoneEditorContext();
   const { viewport } = useMapContext();
@@ -120,6 +127,8 @@ export default function Heatzones({ visible }: { visible: boolean }) {
   heatzonesRef.current = heatzones;
   const editorRef = useRef(editor);
   editorRef.current = editor;
+  const selectableRef = useRef(selectable);
+  selectableRef.current = selectable;
   const drawPointsRef = useRef(drawPoints);
   drawPointsRef.current = drawPoints;
 
@@ -194,6 +203,9 @@ export default function Heatzones({ visible }: { visible: boolean }) {
     let dragDownGeo: Position | null = null;
     let dragCoords: Position[] = [];
     let moved = false;
+    // Placing ends on release, before the browser reports the click, so what
+    // the click is for is settled when the button goes down.
+    let isPressForZones = true;
 
     // Swallow the one synthetic click a drag/draw gesture emits on release.
     // Guard against a gesture that produces no click (pointer released outside
@@ -283,6 +295,7 @@ export default function Heatzones({ visible }: { visible: boolean }) {
 
     const handleMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
+      isPressForZones = selectableRef.current;
       const mode = editorRef.current.mode;
       const m = getMouse(e);
       if (!m) return;
@@ -299,6 +312,7 @@ export default function Heatzones({ visible }: { visible: boolean }) {
         return;
       }
 
+      if (!isPressForZones) return;
       const zone = selectedZone();
       if (zone) {
         const base = openRing(
@@ -350,7 +364,7 @@ export default function Heatzones({ visible }: { visible: boolean }) {
     const handleClick = (e: MouseEvent) => {
       if (e.button !== 0) return;
       const ed = editorRef.current;
-      if (ed.mode === "draw") return;
+      if (ed.mode === "draw" || !isPressForZones || !selectableRef.current) return;
       const m = getMouse(e);
       if (!m) return;
       const zone = findZoneAt(m.geo);

@@ -13,6 +13,7 @@ import {
   resetFleetState,
   setFleetState,
   shownFaults,
+  shownSpeed,
   useTrackFleetState,
   useVehicleStatus,
   vehicleStatus,
@@ -54,6 +55,18 @@ describe("vehicleStatus", () => {
     expect(vehicleStatus({ id: "v1", speed: 0 }, { ...running, paused: true }, false)).toBe(
       "paused"
     );
+  });
+
+  it("says offline of a device that stopped reporting, whatever it said last", () => {
+    for (const kind of ["signal_loss", "battery_dead"] as const) {
+      const silent = { ...van, faults: { active: [kind] } };
+      expect(vehicleStatus(silent, { paused: true, parked: new Set(["v1"]) }, false)).toBe(
+        "offline"
+      );
+      expect(vehicleStatus(silent, running, true)).toBe("unknown");
+    }
+    expect(vehicleStatus(truck, running, false)).toBe("moving");
+    expect(shownSpeed(42, "offline")).toBeNull();
   });
 
   it("says parked before anything about motion, and nothing at all about old data", () => {

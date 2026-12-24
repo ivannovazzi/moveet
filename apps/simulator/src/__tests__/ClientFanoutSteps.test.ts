@@ -117,6 +117,24 @@ describe("what a frame says about time", () => {
   });
 });
 
+describe("a device that goes silent", () => {
+  const silent = (v: VehicleDTO): VehicleDTO => ({ ...v, faults: { active: ["signal_loss"] } });
+
+  it("is sent although the vehicle stands where it stood, once each way", () => {
+    const client = connect();
+    const parked = vehicle("a", -1, 0);
+    tick([parked]);
+    tick([silent(parked)]);
+    expect(client.frames).toHaveLength(2);
+    expect(client.frames[1].samples[0].faults?.active).toEqual(["signal_loss"]);
+    tick([silent(parked)]);
+    expect(client.frames).toHaveLength(2);
+    tick([parked]);
+    expect(client.frames).toHaveLength(3);
+    expect(client.frames[2].samples).toEqual([]);
+  });
+});
+
 describe("how a vehicle got there", () => {
   it("is told by the corners it went around, and shared between clients", () => {
     const [a, b] = [connect(), connect()];

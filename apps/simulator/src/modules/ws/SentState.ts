@@ -21,6 +21,8 @@ export class SentState {
   lng = new Float64Array(0);
   /** Speed sent with it, km/h. */
   speed = new Float32Array(0);
+  /** 1 where that was the last fix of a silent device. */
+  silent = new Uint8Array(0);
   /** Whether the client keeps up with the vehicle: one of {@link Following}. */
   following = new Uint8Array(0);
   /** Step time (`VehicleStep.at`) of the last batch the client had its share of. */
@@ -39,16 +41,19 @@ export class SentState {
     const lat = new Float64Array(capacity).fill(Number.NaN, from);
     const lng = new Float64Array(capacity).fill(Number.NaN, from);
     const speed = new Float32Array(capacity);
+    const silent = new Uint8Array(capacity);
     const following = new Uint8Array(capacity);
     const revision = new Uint32Array(capacity);
     lat.set(this.lat);
     lng.set(this.lng);
     speed.set(this.speed);
+    silent.set(this.silent);
     following.set(this.following);
     revision.set(this.revision);
     this.lat = lat;
     this.lng = lng;
     this.speed = speed;
+    this.silent = silent;
     this.following = following;
     this.revision = revision;
   }
@@ -58,6 +63,7 @@ export class SentState {
     copy.lat = this.lat.slice();
     copy.lng = this.lng.slice();
     copy.speed = this.speed.slice();
+    copy.silent = this.silent.slice();
     copy.following = this.following.slice();
     copy.at = this.at;
     copy.revision = this.revision.slice();
@@ -73,7 +79,11 @@ export class SentState {
     other.reserve(this.lat.length);
     this.at = Math.max(this.at, other.at);
     for (let i = 0; i < this.lat.length; i++) {
-      if (this.lat[i] !== other.lat[i] || this.lng[i] !== other.lng[i]) {
+      if (
+        this.lat[i] !== other.lat[i] ||
+        this.lng[i] !== other.lng[i] ||
+        this.silent[i] !== other.silent[i]
+      ) {
         this.lat[i] = Number.NaN;
         this.lng[i] = Number.NaN;
       }

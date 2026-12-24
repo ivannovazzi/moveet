@@ -76,6 +76,15 @@ export interface DeviceFaultInfo {
   skewMs?: number;
 }
 
+/**
+ * Whether a sample is the last one of a device that has gone silent (no uplink,
+ * or a flat battery): it says where the vehicle was, not where it is.
+ */
+export function isSilentDevice(faults: DeviceFaultInfo | undefined): boolean {
+  if (!faults) return false;
+  return faults.active.includes("signal_loss") || faults.active.includes("battery_dead");
+}
+
 /** Per-fault tuning for one simulated device. Every fault group is opt-in. */
 export interface DeviceFaultProfile {
   /** The device latches its last fix and keeps reporting it while frozen. */

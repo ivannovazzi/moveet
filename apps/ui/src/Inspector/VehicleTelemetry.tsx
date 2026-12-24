@@ -71,7 +71,7 @@ export default function VehicleTelemetry({ vehicleId }: VehicleTelemetryProps) {
                 floor={0}
               />
             }
-            value={`${Math.round(latest?.speed ?? 0)} km/h`}
+            value={latest?.speed == null ? "Unknown" : `${Math.round(latest.speed)} km/h`}
           />
           <Row
             label="ETA"

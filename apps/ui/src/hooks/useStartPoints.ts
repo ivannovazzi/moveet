@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import client from "@/utils/client";
+import { onWorldChange } from "@/data/worldChange";
 import { toast } from "@/lib/toast";
 import type { Position, StartPoint } from "@moveet/shared-types";
 
@@ -87,8 +88,19 @@ export function useStartPoints(): UseStartPoints {
     };
     load();
     client.onConnect(load);
+    // Points lie on the map they were placed on, the unsaved ones included.
+    const stopWatching = onWorldChange((change) => {
+      if (change !== "map") return;
+      setSaved([]);
+      setDraft([]);
+      setSelectedKey(null);
+      setDirty(false);
+      dirtyRef.current = false;
+      load();
+    });
     return () => {
       mounted.current = false;
+      stopWatching();
       client.offConnect(load);
     };
   }, []);

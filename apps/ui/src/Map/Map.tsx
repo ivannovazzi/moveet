@@ -14,7 +14,7 @@ import type {
   Vehicle,
   VehicleType,
 } from "@/types";
-import type { BoundingBox, GeoFence } from "@moveet/shared-types";
+import { isSilentDevice, type BoundingBox, type GeoFence } from "@moveet/shared-types";
 import type { Filters } from "@/hooks/useVehicles";
 import { useHoveredVehicle } from "@/hooks/hoveredVehicle";
 import { DispatchState } from "@/hooks/useDispatchState";
@@ -215,7 +215,7 @@ export default function Map({
       return {
         html: `<div class="rounded-md border border-border bg-card/90 px-2.5 py-1.5 text-xs shadow-elevated backdrop-blur-md">
           <div class="font-medium text-foreground">${escapeHtml(vehicle.name)}</div>
-          <div class="text-muted-foreground">${escapeHtml(fleet?.name ?? vehicle.type)} · ${Math.round(vehicle.speed)} km/h</div>
+          <div class="text-muted-foreground">${escapeHtml(fleet?.name ?? vehicle.type)} · ${isSilentDevice(vehicle.faults) ? "offline" : `${Math.round(vehicle.speed)} km/h`}</div>
         </div>`,
         style: {
           backgroundColor: "transparent",
@@ -227,6 +227,8 @@ export default function Map({
     },
     [vehicles, vehicleFleetMap]
   );
+
+  const clearHover = useCallback(() => onHoverVehicle?.(undefined), [onHoverVehicle]);
 
   // Only rebuild the HTML marker subtree when its actual inputs change, so
   // DeckGLMap doesn't receive a new htmlMarkers element on unrelated renders.
@@ -252,6 +254,7 @@ export default function Map({
           panLocked={panLocked}
           htmlMarkers={htmlMarkers}
           getTooltip={getTooltip}
+          onPointerLeave={clearHover}
         >
           {/* The map's ground — density bloom + honeycomb lattice, in geographic
             coordinates so it pans and zooms with everything drawn on it. Sits
@@ -331,7 +334,7 @@ export default function Map({
           )}
           {modifiers.showHeatzones && (
             <Suspense fallback={null}>
-              <TrafficZones visible={modifiers.showHeatzones} />
+              <TrafficZones visible={modifiers.showHeatzones} selectable={!placing} />
             </Suspense>
           )}
           {modifiers.showVehicles && (

@@ -70,7 +70,13 @@ describe("useResetRequest", () => {
 });
 
 describe("useMapSwitchRequest", () => {
-  const nothing: PlacedOnMap = { geofences: 0, heatZones: 0, incidents: 0 };
+  const nothing: PlacedOnMap = {
+    geofences: 0,
+    heatZones: 0,
+    incidents: 0,
+    startPoints: 0,
+    parking: 0,
+  };
 
   function setupSwitch(run: Partial<RunState>, placed: Partial<PlacedOnMap> = {}) {
     const activate = vi.fn();
@@ -92,11 +98,12 @@ describe("useMapSwitchRequest", () => {
   it("names everything that would go, and switches only when told to", () => {
     const { result, activate } = setupSwitch(
       { running: true, jobs: 2 },
-      { geofences: 1, heatZones: 3, incidents: 1 }
+      { geofences: 1, heatZones: 3, incidents: 1, startPoints: 2, parking: 1 }
     );
     expect(activate).not.toHaveBeenCalled();
     expect(result.current.guard.pending).toMatchObject({
-      loses: "this run, 2 jobs, 1 geofence, 3 heat zones and 1 incident",
+      loses:
+        "this run, 2 jobs, 1 geofence, 3 heat zones, 1 incident, 2 start points and 1 parking condition",
       label: "Switch map",
     });
     act(() => result.current.guard.confirm());

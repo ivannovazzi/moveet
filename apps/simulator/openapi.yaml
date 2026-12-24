@@ -3823,9 +3823,9 @@ paths:
         get 409 until the switch has finished. On success everything tied to
         the old map is reset (vehicles respawn on
         the new network; routes, route cache, traffic, incidents, jobs,
-        geofences, heat zones and a running scenario are cleared; learned speed
-        profiles are reloaded for the new map) and a running simulation
-        resumes. Progress is broadcast on the `map` WebSocket channel. On
+        geofences, heat zones, start points, conditions that park vehicles and
+        a running scenario are cleared; learned speed profiles are reloaded for
+        the new map) and a running simulation resumes. Progress is broadcast on the `map` WebSocket channel. On
         failure the previous map stays active. Activating the active map is a
         no-op (`changed: false`).
       tags: [Maps]

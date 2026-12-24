@@ -272,6 +272,8 @@ export class VehicleManager extends EventEmitter {
       for (const sample of this.faults.report(data, now)) {
         this.emit("update", sample);
       }
+      const silence = this.faults.takeSilence(data, now);
+      if (silence) this.emit("update", silence);
     });
     this.gameLoop.on("step", (step: VehicleStep) => {
       this.emit("step", this.faults.isActive() ? this.withoutFaultedPaths(step) : step);

@@ -103,6 +103,7 @@ export interface ConsoleSectionsProps {
   faults: ComponentProps<typeof MonitorPanel>["faults"];
   conditions?: ComponentProps<typeof MonitorPanel>["conditions"];
   geofences: ComponentProps<typeof GeofencePanel>;
+  heatzones?: ComponentProps<typeof MonitorPanel>["heatzones"];
   analytics: ComponentProps<typeof AnalyticsPanel>;
   events: ComponentProps<typeof MonitorPanel>["events"];
 
@@ -157,6 +158,7 @@ export default function ConsoleSections({
   faults,
   conditions,
   geofences,
+  heatzones,
   analytics,
   events,
   recordings,
@@ -220,6 +222,7 @@ export default function ConsoleSections({
             incidents={incidents}
             analytics={analytics}
             geofences={geofences}
+            heatzones={heatzones}
             faults={faults}
             conditions={conditions}
             events={events}

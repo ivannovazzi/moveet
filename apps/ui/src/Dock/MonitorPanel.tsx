@@ -15,6 +15,7 @@ export interface MonitorPanelProps {
   incidents: ComponentProps<typeof Incidents>;
   analytics: ComponentProps<typeof AnalyticsPanel>;
   geofences: ComponentProps<typeof GeofencePanel>;
+  heatzones?: ComponentProps<typeof HeatzonePanel>;
   faults: ComponentProps<typeof AlwaysOnFaults>;
   /** Optional so a caller wiring only the older tabs can leave it out. */
   conditions?: ComponentProps<typeof ConditionsPanel>;
@@ -38,6 +39,7 @@ export default function MonitorPanel({
   incidents,
   analytics,
   geofences,
+  heatzones,
   faults,
   conditions,
   events,
@@ -49,7 +51,7 @@ export default function MonitorPanel({
         {tab === "events" && <EventsPanel {...events} />}
         {tab === "analytics" && <AnalyticsPanel {...analytics} />}
         {tab === "geofences" && <GeofencePanel {...geofences} />}
-        {tab === "heatzones" && <HeatzonePanel />}
+        {tab === "heatzones" && <HeatzonePanel {...heatzones} />}
         {tab === "conditions" && (
           <>
             {conditions && <ConditionsPanel {...conditions} />}

@@ -40,6 +40,8 @@ interface DeckGLMapProps {
   onContextClick?: (event: React.MouseEvent, position: Position) => void;
   cursor?: string;
   getTooltip?: (info: PickingInfo) => TooltipContent;
+  /** The pointer went off the map, be it onto a panel or a button above it. */
+  onPointerLeave?: () => void;
   /**
    * Lock map panning. Drawing tools (e.g. freehand heat zones) set this while
    * engaged so a press-drag draws/edits instead of panning the map - deck.gl's
@@ -84,6 +86,7 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
   htmlMarkers,
   cursor = "grab",
   getTooltip,
+  onPointerLeave,
   panLocked = false,
 }) => {
   const [containerRef, size] = useResizeObserver();
@@ -272,6 +275,7 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
               }}
               className="has-[.deck-events-root:focus-visible]:ring-inset has-[.deck-events-root:focus-visible]:ring-[3px] has-[.deck-events-root:focus-visible]:ring-ring/50"
               onPointerDownCapture={notePress}
+              onPointerLeave={onPointerLeave}
               onContextMenu={handleContextMenu}
             >
               {/* Hidden until the camera has been fitted to the network's

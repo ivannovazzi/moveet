@@ -274,6 +274,65 @@ describe("DeviceFaultManager with condition layers", () => {
     });
   });
 
+  describe("takeSilence", () => {
+    const offline: DeviceFaultProfile = { signal: { lossProbability: 1, storeAndForward: false } };
+    const setup = (profile: DeviceFaultProfile) => {
+      const map: Record<string, DeviceFaultProfile[]> = { v1: [profile] };
+      const manager = new DeviceFaultManager({ seed: 1, layers: layers(map) });
+      const tick = (t: number, over: Partial<VehicleDTO> = {}) => {
+        const sent = manager.report(dto(over), T0 + t);
+        return { sent, silence: manager.takeSilence(dto(over), T0 + t) };
+      };
+      return { map, manager, tick };
+    };
+
+    it("says once that an offline device went silent, with its last fix", () => {
+      const { manager, tick } = setup(offline);
+      const first = tick(0);
+      expect(first.sent).toEqual([]);
+      expect(first.silence).toMatchObject({ position: [-1.3, 36.85], timestamp: T0 });
+      expect(first.silence?.faults?.active).toEqual(["signal_loss"]);
+      expect(tick(1000, { position: [-1.31, 36.86] }).silence).toBeUndefined();
+      expect(manager.drainTelemetry()).toEqual([]);
+    });
+
+    it("says so again after the device was back", () => {
+      const { map, tick } = setup(offline);
+      tick(0);
+      delete map.v1;
+      expect(tick(1000).silence).toBeUndefined();
+      map.v1 = [offline];
+      expect(tick(2000, { position: [-1.4, 36.9] }).silence).toMatchObject({
+        position: [-1.4, 36.9],
+        timestamp: T0 + 2000,
+      });
+    });
+
+    it("says so of a flat battery, also of one that was never charged", () => {
+      const { tick } = setup({
+        battery: { initialPercent: 5, drainPercentPerHour: 0, dieAtPercent: 5 },
+      });
+      const { silence } = tick(0);
+      expect(silence).toMatchObject({ timestamp: T0, faults: { battery: 0 } });
+      expect(silence?.faults?.active).toEqual(["battery_dead"]);
+      expect(tick(1000, { position: [-1.31, 36.86] }).silence).toBeUndefined();
+    });
+
+    it("is quiet about a weak uplink, which lets the next sample through", () => {
+      const { tick } = setup({ signal: { lossProbability: 0.9, storeAndForward: false } });
+      for (let i = 0; i < 50; i++) expect(tick(i * 1000).silence).toBeUndefined();
+    });
+
+    it("does not go back to a fix from an earlier condition", () => {
+      const { map, manager, tick } = setup({ clockSkew: { offsetMs: 1 } });
+      tick(0);
+      delete map.v1;
+      expect(manager.isActive()).toBe(false); // nobody asks it for reports meanwhile
+      map.v1 = [offline];
+      expect(tick(600_000, { position: [-1.4, 36.9] }).silence?.position).toEqual([-1.4, 36.9]);
+    });
+  });
+
   describe("reporting cadence", () => {
     it("reports only once per period", () => {
       const manager = new DeviceFaultManager({

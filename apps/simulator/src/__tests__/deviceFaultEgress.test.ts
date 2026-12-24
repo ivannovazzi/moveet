@@ -105,7 +105,7 @@ describe("device fault egress — vehicle update stream", () => {
     expect(updates[1]!.faults?.active).toContain("duplicate");
   });
 
-  it("emits no frame at all for a device whose battery has died", () => {
+  it("emits the last fix of a device whose battery has died, once", () => {
     manager.faults.configure({
       enabled: true,
       seed: 3,
@@ -115,8 +115,10 @@ describe("device fault egress — vehicle update stream", () => {
     manager.on("update", (dto: VehicleDTO) => updates.push(dto));
 
     manager.gameLoop.emit("update", dtoFor(firstVehicle()));
+    manager.gameLoop.emit("update", dtoFor(firstVehicle()));
 
-    expect(updates).toEqual([]);
+    expect(updates.map((dto) => dto.faults?.active)).toEqual([["battery_dead"]]);
+    expect(manager.faults.hasQueued()).toBe(false);
     expect(manager.faults.getStatus().dead).toBe(1);
   });
 
