@@ -251,16 +251,33 @@ export const jobStopSchema = z.object({
     .min(-180, "lng must be between -180 and 180")
     .max(180, "lng must be between -180 and 180"),
   label: z.string().max(80).optional(),
+  /** When the stop may be served, in seconds after the job is created. */
+  window: z
+    .object({
+      startSeconds: z.number().min(0).max(604_800).optional(),
+      endSeconds: z.number().min(0).max(604_800).optional(),
+    })
+    .refine((w) => (w.startSeconds ?? 0) <= (w.endSeconds ?? Number.POSITIVE_INFINITY), {
+      message: "a window must not end before it starts",
+      path: ["endSeconds"],
+    })
+    .optional(),
+  /** Seconds the vehicle spends at the stop. */
+  serviceSeconds: z.number().min(0).max(86_400).optional(),
 });
 
-export const jobStrategyEnum = z.enum(["nearest", "best_eta", "manual"], {
-  message: "strategy must be one of: nearest, best_eta, manual",
+/** Vehicle capacity a job takes up. */
+export const jobDemandSchema = z.number().int().min(1).max(100_000);
+
+export const jobStrategyEnum = z.enum(["nearest", "best_eta", "insertion", "external", "manual"], {
+  message: "strategy must be one of: nearest, best_eta, insertion, external, manual",
 });
 
 export const createJobSchema = z
   .object({
     pickup: jobStopSchema,
     dropoff: jobStopSchema,
+    demand: jobDemandSchema.optional(),
     strategy: jobStrategyEnum.optional(),
     vehicleId: z.string().min(1).optional(),
     slaSeconds: z.coerce.number().int().min(1).max(86_400).optional(),

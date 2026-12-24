@@ -43,6 +43,13 @@ export function createJobRoutes(ctx: RouteContext): Router {
     return false;
   }
 
+  /** Refuses the external strategy when the operator configured no dispatcher. */
+  function rejectExternal(strategy: string | undefined, res: Response): boolean {
+    if (strategy !== "external" || jobManager.hasExternal) return false;
+    res.status(400).json({ error: "No external dispatcher is configured" });
+    return true;
+  }
+
   /** Stops outside the loaded road network can never be routed to. */
   function stopOutOfBounds(lat: number, lng: number): boolean {
     const bbox = network.getBoundingBox();
@@ -65,6 +72,7 @@ export function createJobRoutes(ctx: RouteContext): Router {
     "/jobs",
     validateBody(createJobSchema),
     asyncHandler(async (req, res) => {
+      if (rejectExternal(req.body.strategy, res)) return;
       const { pickup, dropoff } = req.body;
       const errors: string[] = [];
       if (stopOutOfBounds(pickup.lat, pickup.lng)) {

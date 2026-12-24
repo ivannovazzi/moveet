@@ -1585,7 +1585,8 @@ paths:
         Creates a pickup/dropoff job and immediately attempts assignment. The
         response body is post-assignment, so a successful call usually returns a
         job already `en_route`. A job with no eligible vehicle stays `pending`
-        and is retried automatically once one frees up.
+        and is retried automatically once one frees up. An `external` job is
+        returned `pending`: its dispatcher is asked at the next simulation step.
       tags: [Jobs]
       requestBody:
         required: true
@@ -1599,6 +1600,12 @@ paths:
                   $ref: "#/components/schemas/JobStopRequest"
                 dropoff:
                   $ref: "#/components/schemas/JobStopRequest"
+                demand:
+                  type: integer
+                  minimum: 1
+                  maximum: 100000
+                  default: 1
+                  description: Vehicle capacity the job takes up between pickup and dropoff.
                 strategy:
                   $ref: "#/components/schemas/JobAssignmentStrategy"
                 vehicleId:
@@ -1619,7 +1626,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Job"
         "400":
-          description: Validation error, or a stop outside the road network bounds
+          description: >
+            Validation error, a stop outside the road network bounds, or the
+            `external` strategy without a configured dispatcher
           content:
             application/json:
               schema:
@@ -1686,6 +1695,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/VehicleJobConflict"
+
+  /dispatch:
+    get:
+      operationId: getDispatch
+      summary: How jobs are being dispatched
+      description: >
+        The default strategy, what came of asking the operator's external
+        dispatcher, how the fleet was used, and every vehicle's capacity, load
+        and remaining stops. Read-only: the dispatcher's URL is set by the
+        operator (EXTERNAL_DISPATCH_URL) and is never shown.
+      tags: [Jobs]
+      responses:
+        "200":
+          description: Current dispatch state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DispatchStatus"
 
   /jobs/{id}/cancel:
     post:
@@ -3756,7 +3783,7 @@ components:
 
     VehicleProfile:
       type: object
-      required: [type, minSpeed, maxSpeed, acceleration, deceleration, restrictedHighways, ignoreHeatZones, size]
+      required: [type, minSpeed, maxSpeed, acceleration, deceleration, restrictedHighways, ignoreHeatZones, size, capacity]
       properties:
         type:
           $ref: "#/components/schemas/VehicleType"
@@ -3776,6 +3803,11 @@ components:
           type: boolean
         size:
           $ref: "#/components/schemas/VehicleSize"
+        capacity:
+          type: integer
+          description: >
+            Job demand a vehicle of this type carries at once, unless
+            VEHICLE_CAPACITY or the vehicle itself says otherwise (see GET /dispatch)
 
     VehicleDTO:
       type: object
@@ -3980,6 +4012,9 @@ components:
           type: number
         snappedTo:
           $ref: "#/components/schemas/LatLngPair"
+        failedWaypoint:
+          type: integer
+          description: Index of the waypoint no route was found to
         waypointCount:
           type: number
         legs:
@@ -4055,6 +4090,9 @@ components:
           type: number
         label:
           type: string
+        notBefore:
+          type: number
+          description: Simulated epoch ms the stop opens; its dwell does not start before
 
     # ─── Network ─────────────────────────────────────────────────────
     GeoJSONFeatureCollection:
@@ -4956,6 +4994,28 @@ components:
         label:
           type: string
           maxLength: 80
+        window:
+          type: object
+          description: >
+            When the stop may be served, in seconds after the job is created. An
+            early vehicle waits; a late one still serves the stop and the delay is
+            recorded.
+          properties:
+            startSeconds:
+              type: number
+              minimum: 0
+              maximum: 604800
+            endSeconds:
+              type: number
+              minimum: 0
+              maximum: 604800
+        serviceSeconds:
+          type: number
+          minimum: 0
+          maximum: 86400
+          description: >
+            Seconds the vehicle spends at the stop. Defaults to
+            JOB_PICKUP_DWELL_SECONDS at the pickup and 0 at the dropoff.
 
     JobStop:
       type: object
@@ -4970,15 +5030,124 @@ components:
             type: number
         label:
           type: string
+        window:
+          type: object
+          description: When the stop may be served, simulated epoch ms
+          properties:
+            start:
+              type: number
+            end:
+              type: number
+        serviceSeconds:
+          type: number
+        sequence:
+          type: integer
+          description: Place among the stops its vehicle had ahead when its route was last planned, from 1
+        arrivedAt:
+          type: number
+          description: Simulated epoch ms
+        departedAt:
+          type: number
+          description: Simulated epoch ms
+        waitSeconds:
+          type: number
+          description: Seconds the vehicle waited there for the window to open
+        lateSeconds:
+          type: number
+          description: Seconds after the window's end the vehicle arrived; 0 when on time
+
+    PlannedStop:
+      type: object
+      required: [jobId, kind]
+      properties:
+        jobId:
+          type: string
+        kind:
+          type: string
+          enum: [pickup, dropoff]
+
+    DispatchStatus:
+      type: object
+      required: [strategy, external, fleetUse, vehicles]
+      properties:
+        strategy:
+          $ref: "#/components/schemas/JobAssignmentStrategy"
+        external:
+          type: object
+          nullable: true
+          description: The operator's own dispatcher, or null when none is configured
+          required: [fallback, intervalSeconds, rounds, failures, rejections, fallbackJobs]
+          properties:
+            fallback:
+              type: string
+              enum: [nearest, best_eta, insertion, none]
+            intervalSeconds:
+              type: number
+            rounds:
+              type: integer
+            failures:
+              type: object
+              description: Rounds without a usable answer, by kind
+              additionalProperties:
+                type: integer
+            rejections:
+              type: object
+              description: Parts of answers that were refused, by reason
+              additionalProperties:
+                type: integer
+            fallbackJobs:
+              type: integer
+            lastError:
+              type: string
+        fleetUse:
+          type: object
+          description: Running totals over the whole fleet
+          properties:
+            loadedKm:
+              type: number
+            emptyKm:
+              type: number
+              description: Driven for a job with nothing on board
+            otherKm:
+              type: number
+              description: Driven without a job
+            busySeconds:
+              type: number
+            vehicleSeconds:
+              type: number
+        vehicles:
+          type: array
+          items:
+            type: object
+            required: [id, name, capacity, load, stops]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              capacity:
+                type: integer
+              load:
+                type: integer
+                description: Demand on board
+              busyUntil:
+                type: number
+                description: When it leaves the stop it is serving, simulated epoch ms
+              stops:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PlannedStop"
 
     JobAssignmentStrategy:
       type: string
-      enum: [nearest, best_eta, manual]
-      default: nearest
+      enum: [nearest, best_eta, insertion, external, manual]
       description: >
         `nearest` picks the closest free vehicle by great-circle distance.
         `best_eta` pathfinds from the closest few and takes the lowest driving
-        time. `manual` uses the vehicle named in `vehicleId`.
+        time. `insertion` fits the job into the route, idle or already running,
+        where it costs least, so one vehicle can carry several jobs. `external`
+        asks the operator's own dispatcher. `manual` uses the vehicle named in
+        `vehicleId`. The default is DISPATCH_STRATEGY.
 
     JobStatus:
       type: string
@@ -4999,7 +5168,12 @@ components:
           $ref: "#/components/schemas/JobStop"
         dropoff:
           $ref: "#/components/schemas/JobStop"
+        demand:
+          type: integer
+          description: Vehicle capacity the job takes up between pickup and dropoff
         strategy:
+          $ref: "#/components/schemas/JobAssignmentStrategy"
+        dispatchedBy:
           $ref: "#/components/schemas/JobAssignmentStrategy"
         vehicleId:
           type: string
@@ -5422,7 +5596,7 @@ components:
             properties:
               type:
                 type: string
-                enum: [all_jobs_completed, job_completion_rate, job_failures, job_eta_percentile, no_stranded_vehicles, fleet_avg_speed]
+                enum: [all_jobs_completed, job_completion_rate, job_failures, job_eta_percentile, no_stranded_vehicles, fleet_avg_speed, late_jobs, job_wait_percentile, dispatch_fallbacks]
               label:
                 type: string
 
@@ -5455,7 +5629,7 @@ components:
       properties:
         type:
           type: string
-          enum: [all_jobs_completed, job_completion_rate, job_failures, job_eta_percentile, no_stranded_vehicles, fleet_avg_speed]
+          enum: [all_jobs_completed, job_completion_rate, job_failures, job_eta_percentile, no_stranded_vehicles, fleet_avg_speed, late_jobs, job_wait_percentile, dispatch_fallbacks]
         label:
           type: string
         state:
@@ -5583,6 +5757,16 @@ components:
                       type: integer
                     slaBreached:
                       type: integer
+                    late:
+                      type: integer
+                      description: Jobs with a stop reached after its window, or past their SLA
+                    fallback:
+                      type: integer
+                      description: "`external` jobs a fallback strategy assigned"
+                    pickupWaitSeconds:
+                      type: array
+                      items:
+                        type: number
                     etaToPickupSeconds:
                       type: array
                       items:
@@ -5608,6 +5792,21 @@ components:
                       type: object
                       additionalProperties:
                         type: number
+                fleetUse:
+                  type: object
+                  description: What the fleet drove for its jobs. Absent in older runs.
+                  properties:
+                    jobKm:
+                      type: number
+                    loadedKm:
+                      type: number
+                    emptyKm:
+                      type: number
+                    otherKm:
+                      type: number
+                    utilisation:
+                      type: number
+                      description: Share of the fleet's time a vehicle had a job, 0 to 1
             assertions:
               type: array
               items:

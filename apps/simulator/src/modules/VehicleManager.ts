@@ -17,7 +17,7 @@ import { EventEmitter } from "events";
 import { serializeVehicle } from "../utils/serializer";
 import { TrafficManager } from "./TrafficManager";
 import { FleetManager } from "./FleetManager";
-import { VEHICLE_PROFILES, pickRandomType } from "../utils/vehicleProfiles";
+import { VEHICLE_PROFILES, getProfile, pickRandomType } from "../utils/vehicleProfiles";
 import { VehicleRegistry } from "./VehicleRegistry";
 import { RouteManager } from "./RouteManager";
 import { GameLoop } from "./GameLoop";
@@ -394,6 +394,19 @@ export class VehicleManager extends EventEmitter {
   /** True while a park condition holds the vehicle. */
   public isParked(vehicleId: string): boolean {
     return this.conditions.parkFor(vehicleId, this.now()) !== undefined;
+  }
+
+  /** Job demand a vehicle can carry: its own, or its type's as configured. */
+  public capacityOf(vehicleId: string): number {
+    const vehicle = this.registry.get(vehicleId);
+    if (!vehicle) return 0;
+    const { type } = vehicle;
+    return vehicle.capacity ?? this.config.vehicleCapacity[type] ?? getProfile(type).capacity;
+  }
+
+  public setCapacity(vehicleId: string, capacity: number): void {
+    const vehicle = this.registry.get(vehicleId);
+    if (vehicle) vehicle.capacity = capacity;
   }
 
   // ─── Reset ────────────────────────────────────────────────────────

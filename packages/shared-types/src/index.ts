@@ -703,6 +703,44 @@ export interface JobStopRequest {
   serviceSeconds?: number;
 }
 
+/** Answer of `GET /dispatch`. */
+export interface DispatchStatus {
+  /** Strategy of jobs that do not name one. */
+  strategy: JobAssignmentStrategy;
+  /** The operator's own dispatcher, or null when none is configured. */
+  external: {
+    /** Built-in strategy that steps in when it fails; `none` leaves jobs waiting. */
+    fallback: string;
+    /** Simulated seconds between routine rounds. */
+    intervalSeconds: number;
+    rounds: number;
+    /** Rounds without a usable answer, by kind. */
+    failures: Record<string, number>;
+    /** Parts of answers that were refused, by reason. */
+    rejections: Record<string, number>;
+    fallbackJobs: number;
+    lastError?: string;
+  } | null;
+  /** Running totals over the whole fleet. */
+  fleetUse: {
+    loadedKm: number;
+    emptyKm: number;
+    otherKm: number;
+    busySeconds: number;
+    vehicleSeconds: number;
+  };
+  vehicles: Array<{
+    id: string;
+    name: string;
+    capacity: number;
+    /** Demand on board. */
+    load: number;
+    /** When it leaves the stop it is serving, simulated epoch ms. */
+    busyUntil?: number;
+    stops: PlannedStop[];
+  }>;
+}
+
 /** REST body for `POST /jobs`. */
 export interface CreateJobRequest {
   pickup: JobStopRequest;

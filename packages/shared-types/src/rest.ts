@@ -179,6 +179,11 @@ export interface ScenarioRunMetrics {
     cancelled: number;
     unfinished: number;
     slaBreached: number;
+    /** Jobs with a stop reached after its window, or past their SLA. Absent in older runs. */
+    late?: number;
+    /** `external` jobs a fallback strategy assigned. */
+    fallback?: number;
+    pickupWaitSeconds?: number[];
     etaToPickupSeconds: number[];
     etaToDropoffSeconds: number[];
     errors: string[];
@@ -188,6 +193,15 @@ export interface ScenarioRunMetrics {
     avgSpeedKph: number;
     totalDistanceKm: number;
     maxIdleSecondsById: Record<string, number>;
+  };
+  /** What the fleet drove for its jobs. Absent in older runs. */
+  fleetUse?: {
+    jobKm: number;
+    loadedKm: number;
+    emptyKm: number;
+    otherKm: number;
+    /** Share of the fleet's time a vehicle had a job, 0 to 1. */
+    utilisation: number;
   };
 }
 

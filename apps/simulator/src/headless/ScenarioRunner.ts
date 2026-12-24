@@ -6,10 +6,13 @@ import type { RoutingStats } from "../modules/RouteManager";
 import type { PathfindingWorkerFactory } from "../modules/PathfindingPool";
 import { evaluateAssertions } from "../modules/scenario/assertions";
 import type { AssertionResult, ScenarioMetrics } from "../modules/scenario/assertions";
+import { fleetUse, summariseJobs } from "../modules/scenario/jobMetrics";
 import type { Scenario } from "../modules/scenario/types";
+import type { DispatchConfig, ExternalDispatchStats, FleetUse } from "../modules/dispatch";
 import { Simulation } from "../simulation/Simulation";
+import type { AppConfig } from "../utils/config";
 import { createLogger } from "../utils/logger";
-import { TERMINAL_JOB_STATUSES } from "@moveet/shared-types";
+import type { JobAssignmentStrategy } from "@moveet/shared-types";
 
 const log = createLogger("scenario-runner");
 
@@ -75,6 +78,10 @@ export interface ScenarioRunnerOptions {
    */
   drainPathfindingMs?: number;
   observers?: ScenarioRunObserver[];
+  /** Dispatch every job by this strategy, whatever the scenario says. */
+  strategy?: JobAssignmentStrategy;
+  /** Dispatch settings that differ from the process configuration. */
+  dispatch?: Partial<DispatchConfig & Pick<AppConfig, "idleVehicles">>;
   /** Starts the pathfinding workers; tests replace it. */
   createWorker?: PathfindingWorkerFactory;
 }
@@ -85,6 +92,14 @@ export interface ScenarioRoutingReport extends RoutingStats {
   unroutedVehicles: number;
   /** The first few of them. */
   unroutedVehicleIds: string[];
+}
+
+/** How the run's jobs were dispatched. */
+export interface ScenarioDispatchReport {
+  /** What decided jobs that did not say otherwise. */
+  strategy: JobAssignmentStrategy;
+  /** Requests to the external dispatcher and what came of them, when there is one. */
+  external?: ExternalDispatchStats;
 }
 
 /** An action that threw while the timeline ran. */
@@ -113,6 +128,7 @@ export interface ScenarioRunReport {
   completed: boolean;
   eventErrors: ScenarioEventError[];
   metrics: ScenarioMetrics;
+  dispatch: ScenarioDispatchReport;
   routing: ScenarioRoutingReport;
   assertions: AssertionResult[];
   /**
@@ -126,6 +142,11 @@ export interface ScenarioRunReport {
    * the JSON: the serialized report is the same for the same seed and input.
    */
   wallMs: number;
+  /**
+   * Wall-clock milliseconds each request to the external dispatcher took. Not
+   * enumerable, for the same reason.
+   */
+  dispatchLatenciesMs: readonly number[];
 }
 
 /**
@@ -169,14 +190,20 @@ export class ScenarioRunner {
       seed,
       startTime: this.opts.simStart,
       // Synthetic fleet only: no source, and exactly the count asked for.
-      config: { vehicleCount: this.opts.vehicles ?? 0, vehicleTypes: undefined, adapterURL: "" },
+      config: {
+        vehicleCount: this.opts.vehicles ?? 0,
+        vehicleTypes: undefined,
+        adapterURL: "",
+        ...this.opts.dispatch,
+      },
+      dispatchStrategy: this.opts.strategy,
       lockstep: this.opts.drainPathfindingMs !== 0,
       jobSweepSeconds: this.opts.jobSweepSeconds,
       createWorker: this.opts.createWorker,
     });
 
     try {
-      const { vehicles, scenarios, jobs } = simulation;
+      const { vehicles, scenarios, dispatch, jobs } = simulation;
 
       const eventErrors: ScenarioEventError[] = [];
       scenarios.on("scenario:event-error", (payload: ScenarioEventError) => {
@@ -218,7 +245,10 @@ export class ScenarioRunner {
       }
 
       const simSeconds = (steps * stepMs) / 1000;
-      const metrics = this.collectMetrics(vehicles, jobs, simSeconds);
+      const metrics = this.collectMetrics(vehicles, jobs, simSeconds, {
+        now: simulation.clock.timeline(),
+        use: dispatch.metrics.totals(),
+      });
       const routing = this.collectRouting(vehicles);
       const assertions = evaluateAssertions(scenario.assertions ?? [], metrics);
       const passed =
@@ -240,14 +270,18 @@ export class ScenarioRunner {
         completed,
         eventErrors,
         metrics,
+        dispatch: {
+          strategy: jobs.defaultStrategy,
+          ...(dispatch.rounds ? { external: dispatch.rounds.getStats() } : {}),
+        },
         routing,
         assertions,
         passed,
       };
-      return Object.defineProperty(report, "wallMs", {
-        value: Date.now() - wallStart,
-        enumerable: false,
-      }) as ScenarioRunReport;
+      return Object.defineProperties(report, {
+        wallMs: { value: Date.now() - wallStart, enumerable: false },
+        dispatchLatenciesMs: { value: dispatch.rounds?.getLatencies() ?? [], enumerable: false },
+      }) as unknown as ScenarioRunReport;
     } finally {
       // Workers are not unref'd: without this a CLI run would hang after
       // printing its verdict, and a test run would leak threads per case.
@@ -307,31 +341,10 @@ export class ScenarioRunner {
   private collectMetrics(
     vehicleManager: VehicleManager,
     jobManager: JobManager,
-    simSeconds: number
+    simSeconds: number,
+    /** The simulated time it is, and how the fleet was used until then. */
+    end: { now: number; use?: FleetUse } = { now: 0 }
   ): ScenarioMetrics {
-    const jobs = jobManager.getJobs();
-    const terminal = new Set<string>(TERMINAL_JOB_STATUSES);
-
-    const etaToPickupSeconds: number[] = [];
-    const etaToDropoffSeconds: number[] = [];
-    const errors = new Set<string>();
-    let complete = 0;
-    let failed = 0;
-    let cancelled = 0;
-    let unfinished = 0;
-    let slaBreached = 0;
-
-    for (const job of jobs) {
-      if (job.error) errors.add(job.error);
-      if (job.status === "complete") complete++;
-      else if (job.status === "failed") failed++;
-      else if (job.status === "cancelled") cancelled++;
-      if (!terminal.has(job.status)) unfinished++;
-      if (job.slaBreached) slaBreached++;
-      if (job.etaToPickupSeconds !== undefined) etaToPickupSeconds.push(job.etaToPickupSeconds);
-      if (job.etaToDropoffSeconds !== undefined) etaToDropoffSeconds.push(job.etaToDropoffSeconds);
-    }
-
     const stats = vehicleManager.analytics.getAllStats();
     const roster = vehicleManager.getTrueVehicles();
     let speedSum = 0;
@@ -346,23 +359,14 @@ export class ScenarioRunner {
 
     return {
       simSeconds,
-      jobs: {
-        total: jobs.length,
-        complete,
-        failed,
-        cancelled,
-        unfinished,
-        slaBreached,
-        etaToPickupSeconds,
-        etaToDropoffSeconds,
-        errors: [...errors],
-      },
+      jobs: summariseJobs(jobManager.getJobs(), end.now),
       vehicles: {
         count: roster.length,
         avgSpeedKph: roster.length === 0 ? 0 : speedSum / roster.length,
         totalDistanceKm: distanceSum,
         maxIdleSecondsById: Object.fromEntries(this.maxIdleSeconds),
       },
+      ...(end.use ? { fleetUse: fleetUse(end.use) } : {}),
     };
   }
 }

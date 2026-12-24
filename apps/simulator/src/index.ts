@@ -6,6 +6,7 @@ import { RoadNetwork } from "./modules/RoadNetwork";
 import { VehicleManager } from "./modules/VehicleManager";
 import { FleetManager } from "./modules/FleetManager";
 import { JobManager } from "./modules/JobManager";
+import { setupDispatch } from "./modules/dispatch";
 import { IncidentManager } from "./modules/IncidentManager";
 import { RecordingManager } from "./modules/RecordingManager";
 import { GenerationManager } from "./modules/GenerationManager";
@@ -33,6 +34,7 @@ import {
   createReplayRoutes,
   createFleetRoutes,
   createJobRoutes,
+  createDispatchRoutes,
   createFaultRoutes,
   createConditionRoutes,
   createAnalyticsRoutes,
@@ -109,6 +111,7 @@ const generationManager = new GenerationManager(() =>
 );
 const geoFenceManager = new GeoFenceManager();
 const jobManager = new JobManager(vehicleManager, undefined, { timers });
+const dispatch = setupDispatch(jobManager, vehicleManager, config);
 
 // ─── Weather (fleetsim-all-1ajn.5) ───────────────────────────────────
 
@@ -223,6 +226,7 @@ scenarioManager.setRunRecorder(
   new ScenarioRunRecorder({
     vehicles: vehicleManager,
     jobs: jobManager,
+    fleetUse: () => dispatch.metrics.totals(),
     context: () => ({ map: mapSwitcher.getActiveId(), seed: null }),
     timers,
   })
@@ -298,6 +302,7 @@ app.use(createRecordingRoutes(ctx));
 app.use(createReplayRoutes(ctx));
 app.use(createFleetRoutes(ctx));
 app.use(createJobRoutes(ctx));
+app.use(createDispatchRoutes({ jobManager, dispatch }));
 app.use(createFaultRoutes(ctx));
 app.use(createConditionRoutes(ctx));
 app.use(createAnalyticsRoutes(ctx));

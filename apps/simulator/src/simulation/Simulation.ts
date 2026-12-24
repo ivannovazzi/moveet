@@ -7,8 +7,10 @@ import { SimulationClock } from "../modules/SimulationClock";
 import { SimulationController } from "../modules/SimulationController";
 import { splitIntoSteps, type SimulationEngine } from "../modules/SimulationEngine";
 import { ScenarioManager } from "../modules/scenario/ScenarioManager";
+import { setupDispatch, type Dispatch } from "../modules/dispatch";
 import { WeatherManager } from "../modules/weather/WeatherManager";
 import type { PathfindingWorkerFactory } from "../modules/PathfindingPool";
+import type { JobAssignmentStrategy } from "@moveet/shared-types";
 import { withOverrides, type AppConfig } from "../utils/config";
 import { SimulationRandom } from "../utils/simulationRandom";
 
@@ -36,6 +38,8 @@ export interface SimulationOptions {
   lockstep?: boolean;
   /** Simulated seconds between job sweeps (SLA and pending-queue retry). */
   jobSweepSeconds?: number;
+  /** Dispatch every job by this strategy, whatever the job asks for. */
+  dispatchStrategy?: JobAssignmentStrategy;
   /** Starts the pathfinding workers; tests replace it. */
   createWorker?: PathfindingWorkerFactory;
 }
@@ -61,6 +65,7 @@ export class Simulation {
   readonly incidents: IncidentManager;
   readonly controller: SimulationController;
   readonly jobs: JobManager;
+  readonly dispatch: Dispatch;
   readonly weather: WeatherManager;
   readonly scenarios: ScenarioManager;
   private readonly lockstep: boolean;
@@ -105,6 +110,7 @@ export class Simulation {
           : {}),
       }
     );
+    this.dispatch = setupDispatch(this.jobs, this.vehicles, config, options.dispatchStrategy);
     // Never polls: a run must stay offline. It carries the `set_weather`
     // override of a scenario to routing and movement.
     this.weather = new WeatherManager({
@@ -149,11 +155,20 @@ export class Simulation {
     }
   }
 
-  /** Applies every route asked for so far. See {@link RoadNetwork.settleRouting}. */
+  /**
+   * Applies every route asked for so far (see {@link RoadNetwork.settleRouting})
+   * and waits for an external dispatcher that has been asked, so that no simulated
+   * time passes while it thinks.
+   */
   async settle(): Promise<void> {
-    if (this.lockstep) await this.network.settleRouting();
-    // Worker replies only land between macrotasks.
-    else await new Promise<void>((resolve) => setImmediate(resolve));
+    while (true) {
+      if (this.lockstep) await this.network.settleRouting();
+      // Worker replies only land between macrotasks.
+      else await new Promise<void>((resolve) => setImmediate(resolve));
+      const decision = this.dispatch.rounds?.decision;
+      if (!decision) return;
+      await decision;
+    }
   }
 
   /**
@@ -173,6 +188,7 @@ export class Simulation {
 
   /** Stops timers and worker threads. The threads would keep the process alive. */
   async dispose(): Promise<void> {
+    this.dispatch.dispose();
     this.jobs.dispose();
     this.incidents.stopCleanup();
     await this.network.shutdownWorkers();
