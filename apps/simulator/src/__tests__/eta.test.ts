@@ -61,6 +61,33 @@ describe("priceRoute", () => {
     expect(pricing.totalSeconds).toBeCloseTo(120, 6);
   });
 
+  it("takes delays from the traffic model instead of the search's averages", () => {
+    const edges = [
+      edge("a", 1, 60, { nodeDelayH: 1 }),
+      edge("b", 1, 60, { nodeDelayH: 1 }),
+      edge("c", 1, 60, { nodeDelayH: 1 }),
+    ];
+    const pricing = priceRoute(
+      edges,
+      inputs({
+        turnCostHours: () => 1,
+        learnedSpeedKmh: (e) => (e.id === "c" ? 60 : undefined),
+        traffic: {
+          nodeDelaySeconds: () => 10,
+          turnDelaySeconds: () => 3,
+          backgroundFactor: () => 0.5,
+        },
+        trafficVersion: 4,
+      })
+    );
+    // Half speed, except where a learned speed already has the traffic in it.
+    expect(pricing.breakdown.drivingSeconds).toBeCloseTo(120 + 120 + 60, 6);
+    // Nobody waits for the signal behind the destination.
+    expect(pricing.breakdown.nodeDelaySeconds).toBeCloseTo(20, 6);
+    expect(pricing.breakdown.turnSeconds).toBeCloseTo(6, 6);
+    expect(pricing.pricedAtTrafficVersion).toBe(4);
+  });
+
   it("falls back to the posted limit when there is no free-flow speed", () => {
     const pricing = priceRoute([edge("a", 1, 60)], inputs());
     expect(pricing.totalSeconds).toBeCloseTo(60, 6);

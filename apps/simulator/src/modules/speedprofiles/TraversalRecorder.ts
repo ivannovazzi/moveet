@@ -6,10 +6,12 @@
  * (`deltaMs`) a vehicle spends between entering an edge at progress 0 and
  * reaching progress 1 — because the route search already prices the rest
  * separately and must not count it twice:
- *  - node-control delay (`Edge.nodeDelayH`): the movement model has no
- *    stop/signal dwell, and waypoint dwells happen after progress 1 (and are
- *    skipped by `RouteManager` before any movement), so none of it is inside
- *    the measured window;
+ *  - node-control delay (`Edge.nodeDelayH`): the simple movement model has no
+ *    stop/signal dwell; in the realistic one every edge on which a stop line,
+ *    a queue or a turn held the vehicle up is dropped ({@link forget}, see
+ *    `TrafficFlow.isDisturbed`); and waypoint dwells happen after progress 1
+ *    (and are skipped by `RouteManager` before any movement), so none of it is
+ *    inside the measured window;
  *  - turn cost (`pathfinding/turns.ts`): the movement model slows a vehicle for
  *    the WHOLE edge before a turn and it re-accelerates on the edge after one,
  *    so only straight-through traversals are recorded — the edge must be
@@ -46,6 +48,11 @@ export class TraversalRecorder {
   private readonly traversals = new WeakMap<Vehicle, EdgeTraversal>();
 
   constructor(private readonly sink: TraversalSink) {}
+
+  /** Drops the traversal under way: a queue, a stop line or a turn is part of it. */
+  forget(vehicle: Vehicle): void {
+    this.traversals.delete(vehicle);
+  }
 
   /** Adds movement time spent on the vehicle's current edge. */
   accrue(vehicle: Vehicle, ms: number): void {

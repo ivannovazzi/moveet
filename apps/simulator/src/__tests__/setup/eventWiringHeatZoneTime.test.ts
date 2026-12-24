@@ -128,6 +128,7 @@ describe("wireEvents — heat-zone time-of-day scaling", () => {
 
   afterEach(() => {
     clearInterval(result.trafficBroadcastInterval);
+    clearInterval(result.signalBroadcastInterval);
     clearInterval(result.analyticsBroadcastInterval);
     clearInterval(result.recordingBatchInterval);
     vi.useRealTimers();

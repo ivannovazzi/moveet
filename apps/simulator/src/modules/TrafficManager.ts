@@ -6,10 +6,20 @@ import {
 } from "../utils/trafficProfiles";
 import type { Edge, HighwayType } from "../types";
 
+/**
+ * Share of a road's capacity the traffic outside the simulation takes at demand
+ * 1, and the most it can take.
+ */
+const BACKGROUND_LOAD = 0.4;
+const MAX_BACKGROUND_LOAD = 2;
+
 export class TrafficManager {
   private edgeOccupancy: Map<string, number> = new Map();
   private static readonly CAPACITY_PER_KM = 20;
   private profile: TrafficProfile = { ...DEFAULT_TRAFFIC_PROFILE };
+  private readonly background = new Map<HighwayType, number>();
+  private backgroundHour = -1;
+  private backgroundChanges = 0;
 
   constructor(private clock?: SimulationClock) {}
 
@@ -40,6 +50,48 @@ export class TrafficManager {
     return Math.max(0.2, 1 / (1 + occupancyRatio * occupancyRatio));
   }
 
+  /**
+   * Speed multiplier for a road from its class and the time of day alone: the
+   * traffic that is not simulated. The realistic traffic model uses it instead
+   * of {@link getCongestionFactor}, because there the simulated vehicles slow
+   * each other down by queueing and following, and counting them here as well
+   * would charge the same delay twice.
+   *
+   * The BPR curve 1 / (1 + 0.15 (v/c)^4), so demand 2.5 (evening rush) costs 13%.
+   */
+  getBackgroundFactor(highway: HighwayType): number {
+    const hour = this.clock?.getHour() ?? new Date().getHours();
+    if (hour !== this.backgroundHour) {
+      this.backgroundHour = hour;
+      this.forgetBackground();
+    }
+    let factor = this.background.get(highway);
+    if (factor === undefined) {
+      const load = Math.min(
+        MAX_BACKGROUND_LOAD,
+        BACKGROUND_LOAD * getDemandMultiplier(this.profile, hour, highway)
+      );
+      factor = 1 / (1 + 0.15 * load ** 4);
+      this.background.set(highway, factor);
+    }
+    return factor;
+  }
+
+  /** Changes whenever {@link getBackgroundFactor} may answer differently. */
+  get backgroundVersion(): number {
+    const hour = this.clock?.getHour() ?? new Date().getHours();
+    if (hour !== this.backgroundHour) {
+      this.backgroundHour = hour;
+      this.forgetBackground();
+    }
+    return this.backgroundChanges;
+  }
+
+  private forgetBackground(): void {
+    this.background.clear();
+    this.backgroundChanges++;
+  }
+
   /** Forgets every edge's occupancy (the roster it counted is gone). The profile survives. */
   clear(): void {
     this.edgeOccupancy.clear();
@@ -51,6 +103,7 @@ export class TrafficManager {
 
   setProfile(profile: TrafficProfile): void {
     this.profile = profile;
+    this.forgetBackground();
   }
 
   /**

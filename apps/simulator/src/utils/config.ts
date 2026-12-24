@@ -425,6 +425,14 @@ const envObjectSchema = z.object({
    */
   DRIVE_SIDE: z.enum(["right", "left"]).default("right"),
 
+  /**
+   * How vehicles drive. `realistic`: they stop at signals and signs, queue and
+   * follow each other (modules/traffic). `simple`: each drives at its own speed,
+   * slowed by a congestion formula, through red lights and each other. Also an
+   * option of `POST /options` and of a scenario file.
+   */
+  TRAFFIC_MODEL: z.enum(["simple", "realistic"]).default("realistic"),
+
   // ─── Learned per-edge speed profiles (modules/speedprofiles) ──────
 
   /**
@@ -628,6 +636,7 @@ function buildConfig(env: EnvConfig) {
     startPoints: env.START_POINTS,
     freeFlowFactors: env.FREE_FLOW_FACTORS,
     driveSide: env.DRIVE_SIDE,
+    trafficModel: env.TRAFFIC_MODEL,
     speedProfilesEnabled: env.SPEED_PROFILES_ENABLED,
     speedProfileSources: env.SPEED_PROFILE_SOURCES,
     speedProfilePeriod: env.SPEED_PROFILE_PERIOD,

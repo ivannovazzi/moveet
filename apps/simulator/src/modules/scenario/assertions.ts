@@ -1,3 +1,4 @@
+import type { TrafficStatsDTO } from "@moveet/shared-types";
 import type { ScenarioAssertion } from "./types";
 
 /**
@@ -59,6 +60,8 @@ export interface ScenarioFleetUse {
 
 /** Everything the assertions are evaluated against. */
 export interface ScenarioMetrics {
+  /** Stops, signal delays and queues; not graded. */
+  traffic?: TrafficStatsDTO;
   /** Simulated seconds the run covered. */
   simSeconds: number;
   jobs: ScenarioJobMetrics;

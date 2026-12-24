@@ -15,6 +15,30 @@ describe("TrafficManager", () => {
     expect(tm.getCongestionFactor("edge-1", 0.1)).toBeLessThan(1);
   });
 
+  it("prices unsimulated traffic by road class and hour, whoever is on the road", () => {
+    const clock = middayClock();
+    const tm = new TrafficManager(clock);
+    const midday = tm.getBackgroundFactor("primary");
+    expect(midday).toBeGreaterThan(0.95);
+    // Vehicles of the simulation slow each other down by queueing instead.
+    for (let i = 0; i < 50; i++) tm.enter("edge-1");
+    expect(tm.getBackgroundFactor("primary")).toBe(midday);
+
+    const before = tm.backgroundVersion;
+    expect(tm.backgroundVersion).toBe(before);
+    clock.setTime(new Date(new Date(clock.getState().currentTime).setHours(17)));
+    expect(tm.backgroundVersion).not.toBe(before);
+    const rush = tm.getBackgroundFactor("primary");
+    expect(rush).toBeGreaterThan(0.8);
+    expect(rush).toBeLessThan(0.9);
+    expect(tm.getBackgroundFactor("residential")).toBe(midday);
+
+    const rushVersion = tm.backgroundVersion;
+    tm.setProfile({ name: "empty", timeRanges: [] });
+    expect(tm.backgroundVersion).not.toBe(rushVersion);
+    expect(tm.getBackgroundFactor("primary")).toBe(midday);
+  });
+
   it("should return 1.0 for empty edges", () => {
     const tm = new TrafficManager(middayClock());
     expect(tm.getCongestionFactor("edge-1", 0.1)).toBe(1);

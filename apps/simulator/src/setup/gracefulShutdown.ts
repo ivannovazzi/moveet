@@ -20,6 +20,7 @@ export interface GracefulShutdownContext {
   vehicleManager?: VehicleManager;
   network: RoadNetwork;
   trafficBroadcastInterval: NodeJS.Timeout;
+  signalBroadcastInterval?: NodeJS.Timeout;
   analyticsBroadcastInterval: NodeJS.Timeout;
   /** Interval that flushes accumulated per-tick vehicle DTOs to the recording layer. */
   recordingBatchInterval?: NodeJS.Timeout;
@@ -44,6 +45,7 @@ export function registerGracefulShutdown(ctx: GracefulShutdownContext): void {
     vehicleManager,
     network,
     trafficBroadcastInterval,
+    signalBroadcastInterval,
     analyticsBroadcastInterval,
     recordingBatchInterval,
     flushRecordingBatch,
@@ -68,6 +70,7 @@ export function registerGracefulShutdown(ctx: GracefulShutdownContext): void {
 
     broadcaster.stop();
     clearInterval(trafficBroadcastInterval);
+    if (signalBroadcastInterval) clearInterval(signalBroadcastInterval);
     clearInterval(analyticsBroadcastInterval);
     weatherManager?.stop();
     mapBuildManager?.shutdown();

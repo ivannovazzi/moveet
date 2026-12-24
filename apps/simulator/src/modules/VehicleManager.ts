@@ -9,6 +9,9 @@ import type {
   TrafficProfile,
   VehicleType,
   VehicleEtaUpdate,
+  SignalsDTO,
+  TrafficModel,
+  TrafficStatsDTO,
 } from "../types";
 import { SimulationClock } from "./SimulationClock";
 import type { RoadNetwork } from "./RoadNetwork";
@@ -16,6 +19,7 @@ import { config as processConfig, type AppConfig } from "../utils/config";
 import { EventEmitter } from "events";
 import { serializeVehicle } from "../utils/serializer";
 import { TrafficManager } from "./TrafficManager";
+import { TrafficFlow, type TrafficTally } from "./traffic/TrafficFlow";
 import { FleetManager } from "./FleetManager";
 import { VEHICLE_PROFILES, getProfile, pickRandomType } from "../utils/vehicleProfiles";
 import { VehicleRegistry } from "./VehicleRegistry";
@@ -80,6 +84,8 @@ export class VehicleManager extends EventEmitter {
   public readonly random: SimulationRandom;
   private readonly config: AppConfig;
   private readonly traffic: TrafficManager;
+  /** The realistic traffic model; idle while `trafficModel` is `simple`. */
+  public readonly trafficFlow: TrafficFlow;
   public readonly fleets = new FleetManager();
 
   private pendingVehicleTypes?: Partial<Record<VehicleType, number>>;
@@ -111,6 +117,7 @@ export class VehicleManager extends EventEmitter {
       deceleration: config.deceleration,
       turnThreshold: config.turnThreshold,
       heatZoneSpeedFactor: config.heatZoneSpeedFactor,
+      trafficModel: config.trafficModel,
     };
 
     // Initialize sub-managers
@@ -125,6 +132,17 @@ export class VehicleManager extends EventEmitter {
       onUnroutedCount: options.onUnroutedCount,
       idleVehicles: config.idleVehicles,
     });
+    this.trafficFlow = new TrafficFlow(
+      {
+        network,
+        random: this.random.stream("signals"),
+        now: () => this.clock.timeline(),
+        vehicle: (id) => this.registry.get(id),
+        wander: (vehicle, from) => this.routeManager.getNextEdge(vehicle, from),
+      },
+      config.trafficModel === "realistic"
+    );
+    this.routeManager.setTrafficFlow(this.trafficFlow);
     this.gameLoop = new GameLoop(
       this.registry,
       (vehicle, deltaMs) => this.updateVehicle(vehicle, deltaMs),
@@ -132,8 +150,13 @@ export class VehicleManager extends EventEmitter {
       this.clock,
       config.updateInterval
     );
+    this.engine.addSystem(this.trafficFlow);
     this.adapterSync = new AdapterSyncManager(config);
-    this.analytics = new AnalyticsAccumulator(this.registry, fleetManager);
+    this.analytics = new AnalyticsAccumulator(
+      this.registry,
+      fleetManager,
+      (vehicle) => vehicle.speed > 0 || this.trafficFlow.isDriving(vehicle)
+    );
     // Throws on a malformed FAULT_PROFILES, aborting startup: a fault layer
     // that armed nothing because of a typo is worse than a boot failure.
     this.faults = new DeviceFaultManager({
@@ -320,7 +343,11 @@ export class VehicleManager extends EventEmitter {
     const placement = this.placementFor(id, vehicleType);
     this.conditions.vehiclesChanged();
     if (!placement) {
-      this.registry.addVehicle(id, name, undefined, vehicleType, onPlaced);
+      this.registry.addVehicle(id, name, undefined, vehicleType, (vehicleId) => {
+        const vehicle = this.registry.get(vehicleId);
+        if (vehicle) this.traffic.enter(vehicle.currentEdge.id);
+        onPlaced?.(vehicleId);
+      });
       return;
     }
     this.registry.addVehicle(
@@ -421,6 +448,7 @@ export class VehicleManager extends EventEmitter {
     // would leave phantom congestion (on edges that may not even exist any
     // more after a map switch).
     this.traffic.clear();
+    this.trafficFlow.reset();
     this.fleets.reset();
     this.analytics.resetStats();
     // Announced after the new roster is in (the announcement is deferred).
@@ -557,6 +585,7 @@ export class VehicleManager extends EventEmitter {
     }
     const prevSyncInterval = this.options.adapterSyncInterval;
     this.options = { ...this.options, ...startOptions };
+    this.trafficFlow.setEnabled(this.trafficModel === "realistic");
 
     // setGameLoopIntervalMs restarts the running loop itself when the
     // interval actually changes, so no separate restartGameLoop call is
@@ -734,6 +763,25 @@ export class VehicleManager extends EventEmitter {
 
   public getTrafficSnapshot() {
     return this.traffic.getTrafficSnapshot((id) => this.network.getEdge(id));
+  }
+
+  /** How vehicles drive at the moment. */
+  public get trafficModel(): TrafficModel {
+    return this.options.trafficModel ?? "simple";
+  }
+
+  /** Plan and current state of every traffic signal; none in the simple model. */
+  public getSignals(): SignalsDTO {
+    return {
+      model: this.trafficModel,
+      timeline: this.now(),
+      signals: this.trafficFlow.getSignals(),
+    };
+  }
+
+  /** Stops, delays and queues since the last reset, or since `tally` was started. */
+  public getTrafficStats(tally?: TrafficTally): TrafficStatsDTO {
+    return { model: this.trafficModel, ...this.trafficFlow.getStats(tally) };
   }
 
   // ─── Internal helpers ─────────────────────────────────────────────

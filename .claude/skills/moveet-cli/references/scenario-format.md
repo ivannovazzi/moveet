@@ -4,7 +4,7 @@
 { "name": string, "duration": seconds, "events": [{ "at": seconds, "action": {...} }], "assertions": [...] }
 ```
 
-`description` and `city` are optional notes and change nothing. An event whose `at` is past `duration` never happens. Unknown action or assertion types stop the run with exit 2, but a misspelt optional field is ignored without a word, so copy the names from here.
+`description` and `city` are optional notes and change nothing. An optional `"trafficModel"` picks how vehicles drive: `realistic` (default: they stop at signals and queue) or `simple`. An event whose `at` is past `duration` never happens. Unknown action or assertion types stop the run with exit 2, but a misspelt optional field is ignored without a word, so copy the names from here.
 
 ## Actions
 

@@ -101,6 +101,14 @@ export function createSimulationRoutes(ctx: RouteContext): Router {
     res.json(vehicleManager.getTrafficSnapshot());
   });
 
+  router.get("/traffic/signals", (_req, res) => {
+    res.json(vehicleManager.getSignals());
+  });
+
+  router.get("/traffic/stats", (_req, res) => {
+    res.json(vehicleManager.getTrafficStats());
+  });
+
   router.get("/traffic-profile", (_req, res) => {
     res.json(simulationController.getTrafficProfile());
   });

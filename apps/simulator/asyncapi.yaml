@@ -91,6 +91,8 @@ channels:
         $ref: "#/components/messages/clock"
       traffic:
         $ref: "#/components/messages/traffic"
+      signals:
+        $ref: "#/components/messages/signals"
       analytics:
         $ref: "#/components/messages/analytics"
       geofenceEvent:
@@ -158,6 +160,7 @@ operations:
       - $ref: "#/components/messages/generateError"
       - $ref: "#/components/messages/clock"
       - $ref: "#/components/messages/traffic"
+      - $ref: "#/components/messages/signals"
       - $ref: "#/components/messages/analytics"
       - $ref: "#/components/messages/geofenceEvent"
       - $ref: "#/components/messages/scenarioStarted"
@@ -566,6 +569,29 @@ components:
             type: array
             items:
               $ref: ./openapi.yaml#/components/schemas/TrafficEdge
+    signals:
+      name: signals
+      title: Signal changes
+      summary: Traffic signals that changed colour, once a second. Sent only to clients whose subscribe filter has `signals` set. Read `GET /traffic/signals` once for the rest.
+      payload:
+        type: object
+        required:
+          - type
+          - data
+        properties:
+          type:
+            type: string
+            const: signals
+          data:
+            type: array
+            items:
+              type: array
+              description: Signal id, and one letter per phase (`G` green, `Y` amber, `R` red).
+              prefixItems:
+                - type: string
+                - type: string
+              minItems: 2
+              maxItems: 2
     analytics:
       name: analytics
       title: Analytics snapshot
@@ -1240,3 +1266,6 @@ components:
             $ref: ./openapi.yaml#/components/schemas/VehicleType
         bbox:
           $ref: "#/components/schemas/BoundingBox"
+        signals:
+          type: boolean
+          description: Also send `signals` messages. Not a vehicle filter; off unless asked for.
