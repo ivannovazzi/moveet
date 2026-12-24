@@ -52,7 +52,7 @@ export interface DispatchVehicle {
   fleetId?: string;
   position: DispatchPosition;
   /**
-   * Speed to estimate its driving time at: its cruise speed, scaled by what the
+   * Speed on the road to estimate its driving time at: its cruise speed, scaled by what the
    * fleet has really made good on the roads so far.
    */
   speedKmh: number;
@@ -75,6 +75,11 @@ export interface DispatchSnapshot {
   time: string;
   /** The same as epoch ms, like every other time here. */
   timeMs: number;
+  /**
+   * What to multiply a straight line by to get the length of the road, learned
+   * from the routes found so far.
+   */
+  detourFactor: number;
   jobs: DispatchJob[];
   vehicles: DispatchVehicle[];
 }

@@ -2,13 +2,6 @@ import type { JobDTO, PlannedStop } from "@moveet/shared-types";
 import { calculateDistance } from "../../utils/helpers";
 import { demandOf, firstOverload, type PlanStart } from "./plan";
 
-/**
- * Road distance over straight-line distance in a city street grid. Only used to
- * compare plans with each other: the real route is searched once a plan is
- * chosen.
- */
-const DETOUR_FACTOR = 1.3;
-
 /** Seconds of driving one second of lateness is worth avoiding. */
 const LATENESS_WEIGHT = 10;
 
@@ -78,7 +71,11 @@ export function cheapestInsertion(
   return best;
 }
 
-/** Weighted seconds of driving, lateness and waiting for delivery of one plan. */
+/**
+ * Weighted seconds of driving, lateness and waiting for delivery of one plan.
+ * Driving times are estimates from straight lines, good enough to compare plans
+ * with each other: the real route is searched once a plan is chosen.
+ */
 function planCost(
   start: PlanStart,
   stops: readonly PlannedStop[],
@@ -94,7 +91,7 @@ function planCost(
     const job = jobOf(jobId);
     if (!job) continue;
     const stop = job[kind];
-    const km = calculateDistance(position, stop.position) * DETOUR_FACTOR;
+    const km = calculateDistance(position, stop.position) * start.detour;
     const seconds = (km / start.cruiseKmh) * 3600;
     driving += seconds;
     time += seconds * 1000;

@@ -72,7 +72,7 @@ describe("benchmark", () => {
       scenario: "Delivery Day",
       map: "bundled demo map",
       seed: 1,
-      vehicles: 10,
+      vehicles: 8,
       simSeconds: 900,
       idleVehicles: "hold",
     });
@@ -234,6 +234,18 @@ describe("the bundled delivery-day scenario", () => {
       }
     }
   });
+
+  // Without late jobs to avoid, every strategy looks the same.
+  it("cannot be served on time by sending the nearest van", async () => {
+    const { code, text } = await benchmark(
+      ...["delivery-day", "--network", "bundled", "--strategies", "nearest", "--json"]
+    );
+    expect(code).toBe(EXIT_PASS);
+    const [{ jobs }] = (JSON.parse(text) as BenchmarkReport).results;
+    expect(jobs).toMatchObject({ total: 48, done: 48 });
+    expect(jobs.late).toBeGreaterThanOrEqual(5);
+    expect(jobs.late).toBeLessThanOrEqual(24);
+  }, 120_000);
 });
 
 describe("the example dispatcher", () => {
@@ -254,11 +266,12 @@ describe("the example dispatcher", () => {
     ...{ id, name: id, type: "car", position: at(km), speedKmh: 40, capacity: 2, load: 0 },
     ...{ available: true, stops: [], ...more },
   });
-  const decide = (jobs: object[], vehicles: object[]) =>
+  const decide = (jobs: object[], vehicles: object[], more: object = {}) =>
     example.decide({
       ...{ version: 1, requestId: "round-1", time: "1970-01-01T00:00:00.000Z", timeMs: 0 },
       jobs,
       vehicles,
+      ...more,
     } as DispatchSnapshot) as {
       plans: Array<{ vehicleId: string; stops: Array<{ jobId: string; kind: string }> }>;
       unassigned: unknown[];
@@ -281,6 +294,17 @@ describe("the example dispatcher", () => {
     );
     expect(dropA < pickB || dropB < pickA).toBe(true);
     expect(unassigned).toEqual([{ jobId: "c", reason: "no vehicle has room for it" }]);
+  });
+
+  it("reckons with the detours it is told about", () => {
+    const [near, far] = [job("near", -0.5, -0.55), job("far", 1, 1.1)];
+    far.pickup = { ...far.pickup, window: { end: 300_000 } } as typeof far.pickup;
+    const first = (detourFactor?: number) => {
+      const { plans } = decide([near, far], [van("v", 0)], { detourFactor });
+      return plans[0].stops[0].jobId;
+    };
+    expect(first()).toBe("near");
+    expect(first(2)).toBe("far");
   });
 
   it("runs on its own and checks its token", async () => {

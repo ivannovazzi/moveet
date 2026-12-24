@@ -22,7 +22,16 @@ function job(id: string, from: [number, number], to: [number, number], over = {}
 }
 
 function candidate(vehicleId: string, position: [number, number], over = {}): InsertionCandidate {
-  return { vehicleId, position, freeAt: NOW, cruiseKmh: 40, capacity: 4, stops: [], ...over };
+  return {
+    vehicleId,
+    position,
+    freeAt: NOW,
+    cruiseKmh: 40,
+    detour: 1.3,
+    capacity: 4,
+    stops: [],
+    ...over,
+  };
 }
 
 function place(target: JobDTO, candidates: InsertionCandidate[], known: JobDTO[] = []) {
@@ -91,6 +100,17 @@ describe("cheapest insertion", () => {
     b.dropoff.window = { end: NOW + 60_000 };
     const relaxed = candidate("v", [0, 0.02], { stops: plan("pa da") });
     expect(text(place(b, [relaxed], [a])?.stops)).toMatch(/^pb db/);
+  });
+
+  it("allows for roads that are longer than they look", () => {
+    // By way of a it is 200 s to b on straight roads, and twice that on winding ones.
+    const a = job("a", [0, -0.0045], [0, -0.005]);
+    const b = job("b", [0, 0.01], [0, 0.011]);
+    b.pickup.window = { end: NOW + 300_000 };
+    const order = (detour: number) =>
+      text(place(b, [candidate("v", [0, 0], { stops: plan("pa da"), detour })], [a])?.stops);
+    expect(order(1)).toBe("pa da pb db");
+    expect(order(2)).toBe("pb db pa da");
   });
 
   it("uses an idle vehicle rather than queueing behind a loaded one", () => {

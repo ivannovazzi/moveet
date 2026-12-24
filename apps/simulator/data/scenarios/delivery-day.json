@@ -1,17 +1,18 @@
 {
   "name": "Delivery Day",
-  "description": "A day of deliveries compressed into two hours, made to compare dispatch strategies: 48 jobs with different loads, time windows and service times, in two rushes with a steady trickle around them, for 10 vans that can carry several at once. No job names a strategy, so `npm run benchmark -- delivery-day` runs all of them on it. Every stop lies inside the bundled demo map.",
+  "description": "A day of deliveries compressed into two hours, made to compare dispatch strategies: 48 jobs with different loads, time windows and service times of three to six minutes, in two rushes with a steady trickle around them, for 8 vans that can carry several at once. Sending the nearest free van to each job makes about a quarter of them late. No job names a strategy, so `npm run benchmark -- delivery-day` runs all of them on it. Every stop lies inside the bundled demo map.",
   "city": "nairobi",
   "version": 1,
+  "trafficModel": "realistic",
   "duration": 7200,
   "events": [
     {
       "at": 0,
       "action": {
         "type": "spawn_vehicles",
-        "count": 10,
+        "count": 8,
         "vehicleTypes": {
-          "car": 10
+          "car": 8
         },
         "capacity": 6
       }
@@ -24,15 +25,15 @@
           "lat": -1.28694,
           "lng": 36.82725,
           "label": "Tom Mboya Street",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.27849,
           "lng": 36.82872,
           "label": "Jodongo Lane",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
-            "endSeconds": 1920
+            "endSeconds": 1740
           }
         },
         "demand": 1,
@@ -47,17 +48,17 @@
           "lat": -1.28179,
           "lng": 36.82786,
           "label": "Kenneth Matiba Road",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 240,
-            "endSeconds": 1140
+            "endSeconds": 1080
           }
         },
         "dropoff": {
           "lat": -1.28818,
           "lng": 36.8296,
           "label": "Haile Selassie Avenue",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -71,15 +72,15 @@
           "lat": -1.2831,
           "lng": 36.82037,
           "label": "Kigali Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28253,
           "lng": 36.82902,
           "label": "Kumasi Road",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
-            "endSeconds": 1680
+            "endSeconds": 1500
           }
         },
         "demand": 3,
@@ -94,15 +95,15 @@
           "lat": -1.28057,
           "lng": 36.83184,
           "label": "Ring Road Ngara",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28936,
           "lng": 36.81098,
           "label": "Kenyatta Avenue",
-          "serviceSeconds": 120,
+          "serviceSeconds": 360,
           "window": {
-            "endSeconds": 1620
+            "endSeconds": 1440
           }
         },
         "demand": 1,
@@ -117,15 +118,15 @@
           "lat": -1.28057,
           "lng": 36.83184,
           "label": "Ring Road Ngara",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28136,
           "lng": 36.81164,
           "label": "Mamlaka Road",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
-            "endSeconds": 1860
+            "endSeconds": 1680
           }
         },
         "demand": 3,
@@ -140,17 +141,17 @@
           "lat": -1.28039,
           "lng": 36.82388,
           "label": "Ngombeni Lane",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 120,
-            "endSeconds": 1020
+            "endSeconds": 960
           }
         },
         "dropoff": {
           "lat": -1.28136,
           "lng": 36.81164,
           "label": "Mamlaka Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -164,17 +165,17 @@
           "lat": -1.28071,
           "lng": 36.81926,
           "label": "Monrovia Street",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 240,
-            "endSeconds": 1140
+            "endSeconds": 1080
           }
         },
         "dropoff": {
           "lat": -1.28029,
           "lng": 36.82799,
           "label": "Voi Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -188,15 +189,15 @@
           "lat": -1.28114,
           "lng": 36.82584,
           "label": "Ngariama Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28844,
           "lng": 36.82889,
           "label": "Mfangano Street",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
-            "endSeconds": 1620
+            "endSeconds": 1440
           }
         },
         "demand": 3,
@@ -211,13 +212,13 @@
           "lat": -1.28754,
           "lng": 36.81885,
           "label": "Posta Street",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28936,
           "lng": 36.81098,
           "label": "Kenyatta Avenue",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -231,17 +232,17 @@
           "lat": -1.28471,
           "lng": 36.81931,
           "label": "Banda Street",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 480,
-            "endSeconds": 1380
+            "endSeconds": 1320
           }
         },
         "dropoff": {
           "lat": -1.28272,
           "lng": 36.83099,
           "label": "Mwimbi Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 3,
         "slaSeconds": 2700
@@ -255,17 +256,17 @@
           "lat": -1.28136,
           "lng": 36.82445,
           "label": "River Road",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 240,
-            "endSeconds": 1140
+            "endSeconds": 1080
           }
         },
         "dropoff": {
           "lat": -1.28225,
           "lng": 36.81693,
           "label": "Loita Street",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -279,15 +280,15 @@
           "lat": -1.28383,
           "lng": 36.83027,
           "label": "Duruma Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28744,
           "lng": 36.82426,
           "label": "Taifa Road",
-          "serviceSeconds": 120,
+          "serviceSeconds": 360,
           "window": {
-            "endSeconds": 1920
+            "endSeconds": 1740
           }
         },
         "demand": 1,
@@ -302,15 +303,15 @@
           "lat": -1.28007,
           "lng": 36.81462,
           "label": "Slip Road University Way",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28646,
           "lng": 36.82046,
           "label": "Cardinal Otunga Street",
-          "serviceSeconds": 120,
+          "serviceSeconds": 360,
           "window": {
-            "endSeconds": 1620
+            "endSeconds": 1440
           }
         },
         "demand": 1,
@@ -325,13 +326,13 @@
           "lat": -1.28818,
           "lng": 36.8296,
           "label": "Haile Selassie Avenue",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28482,
           "lng": 36.82041,
           "label": "Muindi Mbingu Street",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 3,
         "slaSeconds": 2700
@@ -345,13 +346,13 @@
           "lat": -1.28312,
           "lng": 36.82487,
           "label": "Latema Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.27849,
           "lng": 36.82872,
           "label": "Jondongo Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 3,
         "slaSeconds": 2700
@@ -365,17 +366,17 @@
           "lat": -1.27899,
           "lng": 36.81093,
           "label": "State House Road",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 300,
-            "endSeconds": 1200
+            "endSeconds": 1140
           }
         },
         "dropoff": {
           "lat": -1.27854,
           "lng": 36.82045,
           "label": "Globe Roundabout",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -389,15 +390,15 @@
           "lat": -1.28315,
           "lng": 36.82623,
           "label": "Tsavo Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28007,
           "lng": 36.81462,
           "label": "Slip Road University Way",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
-            "endSeconds": 1500
+            "endSeconds": 1380
           }
         },
         "demand": 1,
@@ -412,17 +413,17 @@
           "lat": -1.28366,
           "lng": 36.82812,
           "label": "Kamae Road",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 120,
-            "endSeconds": 1020
+            "endSeconds": 960
           }
         },
         "dropoff": {
           "lat": -1.28958,
           "lng": 36.82065,
           "label": "Parliament Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -436,15 +437,15 @@
           "lat": -1.28533,
           "lng": 36.82967,
           "label": "Temple Lane",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28118,
           "lng": 36.81747,
           "label": "Monrovia Lane",
-          "serviceSeconds": 120,
+          "serviceSeconds": 360,
           "window": {
-            "endSeconds": 1680
+            "endSeconds": 1500
           }
         },
         "demand": 1,
@@ -459,17 +460,17 @@
           "lat": -1.28136,
           "lng": 36.81164,
           "label": "Mamlaka Road",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 420,
-            "endSeconds": 1320
+            "endSeconds": 1260
           }
         },
         "dropoff": {
           "lat": -1.28272,
           "lng": 36.83099,
           "label": "Mwimbi Road",
-          "serviceSeconds": 120
+          "serviceSeconds": 360
         },
         "demand": 3,
         "slaSeconds": 2700
@@ -483,15 +484,15 @@
           "lat": -1.29166,
           "lng": 36.82817,
           "label": "Station Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.27928,
           "lng": 36.82047,
           "label": "Slip Road",
-          "serviceSeconds": 120,
+          "serviceSeconds": 360,
           "window": {
-            "endSeconds": 1920
+            "endSeconds": 1740
           }
         },
         "demand": 1,
@@ -506,17 +507,17 @@
           "lat": -1.28109,
           "lng": 36.82631,
           "label": "Ndumberi Road",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 360,
-            "endSeconds": 1260
+            "endSeconds": 1200
           }
         },
         "dropoff": {
           "lat": -1.28538,
           "lng": 36.83149,
           "label": "Ladhies Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -530,16 +531,16 @@
           "lat": -1.2865,
           "lng": 36.82638,
           "label": "Ronald Ngala Street",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
-            "endSeconds": 900
+            "endSeconds": 840
           }
         },
         "dropoff": {
           "lat": -1.28922,
           "lng": 36.81854,
           "label": "Uhuru Highway",
-          "serviceSeconds": 120
+          "serviceSeconds": 360
         },
         "demand": 3,
         "slaSeconds": 2700
@@ -553,15 +554,15 @@
           "lat": -1.29152,
           "lng": 36.81543,
           "label": "Cathedral Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28351,
           "lng": 36.82625,
           "label": "Taveta Lane",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
-            "endSeconds": 1560
+            "endSeconds": 1380
           }
         },
         "demand": 1,
@@ -576,17 +577,17 @@
           "lat": -1.28283,
           "lng": 36.81051,
           "label": "Dorobo Road",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 240,
-            "endSeconds": 1140
+            "endSeconds": 1080
           }
         },
         "dropoff": {
           "lat": -1.28394,
           "lng": 36.8272,
           "label": "Gaberone Road",
-          "serviceSeconds": 120
+          "serviceSeconds": 360
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -600,17 +601,17 @@
           "lat": -1.28121,
           "lng": 36.81742,
           "label": "Koinage Street",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 420,
-            "endSeconds": 1320
+            "endSeconds": 1260
           }
         },
         "dropoff": {
           "lat": -1.28538,
           "lng": 36.83149,
           "label": "Ladhies Road",
-          "serviceSeconds": 120
+          "serviceSeconds": 360
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -624,15 +625,15 @@
           "lat": -1.28007,
           "lng": 36.81462,
           "label": "Slip Road University Way",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28394,
           "lng": 36.8272,
           "label": "Gaberone Road",
-          "serviceSeconds": 120,
+          "serviceSeconds": 360,
           "window": {
-            "endSeconds": 1980
+            "endSeconds": 1800
           }
         },
         "demand": 1,
@@ -647,13 +648,13 @@
           "lat": -1.28024,
           "lng": 36.82266,
           "label": "Kweria Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28516,
           "lng": 36.83093,
           "label": "Racecourse Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -667,15 +668,15 @@
           "lat": -1.28063,
           "lng": 36.8213,
           "label": "Murang'a Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28272,
           "lng": 36.83099,
           "label": "Mwimbi Road",
-          "serviceSeconds": 120,
+          "serviceSeconds": 360,
           "window": {
-            "endSeconds": 2040
+            "endSeconds": 1860
           }
         },
         "demand": 2,
@@ -690,15 +691,15 @@
           "lat": -1.28936,
           "lng": 36.81098,
           "label": "Kenyatta Avenue",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28406,
           "lng": 36.81934,
           "label": "Market Street",
-          "serviceSeconds": 120,
+          "serviceSeconds": 360,
           "window": {
-            "endSeconds": 1680
+            "endSeconds": 1500
           }
         },
         "demand": 3,
@@ -713,17 +714,17 @@
           "lat": -1.28754,
           "lng": 36.81885,
           "label": "Posta Street",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 360,
-            "endSeconds": 1260
+            "endSeconds": 1200
           }
         },
         "dropoff": {
           "lat": -1.28094,
           "lng": 36.81647,
           "label": "University Way",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 4,
         "slaSeconds": 2700
@@ -737,15 +738,15 @@
           "lat": -1.278,
           "lng": 36.82175,
           "label": "Kipande Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28057,
           "lng": 36.83184,
           "label": "Ring Road Ngara",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
-            "endSeconds": 1980
+            "endSeconds": 1800
           }
         },
         "demand": 1,
@@ -760,15 +761,15 @@
           "lat": -1.28804,
           "lng": 36.82005,
           "label": "City Hall Way",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28818,
           "lng": 36.8296,
           "label": "Haile Selassie Avenue",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
-            "endSeconds": 1620
+            "endSeconds": 1440
           }
         },
         "demand": 2,
@@ -783,15 +784,15 @@
           "lat": -1.28203,
           "lng": 36.82459,
           "label": "Lagos Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28804,
           "lng": 36.82005,
           "label": "City Hall Way",
-          "serviceSeconds": 120,
+          "serviceSeconds": 360,
           "window": {
-            "endSeconds": 1980
+            "endSeconds": 1800
           }
         },
         "demand": 1,
@@ -806,17 +807,17 @@
           "lat": -1.28029,
           "lng": 36.82799,
           "label": "Voi Road",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 420,
-            "endSeconds": 1320
+            "endSeconds": 1260
           }
         },
         "dropoff": {
           "lat": -1.28771,
           "lng": 36.80884,
           "label": "State House Avenue",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 2,
         "slaSeconds": 2700
@@ -830,17 +831,17 @@
           "lat": -1.28422,
           "lng": 36.82147,
           "label": "Wabera Street",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 120,
-            "endSeconds": 1020
+            "endSeconds": 960
           }
         },
         "dropoff": {
           "lat": -1.29094,
           "lng": 36.82057,
           "label": "Harambee Avenue",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -854,13 +855,13 @@
           "lat": -1.28406,
           "lng": 36.81934,
           "label": "Market Street",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.2805,
           "lng": 36.83194,
           "label": "Kariakor Roundabout",
-          "serviceSeconds": 120
+          "serviceSeconds": 360
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -874,17 +875,17 @@
           "lat": -1.28422,
           "lng": 36.82911,
           "label": "Sheikh Karume Road",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 360,
-            "endSeconds": 1260
+            "endSeconds": 1200
           }
         },
         "dropoff": {
           "lat": -1.28758,
           "lng": 36.81442,
           "label": "Processional Way",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -898,16 +899,16 @@
           "lat": -1.28497,
           "lng": 36.82843,
           "label": "Sheikh Karume Lane",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
-            "endSeconds": 900
+            "endSeconds": 840
           }
         },
         "dropoff": {
           "lat": -1.28482,
           "lng": 36.82041,
           "label": "Muindi Mbingu Street",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 3,
         "slaSeconds": 2700
@@ -921,15 +922,15 @@
           "lat": -1.28316,
           "lng": 36.82196,
           "label": "Kimathi Street",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.29152,
           "lng": 36.81543,
           "label": "Cathedral Road",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
-            "endSeconds": 1740
+            "endSeconds": 1560
           }
         },
         "demand": 1,
@@ -944,17 +945,17 @@
           "lat": -1.28818,
           "lng": 36.8296,
           "label": "Haile Selassie Avenue",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 120,
-            "endSeconds": 1020
+            "endSeconds": 960
           }
         },
         "dropoff": {
           "lat": -1.28754,
           "lng": 36.81885,
           "label": "Posta Street",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -968,17 +969,17 @@
           "lat": -1.28075,
           "lng": 36.82485,
           "label": "Keekorok Road",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 300,
-            "endSeconds": 1200
+            "endSeconds": 1140
           }
         },
         "dropoff": {
           "lat": -1.28771,
           "lng": 36.80884,
           "label": "State House Avenue",
-          "serviceSeconds": 120
+          "serviceSeconds": 360
         },
         "demand": 4,
         "slaSeconds": 2700
@@ -992,15 +993,15 @@
           "lat": -1.28471,
           "lng": 36.81931,
           "label": "Banda Street",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.2802,
           "lng": 36.8235,
           "label": "Kilome Road",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
-            "endSeconds": 1980
+            "endSeconds": 1800
           }
         },
         "demand": 2,
@@ -1015,17 +1016,17 @@
           "lat": -1.28029,
           "lng": 36.82799,
           "label": "Voi Road",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 60,
-            "endSeconds": 960
+            "endSeconds": 900
           }
         },
         "dropoff": {
           "lat": -1.2855,
           "lng": 36.82392,
           "label": "Simba Street",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 2,
         "slaSeconds": 2700
@@ -1039,13 +1040,13 @@
           "lat": -1.28071,
           "lng": 36.81926,
           "label": "Monrovia Street",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28754,
           "lng": 36.81885,
           "label": "Posta Street",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -1059,13 +1060,13 @@
           "lat": -1.28114,
           "lng": 36.82584,
           "label": "Ngariama Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "dropoff": {
           "lat": -1.28406,
           "lng": 36.81934,
           "label": "Market Street",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -1079,17 +1080,17 @@
           "lat": -1.28804,
           "lng": 36.82005,
           "label": "City Hall Way",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 420,
-            "endSeconds": 1320
+            "endSeconds": 1260
           }
         },
         "dropoff": {
           "lat": -1.28253,
           "lng": 36.82902,
           "label": "Kumasi Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 1,
         "slaSeconds": 2700
@@ -1103,17 +1104,17 @@
           "lat": -1.29094,
           "lng": 36.82057,
           "label": "Harambee Avenue",
-          "serviceSeconds": 60,
+          "serviceSeconds": 180,
           "window": {
             "startSeconds": 180,
-            "endSeconds": 1080
+            "endSeconds": 1020
           }
         },
         "dropoff": {
           "lat": -1.28268,
           "lng": 36.83013,
           "label": "Ambala Road",
-          "serviceSeconds": 60
+          "serviceSeconds": 180
         },
         "demand": 1,
         "slaSeconds": 2700
