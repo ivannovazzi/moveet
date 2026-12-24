@@ -509,5 +509,10 @@ export function parseSubscribeFilter(input: unknown): SubscribeFilter | null {
     filter.signals = raw.signals;
   }
 
+  if (raw.routeEdges !== undefined) {
+    if (typeof raw.routeEdges !== "boolean") return null;
+    filter.routeEdges = raw.routeEdges;
+  }
+
   return filter;
 }

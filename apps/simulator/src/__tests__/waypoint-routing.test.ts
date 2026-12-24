@@ -304,6 +304,54 @@ describe("Multi-stop waypoint routing", () => {
       expect(dir!.waypoints).toBeUndefined();
       expect(dir!.currentWaypointIndex).toBeUndefined();
     });
+
+    it("leaves the edges out when asked to, and nothing else", async () => {
+      const vehicleId = manager.getVehicles()[0].id;
+      placeOnRoutableEdge(vehicleId);
+      await controller.setDirections([{ id: vehicleId, lat: 45.5029, lng: -73.5661 }]);
+
+      const [full] = manager.getDirections();
+      const [lean] = manager.getDirections({ edges: false });
+      expect(full.route.edges.length).toBeGreaterThan(0);
+      expect(lean).toEqual({ ...full, route: { edges: [], distance: full.route.distance } });
+    });
+  });
+
+  describe("getDirection", () => {
+    const stops = [
+      { lat: 45.5029, lng: -73.5661, label: "Stop1" },
+      { lat: 45.5026, lng: -73.5664, label: "Stop2" },
+    ];
+
+    it("returns the whole trip, as the direction event announced it, on every leg", async () => {
+      const vehicleId = manager.getVehicles()[0].id;
+      placeOnRoutableEdge(vehicleId);
+      const announced: any[] = [];
+      manager.on("direction", (data) => announced.push(data));
+      await controller.setDirections([{ id: vehicleId, lat: 0, lng: 0, waypoints: stops }]);
+
+      const edgeIds = (direction: any) => direction.route.edges.map((e: any) => e.id);
+      const first = manager.getDirection(vehicleId)!;
+      expect(edgeIds(first)).toEqual(edgeIds(announced[0]));
+      expect(first.route.distance).toBeCloseTo(announced[0].route.distance);
+      expect(first.eta).toBeCloseTo(announced[0].eta);
+      expect(first.currentWaypointIndex).toBe(0);
+
+      const vehicle = manager.registry.getAll().get(vehicleId)!;
+      (manager.routeManager as any).handleRouteCompleted(vehicle);
+      const second = manager.getDirection(vehicleId)!;
+      expect(edgeIds(second)).toEqual(edgeIds(announced[0]));
+      expect(second.currentWaypointIndex).toBe(1);
+    });
+
+    it("returns a single-destination route, and nothing for a vehicle without one", async () => {
+      const vehicleId = manager.getVehicles()[0].id;
+      placeOnRoutableEdge(vehicleId);
+      expect(manager.getDirection(vehicleId)).toBeUndefined();
+      await controller.setDirections([{ id: vehicleId, lat: 45.5029, lng: -73.5661 }]);
+      expect(manager.getDirection(vehicleId)!.route).toEqual(manager.getDirections()[0].route);
+      expect(manager.getDirection("no-such-vehicle")).toBeUndefined();
+    });
   });
 
   // ─── Chained A* pathfinding ─────────────────────────────────────────

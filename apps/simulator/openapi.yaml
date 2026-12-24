@@ -271,7 +271,19 @@ paths:
     get:
       operationId: getDirections
       summary: Get all active vehicle directions/routes
+      description: >-
+        While a recording plays, the routes the replay has announced. A route is mostly its
+        edges, about 50 kB of JSON each, so with a large fleet ask for `edges=false` and read
+        the routes you need one by one from `/directions/{vehicleId}`.
       tags: [Vehicles]
+      parameters:
+        - name: edges
+          in: query
+          required: false
+          description: Pass `false` to leave each route's `edges` empty.
+          schema:
+            type: boolean
+            default: true
       responses:
         "200":
           description: Array of active directions
@@ -281,6 +293,46 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Direction"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /directions/{vehicleId}:
+    get:
+      operationId: getVehicleDirection
+      summary: Get one vehicle's route
+      description: >-
+        The whole trip and its whole ETA, as the vehicle's last `direction` message announced
+        them. For a multi-stop trip `/directions` lists the leg being driven instead.
+      tags: [Vehicles]
+      parameters:
+        - name: vehicleId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The vehicle's direction
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Direction"
+        "404":
+          description: The vehicle has no route
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "500":
           description: Internal server error
           content:

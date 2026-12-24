@@ -643,6 +643,11 @@ Connect to `ws://localhost:5010` for real-time updates.
 
 **Message Types** (non-exhaustive): `vehicle`/`vehicles`, `status`, `clock`, `options`, `heatzones`, `direction`, `traffic`, `signals` (only on request, see [Traffic model](#traffic-model)), `analytics`, `waypoint:reached`, `route:completed`, `vehicle:rerouted`, `incident:created`, `incident:cleared`, `geofence:event`, `fleet:created`/`fleet:deleted`/`fleet:assigned`, `scenario:*`, `replay:status`, `generate:progress`/`generate:complete`/`generate:error`, `faults:config`, `reset`.
 
+A `direction` message carries the whole route, about 50 kB of edges, and `reset` carries every route. A
+client that does not need them all can send `{"type":"subscribe","filter":{"routeEdges":false}}`: the
+messages then come with `edges` empty. Read one route from `GET /directions/:vehicleId`, and the list
+without edges from `GET /directions?edges=false`.
+
 Beyond the endpoints shown above, the API also exposes incidents (`/incidents`), geofences (`/geofences`), fleets (`/fleets`), jobs (`/jobs`), device faults (`/faults`), analytics (`/analytics/*`), traffic (`/traffic`, `/traffic/signals`, `/traffic/stats`, `/traffic-profile`), clock (`/clock`), speed limits (`/speed-limits`), optional 3D building tiles (`/buildings`, `/buildings/:z/:x/:y`), recording, replay (`/replay/status`), scenarios, and state persistence (`/state/save`, `/state/restore`, `/state/snapshots`). See the OpenAPI/Scalar reference served by the app for the full set.
 
 ## API Specifications

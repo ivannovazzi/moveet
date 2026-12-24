@@ -10,6 +10,7 @@ import {
 import { WS_BROADCASTER } from "../../constants";
 import { recordWsDroppedFlush, recordWsBackpressureDisconnect } from "../../metrics";
 import logger from "../../utils/logger";
+import { withoutEdges } from "../../utils/serializer";
 import { SentState } from "./SentState";
 import { VehicleHandles } from "./VehicleHandles";
 
@@ -27,6 +28,24 @@ const WebSocketReadyState = {
 
 /** How a serialized `signals` message starts. */
 const SIGNALS_FRAME = '{"type":"signals"';
+
+/** What a message is to clients that declined route edges; undefined when that is the same. */
+function withoutRouteEdges<K extends WsDataMessageType>(type: K, data: WsMessageMap[K]) {
+  switch (type) {
+    case "direction":
+      return withoutEdges(data as WsMessageMap["direction"]);
+    case "reset": {
+      const reset = data as WsMessageMap["reset"];
+      return { ...reset, directions: reset.directions.map(withoutEdges) };
+    }
+    case "vehicle:rerouted": {
+      const { vehicleId, incidentId } = data as WsMessageMap["vehicle:rerouted"];
+      return { vehicleId, incidentId };
+    }
+    default:
+      return undefined;
+  }
+}
 
 /**
  * Per-client tracking state for backpressure, delta updates, and heartbeat.
@@ -166,8 +185,8 @@ export class ClientFanout {
   setClientFilter(client: WebSocket, filter: SubscribeFilter | null): void {
     const state = this.getClientState(client);
     state.filter = filter ?? undefined;
-    // `signals` picks messages, not vehicles, so it must not split an audience.
-    const { signals: _signals, ...vehicleFilter } = filter ?? {};
+    // These pick messages, not vehicles, so they must not split an audience.
+    const { signals: _signals, routeEdges: _routeEdges, ...vehicleFilter } = filter ?? {};
     const key = JSON.stringify(vehicleFilter);
     state.filterKey = key === "{}" ? "" : key;
   }
@@ -178,8 +197,26 @@ export class ClientFanout {
    */
   broadcast<K extends WsDataMessageType>(type: K, data: WsMessageMap[K]): void {
     if (this.wss.clients.size === 0) return;
-    const message = JSON.stringify({ type, data });
-    this.broadcastRaw(message);
+    const declined = [...this.wss.clients].filter((client) => this.declinesRouteEdges(client));
+    const lean = declined.length > 0 ? withoutRouteEdges(type, data) : undefined;
+    if (!lean) {
+      this.broadcastRaw(JSON.stringify({ type, data }));
+      return;
+    }
+    const message = JSON.stringify({ type, data: lean });
+    for (const client of declined) {
+      if (client.readyState === WebSocketReadyState.OPEN) this.safeSend(client, message);
+    }
+    if (declined.length === this.wss.clients.size) return;
+    const full = JSON.stringify({ type, data });
+    for (const client of this.wss.clients) {
+      if (this.declinesRouteEdges(client)) continue;
+      if (client.readyState === WebSocketReadyState.OPEN) this.safeSend(client, full);
+    }
+  }
+
+  private declinesRouteEdges(client: WebSocket): boolean {
+    return this.clientStates.get(client)?.filter?.routeEdges === false;
   }
 
   /**
