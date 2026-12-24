@@ -44,7 +44,7 @@ export interface PickedVehicle {
 }
 
 export interface VehicleHandlers {
-  onClick: (info: { object?: PickedVehicle }) => boolean;
+  onClick: (info: { object?: PickedVehicle }, event?: { srcEvent?: object }) => boolean;
   onHover: (info: { object?: PickedVehicle }) => void;
 }
 

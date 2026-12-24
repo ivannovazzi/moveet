@@ -19,12 +19,16 @@ import type { IncidentType } from "@/types";
 
 interface MapContextMenuProps {
   state: DispatchState;
-  onFindDirections: () => void;
   onFindRoad: () => void;
+  /** Sends the selected vehicle to this point. */
   onSendVehicle: () => void;
+  /** Asks to send every vehicle to this point; the caller confirms first. */
+  onSendAll: () => void;
   onAddWaypoint: () => void;
   onCreateIncident?: (type: IncidentType) => void;
-  hasSelectedVehicle: boolean;
+  /** Name of the selected vehicle, if one is selected. */
+  selectedVehicleName?: string;
+  vehicleCount: number;
   hasDispatchSelection: boolean;
 }
 
@@ -40,12 +44,13 @@ function IdentifyRoadItem({ onFindRoad }: { onFindRoad: () => void }) {
 
 export default function MapContextMenu({
   state,
-  onFindDirections,
   onFindRoad,
   onSendVehicle,
+  onSendAll,
   onAddWaypoint,
   onCreateIncident,
-  hasSelectedVehicle,
+  selectedVehicleName,
+  vehicleCount,
   hasDispatchSelection,
 }: MapContextMenuProps) {
   switch (state) {
@@ -53,15 +58,23 @@ export default function MapContextMenu({
       return (
         <>
           <IdentifyRoadItem onFindRoad={onFindRoad} />
-          <DropdownMenuItem onSelect={onFindDirections}>
+          <DropdownMenuItem disabled={!selectedVehicleName} onSelect={onSendVehicle}>
             <Navigation />
-            Directions to here
+            <span className="max-w-64 truncate">
+              {selectedVehicleName
+                ? `Send ${selectedVehicleName} here`
+                : "Select a vehicle to send it here"}
+            </span>
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem disabled={!hasSelectedVehicle} onSelect={onSendVehicle}>
-            <Send />
-            Send selected vehicle here
-          </DropdownMenuItem>
+          {vehicleCount > 1 && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={onSendAll}>
+                <Send />
+                Send all {vehicleCount.toLocaleString("en-US")} vehicles here…
+              </DropdownMenuItem>
+            </>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>

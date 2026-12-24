@@ -6,6 +6,7 @@ import type { StartPointDraft } from "@/hooks/useStartPoints";
 import { resolveMapColor } from "@/lib/mapColor";
 import { LABEL_TOKEN, mapLabelProps } from "@/lib/mapLabels";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
+import { isPlainClick } from "@/components/Map/pointerPress";
 
 export const START_POINTS_LAYER_ID = "start-points";
 
@@ -118,8 +119,8 @@ export default function StartPointsLayer({ points, selectedKey, onSelect }: Star
     const selectionKey = selectedKey ?? "";
     const pickable = onSelect !== undefined;
     const onClick = pickable
-      ? (info: PickingInfo<PointDatum>) => {
-          if (!info.object) return false;
+      ? (info: PickingInfo<PointDatum>, event?: { srcEvent?: object }) => {
+          if (!info.object || !isPlainClick(event)) return false;
           onSelect(info.object.key);
           return true;
         }

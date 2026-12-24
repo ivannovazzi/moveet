@@ -201,11 +201,11 @@ describe("MapContextMenu accessibility", () => {
         <DropdownMenuContent>
           <MapContextMenu
             state={state}
-            onFindDirections={vi.fn()}
             onFindRoad={vi.fn()}
             onSendVehicle={vi.fn()}
+            onSendAll={vi.fn()}
             onAddWaypoint={vi.fn()}
-            hasSelectedVehicle={false}
+            vehicleCount={20}
             hasDispatchSelection={false}
           />
         </DropdownMenuContent>
@@ -217,7 +217,9 @@ describe("MapContextMenu accessibility", () => {
     renderMenu(DispatchState.BROWSE);
 
     expect(screen.getAllByRole("menuitem").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByRole("menuitem", { name: "Directions to here" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitem", { name: "Send all 20 vehicles here…" })
+    ).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Nearest road" })).toBeInTheDocument();
   });
 
