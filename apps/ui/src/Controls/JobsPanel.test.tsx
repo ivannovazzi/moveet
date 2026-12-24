@@ -9,7 +9,7 @@ import { controlsRef, setMapControlsRef } from "@/components/Map/providers/contr
 
 const { getDispatch } = vi.hoisted(() => ({ getDispatch: vi.fn() }));
 vi.mock("@/utils/client", () => ({
-  default: { getDispatch, onConnect: vi.fn(), offConnect: vi.fn() },
+  default: { getDispatch, onConnectionStateChange: () => () => {} },
 }));
 
 const NOW = 1_700_000_000_000;

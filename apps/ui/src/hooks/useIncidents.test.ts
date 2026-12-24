@@ -14,8 +14,7 @@ vi.mock("@/utils/client", () => ({
     createRandomIncident: vi.fn(),
     removeIncident: vi.fn(),
     createIncidentAtPosition: vi.fn(),
-    onConnect: vi.fn(),
-    offConnect: vi.fn(),
+    onConnectionStateChange: vi.fn(() => () => {}),
   },
 }));
 
@@ -68,15 +67,24 @@ describe("useIncidents", () => {
     expect(result.current.incidents).toEqual([inc1, inc2]);
   });
 
-  it("reads the list again on reconnect after an error, and drops the error", async () => {
-    vi.mocked(client.getIncidents).mockResolvedValue({ error: "Failed to fetch" });
+  it("reads the list again on reconnect, and drops the error", async () => {
+    let state: (info: { state: string }) => void = () => {};
+    vi.mocked(client.onConnectionStateChange).mockImplementation((handler) => {
+      state = handler as typeof state;
+      return () => {};
+    });
+    vi.mocked(client.getIncidents).mockResolvedValueOnce({ error: "Failed to fetch" });
     const { result } = renderHook(() => useIncidents());
     await vi.waitFor(() => expect(result.current.error).toBe("Failed to fetch"));
 
-    vi.mocked(client.getIncidents).mockResolvedValue({ data: [createIncident()] });
-    await act(async () => vi.mocked(client.onConnect).mock.calls[0][0]());
+    const incident = createIncident();
+    vi.mocked(client.getIncidents).mockResolvedValue({ data: [incident] });
+    await act(async () => {
+      state({ state: "reconnecting" });
+      state({ state: "connected" });
+    });
     expect(result.current.error).toBeNull();
-    expect(result.current.incidents).toHaveLength(1);
+    expect(result.current.incidents).toEqual([incident]);
   });
 
   it("handles fetch returning no data gracefully", async () => {

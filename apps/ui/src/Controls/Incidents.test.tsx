@@ -158,7 +158,7 @@ describe("Incidents", () => {
       />
     );
     expect(screen.getByRole("alert")).toHaveTextContent("The simulator does not answer.");
-    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledOnce();
   });
 

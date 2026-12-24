@@ -1,5 +1,5 @@
 import { createContext, useContext, type HTMLAttributes, type ReactNode } from "react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Inputs";
 import { plainError } from "@/lib/plainError";
 import { cn } from "@/lib/utils";
 
@@ -198,27 +198,28 @@ export function PanelLoadingState({ children, className, ...props }: PanelLoadin
 
 interface PanelErrorStateProps extends HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
-  /** Offers to try again. */
+  /** Shows a button to try again. Pair it with `useReconnect` for what the simulator serves. */
   onRetry?: () => void;
 }
 
 // Error variant of the panel placeholder — destructive-toned dashed surface.
-export function PanelErrorState({ children, className, onRetry, ...props }: PanelErrorStateProps) {
+export function PanelErrorState({ children, onRetry, className, ...props }: PanelErrorStateProps) {
   return (
     <div
       {...props}
       role="alert"
       className={cn(
         "rounded-lg border border-status-error/25 bg-status-error/10 p-3 text-center text-xs leading-relaxed text-status-error shadow-raised",
+        onRetry && "flex flex-col items-center gap-2",
         className
       )}
     >
       {typeof children === "string" ? plainError(children) : children}
-      {onRetry ? (
-        <Button variant="outline" size="xs" className="ml-2 text-foreground" onClick={onRetry}>
-          Retry
+      {onRetry && (
+        <Button size="sm" className="text-foreground" onClick={onRetry}>
+          Try again
         </Button>
-      ) : null}
+      )}
     </div>
   );
 }

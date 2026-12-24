@@ -7,7 +7,7 @@ import type { RecordingManager } from "../modules/RecordingManager";
 import type { SimulationController } from "../modules/SimulationController";
 import type { WebSocketBroadcaster } from "../modules/WebSocketBroadcaster";
 import type { GeoFenceManager } from "../modules/GeoFenceManager";
-import type { ScenarioManager, ScenarioRunStore } from "../modules/scenario";
+import type { RepeatableRuns, ScenarioManager, ScenarioRunStore } from "../modules/scenario";
 import type { StateStore } from "../modules/StateStore";
 import type { GenerationManager } from "../modules/GenerationManager";
 import type { WeatherManager } from "../modules/weather/WeatherManager";
@@ -39,6 +39,8 @@ export interface EventWiringContext {
   broadcaster: WebSocketBroadcaster;
   geoFenceManager: GeoFenceManager;
   scenarioManager: ScenarioManager;
+  /** Optional so existing wiring/tests are unaffected. */
+  repeatableRuns?: RepeatableRuns;
   /** Where finished scenario runs are kept. */
   scenarioRuns?: ScenarioRunStore;
   generationManager: GenerationManager;
@@ -110,6 +112,7 @@ export function wireEvents(ctx: EventWiringContext): {
     geoFenceManager,
     scenarioManager,
     scenarioRuns,
+    repeatableRuns,
     generationManager,
     stateStore,
     weatherManager,
@@ -326,13 +329,16 @@ export function wireEvents(ctx: EventWiringContext): {
   simulationController.on("replay:status", (data) => broadcaster.broadcast("replay:status", data));
 
   // ─── Scenario run history ─────────────────────────────────────────
-  scenarioManager.on("scenario:run", (run: ScenarioRunRecord) => {
+  const saveRun = (run: ScenarioRunRecord) => {
     try {
       scenarioRuns?.save(run);
     } catch (err) {
       logger.error(`Failed to store scenario run ${run.id}: ${err}`);
     }
-  });
+  };
+  scenarioManager.on("scenario:run", saveRun);
+  repeatableRuns?.on("run", saveRun);
+  repeatableRuns?.on("status", (data) => broadcaster.broadcast("scenario:repeatable", data));
 
   // ─── Scenario events → WS broadcaster ─────────────────────────────
   scenarioManager.on("scenario:started", (data) => broadcaster.broadcast("scenario:started", data));

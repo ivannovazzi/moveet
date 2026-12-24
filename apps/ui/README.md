@@ -14,7 +14,7 @@ A React/TypeScript dashboard for the [Moveet](../simulator/) vehicle simulator. 
 - **One clock**: arrivals, alerts, events and live charts read in simulated time. Stored analytics history and device reports are in real time, and say so
 - **Dispatch flow** — multi-select vehicles, set waypoints on the map, batch-dispatch with per-vehicle results
 - **Record & replay** with scrubbing and speed control
-- **Test lab** (Session console): play a scenario and see each assertion pass or fail, save a recording as a scenario, compare two finished runs, and edit scenarios on a timeline with coordinates picked from the map
+- **Test lab** (Session console): play a scenario live, or in the background from a seed so that the result repeats, with the dispatch strategy and fleet size of your choice, see each assertion pass or fail, save a recording as a scenario, compare two finished runs, and edit scenarios on a timeline with coordinates picked from the map
 - **Search** with typeahead over roads and POIs
 - **Cursor-anchored map context menu** (right-click) with collision-aware positioning, keyboard nav, and typeahead, built on the Radix `DropdownMenu` primitive
 - **Toast notifications** (sonner) on key async actions

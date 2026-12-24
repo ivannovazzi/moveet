@@ -75,7 +75,7 @@ export default function Timeline({ events, duration, selected, onSelect, onMove 
   return (
     <div className="flex flex-col gap-1">
       <div className="rounded-md border border-border-soft bg-foreground/[0.03] px-2.5 py-2">
-        <div ref={track} className="relative" style={{ height: rows * 20 }}>
+        <div ref={track} className="relative isolate" style={{ height: rows * 20 }}>
           {events.map((event) => {
             const { index, at, type, invalid } = event;
             const isSelected = index === selected;
@@ -97,6 +97,8 @@ export default function Timeline({ events, duration, selected, onSelect, onMove 
                 className={cn(
                   "absolute h-4 w-2 -translate-x-1/2 cursor-ew-resize touch-none rounded-[2px] transition-colors duration-fast ease-standard",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  // 24 by 24 px to hit, under the marks so that it takes no click from a neighbour's.
+                  "before:absolute before:-inset-x-2 before:-inset-y-1 before:-z-10 before:content-['']",
                   invalid
                     ? "bg-status-error"
                     : isSelected
@@ -111,7 +113,7 @@ export default function Timeline({ events, duration, selected, onSelect, onMove 
         </div>
       </div>
       <div
-        className={cn(mono, "flex justify-between px-1 text-micro text-muted-foreground/70")}
+        className={cn(mono, "flex justify-between px-1 text-micro text-muted-foreground")}
         aria-hidden
       >
         {[0, 0.25, 0.5, 0.75, 1].map((share) => (

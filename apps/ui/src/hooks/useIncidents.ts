@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import client from "@/utils/client";
+import { useReconnect } from "./useReconnect";
 import type { IncidentDTO, IncidentType } from "@/types";
 
 export interface UseIncidents {
@@ -101,13 +102,8 @@ export function useIncidents(): UseIncidents {
     if (res.data) setIncidents(res.data);
   }, []);
 
-  // An error stays until something works again, and a new connection is the
-  // moment to find out.
-  useEffect(() => {
-    if (error === null) return;
-    client.onConnect(retry);
-    return () => client.offConnect(retry);
-  }, [error, retry]);
+  // Also after a restart, which takes the incidents with it.
+  useReconnect(retry);
 
   return { incidents, createRandom, remove, createAtPosition, error, retry };
 }

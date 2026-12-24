@@ -842,9 +842,22 @@ carry it. A run with no assertions, or one stopped early, is `not_graded`, never
 live run shares its world with whatever came before, so it is measured from its own start: only
 jobs the scenario created count, and speed and distance are what vehicles did during the run.
 As in the harness, it does not pass if an event or a route search failed while it ran.
-It is not seeded, so use the harness when you need the same numbers twice.
 
-Finished live runs are listed by `GET /scenarios/runs` with their verdict, map and start time;
+`POST /scenarios/start` takes an optional `strategy` for every job of the run, a `vehicles` count to
+start with a fresh fleet of that size (not when the fleet comes from the adapter) and a
+`speedMultiplier` for the tempo. Strategy and tempo from before the run are back when it ends.
+`GET /scenarios/start-options` lists the strategies there are; `external` is one of them only when
+`EXTERNAL_DISPATCH_URL` is set, which no route can do.
+
+A live run is paced by real time and shares its world, so two of them differ and it takes no seed.
+`POST /scenarios/repeatable-run` runs the loaded scenario from a `seed` instead: in a process of
+its own, on the active map, as fast as it can, with the runner behind `moveet run`. The same seed,
+scenario, map and settings give the same numbers (with an external dispatcher, only if that
+answers the same). It uses the server's configuration, not options changed at runtime. Progress comes on
+`scenario:repeatable`, `DELETE` cancels it, and the result joins the history below. Each run in
+the history has a `setup`: live or repeatable, strategy, and vehicles at the start.
+
+Finished runs are listed by `GET /scenarios/runs` with their verdict, map and start time;
 `GET /scenarios/runs/:id` adds metrics and assertion results, and `DELETE` removes one. With
 `PERSISTENCE_ENABLED=true` the newest `SCENARIO_RUN_HISTORY_LIMIT` runs (500 by default) are kept in
 the state database: each finished run drops whatever is over the limit. Without persistence the last

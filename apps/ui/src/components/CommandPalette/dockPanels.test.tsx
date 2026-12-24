@@ -32,8 +32,11 @@ vi.mock("@/utils/client", async () => {
       // …and Scenarios polls its own catalogue.
       getScenarios: vi.fn().mockResolvedValue({ data: [] }),
       getScenarioStatus: vi.fn().mockResolvedValue({ data: undefined }),
-      onScenarioEvent: vi.fn(),
-      offScenarioEvent: vi.fn(),
+      onScenarioEvent: vi.fn(() => () => {}),
+      onRepeatableRun: vi.fn(() => () => {}),
+      onConnectionStateChange: vi.fn(() => () => {}),
+      getStartChoices: vi.fn().mockResolvedValue({ data: undefined }),
+      getRepeatableRun: vi.fn().mockResolvedValue({ data: undefined }),
     },
   };
 });

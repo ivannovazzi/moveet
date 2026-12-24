@@ -3051,11 +3051,53 @@ paths:
               schema:
                 $ref: "#/components/schemas/ValidationError"
 
+  /scenarios/start-options:
+    get:
+      operationId: getScenarioStartOptions
+      summary: What a run can be started with
+      tags: [Scenarios]
+      responses:
+        "200":
+          description: The choices for POST /scenarios/start and /scenarios/repeatable-run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioStartChoices"
+
   /scenarios/start:
     post:
       operationId: startScenario
-      summary: Start the loaded scenario
+      summary: Start the loaded scenario in the live simulation
+      description: >
+        The run shares the live simulation with everything else in it and is
+        paced by real time, so two live runs differ and a live run takes no
+        seed. For a result that repeats, use POST /scenarios/repeatable-run.
+        Strategy and tempo are borrowed: when the run completes or is stopped,
+        the ones from before it are back.
       tags: [Scenarios]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                strategy:
+                  $ref: "#/components/schemas/ScenarioRunStrategy"
+                vehicles:
+                  type: integer
+                  minimum: 0
+                  maximum: 10000
+                  description: >
+                    Reset the simulation to a fresh fleet of this size first.
+                    Without it the vehicles on the map stay. Refused when the
+                    fleet comes from the adapter.
+                speedMultiplier:
+                  type: number
+                  exclusiveMinimum: true
+                  minimum: 0
+                  description: Tempo for the run. Without it the tempo stays as it is.
       responses:
         "200":
           description: Scenario status after starting
@@ -3063,8 +3105,98 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ScenarioStatus"
+        "400":
+          description: Unknown or invalid option
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "409":
-          description: No scenario loaded or already running
+          description: >
+            No scenario loaded, one is already running, no external dispatcher
+            is configured, or the fleet comes from the adapter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /scenarios/repeatable-run:
+    get:
+      operationId: getRepeatableRun
+      summary: The repeatable run in progress, or the last one
+      tags: [Scenarios]
+      responses:
+        "200":
+          description: Its status; `idle` when there was none since the server started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepeatableRunStatus"
+    post:
+      operationId: startRepeatableRun
+      summary: Run the loaded scenario from a seed, away from the live simulation
+      description: >
+        Runs in a process of its own on the active map, as fast as it can, with
+        the runner of `moveet run`. The same seed, scenario, map and simulator
+        settings give the same result (with an external dispatcher, only if that
+        answers the same). The live simulation is not touched and its runtime
+        options are not used. Progress is announced on `scenario:repeatable` and
+        the finished run is in GET /scenarios/runs. One runs at a time.
+      tags: [Scenarios]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                strategy:
+                  $ref: "#/components/schemas/ScenarioRunStrategy"
+                vehicles:
+                  type: integer
+                  minimum: 0
+                  maximum: 10000
+                  default: 0
+                  description: Synthetic vehicles before the first event
+                seed:
+                  type: integer
+                  minimum: 0
+                  default: 1
+      responses:
+        "202":
+          description: Started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepeatableRunStatus"
+        "400":
+          description: Unknown or invalid option
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: >
+            No scenario loaded, another repeatable run is in progress, or no
+            external dispatcher is configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: cancelRepeatableRun
+      summary: Cancel the repeatable run in progress
+      tags: [Scenarios]
+      responses:
+        "200":
+          description: Cancelled; nothing is added to the history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepeatableRunStatus"
+        "409":
+          description: No repeatable run is in progress
           content:
             application/json:
               schema:
@@ -4947,14 +5079,37 @@ components:
 
     RecordingFile:
       type: object
-      required: [fileName, fileSize, modifiedAt]
+      description: >
+        A saved recording. The fields that are not required come from the
+        database, so they are absent when persistence is off.
+      required: [fileName, filePath, fileSize, modifiedAt, generated]
       properties:
         fileName:
+          type: string
+        filePath:
           type: string
         fileSize:
           type: integer
           description: File size in bytes
         modifiedAt:
+          type: string
+          format: date-time
+        generated:
+          type: boolean
+          description: Written by the historical generator, not captured live
+        id:
+          type: integer
+        duration:
+          type: number
+          description: Duration in milliseconds
+        eventCount:
+          type: integer
+        vehicleCount:
+          type: integer
+        startTime:
+          type: string
+          format: date-time
+        createdAt:
           type: string
           format: date-time
 
@@ -5805,6 +5960,9 @@ components:
         assertionCount:
           type: integer
           description: 0 means a run of this scenario cannot be graded
+        ownFleet:
+          type: boolean
+          description: Whether it spawns vehicles itself, so that it can start with none
 
     ScenarioVerdict:
       type: string
@@ -5913,6 +6071,85 @@ components:
           type: integer
         eventErrorCount:
           type: integer
+        setup:
+          $ref: "#/components/schemas/ScenarioRunSetup"
+
+    ScenarioRunStrategy:
+      type: string
+      enum: [nearest, best_eta, insertion, external]
+      description: >
+        Dispatch every job of the run by this, whatever the scenario says. See
+        JobAssignmentStrategy. `external` needs a dispatcher in the operator's
+        configuration.
+
+    ScenarioRunSetup:
+      type: object
+      description: What the run was started with. Absent from runs of an older simulator.
+      required: [mode, strategy, forced, vehicles]
+      properties:
+        mode:
+          type: string
+          enum: [live, repeatable]
+          description: >
+            `live` ran in the simulation on the map and shared it with everything
+            else there; `repeatable` ran on its own, from a seed.
+        strategy:
+          $ref: "#/components/schemas/JobAssignmentStrategy"
+        forced:
+          type: boolean
+          description: True when `strategy` decided every job; else only jobs that name none
+        vehicles:
+          type: integer
+          description: Vehicles before the first event. The scenario may add its own.
+
+    ScenarioStartChoices:
+      type: object
+      required: [strategies, defaultStrategy, vehicles, fleetSource, maxVehicles]
+      properties:
+        strategies:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScenarioRunStrategy"
+        defaultStrategy:
+          $ref: "#/components/schemas/JobAssignmentStrategy"
+        vehicles:
+          type: integer
+          description: Vehicles on the map now
+        fleetSource:
+          type: string
+          enum: [simulator, adapter]
+          description: With `adapter`, a live run cannot set the fleet size
+        maxVehicles:
+          type: integer
+
+    RepeatableRunStatus:
+      type: object
+      required: [state, progress]
+      properties:
+        state:
+          type: string
+          enum: [idle, running, completed, failed, cancelled]
+        scenario:
+          type: string
+          description: Name of the scenario
+        setup:
+          $ref: "#/components/schemas/ScenarioRunSetup"
+        seed:
+          type: integer
+        progress:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Share of the simulated time covered
+        runId:
+          type: string
+          format: uuid
+          description: Once completed, the run in the history
+        verdict:
+          $ref: "#/components/schemas/ScenarioVerdict"
+        error:
+          type: string
+          description: Why the run failed
 
     ScenarioRunRecord:
       allOf:

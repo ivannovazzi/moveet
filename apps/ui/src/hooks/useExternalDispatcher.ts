@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import client from "@/utils/client";
+import { useReconnect } from "./useReconnect";
 
 /**
  * Whether the simulator has an external dispatcher to hand jobs to. Null until
@@ -9,19 +10,13 @@ import client from "@/utils/client";
 export function useExternalDispatcher(): boolean | null {
   const [configured, setConfigured] = useState<boolean | null>(null);
 
-  useEffect(() => {
-    let mounted = true;
-    const ask = async () => {
-      const { data } = await client.getDispatch();
-      if (mounted && data) setConfigured(data.external !== null);
-    };
-    void ask();
-    client.onConnect(ask);
-    return () => {
-      mounted = false;
-      client.offConnect(ask);
-    };
+  const ask = useCallback(async () => {
+    const { data } = await client.getDispatch();
+    if (data) setConfigured(data.external !== null);
   }, []);
+
+  useEffect(() => void ask(), [ask]);
+  useReconnect(ask);
 
   return configured;
 }

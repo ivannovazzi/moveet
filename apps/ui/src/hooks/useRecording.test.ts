@@ -9,6 +9,7 @@ vi.mock("@/utils/client", () => ({
     getRecordings: vi.fn(),
     startRecording: vi.fn(),
     stopRecording: vi.fn(),
+    onConnectionStateChange: vi.fn(() => () => {}),
   },
 }));
 
@@ -41,6 +42,24 @@ beforeEach(() => {
 });
 
 describe("useRecording", () => {
+  it("says when the list cannot be read, and reads it again once the simulator is back", async () => {
+    vi.mocked(client.getRecordings).mockResolvedValue({
+      data: undefined,
+      error: "Failed to fetch",
+    });
+    const { result } = renderHook(() => useRecording());
+    await vi.waitFor(() => expect(result.current.listError).toMatch(/simulator does not answer/));
+
+    vi.mocked(client.getRecordings).mockResolvedValue({ data: [createRecordingFile()] });
+    const state = vi.mocked(client.onConnectionStateChange).mock.calls[0][0];
+    act(() => {
+      state({ state: "reconnecting", attempt: 1, maxAttempts: 10 });
+      state({ state: "connected", attempt: 0, maxAttempts: 10 });
+    });
+    await vi.waitFor(() => expect(result.current.recordings).toHaveLength(1));
+    expect(result.current.listError).toBeNull();
+  });
+
   it("initializes with isRecording=false and empty recordings", () => {
     const { result } = renderHook(() => useRecording());
 
