@@ -100,11 +100,13 @@ export interface Modifiers {
   showBreadcrumbs: boolean;
   showSpeedLimits: boolean;
   /**
-   * Aggregated (hexagon) density view for high vehicle counts. Absent until the
-   * user presses its key, and until then the map turns it on by itself for a
-   * large fleet seen from far out (see `densityGate`).
+   * Aggregated (hexagon) density view for high vehicle counts. Absent means
+   * Auto: the map turns it on by itself where vehicles pile up on screen (see
+   * `densityGate`).
    */
   showDensity?: boolean;
+  /** Traffic signals at street zoom. On unless switched off: absent reads as on. */
+  showSignals?: boolean;
   /**
    * Pickup/dropoff markers and their link line for live jobs. Optional so
    * existing default-modifier objects stay valid; absent reads as off.

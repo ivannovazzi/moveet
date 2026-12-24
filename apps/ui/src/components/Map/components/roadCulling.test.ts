@@ -3,6 +3,7 @@ import type { RoadNetwork } from "@/types";
 import {
   computeFeatureBounds,
   cullRoadFeatures,
+  minorRoadZoom,
   shouldRenderMinorRoads,
   LOD_MIN_ZOOM_FOR_MINOR_ROADS,
   CULL_MARGIN,
@@ -80,7 +81,7 @@ const BOUNDS = computeFeatureBounds(ALL);
 const HIGH_ZOOM = LOD_MIN_ZOOM_FOR_MINOR_ROADS + 1;
 const LOW_ZOOM = LOD_MIN_ZOOM_FOR_MINOR_ROADS - 1;
 
-function ids(features: RoadFeature[]): string[] {
+function ids(features: readonly RoadFeature[]): string[] {
   return features.map((f) => f.properties.name as string).sort();
 }
 
@@ -113,7 +114,40 @@ describe("shouldRenderMinorRoads", () => {
   });
 });
 
+describe("minorRoadZoom", () => {
+  it("keeps every road of a small network at every zoom the camera reaches", () => {
+    // The bundled demo map fits at about 14 and can be zoomed out one level.
+    expect(minorRoadZoom(13.98)).toBeLessThanOrEqual(12.98);
+    expect(minorRoadZoom(12.4)).toBeLessThanOrEqual(11.4);
+  });
+
+  it("drops the minor roads of a large network until some way in from the fitted view", () => {
+    // A metropolitan network fits at about 10.4 and has tens of thousands of them.
+    expect(minorRoadZoom(10.4)).toBeGreaterThan(11.4);
+    expect(minorRoadZoom(10.4)).toBeLessThanOrEqual(LOD_MIN_ZOOM_FOR_MINOR_ROADS);
+  });
+
+  it("never asks for more than the fixed threshold, and falls back to it", () => {
+    expect(minorRoadZoom(17)).toBe(LOD_MIN_ZOOM_FOR_MINOR_ROADS);
+    expect(minorRoadZoom(11.9)).toBe(LOD_MIN_ZOOM_FOR_MINOR_ROADS);
+    expect(minorRoadZoom(null)).toBe(LOD_MIN_ZOOM_FOR_MINOR_ROADS);
+  });
+});
+
 describe("cullRoadFeatures", () => {
+  it("takes the zoom minor roads start at from the caller", () => {
+    const result = cullRoadFeatures(ALL, BOUNDS, VIEWPORT, LOW_ZOOM, CULL_MARGIN, LOW_ZOOM);
+    expect(ids(result)).toContain("insideMinor");
+  });
+
+  it("hands back the same array when nothing is culled, so nothing is uploaded again", () => {
+    const wide: ViewportBox = [
+      [-10, -10],
+      [10, 10],
+    ];
+    expect(cullRoadFeatures(ALL, BOUNDS, wide, HIGH_ZOOM)).toBe(ALL);
+  });
+
   it("keeps features intersecting the viewport plus margin, drops far-away ones", () => {
     const result = cullRoadFeatures(ALL, BOUNDS, VIEWPORT, HIGH_ZOOM);
     // inside, insideMinor (zoomed in → minor allowed), inMargin all kept;

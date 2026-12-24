@@ -14,15 +14,19 @@
  * disagree about what "density mode is engaged" means.
  */
 import { resolveMapColor } from "@/lib/mapColor";
+import type { Crowding } from "./crowding";
+import { METERS_PER_PIXEL_AT_Z0 } from "./vehicleAppearance";
 
 /**
- * Zoom at (and above) which individual sprites stay readable.
+ * Zoom at (and above) which vehicles are always drawn one by one: single streets
+ * fill the screen there, and bins over them would say less than the vehicles do.
  *
- * Boundary is exclusive on the aggregate side: `zoom < 13` aggregates,
- * `zoom >= 13` draws sprites. z13 over Nairobi is roughly "the whole city
- * fits on screen", which is exactly where sprite overlap starts to win.
+ * Boundary is exclusive on the aggregate side: `zoom < 15` aggregates,
+ * `zoom >= 15` draws sprites. It has to lie above the zoom a small network is
+ * fitted at (about 14 for the bundled demo map), or asking for the density view
+ * there does nothing.
  */
-export const DENSITY_ZOOM_THRESHOLD = 13;
+export const DENSITY_ZOOM_THRESHOLD = 15;
 
 /**
  * Fleet size below which sprites stay legible even zoomed right out, so
@@ -33,9 +37,6 @@ export const DENSITY_MIN_VEHICLES = 200;
 
 /** Target on-screen hexagon radius, in pixels, at any zoom. */
 const HEX_TARGET_PX = 36;
-
-/** Web Mercator ground resolution at zoom 0, metres per pixel (256 px tiles). */
-const METERS_PER_PIXEL_AT_Z0 = 156543.03392;
 
 /** Clamp so a degenerate/extreme zoom can't produce a useless bin size. */
 const MIN_HEX_RADIUS_M = 100;
@@ -61,24 +62,36 @@ export function shouldAggregate({ enabled, zoom, vehicleCount }: DensitySwitchIn
 
 /**
  * The thresholds for the density view coming on by itself, when the user has
- * not touched its key. Stricter than the ones above: a view nobody asked for
- * should only replace the sprites where they are plainly past reading.
+ * not touched its key. A view nobody asked for should only replace the sprites
+ * where they are plainly past reading, which is when they cover each other on
+ * screen (see `measureCrowding`). The least number of vehicles is there for a
+ * full depot on an otherwise readable map.
  *
- * Leaving takes a clear step back over the line in either direction, so
- * neither a wheel tick at the edge nor a fleet that breathes around the count
- * flips the picture back and forth.
+ * Leaving takes a clear step back over the line in every direction, so neither
+ * a wheel tick at the edge nor a fleet that breathes around the count flips the
+ * picture back and forth.
  */
-export const AUTO_DENSITY_ENTER_ZOOM = 12.5;
+export const AUTO_DENSITY_ENTER_ZOOM = 14.5;
 export const AUTO_DENSITY_LEAVE_ZOOM = DENSITY_ZOOM_THRESHOLD;
-export const AUTO_DENSITY_ENTER_VEHICLES = 3000;
-export const AUTO_DENSITY_LEAVE_VEHICLES = 2400;
+export const AUTO_DENSITY_ENTER_VEHICLES = 1000;
+export const AUTO_DENSITY_LEAVE_VEHICLES = 800;
+export const AUTO_DENSITY_ENTER_PER_SPOT = 4;
+export const AUTO_DENSITY_LEAVE_PER_SPOT = 3;
 
 /** Whether the density view should be on by itself, given whether it is now. */
-export function nextAutoDensity(on: boolean, zoom: number, vehicleCount: number): boolean {
+export function nextAutoDensity(
+  on: boolean,
+  zoom: number,
+  { vehicles, perSpot }: Crowding
+): boolean {
   if (!Number.isFinite(zoom)) return on;
   return on
-    ? zoom < AUTO_DENSITY_LEAVE_ZOOM && vehicleCount >= AUTO_DENSITY_LEAVE_VEHICLES
-    : zoom < AUTO_DENSITY_ENTER_ZOOM && vehicleCount >= AUTO_DENSITY_ENTER_VEHICLES;
+    ? zoom < AUTO_DENSITY_LEAVE_ZOOM &&
+        vehicles >= AUTO_DENSITY_LEAVE_VEHICLES &&
+        perSpot >= AUTO_DENSITY_LEAVE_PER_SPOT
+    : zoom < AUTO_DENSITY_ENTER_ZOOM &&
+        vehicles >= AUTO_DENSITY_ENTER_VEHICLES &&
+        perSpot >= AUTO_DENSITY_ENTER_PER_SPOT;
 }
 
 /**

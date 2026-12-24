@@ -171,6 +171,8 @@ export const LABEL_PRIORITY = {
   job: 70,
   geofence: 60,
   poi: 10,
+  majorRoadName: 6,
+  roadName: 5,
 } as const;
 
 /** A label's screen footprint. `x`/`y` are the centre of the box, in pixels. */
@@ -220,6 +222,13 @@ export function estimateLabelSize(text: string, size: number): { w: number; h: n
   return { w: text.length * size * 0.58, h: size * 1.3 };
 }
 
+/** The upright box around a label turned by `angle` degrees. */
+export function turnedSize({ w, h }: { w: number; h: number }, angle = 0) {
+  const cos = Math.abs(Math.cos((angle * Math.PI) / 180));
+  const sin = Math.abs(Math.sin((angle * Math.PI) / 180));
+  return { w: w * cos + h * sin, h: w * sin + h * cos };
+}
+
 /** One candidate label, in geographic coordinates. */
 export interface LabelItem {
   id: string;
@@ -229,6 +238,8 @@ export interface LabelItem {
   size: number;
   priority: number;
   pixelOffset?: [number, number];
+  /** Degrees the text is turned by on screen. */
+  angle?: number;
 }
 
 // ── Cross-layer registry ───────────────────────────────────────────────────
@@ -254,7 +265,7 @@ function signature(items: LabelItem[]): string {
     .map((item) => {
       const [dx, dy] = item.pixelOffset ?? [0, 0];
       const [lng, lat] = item.position;
-      return `${item.id}|${item.text}|${lng}|${lat}|${item.size}|${item.priority}|${dx}|${dy}`;
+      return `${item.id}|${item.text}|${lng}|${lat}|${item.size}|${item.priority}|${dx}|${dy}|${item.angle ?? 0}`;
     })
     .join(";");
 }
@@ -423,7 +434,7 @@ export function useVisibleLabels(
       // NaN/Infinity; it has no box, so it can neither be placed nor block one.
       if (!Number.isFinite(projected?.[0]) || !Number.isFinite(projected?.[1])) continue;
       const [dx, dy] = item.pixelOffset ?? [0, 0];
-      const { w, h } = estimateLabelSize(item.text, item.size);
+      const { w, h } = turnedSize(estimateLabelSize(item.text, item.size), item.angle);
       const x = projected[0] + dx;
       const y = projected[1] + dy;
       if (cullWidth !== null && cullHeight !== null) {

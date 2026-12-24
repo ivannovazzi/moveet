@@ -1,13 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { useSubscribeFilter } from "./useSubscribeFilter";
 import client from "@/utils/client";
+import {
+  resetSignalsStore,
+  setSignalsWanted,
+  useSignalsSubscribed,
+} from "@/Map/Signals/signalsStore";
 import type { VehicleType } from "@/types";
 import type { BoundingBox } from "@moveet/shared-types";
 
 vi.mock("@/utils/client", () => ({
   default: {
     subscribe: vi.fn(),
+    onConnectionStateChange: vi.fn(() => () => {}),
   },
 }));
 
@@ -17,10 +23,22 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  act(() => resetSignalsStore());
   vi.useRealTimers();
 });
 
 const fleets = [{ id: "fleet-a" }, { id: "fleet-b" }, { id: "fleet-c" }];
+const NONE = new Set<string>();
+const NO_TYPES = new Set<VehicleType>();
+
+/** The connection drops and comes back. */
+function reconnect(): void {
+  const listener = vi.mocked(client.onConnectionStateChange).mock.lastCall?.[0];
+  act(() => {
+    listener?.({ state: "reconnecting", attempt: 0, maxAttempts: 10 });
+    listener?.({ state: "connected", attempt: 0, maxAttempts: 10 });
+  });
+}
 
 describe("useSubscribeFilter", () => {
   it("sends null when no filters are active", () => {
@@ -28,6 +46,56 @@ describe("useSubscribeFilter", () => {
 
     vi.advanceTimersByTime(200);
     expect(client.subscribe).toHaveBeenCalledWith(null);
+  });
+
+  it("asks for signal changes only while the signals are shown", () => {
+    renderHook(() => useSubscribeFilter(fleets, new Set(), new Set()));
+    const answered = renderHook(() => useSignalsSubscribed());
+    act(() => void vi.advanceTimersByTime(200));
+    expect(client.subscribe).toHaveBeenLastCalledWith(null);
+    expect(answered.result.current).toBe(0);
+
+    act(() => setSignalsWanted(true));
+    act(() => void vi.advanceTimersByTime(200));
+    expect(client.subscribe).toHaveBeenLastCalledWith({ signals: true });
+    // The layer reads the current states once its changes are on the way.
+    expect(answered.result.current).toBe(1);
+
+    act(() => setSignalsWanted(false));
+    act(() => void vi.advanceTimersByTime(200));
+    expect(client.subscribe).toHaveBeenLastCalledWith(null);
+  });
+
+  it("has the signals read again after a reconnect, and not each time the map moves", () => {
+    const at = (minLat: number): BoundingBox => ({ minLat, maxLat: 1, minLng: 0, maxLng: 1 });
+    const answered = renderHook(() => useSignalsSubscribed());
+    const { rerender } = renderHook(
+      ({ bbox }) => useSubscribeFilter(fleets, NONE, NO_TYPES, bbox),
+      { initialProps: { bbox: at(0) } }
+    );
+    act(() => setSignalsWanted(true));
+    act(() => void vi.advanceTimersByTime(200));
+    expect(answered.result.current).toBe(1);
+
+    rerender({ bbox: at(0.5) });
+    act(() => void vi.advanceTimersByTime(200));
+    expect(client.subscribe).toHaveBeenLastCalledWith({ bbox: at(0.5), signals: true });
+    expect(answered.result.current).toBe(1);
+
+    reconnect();
+    act(() => void vi.advanceTimersByTime(200));
+    expect(answered.result.current).toBe(2);
+  });
+
+  it("sends the filter again after a reconnect, which the server starts without one", () => {
+    const hidden = new Set(["fleet-b"]);
+    renderHook(() => useSubscribeFilter(fleets, hidden, new Set()));
+    act(() => void vi.advanceTimersByTime(200));
+    vi.mocked(client.subscribe).mockClear();
+
+    reconnect();
+    act(() => void vi.advanceTimersByTime(200));
+    expect(client.subscribe).toHaveBeenCalledExactlyOnceWith({ fleetIds: ["fleet-a", "fleet-c"] });
   });
 
   it("sends fleetIds filter when fleets are hidden", () => {

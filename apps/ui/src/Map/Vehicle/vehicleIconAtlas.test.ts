@@ -18,6 +18,13 @@ describe("parseColor", () => {
     expect(parseColor("rgba(10, 20, 30, 0.5)")).toEqual([10, 20, 30]);
   });
 
+  it("does not read the parts of an oklch() token as red, green and blue", () => {
+    // Every roof and cargo box came out saturated blue: the third part is a hue angle.
+    const [r, g, b] = parseColor("oklch(0.62 0.15 250)");
+    expect([r, g, b]).not.toEqual([1, 0, 250]);
+    expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(200);
+  });
+
   it("falls back to light gray for unparseable input", () => {
     expect(parseColor("not-a-color")).toEqual([220, 220, 220]);
   });

@@ -59,7 +59,6 @@ export default function FleetLegend({
             className={cn(
               "flex cursor-pointer items-center gap-3 rounded-md px-2 py-1 text-left transition-colors duration-fast ease-standard hover:bg-accent/10",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              hidden && "opacity-40",
               firstPaint && "animate-fade-up"
             )}
             style={firstPaint ? { animationDelay: `${Math.min(i, 6) * 30}ms` } : undefined}
@@ -68,9 +67,18 @@ export default function FleetLegend({
             <span
               aria-hidden="true"
               className="h-2.5 w-2.5 shrink-0 rounded-full shadow-raised"
-              style={{ backgroundColor: fleet.color }}
+              style={
+                hidden
+                  ? { boxShadow: `inset 0 0 0 1.5px ${fleet.color}` }
+                  : { backgroundColor: fleet.color }
+              }
             />
-            <span className="whitespace-nowrap text-sm tracking-tight text-foreground">
+            <span
+              className={cn(
+                "whitespace-nowrap text-sm tracking-tight",
+                hidden ? "text-muted-foreground line-through" : "text-foreground"
+              )}
+            >
               {fleet.name}
             </span>
             <span className="ml-auto text-xs tabular-nums text-muted-foreground">

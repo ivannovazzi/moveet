@@ -6,7 +6,7 @@ import type { InteractionModeKind } from "@/hooks/useInteractionMode";
 import { MODE_LAUNCH_ITEMS, type ModeDescriptor } from "@/Dock/modeDescriptors";
 import { DOCK_SECTIONS } from "@/Dock/dockSections";
 import { SPEED_PRESETS, speedDescription } from "@/Dock/tempoScale";
-import { VISIBILITY_LAYERS } from "@/Map/visibilityLayers";
+import { isLayerOn, VISIBILITY_LAYERS } from "@/Map/visibilityLayers";
 import type { Modifiers, ReplayStatus, StartOptions } from "@/types";
 import {
   ClockIcon,
@@ -369,8 +369,9 @@ export function buildCommands(deps: CommandDeps): PaletteAction[] {
   // ── Layer visibility (the map's left rail) ─────────────────────────
   // Same table the rail renders, so the palette can't miss a layer the way it
   // missed Density and Jobs while it kept a copy of the list.
-  for (const { key, label, icon } of VISIBILITY_LAYERS) {
-    const on = modifiers[key] ?? false;
+  for (const layer of VISIBILITY_LAYERS) {
+    const { key, label, icon } = layer;
+    const on = isLayerOn(layer, modifiers);
     actions.push({
       id: `toggle-${key}`,
       label: `${on ? "Hide" : "Show"} ${label}`,

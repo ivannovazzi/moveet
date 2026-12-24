@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { PathLayer } from "@deck.gl/layers";
 import type { Layer } from "@deck.gl/core";
 import { useTraffic } from "@/hooks/useTraffic";
+import { FLAT_ON_GROUND } from "@/components/Map/flatOnGround";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
 import { TrafficIcon } from "@/components/Icons";
 import { resolveMapColor } from "@/lib/mapColor";
@@ -221,6 +222,7 @@ export default function TrafficOverlay({ visible, legendSlot }: TrafficOverlayPr
   const layers = useMemo(() => {
     if (!visible || segments.length === 0) return NO_LAYERS;
     const shared = {
+      ...FLAT_ON_GROUND,
       data: segments,
       getPath: (d: TrafficSegment) => d.path,
       widthUnits: "meters" as const,
