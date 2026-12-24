@@ -19,6 +19,8 @@ export function useSubscribeFilter(
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const signals = useSignalsWanted();
   const [connects, setConnects] = useState(0);
+  /** The connection the signal channel was last opened on; null while closed. */
+  const signalsOpenOn = useRef<number | null>(null);
 
   useEffect(() => {
     const onConnect = () => setConnects((count) => count + 1);
@@ -26,14 +28,16 @@ export function useSubscribeFilter(
     return () => client.offConnect(onConnect);
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `connects` is a trigger, not an input.
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
     debounceRef.current = setTimeout(() => {
       const filter = buildFilter(fleets, hiddenFleetIds, hiddenVehicleTypes, bbox ?? null);
       client.subscribe(signals ? { ...filter, signals } : filter);
-      if (signals) signalsSubscribed();
+      // Only when the channel opens: it covers the whole map, so moving the
+      // view leaves nothing to catch up on.
+      if (signals && signalsOpenOn.current !== connects) signalsSubscribed();
+      signalsOpenOn.current = signals ? connects : null;
     }, 150);
 
     return () => {
