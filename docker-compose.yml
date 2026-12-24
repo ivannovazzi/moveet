@@ -27,6 +27,11 @@
 #   WS_TRANSPORT=redis REDIS_URL=redis://redis:6379 \
 #     docker compose --profile scale up --build
 # (UI clients then connect to the gateway on :5020 instead of the simulator.)
+#
+# MQTT broker (optional, behind the `mqtt` profile, OFF by default): a local
+# Mosquitto to try the adapter's MQTT sink against:
+#   SINK_TYPES=console,mqtt SINK_MQTT_CONFIG='{"url":"mqtt://mosquitto:1883"}' \
+#     docker compose --profile mqtt up --build
 name: moveet
 
 services:
@@ -34,6 +39,11 @@ services:
     build:
       context: .
       target: adapter
+    # Only waits for the broker when the `mqtt` profile is on.
+    depends_on:
+      mosquitto:
+        condition: service_started
+        required: false
     environment:
       PORT: "5011"
       CORS_ORIGINS: "*"
@@ -45,7 +55,8 @@ services:
       # swaps these for the real connector source and the Redpanda sink.
       SOURCE_TYPE: static
       SOURCE_CONFIG: '{"count":30}'
-      SINK_TYPES: console
+      SINK_TYPES: ${SINK_TYPES:-console}
+      SINK_MQTT_CONFIG: ${SINK_MQTT_CONFIG:-}
       SINK_CONSOLE_CONFIG: '{"verbose":false}'
       # Telemetry realism (off by default): correlated GPS noise + connectivity
       # dropouts (store-and-forward) + jittered cadence, applied to all sinks.
@@ -126,6 +137,15 @@ services:
       WS_PUBSUB_CHANNEL: ${WS_PUBSUB_CHANNEL:-moveet:ws:broadcast}
     ports:
       - "5020:5020"
+
+  # ── MQTT broker for the adapter's MQTT sink (opt-in via `--profile mqtt`) ──
+  # Accepts anonymous clients, so it is published on the loopback address only.
+  mosquitto:
+    image: eclipse-mosquitto:2
+    profiles: ["mqtt"]
+    command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+    ports:
+      - "127.0.0.1:1883:1883"
 
 volumes:
   # The simulator's map library (MAPS_DIR).
