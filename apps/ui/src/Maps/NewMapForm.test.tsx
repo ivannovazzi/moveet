@@ -16,6 +16,7 @@ vi.mock("@/utils/client", async () => {
 import { controlsRef } from "@/components/Map/providers/controls";
 import { adjustArea, clearAreaDraft, drawArea, getAreaDraft, selectArea } from "./areaDraft";
 import { bboxAreaKm2 } from "./bbox";
+import { ModeEntryProvider } from "@/data/ModeEntryContext";
 import MapsPanel from "./MapsPanel";
 import { resetMapsStore } from "./mapsStore";
 
@@ -71,7 +72,11 @@ function server(routes: Record<string, Route> = {}) {
 
 async function openForm() {
   const user = userEvent.setup();
-  render(<MapsPanel />);
+  render(
+    <ModeEntryProvider value={{ start: vi.fn(), switchMap: (activate) => activate() }}>
+      <MapsPanel />
+    </ModeEntryProvider>
+  );
   await user.click(await screen.findByRole("button", { name: "New map" }));
   return user;
 }

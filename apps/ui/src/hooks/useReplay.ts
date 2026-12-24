@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import client from "@/utils/client";
+import { announceWorldChange } from "@/data/worldChange";
 import { loadAndResync } from "@/utils/loadAndResync";
 import type { ReplayStatus } from "@/types";
 
@@ -10,13 +11,17 @@ export function useReplay() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let mode: ReplayStatus["mode"] = "live";
     const handler = (data: ReplayStatus) => {
+      const ended = mode === "replay" && data.mode === "live";
+      mode = data.mode;
       setReplayStatus(data);
+      if (ended) announceWorldChange("replay-ended");
     };
     client.onReplayStatus(handler);
     const stopResync = loadAndResync(async () => {
       const { data } = await client.getReplayStatus();
-      if (data) setReplayStatus(data);
+      if (data) handler(data);
       return data !== undefined;
     });
 

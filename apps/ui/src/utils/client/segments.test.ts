@@ -524,6 +524,10 @@ describe("GeofenceSegment", () => {
     const fn = vi.fn();
     seg.onGeofenceEvent(fn);
     seg.offGeofenceEvent();
+    seg.onGeofences(fn);
+    seg.offGeofences(fn);
+    expect(h.ws.on).toHaveBeenCalledWith("geofences", fn);
+    expect(h.ws.off).toHaveBeenCalledWith("geofences", fn);
     seg.subscribe({ bbox: [0, 0, 1, 1] } as never);
     seg.subscribe(null);
     expect(h.http.get).toHaveBeenCalledWith("/geofences");

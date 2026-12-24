@@ -12,14 +12,11 @@ export interface RunState {
 }
 
 /**
- * The one way to reset from the UI: asks first when there is a run to lose.
- *
- * Reset sits one key away from Pause and throws away the whole run, so a slip
- * cost everything since Start. A run exists when the simulation has been seen
- * running, when the fleet has covered ground (it ran before this page opened),
- * or when there are jobs. A fresh simulation still resets on the first press.
+ * Whether there is a run that throwing it away would lose, read at call time.
+ * There is one when the simulation has been seen running since the last reset,
+ * or when the fleet has covered ground (it ran before this page opened).
  */
-export function useResetRequest(guard: ModeGuard, run: RunState): () => void {
+function useHasRun(run: RunState): () => boolean {
   const hasRun = useRef(false);
   if (run.running) hasRun.current = true;
 
@@ -38,16 +35,74 @@ export function useResetRequest(guard: ModeGuard, run: RunState): () => void {
     return () => client.offReset(onReset);
   }, []);
 
+  return useCallback(() => {
+    const { distance } = runRef.current;
+    return hasRun.current || (distance > 0 && distance !== distanceAtReset.current);
+  }, []);
+}
+
+const counted = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/**
+ * The one way to reset from the UI: asks first when there is a run to lose.
+ *
+ * Reset sits one key away from Pause and throws away the whole run, so a slip
+ * cost everything since Start. Jobs count as a run too. A fresh simulation
+ * still resets on the first press.
+ */
+export function useResetRequest(guard: ModeGuard, run: RunState): () => void {
+  const hasRun = useHasRun(run);
+  const { jobs } = run;
   const { request } = guard;
   return useCallback(() => {
-    const { distance, jobs } = runRef.current;
-    const moved = distance > 0 && distance !== distanceAtReset.current;
     const reset = () => void resetSimulation();
-    if (!hasRun.current && !moved && jobs === 0) {
+    if (!hasRun() && jobs === 0) {
       request(reset);
       return;
     }
-    const withJobs = jobs > 0 ? ` and its ${jobs} ${jobs === 1 ? "job" : "jobs"}` : "";
+    const withJobs = jobs > 0 ? ` and its ${counted(jobs, "job")}` : "";
     request(reset, { loses: `this run${withJobs}`, label: "Reset" });
-  }, [request]);
+  }, [request, hasRun, jobs]);
+}
+
+/** What has been put on the map by hand, and goes with it. */
+export interface PlacedOnMap {
+  geofences: number;
+  heatZones: number;
+  incidents: number;
+}
+
+/**
+ * The one way to switch maps from the UI. A switch resets the simulation and
+ * drops everything placed on the old map, so it names what would go and asks;
+ * with nothing to lose it switches at once.
+ */
+export function useMapSwitchRequest(
+  guard: ModeGuard,
+  run: RunState,
+  placed: PlacedOnMap
+): (activate: () => void) => void {
+  const hasRun = useHasRun(run);
+  const { jobs } = run;
+  const { geofences, heatZones, incidents } = placed;
+  const { request } = guard;
+  return useCallback(
+    (activate: () => void) => {
+      const lost = [
+        hasRun() && "this run",
+        jobs > 0 && counted(jobs, "job"),
+        geofences > 0 && counted(geofences, "geofence"),
+        heatZones > 0 && counted(heatZones, "heat zone"),
+        incidents > 0 && counted(incidents, "incident"),
+      ].filter((item): item is string => Boolean(item));
+      if (lost.length === 0) {
+        request(activate);
+        return;
+      }
+      const last = lost.pop() as string;
+      const loses = lost.length > 0 ? `${lost.join(", ")} and ${last}` : last;
+      request(activate, { loses, label: "Switch map" });
+    },
+    [request, hasRun, jobs, geofences, heatZones, incidents]
+  );
 }

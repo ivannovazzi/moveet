@@ -17,6 +17,7 @@ import type {
   VehicleDirection,
   Heatzone,
   IncidentDTO,
+  GeoFence,
   GeoFenceEvent,
   IncidentClearedPayload,
   WaypointReachedPayload,
@@ -149,6 +150,9 @@ export function wireEvents(ctx: EventWiringContext): {
   geoFenceManager.on("geofence:event", (event) => {
     broadcaster.broadcast("geofence:event", event);
   });
+  // The zones themselves, so that every client lists the ones another client
+  // drew and drops the ones a map switch removed.
+  geoFenceManager.on("geofences", (zones: GeoFence[]) => broadcaster.broadcast("geofences", zones));
 
   // ─── Non-vehicle events (broadcast immediately) ─────────────────────
   network.on("heatzones", (data) => broadcaster.broadcast("heatzones", data));

@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import client from "@/utils/client";
 import { useModeGuard } from "./useModeGuard";
-import { type RunState, useResetRequest } from "./useResetRequest";
+import {
+  type PlacedOnMap,
+  type RunState,
+  useMapSwitchRequest,
+  useResetRequest,
+} from "./useResetRequest";
 
 vi.mock("@/utils/client", () => ({
   default: {
@@ -63,5 +68,47 @@ describe("useResetRequest", () => {
     act(() => onReset({ vehicles: [], directions: [] } as never));
     act(() => result.current.reset());
     expect(client.reset).toHaveBeenCalledOnce();
+  });
+});
+
+describe("useMapSwitchRequest", () => {
+  const nothing: PlacedOnMap = { geofences: 0, heatZones: 0, incidents: 0 };
+
+  function setupSwitch(run: Partial<RunState>, placed: Partial<PlacedOnMap> = {}) {
+    const activate = vi.fn();
+    const { result } = renderHook(() => {
+      const guard = useModeGuard(null);
+      const switchMap = useMapSwitchRequest(guard, { ...fresh, ...run }, { ...nothing, ...placed });
+      return { guard, switchMap };
+    });
+    act(() => result.current.switchMap(activate));
+    return { result, activate };
+  }
+
+  it("switches at once when there is nothing to lose", () => {
+    const { result, activate } = setupSwitch({});
+    expect(activate).toHaveBeenCalledOnce();
+    expect(result.current.guard.pending).toBeNull();
+  });
+
+  it("names everything that would go, and switches only when told to", () => {
+    const { result, activate } = setupSwitch(
+      { running: true, jobs: 2 },
+      { geofences: 1, heatZones: 3, incidents: 1 }
+    );
+    expect(activate).not.toHaveBeenCalled();
+    expect(result.current.guard.pending).toMatchObject({
+      loses: "this run, 2 jobs, 1 geofence, 3 heat zones and 1 incident",
+      label: "Switch map",
+    });
+    act(() => result.current.guard.confirm());
+    expect(activate).toHaveBeenCalledOnce();
+  });
+
+  it("asks about zones although nothing has run, and leaves them on Keep", () => {
+    const { result, activate } = setupSwitch({}, { geofences: 2 });
+    expect(result.current.guard.pending?.loses).toBe("2 geofences");
+    act(() => result.current.guard.dismiss());
+    expect(activate).not.toHaveBeenCalled();
   });
 });

@@ -59,7 +59,8 @@ export interface KeyframeState {
    * that moved recently. This is the piece that makes seeking correct at all:
    * live recordings dedup unchanged positions away, so a vehicle parked since
    * minute 2 has no line anywhere near minute 40 and would otherwise be
-   * missing from the map after a seek.
+   * missing from the map after a seek. Names and types may be left out here
+   * too: `ReplayManager` fills them in from the lines before.
    */
   vehicles: VehicleSnapshot[];
   /**
@@ -276,6 +277,9 @@ export class RecordingManager extends EventEmitter {
   /** Last known position per vehicle id, used for delta dedup. */
   private lastPositions: Map<string, [number, number]> = new Map();
 
+  /** The name and type last written per vehicle id, so each is written once. */
+  private described: Map<string, string> = new Map();
+
   /**
    * Raw-mode state. When set, recording is in headless/generated mode:
    * timestamps are sim-clock-relative, position dedup is disabled, and the
@@ -343,6 +347,7 @@ export class RecordingManager extends EventEmitter {
     this.eventCount = 0;
     this.maxEventTimestamp = 0;
     this.lastPositions.clear();
+    this.described.clear();
     this.buffer = [];
     this.keyframeState.clear();
     this.keyframeCount = 0;
@@ -467,7 +472,7 @@ export class RecordingManager extends EventEmitter {
   /**
    * Captures a vehicle position snapshot, applying delta dedup.
    * Only vehicles whose position changed by more than POSITION_DELTA_THRESHOLD
-   * since the last snapshot are included.
+   * since the last snapshot are included, and those whose name or type is new.
    *
    * @param vehicles - Current vehicle DTOs from the game loop tick
    */
@@ -477,8 +482,11 @@ export class RecordingManager extends EventEmitter {
     const changed: VehicleSnapshot[] = [];
 
     for (const v of vehicles) {
+      const description = JSON.stringify([v.name, v.type]);
+      const described = this.described.get(v.id) === description;
       const snapshot: VehicleSnapshot = {
         id: v.id,
+        ...(described ? {} : { name: v.name, type: v.type }),
         position: [v.position[0], v.position[1]],
         speed: v.speed,
         heading: v.heading,
@@ -492,7 +500,7 @@ export class RecordingManager extends EventEmitter {
       this.keyframeState.trackVehicle(snapshot);
 
       // RAW mode: no dedup — every active vehicle is captured every step.
-      if (!this.raw) {
+      if (!this.raw && described) {
         const prev = this.lastPositions.get(v.id);
         if (prev) {
           const dlat = Math.abs(v.position[0] - prev[0]);
@@ -506,6 +514,7 @@ export class RecordingManager extends EventEmitter {
       changed.push(snapshot);
 
       this.lastPositions.set(v.id, [v.position[0], v.position[1]]);
+      this.described.set(v.id, description);
     }
 
     if (changed.length === 0) return;

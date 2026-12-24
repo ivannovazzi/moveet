@@ -18,6 +18,8 @@ export class GeofenceSegment {
     this.toggleGeofence = this.toggleGeofence.bind(this);
     this.onGeofenceEvent = this.onGeofenceEvent.bind(this);
     this.offGeofenceEvent = this.offGeofenceEvent.bind(this);
+    this.onGeofences = this.onGeofences.bind(this);
+    this.offGeofences = this.offGeofences.bind(this);
     this.subscribe = this.subscribe.bind(this);
   }
 
@@ -47,6 +49,15 @@ export class GeofenceSegment {
 
   offGeofenceEvent(handler?: (event: GeoFenceEvent) => void): void {
     this.deps.ws.off("geofence:event", handler);
+  }
+
+  /** The whole list, whenever a zone is created, edited or removed. */
+  onGeofences(handler: (fences: GeoFence[]) => void): void {
+    this.deps.ws.on("geofences", handler);
+  }
+
+  offGeofences(handler?: (fences: GeoFence[]) => void): void {
+    this.deps.ws.off("geofences", handler);
   }
 
   subscribe(filter: SubscribeFilter | null): void {

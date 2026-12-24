@@ -28,6 +28,41 @@ function frameOf(vehicles: VehicleDTO[], { epoch = 1, first = 0, define = true }
   ) as VehicleFrame;
 }
 
+describe("vehicleStore: a recording without names", () => {
+  // What recordings made before names were kept carry.
+  const recorded = (id: string, position: [number, number]) =>
+    ({ id, position, speed: 20, heading: 90, edgeId: "" }) as unknown as VehicleDTO;
+
+  it("keeps the name and type of a vehicle it knows, also for the live frames after it", () => {
+    const live = createVehicleDTO({ id: "v1", name: "Truck 1", type: "truck", fleetId: "f1" });
+    vehicleStore.applyFrame(frameOf([live]));
+    vehicleStore.enqueue(recorded("v1", [2, 2]));
+    expect(vehicleStore.get("v1")).toMatchObject({
+      name: "Truck 1",
+      type: "truck",
+      position: [2, 2],
+    });
+    expect(vehicleStore.getAll().get("v1")).toMatchObject({ name: "Truck 1", type: "truck" });
+
+    vehicleStore.applyFrame(frameOf([live], { define: false }));
+    expect(vehicleStore.get("v1")).toMatchObject({ name: "Truck 1", type: "truck" });
+  });
+
+  it("shows a vehicle it does not know by its id, as a car", () => {
+    vehicleStore.set(recorded("ghost", [2, 2]));
+    const slot = vehicleStore.slotOf("ghost") as number;
+    expect(vehicleStore.infoAt(slot)).toMatchObject({ id: "ghost", name: "ghost", type: "car" });
+    expect(vehicleStore.get("ghost")).toMatchObject({ name: "ghost", type: "car" });
+  });
+
+  it("does not hand a freed slot's name to the next vehicle", () => {
+    vehicleStore.set(createVehicleDTO({ id: "v1", name: "Truck 1", type: "truck" }));
+    vehicleStore.remove("v1");
+    vehicleStore.set(recorded("ghost", [2, 2]));
+    expect(vehicleStore.get("ghost")).toMatchObject({ name: "ghost", type: "car" });
+  });
+});
+
 describe("vehicleStore: binary frames", () => {
   it("applies a frame so that it reads like the same vehicles sent as JSON", () => {
     const vehicles = [

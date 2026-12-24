@@ -77,7 +77,7 @@ import CommandPaletteView, {
   loadScenarioActions,
 } from "./components/CommandPalette";
 import ShortcutsDialog from "./components/ShortcutsDialog";
-import { useResetRequest } from "./hooks/useResetRequest";
+import { useMapSwitchRequest, useResetRequest } from "./hooks/useResetRequest";
 import { pauseSimulation, startSimulation } from "./lib/transport";
 import { CircleQuestionMark, Pause, Play, Rss, Wifi, WifiOff } from "lucide-react";
 import StatusLedsView from "./Dock/StatusLeds";
@@ -602,10 +602,16 @@ export default function App() {
   const guard = useModeGuard(modeDescriptor?.dirty ?? null);
   const { enterDispatch, enterDrawGeofence } = interaction;
   const { request: guardRequest } = guard;
-  const requestReset = useResetRequest(guard, {
+  const run = {
     running: status.running,
     distance: analytics.summary?.totalDistanceTraveled ?? 0,
     jobs: jobs.jobs.length,
+  };
+  const requestReset = useResetRequest(guard, run);
+  const requestMapSwitch = useMapSwitchRequest(guard, run, {
+    geofences: geofences.fences.length,
+    heatZones: heatzones.length,
+    incidents: incidents.incidents.length,
   });
   // A tool takes the place of the key that started it, so the key gets the
   // focus back when the tool is done, its naming dialog included.
@@ -764,7 +770,10 @@ export default function App() {
       cancelPick,
     ]
   );
-  const modeEntry = useMemo(() => ({ start: startMode }), [startMode]);
+  const modeEntry = useMemo(
+    () => ({ start: startMode, switchMap: requestMapSwitch }),
+    [startMode, requestMapSwitch]
+  );
   const enterDispatchGuarded = useCallback(() => startMode("dispatch"), [startMode]);
   const startGeofenceDrawingGuarded = useCallback(() => startMode("draw-geofence"), [startMode]);
   const startJobGuarded = useCallback(() => startMode("place-job"), [startMode]);

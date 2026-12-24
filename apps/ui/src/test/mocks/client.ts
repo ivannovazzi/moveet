@@ -43,6 +43,8 @@ export function createMockClient() {
     offAnalytics: vi.fn(),
     onGeofenceEvent: vi.fn(),
     offGeofenceEvent: vi.fn(),
+    onGeofences: vi.fn(),
+    offGeofences: vi.fn(),
     onConnectionStateChange: vi.fn(),
     onMap: vi.fn(),
     offMap: vi.fn(),

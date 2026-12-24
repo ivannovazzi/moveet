@@ -52,6 +52,37 @@ describe("GeoFenceManager", () => {
 
   // ── CRUD ──────────────────────────────────────────────────────────
 
+  describe("zone changes", () => {
+    it("announces the whole list whenever a zone is added, changed or removed", () => {
+      const seen = vi.fn();
+      manager.on("geofences", seen);
+      const names = () => seen.mock.lastCall?.[0].map((z: GeoFence) => [z.name, z.active]);
+
+      manager.addZone(makeFence());
+      expect(names()).toEqual([["Test Zone", true]]);
+      manager.updateZone("fence-1", { name: "Depot" });
+      expect(names()).toEqual([["Depot", true]]);
+      manager.toggleZone("fence-1");
+      expect(names()).toEqual([["Depot", false]]);
+      manager.removeZone("fence-1");
+      expect(names()).toEqual([]);
+      expect(seen).toHaveBeenCalledTimes(4);
+    });
+
+    it("announces a clear, and nothing when nothing changed", () => {
+      const seen = vi.fn();
+      manager.addZone(makeFence());
+      manager.on("geofences", seen);
+      manager.clear();
+      expect(seen).toHaveBeenCalledExactlyOnceWith([]);
+      manager.clear();
+      manager.removeZone("nope");
+      manager.toggleZone("nope");
+      manager.updateZone("nope", {});
+      expect(seen).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("addZone / getZone", () => {
     it("stores and retrieves a zone by id", () => {
       const fence = makeFence();

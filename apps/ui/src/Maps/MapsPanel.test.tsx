@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { MapStatusPayload } from "@/utils/wsTypes";
+import { ModeEntryProvider } from "@/data/ModeEntryContext";
 import { libraryBody, makeMap, mockMapsServer, type Reply } from "@/test/mocks/mapsServer";
 
 const { toast, wsHandlers } = vi.hoisted(() => ({
@@ -32,12 +33,25 @@ vi.mock("@/utils/client", async () => {
   };
 });
 
+import GuardPrompt from "@/Dock/GuardPrompt";
+import { useModeGuard } from "@/hooks/useModeGuard";
 import MapsPanel from "./MapsPanel";
 import { resetMapsStore, useMapsSync } from "./mapsStore";
 
-function Harness() {
+type SwitchMap = (activate: () => void) => void;
+const atOnce: SwitchMap = (activate) => activate();
+
+function Panel({ switchMap = atOnce }: { switchMap?: SwitchMap }) {
+  return (
+    <ModeEntryProvider value={{ start: vi.fn(), switchMap }}>
+      <MapsPanel />
+    </ModeEntryProvider>
+  );
+}
+
+function Harness({ switchMap }: { switchMap?: SwitchMap }) {
   useMapsSync();
-  return <MapsPanel />;
+  return <Panel switchMap={switchMap} />;
 }
 
 const NAIROBI = makeMap();
@@ -144,6 +158,82 @@ describe("map library", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Switched to Lisbon"));
     expect(screen.queryByText("Switching to Lisbon…")).toBeNull();
     expect(calls.some((c) => c.method === "POST" && c.path === "/maps/lisbon/activate")).toBe(true);
+  });
+
+  it("leaves it to the guard whether the switch goes ahead", async () => {
+    const { calls } = server({
+      "POST /maps/lisbon/activate": {
+        body: { map: LISBON, previousId: "nairobi", changed: true, durationMs: 900 },
+      },
+    });
+    const switches = () => calls.filter((c) => c.path === "/maps/lisbon/activate").length;
+    const switchMap = vi.fn<SwitchMap>();
+    const user = userEvent.setup();
+    render(<Harness switchMap={switchMap} />);
+    await user.click(await screen.findByRole("button", { name: "Activate Lisbon" }));
+    expect(switchMap).toHaveBeenCalledOnce();
+    expect(switches()).toBe(0);
+
+    await act(async () => switchMap.mock.calls[0][0]());
+    expect(switches()).toBe(1);
+  });
+
+  describe("the question before a switch", () => {
+    function Asking() {
+      const guard = useModeGuard(null);
+      return (
+        <>
+          <Harness
+            switchMap={(activate) =>
+              guard.request(activate, { loses: "this run", label: "Switch map" })
+            }
+          />
+          {guard.pending && (
+            <GuardPrompt
+              pending={guard.pending}
+              onConfirm={guard.confirm}
+              onDismiss={guard.dismiss}
+            />
+          )}
+        </>
+      );
+    }
+
+    async function ask() {
+      let library = libraryBody([NAIROBI, LISBON], "nairobi");
+      const { calls } = server({
+        "GET /maps": () => ({ body: library }),
+        "POST /maps/lisbon/activate": () => {
+          library = libraryBody([NAIROBI, LISBON], "lisbon");
+          return { body: { map: LISBON, previousId: "nairobi", changed: true, durationMs: 900 } };
+        },
+      });
+      const user = userEvent.setup();
+      render(<Asking />);
+      (await screen.findByRole("button", { name: "Activate Lisbon" })).focus();
+      await user.keyboard("{Enter}");
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      return { user, calls };
+    }
+
+    it("takes Escape from anywhere as Keep, and goes back to Activate", async () => {
+      const { user, calls } = await ask();
+      (document.activeElement as HTMLElement).blur();
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Activate Lisbon" })).toHaveFocus();
+      expect(calls.some((c) => c.path.endsWith("/activate"))).toBe(false);
+    });
+
+    it("goes to the row of the new map, and stays there when it is redrawn", async () => {
+      const { user } = await ask();
+      screen.getByRole("button", { name: "Switch map" }).focus();
+      await user.keyboard("{Enter}");
+      const row = screen.getByRole("listitem", { name: "Lisbon" });
+      expect(row).toHaveFocus();
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(row).toHaveFocus();
+    });
   });
 
   it("surfaces the adapter warning returned by a switch", async () => {
@@ -380,7 +470,7 @@ describe("build progress", () => {
     const { unmount } = render(<Harness />);
     await screen.findByRole("progressbar", { name: "Porto build progress" });
     unmount();
-    render(<MapsPanel />);
+    render(<Panel />);
     expect(screen.getByRole("progressbar", { name: "Porto build progress" })).toBeInTheDocument();
   });
 });

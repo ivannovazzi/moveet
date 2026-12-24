@@ -189,6 +189,8 @@ class SimulationService {
   toggleGeofence: GeofenceSegment["toggleGeofence"];
   onGeofenceEvent: GeofenceSegment["onGeofenceEvent"];
   offGeofenceEvent: GeofenceSegment["offGeofenceEvent"];
+  onGeofences: GeofenceSegment["onGeofences"];
+  offGeofences: GeofenceSegment["offGeofences"];
   subscribe: GeofenceSegment["subscribe"];
 
   // ─── Scenarios ──────────────────────────────────────────────────
@@ -392,6 +394,8 @@ class SimulationService {
     this.toggleGeofence = geofences.toggleGeofence;
     this.onGeofenceEvent = geofences.onGeofenceEvent;
     this.offGeofenceEvent = geofences.offGeofenceEvent;
+    this.onGeofences = geofences.onGeofences;
+    this.offGeofences = geofences.offGeofences;
     // Routes are read one by one (see `useDirections`), so their edges are
     // declined, whatever else is filtered. `useSubscribeFilter` repeats the
     // filter on every new connection.
