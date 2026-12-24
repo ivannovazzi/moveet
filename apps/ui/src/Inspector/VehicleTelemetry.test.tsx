@@ -45,6 +45,16 @@ describe("VehicleTelemetry", () => {
     expect(screen.getByText("45 s")).toBeInTheDocument();
   });
 
+  it("does not go on drawing the last report of an offline device", () => {
+    renderTelemetry();
+    vehicleStore.replace([
+      createVehicleDTO({ id: "v1", speed: 40, faults: { active: ["signal_loss"] } }),
+    ]);
+    act(() => vi.advanceTimersByTime(TELEMETRY_SAMPLE_MS));
+    expect(screen.queryByText("40 km/h")).not.toBeInTheDocument();
+    expect(screen.getByText("Unknown")).toBeInTheDocument();
+  });
+
   it("leaves the ETA blank rather than inventing one for an unrouted vehicle", () => {
     renderTelemetry();
     act(() => vi.advanceTimersByTime(TELEMETRY_SAMPLE_MS));

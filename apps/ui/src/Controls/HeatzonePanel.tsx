@@ -16,7 +16,14 @@ import { CreateButton, PanelBody, PanelEmptyState, PanelToolbar } from "./PanelP
  * the list mirrors the map - click a row to select/edit it (the on-map inspector
  * handles intensity + delete too). This mirrors the GeofencePanel pattern.
  */
-export default function HeatzonePanel() {
+export default function HeatzonePanel({
+  hidden = false,
+  onShow,
+}: {
+  /** The map does not draw the zones, because their layer is off on this page. */
+  hidden?: boolean;
+  onShow?: () => void;
+}) {
   const zones = useHeatzones();
   const editor = useHeatzoneEditorContext();
   // Drawing is a map mode like any other, so it starts through the shared
@@ -63,6 +70,15 @@ export default function HeatzonePanel() {
           </>
         )}
       </PanelToolbar>
+
+      {hidden && zones.length > 0 && !editor.isDrawing && (
+        <div className="flex items-center justify-between gap-2 text-meta text-muted-foreground">
+          Not drawn on the map: the layer is off
+          <Button variant="ghost" onClick={onShow}>
+            Show on map
+          </Button>
+        </div>
+      )}
 
       {/* Zone list */}
       {zones.length === 0 ? (

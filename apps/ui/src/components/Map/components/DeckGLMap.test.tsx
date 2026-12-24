@@ -90,6 +90,17 @@ describe("DeckGLMap clicks", () => {
   });
 });
 
+describe("DeckGLMap pointer", () => {
+  it("says when the pointer goes straight from the map to something above it", () => {
+    const onPointerLeave = vi.fn();
+    const { getByTestId } = render(<DeckGLMap data={NETWORK} onPointerLeave={onPointerLeave} />);
+    fireEvent.pointerMove(getByTestId("canvas"));
+    expect(onPointerLeave).not.toHaveBeenCalled();
+    fireEvent.pointerOut(getByTestId("canvas"), { relatedTarget: document.body });
+    expect(onPointerLeave).toHaveBeenCalledOnce();
+  });
+});
+
 describe("DeckGLMap keyboard access", () => {
   it("is one tab stop, and it has a name", () => {
     const { container, getByRole } = render(<DeckGLMap data={NETWORK} />);

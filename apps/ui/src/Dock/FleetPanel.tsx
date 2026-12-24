@@ -56,6 +56,7 @@ function FleetSummary({
   // stands still, "paused" takes the place of "moving".
   const shown: VehicleStatus[] = [counts.paused > 0 ? "paused" : "moving", "idle"];
   if (counts.parked > 0) shown.push("parked");
+  if (counts.offline > 0) shown.push("offline");
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 whitespace-nowrap px-4 py-2 text-meta text-muted-foreground">
       <span>
@@ -148,7 +149,7 @@ export default function FleetPanel({
 }: FleetPanelProps) {
   const statusOf = useVehicleStatus();
   const stats = useMemo(() => {
-    const counts = { unknown: 0, parked: 0, paused: 0, moving: 0, idle: 0 };
+    const counts = { unknown: 0, offline: 0, parked: 0, paused: 0, moving: 0, idle: 0 };
     for (const vehicle of vehicles) counts[statusOf(vehicle)] += 1;
     return {
       total: vehicles.length,

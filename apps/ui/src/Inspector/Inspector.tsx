@@ -109,6 +109,15 @@ function formatCoords([lng, lat]: Position): string {
   return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
 }
 
+/** A time stamped by a device. */
+function DeviceTime({ timestamp }: { timestamp: number }) {
+  return (
+    <span className={mono} title="Real time, which is what devices report">
+      {formatTimeOfDay(timestamp, { seconds: true })}
+    </span>
+  );
+}
+
 /**
  * What the simulated DEVICE is doing to this vehicle's telemetry.
  *
@@ -157,9 +166,7 @@ function DeviceFaults({ faults, timestamp }: { faults?: DeviceFaultInfo; timesta
         )}
         {timestamp != null && (
           <Fact label="Device time">
-            <span className={mono} title="Real time, which is what devices report">
-              {formatTimeOfDay(timestamp, { seconds: true })}
-            </span>
+            <DeviceTime timestamp={timestamp} />
           </Fact>
         )}
       </Facts>
@@ -207,6 +214,8 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
 
   const statusOf = useVehicleStatus();
   const status = vehicle ? statusOf(vehicle) : "idle";
+  const speed = vehicle ? shownSpeed(vehicle.speed, status) : null;
+  const isOffline = status === "offline";
 
   return (
     <div role="region" aria-label="Inspector" className="flex min-h-0 flex-1 flex-col">
@@ -222,8 +231,13 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
                 </span>
               </Fact>
               <Fact label="Speed">
-                <span className={mono}>{shownSpeed(vehicle.speed, status)} km/h</span>
+                {speed === null ? "Unknown" : <span className={mono}>{speed} km/h</span>}
               </Fact>
+              {isOffline && vehicle.timestamp != null && (
+                <Fact label="Last report">
+                  <DeviceTime timestamp={vehicle.timestamp} />
+                </Fact>
+              )}
               <Fact label="Heading">
                 <span className={mono}>{Math.round(vehicle.heading)}°</span>
               </Fact>
@@ -253,7 +267,8 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
             )}
             <DeviceFaults
               faults={shownFaults(vehicle.faults, status)}
-              timestamp={vehicle.timestamp}
+              // An offline device's last fix is dated at the top.
+              timestamp={isOffline ? undefined : vehicle.timestamp}
             />
             {/* `etaSeconds` rides the vehicle sample, recomputed by the
                 simulator every tick from where the vehicle is on its route. */}

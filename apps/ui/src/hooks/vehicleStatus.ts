@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { isSilentDevice } from "@moveet/shared-types";
 import type { StatusTone } from "@/Dock/DockPanelKit";
 import { MARK_PARKED, type VehicleMark } from "@/lib/conditions";
 import type { DeviceFaultInfo, ReplayStatus } from "@/types";
@@ -10,10 +11,11 @@ import { useStaleSince } from "./staleData";
  * Speed alone does not say: a vehicle keeps its last speed while the simulation
  * or a replay is paused, and has none before the first start.
  */
-export type VehicleStatus = "unknown" | "parked" | "paused" | "moving" | "idle";
+export type VehicleStatus = "unknown" | "offline" | "parked" | "paused" | "moving" | "idle";
 
 export const VEHICLE_STATUS_LABEL: Record<VehicleStatus, string> = {
   unknown: "Unknown",
+  offline: "Offline",
   parked: "Parked",
   paused: "Paused",
   moving: "Moving",
@@ -22,6 +24,7 @@ export const VEHICLE_STATUS_LABEL: Record<VehicleStatus, string> = {
 
 export const VEHICLE_STATUS_TONE: Record<VehicleStatus, StatusTone> = {
   unknown: "idle",
+  offline: "error",
   parked: "warn",
   paused: "idle",
   moving: "ok",
@@ -35,22 +38,27 @@ export interface FleetState {
   parked: ReadonlySet<string>;
 }
 
-type Subject = { id: string; speed: number };
+type Subject = { id: string; speed: number; faults?: DeviceFaultInfo };
 
 export function vehicleStatus(
-  { id, speed }: Subject,
+  { id, speed, faults }: Subject,
   { paused, parked }: FleetState,
   stale: boolean
 ): VehicleStatus {
   if (stale) return "unknown";
+  if (isSilentDevice(faults)) return "offline";
   if (parked.has(id)) return "parked";
   // Before the first start nothing has a speed, and nothing is idle either.
   if (paused) return "paused";
   return speed > 0 ? "moving" : "idle";
 }
 
-/** A parked vehicle's last sample can still carry the speed it came in with. */
-export function shownSpeed(speed: number, status: VehicleStatus): number {
+/**
+ * A parked vehicle's last sample can still carry the speed it came in with, and
+ * how fast an offline one goes, nobody knows.
+ */
+export function shownSpeed(speed: number, status: VehicleStatus): number | null {
+  if (status === "offline") return null;
   return status === "parked" ? 0 : Math.round(speed);
 }
 

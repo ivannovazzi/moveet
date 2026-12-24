@@ -453,6 +453,10 @@ byte-for-byte what it was — no `timestamp` or `faults` fields appear on the wi
 | `gps_drift`     | Fix wanders around the truth (first-order Gauss-Markov per axis, `gpsDrift`)   |
 | `signal_loss`   | Uplink drops samples (`signal`); with store-and-forward they arrive late, back-dated, oldest first |
 
+A device that stops reporting altogether (a flat battery, or `signal` with a loss probability
+of 1) sends nothing more to the adapter. The WebSocket feed gets its last fix once more, marked
+`battery_dead` or `signal_loss`, so that a dashboard can tell it from a vehicle standing still.
+
 A profile can also set `reporting: { periodMs, jitterMs }`: the device then reports on its own
 cadence instead of on every simulation tick.
 

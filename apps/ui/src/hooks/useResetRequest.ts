@@ -71,6 +71,9 @@ export interface PlacedOnMap {
   geofences: number;
   heatZones: number;
   incidents: number;
+  startPoints: number;
+  /** Conditions that park vehicles; the others are about devices and stay. */
+  parking: number;
 }
 
 /**
@@ -85,7 +88,7 @@ export function useMapSwitchRequest(
 ): (activate: () => void) => void {
   const hasRun = useHasRun(run);
   const { jobs } = run;
-  const { geofences, heatZones, incidents } = placed;
+  const { geofences, heatZones, incidents, startPoints, parking } = placed;
   const { request } = guard;
   return useCallback(
     (activate: () => void) => {
@@ -95,6 +98,8 @@ export function useMapSwitchRequest(
         geofences > 0 && counted(geofences, "geofence"),
         heatZones > 0 && counted(heatZones, "heat zone"),
         incidents > 0 && counted(incidents, "incident"),
+        startPoints > 0 && counted(startPoints, "start point"),
+        parking > 0 && counted(parking, "parking condition"),
       ].filter((item): item is string => Boolean(item));
       if (lost.length === 0) {
         request(activate);
@@ -104,6 +109,6 @@ export function useMapSwitchRequest(
       const loses = lost.length > 0 ? `${lost.join(", ")} and ${last}` : last;
       request(activate, { loses, label: "Switch map" });
     },
-    [request, hasRun, jobs, geofences, heatZones, incidents]
+    [request, hasRun, jobs, geofences, heatZones, incidents, startPoints, parking]
   );
 }

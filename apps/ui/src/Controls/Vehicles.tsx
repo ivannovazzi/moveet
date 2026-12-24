@@ -213,6 +213,7 @@ const VehicleRow = memo(function VehicleRow({
   const isSelected = !showCheckbox && !isResults && isRowSelected;
   const isDispatchSelected = showCheckbox && isChecked;
   const speed = shownSpeed(lastSpeed, status);
+  const speedText = speed === null ? "speed unknown" : `${speed} km/h`;
   const faultSummary = summarizeFaults(shownFaults(faults, status));
 
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -270,9 +271,9 @@ const VehicleRow = memo(function VehicleRow({
         aria-label={
           showCheckbox
             ? `Select ${name}`
-            : `${name}, ${speed} km/h, ${formatRouteDistance(routeDistance)}`
+            : `${name}, ${speedText}, ${formatRouteDistance(routeDistance)}`
         }
-        title={`${name} · ${VEHICLE_STATUS_LABEL[status]} · ${speed} km/h · ${formatRouteDistance(routeDistance)}`}
+        title={`${name} · ${VEHICLE_STATUS_LABEL[status]} · ${speedText} · ${formatRouteDistance(routeDistance)}`}
       >
         {/* Unit: indicator (fleet dot / dispatch checkbox) + monospace id */}
         <span className={cn("flex min-w-0 items-center gap-2", stacked && "basis-full")}>
@@ -343,7 +344,7 @@ const VehicleRow = memo(function VehicleRow({
             status === "moving" ? "text-foreground" : "text-muted-foreground"
           )}
         >
-          {stacked ? `${speed} km/h` : speed}
+          {stacked && speed !== null ? speedText : speed}
         </span>
 
         {/* Route / dispatch trailing */}

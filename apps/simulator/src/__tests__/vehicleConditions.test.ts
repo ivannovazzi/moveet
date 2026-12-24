@@ -70,6 +70,22 @@ describe("vehicle conditions, start points and relocation", () => {
     vi.restoreAllMocks();
   });
 
+  it("tells watchers once that a device went offline, and the adapter never", () => {
+    const push = adapterPush(manager);
+    const updates: VehicleDTO[] = [];
+    manager.on("update", (v: VehicleDTO) => updates.push(v));
+    manager.conditions.add({
+      target: { vehicleIds: ["0"] },
+      faults: { signal: { lossProbability: 1, storeAndForward: true } },
+    });
+    for (let i = 0; i < 3; i++) tick(manager);
+    const ofZero = updates.filter((v) => v.id === "0");
+    expect(ofZero).toHaveLength(1);
+    expect(ofZero[0].faults?.active).toEqual(["signal_loss"]);
+    expect(ofZero[0].timestamp).toBeDefined();
+    expect((push() ?? []).map((v) => v.id)).not.toContain("0");
+  });
+
   describe("start points", () => {
     it("places every vehicle at the configured point, snapped to the nearest node", () => {
       manager = build({ startPoints: [{ all: true, position: [45.50201, -73.56702] }] });
