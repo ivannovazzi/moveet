@@ -95,9 +95,9 @@ describe("HeatzonePanel", () => {
     expect(editor.seed).toHaveBeenCalledTimes(1);
   });
 
-  it("disables Clear all when there are no zones", () => {
+  it("offers no Clear all when there are no zones", () => {
     renderPanel();
-    expect(screen.getByRole("button", { name: /clear all/i })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /clear all/i })).not.toBeInTheDocument();
   });
 
   it("clears all zones after confirmation", async () => {

@@ -92,7 +92,7 @@ export default function MapContextMenu({
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onCreateIncident?.("construction")}>
                 <Construction />
-                Roadworks
+                Construction
               </DropdownMenuItem>
             </DropdownMenuSubContent>
           </DropdownMenuSub>

@@ -127,6 +127,47 @@ describe("the Inspect section", () => {
   });
 });
 
+describe("keyboard focus between the dock's keys and the console", () => {
+  const key = () => screen.getByRole("button", { name: /^Monitor/ });
+  const tab = (name: string) => screen.getByRole("tab", { name });
+
+  function setup() {
+    window.localStorage.clear();
+    renderWithInspect();
+    return userEvent.setup();
+  }
+
+  it("goes to the open tab when a section is opened by key", async () => {
+    const user = setup();
+    key().focus();
+    await user.keyboard("{Enter}");
+    await vi.waitFor(() => expect(tab("Incidents")).toHaveFocus());
+
+    // The same when the console only changes section.
+    screen.getByRole("button", { name: /^Session/ }).focus();
+    await user.keyboard("{Enter}");
+    await vi.waitFor(() => expect(tab("Recordings")).toHaveFocus());
+  });
+
+  it("stays on the key when it was clicked", async () => {
+    const user = setup();
+    await user.click(key());
+    await screen.findByRole("tab", { name: "Incidents" });
+    expect(key()).toHaveFocus();
+  });
+
+  it("goes back to the key when the console closes under a tab", async () => {
+    const user = setup();
+    await user.click(key());
+    (await screen.findByRole("tab", { name: "Incidents" })).focus();
+    // Any way of closing it: the harness has no keyboard dispatcher.
+    screen
+      .getByRole("button", { name: "Close Monitor" })
+      .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(key()).toHaveFocus());
+  });
+});
+
 describe("keyboard focus between the vehicle list and Inspect", () => {
   const vehicles = [
     createVehicle({ id: "v1", name: "Van 1", visible: true }),

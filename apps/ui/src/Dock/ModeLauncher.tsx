@@ -36,6 +36,7 @@ export default function ModeLauncher({
         <PopoverTrigger asChild>
           <button
             type="button"
+            id="dock-new"
             disabled={disabled}
             aria-label="New map action"
             className={cn(

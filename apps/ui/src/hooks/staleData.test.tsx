@@ -48,9 +48,9 @@ describe("what a vehicle is said to be doing without a connection", () => {
 
   it("stops calling it en route in the inspector", () => {
     render(<Inspector vehicle={van} />);
-    expect(screen.getByText("En route")).toBeInTheDocument();
+    expect(screen.getByText("Moving")).toBeInTheDocument();
     act(() => setStaleSince(1));
-    expect(screen.queryByText("En route")).not.toBeInTheDocument();
+    expect(screen.queryByText("Moving")).not.toBeInTheDocument();
     expect(screen.getByText("Unknown")).toBeInTheDocument();
   });
 });

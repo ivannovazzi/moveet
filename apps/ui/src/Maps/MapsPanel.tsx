@@ -4,6 +4,7 @@ import { Button } from "@/components/Inputs";
 import { TrashIcon } from "@/components/Icons";
 import { PanelEmptyState, PanelErrorState, PanelLoadingState } from "@/Controls/PanelPrimitives";
 import { Eyebrow, Tag, mono } from "@/Dock/DockPanelKit";
+import { count } from "@/lib/plural";
 import { cn } from "@/lib/utils";
 import { bboxSpanKm, formatBytes, formatCentre } from "./bbox";
 import { MapJobs } from "./MapJobs";
@@ -113,7 +114,7 @@ function Library({ state, onNewMap }: { state: MapsState; onNewMap: () => void }
 
       <div className="flex items-center justify-between gap-2 px-[15px]">
         <Eyebrow>
-          Library{library ? ` · ${library.maps.length}` : ""}
+          Library{library ? ` · ${count(library.maps.length, "map")}` : ""}
           {limits?.diskQuotaBytes != null && limits.diskUsedBytes != null && (
             <span className={cn(mono, "ml-2 normal-case tracking-normal")}>
               {formatBytes(limits.diskUsedBytes)} of {formatBytes(limits.diskQuotaBytes)}

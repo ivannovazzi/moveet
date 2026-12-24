@@ -62,6 +62,8 @@ import ConnectionStatus from "./components/ConnectionStatus";
 import { useConnectionState } from "./hooks/useConnectionState";
 import { useLoadProblem } from "./hooks/useLoadProblem";
 import { useStaleSince, useTrackStaleData } from "./hooks/staleData";
+import { useTrackFleetState } from "./hooks/vehicleStatus";
+import { useFocusReturn } from "./lib/focusReturn";
 import { useAppRestart } from "./data/AppRestart";
 import ErrorBoundary, { SectionErrorFallback } from "./components/ErrorBoundary";
 import { useAnalytics } from "./hooks/useAnalytics";
@@ -354,12 +356,20 @@ export default function App() {
     if (dockNavigation.expanded !== null) dockNavigation.open("inspect");
   }, [dockNavigation]);
 
+  // Closing Inspect goes back to where it was opened from. The vehicle list
+  // sees to its own rows (see `useInspectFocus`).
+  const rememberInspectOpener = useFocusReturn(dockNavigation.expanded === "inspect", {
+    leaving: (active) =>
+      dockNavigation.expanded === null && active.closest("[data-console]") !== null,
+  });
+
   const onSelectVehicleFromList = useCallback(
     (id: string) => {
+      rememberInspectOpener();
       onSelectVehicle(id);
       revealInspector();
     },
-    [onSelectVehicle, revealInspector]
+    [onSelectVehicle, revealInspector, rememberInspectOpener]
   );
   const onSelectVehicleFromMap = useCallback(
     (id: string) => {
@@ -371,10 +381,11 @@ export default function App() {
   const unselectItem = useCallback(() => setSelectedItem(null), [setSelectedItem]);
   const onSelectItemFromList = useCallback(
     (item: Road | POI | null) => {
+      if (item) rememberInspectOpener();
       setSelectedItem(item);
       if (item) revealInspector();
     },
-    [setSelectedItem, revealInspector]
+    [setSelectedItem, revealInspector, rememberInspectOpener]
   );
 
   // Stable so the POI IconLayer's onClick-keyed useMemo isn't rebuilt each render
@@ -428,6 +439,7 @@ export default function App() {
   );
 
   const conditionMarks = useConditionMarks(conditions.conditions, conditions.clock);
+  useTrackFleetState(status.running, replay.replayStatus, conditionMarks);
   const activeConditionCount = useMemo(() => {
     const now = Math.max(conditions.clock, simulatedNow());
     return conditions.conditions.filter((c) => conditionPhase(c, now) === "active").length;
@@ -595,8 +607,15 @@ export default function App() {
     distance: analytics.summary?.totalDistanceTraveled ?? 0,
     jobs: jobs.jobs.length,
   });
+  // A tool takes the place of the key that started it, so the key gets the
+  // focus back when the tool is done, its naming dialog included.
+  const rememberModeOpener = useFocusReturn(
+    interaction.mode.kind !== "browse" || geofences.pendingPolygon !== null,
+    { fallbackId: "dock-new" }
+  );
   const startMode = useCallback(
     (kind: InteractionModeKind) => {
+      rememberModeOpener();
       guardRequest(() => {
         if (replayActive && kind !== "browse") {
           toast.info("Map tools are unavailable during replay");
@@ -623,6 +642,7 @@ export default function App() {
       });
     },
     [
+      rememberModeOpener,
       guardRequest,
       replayActive,
       enterDispatch,
@@ -785,8 +805,8 @@ export default function App() {
       onConfirmMode: confirmActiveMode,
       onClearSelection: resetSelection,
       onClosePanel: dockNavigation.dismissTop,
-      onStartMode: startMode,
       // The dock's keys are off while there is no connection, and so are these.
+      onStartMode: connected ? startMode : undefined,
       onPlayPause: connected ? togglePlay : undefined,
       onReset: connected ? requestReset : undefined,
       onRecord: connected

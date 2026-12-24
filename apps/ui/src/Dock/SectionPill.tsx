@@ -11,7 +11,7 @@ export interface SectionPillProps {
   /** This section's buttons are open in the dock. */
   active: boolean;
   badge?: DockBadge;
-  onClick: () => void;
+  onClick: (event: React.MouseEvent) => void;
 }
 
 /**

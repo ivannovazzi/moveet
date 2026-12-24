@@ -60,12 +60,12 @@ export default function CreateZoneDialog({ polygon, onSubmit, onClose }: CreateZ
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        aria-label="Create geofence zone"
+        aria-label="Create geofence"
         aria-describedby={undefined}
         className="w-[clamp(280px,90vw,360px)] gap-0 p-0"
       >
         <DialogHeader className="border-b border-border px-4 py-3">
-          <DialogTitle>Create Zone</DialogTitle>
+          <DialogTitle>Create geofence</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4 px-4 py-3">
           <div className="flex flex-col gap-1">
@@ -77,7 +77,7 @@ export default function CreateZoneDialog({ polygon, onSubmit, onClose }: CreateZ
               type="text"
               value={name}
               onChange={setName}
-              placeholder="Zone name"
+              placeholder="Geofence name"
               required
               autoFocus
             />
@@ -133,7 +133,7 @@ export default function CreateZoneDialog({ polygon, onSubmit, onClose }: CreateZ
               Cancel
             </Button>
             <Button type="submit" disabled={!name.trim()}>
-              Create Zone
+              Create geofence
             </Button>
           </DialogFooter>
         </form>

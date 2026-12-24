@@ -98,6 +98,7 @@ export default function GeofencePanel({
         ) : (
           <button
             type="button"
+            id="draw-geofence"
             className="w-full rounded-md surface-accent px-3 py-2 text-left text-sm font-medium text-primary-foreground shadow-raised transition-[transform,background-color,box-shadow,color] duration-fast ease-standard hover:shadow-glow-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent active:scale-[0.98]"
             onClick={onStartDrawing}
             title="Outline an area on the map"
