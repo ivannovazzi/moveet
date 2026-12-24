@@ -30,7 +30,11 @@ CLAUDE.md
 
 # Gas Town (added by gt)
 .runtime/
-.claude/
+# Only the skill that ships with the repo is tracked, never worktrees or local settings
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/moveet-cli/
 .logs/
 __pycache__/
 .worktrees/
