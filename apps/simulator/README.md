@@ -417,7 +417,7 @@ When there is no usable answer, `EXTERNAL_DISPATCH_FALLBACK` assigns the waiting
 round is counted as a failure: `timeout`, `unreachable`, `http_error` (any status but 2xx),
 `redirect` (never followed) or `invalid_answer` (not JSON, not this format, or over 8 MB). The
 fallback also takes a job whose plan was refused three times. With `none` jobs wait for the next
-round. The counts are under `external` in `GET /dispatch` and under `dispatch.external` in the
+round. `refusedJobs` counts the jobs still waiting because the last plan for them was refused. The counts are under `external` in `GET /dispatch` and under `dispatch.external` in the
 report of a headless run, and the `dispatch_fallbacks` assertion fails a run that needed the
 fallback.
 
@@ -660,17 +660,23 @@ and both version stamps against this package's version. Any drift fails the buil
 
 ## Docker Usage
 
+Run these from the monorepo root.
+
 ### Build and Run
 
 ```bash
-docker build -t moveet-simulator .
-docker run -p 127.0.0.1:5010:3000 -v $(pwd)/data/network.geojson:/app/data/network.geojson moveet-simulator
+docker build --target simulator -t moveet-simulator .
+docker run -p 127.0.0.1:5010:3000 -v moveet-maps:/data/maps moveet-simulator
 ```
+
+The map library is kept in the `moveet-maps` volume and starts with the bundled demo map. To import a
+`network.geojson` into an empty library, also mount it at
+`/repo/apps/simulator/data/network.geojson`.
 
 ### Using Docker Compose
 
 ```bash
-docker compose up
+docker compose up --build
 ```
 
 ## Development
@@ -719,14 +725,14 @@ rebuild with the pinned compiler (Blood 0.0.19) and `wasm-ld` installed:
 ```bash
 npm run build:kernel  # check, test and compile kernel/*.blood, update kernel/kernel.json
 npm run check:kernel  # verify the committed binary against its sources (also run by the tests)
-npm run bench:pathfinding -- data/nairobi.geojson  # race the implementations on a real map
+npm run bench:pathfinding -- <map.geojson>  # race the implementations on a map of yours (minutes on a large one)
 ```
 
 ### WebSocket Gateway (optional, `WS_TRANSPORT=redis`)
 
 ```bash
 npm run dev:gateway    # gateway with hot-reload (tsx watch)
-npm run start:gateway  # production gateway (dist/ws-gateway.js)
+npm run start:gateway  # the same without reloading (NODE_ENV=production)
 ```
 
 When `WS_TRANSPORT=redis`, the simulator publishes serialized broadcast envelopes to the
@@ -880,7 +886,8 @@ utilisation (share of the fleet's time with a job) and how long your dispatcher 
 - In the JSON report `results` is the same for the same seed and input. Real time is kept apart in
   `timing`.
 - It exits `1` when a run is no fair basis for comparison: a scenario action or a route search
-  failed, or the fallback did part of your dispatcher's work. A warning says which.
+  failed, the fallback did part of your dispatcher's work, or refused plans left jobs undone. A
+  warning says which. Jobs that ran out of time do not count.
 
 `delivery-day` has 48 jobs for 10 vans on the bundled demo map. One seed is one day, so compare
 several before you conclude anything.
@@ -1107,17 +1114,8 @@ See `CLAUDE.md` for a fuller module breakdown.
 
 ### Application won't start
 
-**Check GeoJSON file exists:**
-
-```bash
-ls -la data/network.geojson
-```
-
-**Verify environment variables:**
-
-```bash
-cat .env
-```
+It stops with a message that names the variable it cannot use. The variables come from the environment
+and from `.env`, if there is one. No map is needed: an empty library starts on the bundled demo map.
 
 ### Vehicles not moving
 
