@@ -1,3 +1,4 @@
+import { formatTimeOfDay } from "@/lib/simulatedTime";
 import { cn } from "@/lib/utils";
 import type { Fleet, JobDTO, POI, Position, Vehicle } from "@/types";
 import { invertLatLng } from "@/utils/coordinates";
@@ -116,7 +117,9 @@ function DeviceFaults({ faults, timestamp }: { faults?: DeviceFaultInfo; timesta
       )}
       {timestamp != null && (
         <Field label="Device time">
-          <span className={mono}>{new Date(timestamp).toLocaleTimeString()}</span>
+          <span className={mono} title="Real time, which is what devices report">
+            {formatTimeOfDay(timestamp, { seconds: true })}
+          </span>
         </Field>
       )}
     </div>

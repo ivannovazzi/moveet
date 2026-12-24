@@ -187,6 +187,9 @@ export default function AnalyticsPanel({
 
   const { summaries, latest, status, bucket, truncated, meta } = series;
 
+  // Live samples are on the simulated timeline; stored ones were filed by the
+  // real time they were taken at, which is also what the ranges are counted in.
+  const clock = series.source === "live" ? "simulated" : "real";
   const timestamps = useMemo(() => summaries.map((s) => s.timestamp), [summaries]);
 
   const columns = useMemo<{
@@ -280,6 +283,7 @@ export default function AnalyticsPanel({
                 {series.source === "live" ? "In-memory window" : "Stored history"}
                 {summaries.length > 0 ? ` · ${summaries.length} samples` : ""}
                 {bucket ? ` · ${bucket.label} buckets` : ""}
+                {series.source === "live" ? "" : " · real time"}
               </span>
               {truncated && meta ? (
                 <span
@@ -373,7 +377,12 @@ export default function AnalyticsPanel({
         {status === "collecting" ? <PanelEmptyState>{series.message}</PanelEmptyState> : null}
 
         {status === "ready" && view === "chart" ? (
-          <SmallMultiples title="Fleet over time" timestamps={timestamps} series={facets} />
+          <SmallMultiples
+            title="Fleet over time"
+            timestamps={timestamps}
+            series={facets}
+            clock={clock}
+          />
         ) : null}
 
         {status === "ready" && view === "table" ? (
@@ -382,6 +391,7 @@ export default function AnalyticsPanel({
             <SeriesTable
               timestamps={timestamps}
               series={facets}
+              clock={clock}
               caption="Fleet analytics samples over the selected range"
             />
           </section>

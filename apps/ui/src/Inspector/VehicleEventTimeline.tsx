@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import { Flag, LogIn, LogOut, MapPin, Route as RouteIcon, Shuffle } from "lucide-react";
+import { formatSimulatedTime, toCalendar } from "@/lib/simulatedTime";
 import { cn } from "@/lib/utils";
 import { Eyebrow, Hairline, mono } from "@/Dock/DockPanelKit";
 import { useVehicleEvents, type VehicleEventKind } from "./vehicleEventStore";
@@ -30,14 +31,6 @@ const KIND_TONE: Record<VehicleEventKind, string> = {
   "geofence-enter": "border-accent/40 bg-accent/10 text-accent",
   "geofence-exit": "border-accent/40 bg-accent/10 text-accent",
 };
-
-const pad = (n: number) => String(n).padStart(2, "0");
-
-/** Local wall-clock `HH:MM:SS` — absolute, so no timer is needed to keep it fresh. */
-export function formatEventTime(at: number): string {
-  const d = new Date(at);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
 
 export default function VehicleEventTimeline({ vehicleId }: VehicleEventTimelineProps) {
   const events = useVehicleEvents(vehicleId);
@@ -97,10 +90,10 @@ export default function VehicleEventTimeline({ vehicleId }: VehicleEventTimeline
                   )}
                 </span>
                 <time
-                  dateTime={new Date(event.at).toISOString()}
+                  dateTime={new Date(toCalendar(event.at)).toISOString()}
                   className={cn(mono, "shrink-0 pt-px text-micro text-muted-foreground/70")}
                 >
-                  {formatEventTime(event.at)}
+                  {formatSimulatedTime(event.at, { seconds: true })}
                 </time>
               </li>
             );

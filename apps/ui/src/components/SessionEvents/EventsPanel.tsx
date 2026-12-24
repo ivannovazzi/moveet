@@ -1,6 +1,9 @@
+import { usePlaceName } from "@/hooks/usePlaceName";
+import { showOnMap } from "@/lib/mapFocus";
+import { formatSimulatedTime } from "@/lib/simulatedTime";
 import { cn } from "@/lib/utils";
 import type { ReplayStatus } from "@/types";
-import { Eyebrow, Tag, mono, type StatusTone } from "@/Dock/DockPanelKit";
+import { Tag, mono, type StatusTone } from "@/Dock/DockPanelKit";
 import {
   useEvictedSessionEvents,
   useSessionEvents,
@@ -47,12 +50,6 @@ const CATEGORY_TONE: Record<SessionEventCategory, StatusTone> = {
 };
 
 const pad = (n: number) => String(n).padStart(2, "0");
-
-/** Wall-clock `HH:MM:SS` for a live event. */
-function clockTime(at: number): string {
-  const d = new Date(at);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
 
 /** `MM:SS` offset into a recording. */
 function offsetTime(ms: number): string {
@@ -114,25 +111,33 @@ function EventRow({
   onSelectVehicle: EventsPanelProps["onSelectVehicle"];
 }) {
   // Replaying, a row seeks the recording to the moment it describes; live,
-  // there is nothing to seek to, so it selects the vehicle instead. A row with
+  // there is nothing to seek to, so it shows the vehicle or the place instead. A row with
   // neither is a readout, not a control, and says so by not being a button.
   const seekable = replaying && event.replayTime != null;
   const selectable = !replaying && event.vehicleId != null;
-  const actionable = seekable || selectable;
+  const locatable = !replaying && event.position != null;
+  const actionable = seekable || selectable || locatable;
+  const place = usePlaceName();
+  const detail = event.detail ?? (event.position && place(event.position));
 
   const body = (
     <>
       <span className={cn(mono, "shrink-0 text-meta text-muted-foreground")}>
-        {replaying && event.replayTime != null ? offsetTime(event.replayTime) : clockTime(event.at)}
+        {replaying && event.replayTime != null
+          ? offsetTime(event.replayTime)
+          : formatSimulatedTime(event.at, { seconds: true })}
       </span>
       <Tag tone={CATEGORY_TONE[event.category]}>{CATEGORY_NAME[event.category]}</Tag>
-      <span className="min-w-0 flex-1 truncate text-label text-foreground">{event.label}</span>
-      {event.detail && <Eyebrow className="shrink-0 max-w-[40%] truncate">{event.detail}</Eyebrow>}
+      {/* Wraps rather than truncates: the names at its end are the news. */}
+      <span className="min-w-0 flex-1 break-words text-label text-foreground first-letter:uppercase">
+        {event.label}
+        {detail && <span className="block text-meta text-muted-foreground"> {detail}</span>}
+      </span>
     </>
   );
 
   const rowClass =
-    "flex w-full items-center gap-2 border-t border-border-soft px-[15px] py-2 text-left first:border-t-0";
+    "flex w-full items-baseline gap-2 border-t border-border-soft px-[15px] py-2 text-left first:border-t-0";
 
   if (!actionable) {
     return <li className={cn(rowClass, "text-muted-foreground")}>{body}</li>;
@@ -145,8 +150,15 @@ function EventRow({
         onClick={() => {
           if (seekable && event.replayTime != null) void onSeek(event.replayTime);
           else if (event.vehicleId) onSelectVehicle(event.vehicleId);
+          else if (event.position) showOnMap(event.position);
         }}
-        title={seekable ? "Seek the recording here" : "Show this vehicle"}
+        title={
+          seekable
+            ? "Seek the recording here"
+            : selectable
+              ? "Show this vehicle"
+              : "Show this place on the map"
+        }
         className={cn(
           rowClass,
           "cursor-pointer transition-colors duration-fast ease-standard",

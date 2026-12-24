@@ -115,7 +115,7 @@ export default function VehicleEta({ vehicleId, etaSeconds }: VehicleEtaProps) {
         )}
       </div>
 
-      {/* Arrival first, duration second: an operator reads a wall clock. */}
+      {/* Arrival first, duration second: an operator reads it against the clock in the dock. */}
       <div className="flex items-baseline justify-between gap-3 px-[15px] pb-[9px]">
         <span className={cn(mono, "text-title font-semibold text-foreground")}>
           {formatArrivalTime(etaSeconds)}

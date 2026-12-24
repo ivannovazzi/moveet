@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import client from "@/utils/client";
+import { isSimulatedTimeKnown, simulatedNow, toCalendar } from "@/lib/simulatedTime";
 import type { ClockState, TimeOfDay } from "@/types";
 
 function getTimeOfDay(hour: number): TimeOfDay {
@@ -41,12 +42,16 @@ export function useClock() {
     };
   }, []);
 
-  // Local tick — advance currentTime and derive hour/timeOfDay every real second
+  // Local tick — advance currentTime and derive hour/timeOfDay every real second.
+  // It reads the same simulated clock as every other time on screen, so it
+  // stands still while the simulation does and runs at the speed it reaches.
   useEffect(() => {
     const id = setInterval(() => {
       setClock((prev) => {
         const nextTime = new Date(
-          new Date(prev.currentTime).getTime() + prev.speedMultiplier * 1000
+          isSimulatedTimeKnown()
+            ? toCalendar(simulatedNow())
+            : new Date(prev.currentTime).getTime() + prev.speedMultiplier * 1000
         );
         const hour = nextTime.getHours();
         return {

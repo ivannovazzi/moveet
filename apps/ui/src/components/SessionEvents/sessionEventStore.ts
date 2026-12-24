@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { Position } from "@/types";
 
 /**
  * Session-level event history for the bottom timeline strip.
@@ -24,7 +25,7 @@ export interface SessionEvent {
   /** Monotonic id; stable React key. */
   id: number;
   category: SessionEventCategory;
-  /** Epoch ms when the client observed the event. Drives the live axis. */
+  /** Simulated timestamp of the event. Drives the live axis. */
   at: number;
   /**
    * Offset into the recording, in ms, at the moment the event was observed —
@@ -33,7 +34,10 @@ export interface SessionEvent {
    */
   replayTime?: number;
   label: string;
+  /** More about it, in words. Never an id: those mean nothing to a reader. */
   detail?: string;
+  /** `[lat, lng]`, when the event happened at a place rather than to a vehicle. */
+  position?: Position;
   /** Present when the event is attributable to one vehicle. */
   vehicleId?: string;
 }

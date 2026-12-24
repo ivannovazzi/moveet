@@ -42,12 +42,12 @@ beforeEach(() => {
 });
 
 describe("useVehicleEventCapture", () => {
-  it("records a reroute with the incident that caused it", () => {
+  it("records a reroute without the raw id of the incident", () => {
     fire("rerouted", { vehicleId: "v1", incidentId: "inc-3" });
     const [event] = vehicleEventStore.get("v1");
     expect(event.kind).toBe("reroute");
     expect(event.label).toBe("Rerouted around incident");
-    expect(event.detail).toBe("inc-3");
+    expect(event.detail).toBeUndefined();
   });
 
   it("records geofence entries and exits with the fence name", () => {

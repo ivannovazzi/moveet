@@ -1,3 +1,5 @@
+import { formatSimulatedTime, simulatedNow } from "@/lib/simulatedTime";
+
 /**
  * Duration and arrival-time formatting, shared by every surface that prints an
  * ETA. It lived as three near-identical private copies (the telemetry
@@ -24,21 +26,18 @@ export function formatDuration(seconds: number | null | undefined, empty = "—"
 }
 
 /**
- * Wall-clock arrival time for an ETA, as "14:32".
+ * Arrival time for an ETA, as "14:32" on the simulated clock.
  *
  * The number an operator actually acts on: "18 minutes" has to be added to the
- * current time before it means anything, and they are reading it against a
- * clock on the wall. `now` is injectable so tests don't depend on the moment
- * they run.
+ * current time before it means anything, and the time it is read against is the
+ * one in the dock. `now` is a simulated timestamp, injectable so tests don't
+ * depend on the moment they run.
  */
 export function formatArrivalTime(
   seconds: number | null | undefined,
-  now: number = Date.now(),
+  now: number = simulatedNow(),
   empty = "—"
 ): string {
   if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return empty;
-  return new Date(now + seconds * 1000).toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatSimulatedTime(now + seconds * 1000);
 }

@@ -9,6 +9,8 @@
  * y scale is inverted relative to the value domain.
  */
 
+import { formatSimulatedTime, formatTimeOfDay } from "@/lib/simulatedTime";
+
 export interface Point {
   x: number;
   y: number;
@@ -267,25 +269,18 @@ export function nearestIndexForFraction(count: number, fraction: number): number
   return Math.round(clamped * (count - 1));
 }
 
+/** What the timestamps of a chart are: simulated ones, or real ones (stored history). */
+export type ChartClock = "simulated" | "real";
+
 /** `HH:MM` in the viewer's locale — the shared time axis' tick format. */
-export function formatTimeTick(epochMs: number): string {
-  if (!Number.isFinite(epochMs)) return "—";
-  return new Date(epochMs).toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
+export function formatTimeTick(epochMs: number, clock: ChartClock = "simulated"): string {
+  return clock === "real" ? formatTimeOfDay(epochMs) : formatSimulatedTime(epochMs);
 }
 
 /** `HH:MM:SS` — used by the crosshair readout, where seconds matter. */
-export function formatTimeReadout(epochMs: number): string {
-  if (!Number.isFinite(epochMs)) return "—";
-  return new Date(epochMs).toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  });
+export function formatTimeReadout(epochMs: number, clock: ChartClock = "simulated"): string {
+  const format = clock === "real" ? formatTimeOfDay : formatSimulatedTime;
+  return format(epochMs, { seconds: true });
 }
 
 /**
