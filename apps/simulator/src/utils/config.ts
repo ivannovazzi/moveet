@@ -551,6 +551,18 @@ function buildConfig(env: EnvConfig) {
 const parsedEnv = parseEnv();
 export const config = buildConfig(parsedEnv);
 
+/** The settings one simulation runs on; see {@link withOverrides}. */
+export type AppConfig = typeof config;
+
+/**
+ * The process configuration with some values replaced, for one simulation. The
+ * shared object is not touched, so a headless run cannot change the settings of
+ * a live one next to it.
+ */
+export function withOverrides(overrides: Partial<AppConfig>): AppConfig {
+  return Object.assign(Object.create(config) as AppConfig, overrides);
+}
+
 /**
  * Standalone parse for the Pino log level.
  *

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import client from "@/utils/client";
-import type { SimulationStatus, VehicleDTO } from "@/types";
+import type { ClockState, SimulationStatus, VehicleDTO } from "@/types";
 import type { ResetPayload } from "@/utils/wsTypes";
+import { anchorSimulatedTime } from "@/lib/simulatedTime";
 import { analyticsStore } from "./analyticsStore";
 import type { AnalyticsSnapshot } from "./analyticsStore";
 
@@ -57,7 +58,13 @@ export function useSimulationConnection({ setVehicles, onReset }: UseSimulationC
     };
     const handleDisconnect = () => setConnected(false);
     const handleAnalytics = (snapshot: AnalyticsSnapshot) => analyticsStore.push(snapshot);
-    const handleStatus = (data: SimulationStatus) => setStatus(data);
+    let running = false;
+    const handleStatus = (data: SimulationStatus) => {
+      running = data.running;
+      anchorSimulatedTime(data.clock, running);
+      setStatus(data);
+    };
+    const handleClock = (clock: ClockState) => anchorSimulatedTime(clock, running);
     const handleReset = (data: ResetPayload) => {
       setVehicles(data.vehicles);
       onReset(data);
@@ -67,10 +74,11 @@ export function useSimulationConnection({ setVehicles, onReset }: UseSimulationC
     client.onDisconnect(handleDisconnect);
     client.onAnalytics(handleAnalytics);
     client.onStatus(handleStatus);
+    client.onClock(handleClock);
     client.onReset(handleReset);
     client.getStatus().then((response) => {
       if (response.data) {
-        setStatus(response.data);
+        handleStatus(response.data);
       }
     });
 
@@ -80,6 +88,7 @@ export function useSimulationConnection({ setVehicles, onReset }: UseSimulationC
       client.offDisconnect(handleDisconnect);
       client.offAnalytics(handleAnalytics);
       client.offStatus(handleStatus);
+      client.offClock(handleClock);
       client.offReset(handleReset);
       client.disconnect();
     };

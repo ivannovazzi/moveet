@@ -182,15 +182,16 @@ describe("GameLoop", () => {
     it("should compute correct deltaTime", () => {
       gameLoop.startVehicleMovement("0", 500);
 
-      // Set known last update time
-      const now = Date.now();
-      gameLoop.getLastUpdateTimes().set("0", now - 250);
+      // The previous tick was a little early
+      (gameLoop as any).lastTickAt = Date.now() - 250;
 
       gameLoop.gameLoopTick();
 
       expect(updateCalls).toHaveLength(1);
       expect(updateCalls[0].deltaMs).toBeGreaterThanOrEqual(200);
       expect(updateCalls[0].deltaMs).toBeLessThan(1000);
+      // Timer jitter does not change the step: every tick is one full interval.
+      expect(updateCalls[0].deltaMs).toBe(500);
     });
 
     it("should emit update events", () => {
@@ -208,43 +209,41 @@ describe("GameLoop", () => {
     });
 
     it("should tick the simulation clock", () => {
-      const clockTickSpy = vi.spyOn(clock, "tick");
+      const clockSpy = vi.spyOn(clock, "advance");
       gameLoop.startVehicleMovement("0", 500);
 
       gameLoop.gameLoopTick();
 
-      expect(clockTickSpy).toHaveBeenCalledTimes(1);
-      clockTickSpy.mockRestore();
+      expect(clockSpy).toHaveBeenCalledTimes(1);
+      clockSpy.mockRestore();
     });
 
     it("should clamp oversized deltas to 2x the loop interval and warn", () => {
       vi.mocked(logger.warn).mockClear();
-      const clockTickSpy = vi.spyOn(clock, "tick");
+      const clockSpy = vi.spyOn(clock, "advance");
       gameLoop.startVehicleMovement("0", 500);
 
       // Simulate a long stall (e.g. host sleep): timestamps far in the past
       const past = Date.now() - 60_000;
-      (gameLoop as any).lastClockTick = past;
-      gameLoop.getLastUpdateTimes().set("0", past);
+      (gameLoop as any).lastTickAt = past;
 
       gameLoop.gameLoopTick();
 
       // Clock delta clamped to 2 × 500ms
-      expect(clockTickSpy).toHaveBeenCalledTimes(1);
-      expect(clockTickSpy.mock.calls[0][0]).toBeLessThanOrEqual(1000);
+      const clockMs = clockSpy.mock.calls.reduce((sum, [ms]) => sum + ms, 0);
+      expect(clockMs).toBe(1000);
 
-      // Per-vehicle delta clamped too
-      expect(updateCalls).toHaveLength(1);
-      expect(updateCalls[0].deltaMs).toBeLessThanOrEqual(1000);
+      // Per-vehicle time clamped too, in steps no longer than usual
+      expect(updateCalls.map((c) => c.deltaMs)).toEqual([500, 500]);
 
       expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("clamping"));
-      clockTickSpy.mockRestore();
+      clockSpy.mockRestore();
     });
 
     it("should not clamp or warn for normal deltas", () => {
       vi.mocked(logger.warn).mockClear();
       gameLoop.startVehicleMovement("0", 500);
-      gameLoop.getLastUpdateTimes().set("0", Date.now() - 250);
+      (gameLoop as any).lastTickAt = Date.now() - 250;
 
       gameLoop.gameLoopTick();
 
@@ -281,7 +280,10 @@ describe("GameLoop", () => {
       expect(gameLoop.isRunning()).toBe(false);
       expect(gameLoop.getGameLoopIntervalRef()).toBeNull();
       expect(gameLoop.getActiveVehicles().size).toBe(0);
-      expect(gameLoop.getLastUpdateTimes().size).toBe(0);
+      // Nothing of the old roster's time is made up for after a restart.
+      gameLoop.startVehicleMovement("0", 500);
+      gameLoop.gameLoopTick();
+      expect(updateCalls.map((c) => c.deltaMs)).toEqual([500]);
     });
   });
 });

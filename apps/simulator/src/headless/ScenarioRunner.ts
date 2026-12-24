@@ -1,49 +1,42 @@
-import { RoadNetwork } from "../modules/RoadNetwork";
-import { VehicleManager } from "../modules/VehicleManager";
-import { FleetManager } from "../modules/FleetManager";
-import { IncidentManager } from "../modules/IncidentManager";
-import { JobManager } from "../modules/JobManager";
-import { SimulationController } from "../modules/SimulationController";
-import { WeatherManager } from "../modules/weather/WeatherManager";
-import { ScenarioManager } from "../modules/scenario/ScenarioManager";
+import type { IncidentManager } from "../modules/IncidentManager";
+import type { RoadNetwork } from "../modules/RoadNetwork";
+import type { VehicleManager } from "../modules/VehicleManager";
+import type { JobManager } from "../modules/JobManager";
+import type { RoutingStats } from "../modules/RouteManager";
+import type { PathfindingWorkerFactory } from "../modules/PathfindingPool";
 import { evaluateAssertions } from "../modules/scenario/assertions";
 import type { AssertionResult, ScenarioMetrics } from "../modules/scenario/assertions";
 import type { Scenario } from "../modules/scenario/types";
-import { config } from "../utils/config";
+import { Simulation } from "../simulation/Simulation";
 import { createLogger } from "../utils/logger";
-import { installSeededRandom } from "./seededRandom";
 import { TERMINAL_JOB_STATUSES } from "@moveet/shared-types";
 
 const log = createLogger("scenario-runner");
 
-/** Steps processed between event-loop yields (lets worker replies land). */
-const DEFAULT_CHUNK_STEPS = 50;
-
 /** Simulated milliseconds advanced per step when the caller doesn't say. */
 const DEFAULT_STEP_MS = 1000;
 
-/** Simulated seconds between `JobManager.sweep()` calls. */
-const DEFAULT_JOB_SWEEP_SECONDS = 1;
+/** Unrouted vehicles named in the report; the count is always complete. */
+const MAX_UNROUTED_IDS = 20;
 
-/** Wall-clock budget per step for in-flight pathfinding to settle. */
-const DEFAULT_DRAIN_MS = 2000;
+/** The live modules of a run, as handed to its observers. */
+export interface ScenarioRunModules {
+  roadNetwork: RoadNetwork;
+  vehicleManager: VehicleManager;
+  incidentManager: IncidentManager;
+}
 
 /**
- * Waits for the pathfinding a step kicked off to land, so every route is applied
- * within the step that asked for it.
- *
- * Two passes, each `setImmediate` then drain, because a request is not
- * registered with the pool synchronously: the movement code calls the async
- * pathfinder without awaiting it, so the request appears a microtask later.
- * Draining immediately would find an empty queue and return at once, letting the
- * route land at whatever later step the worker happened to reply on — the exact
- * wall-clock dependence a seeded run is supposed to be free of.
+ * Watches a run without steering it (recording, telemetry push). The run waits
+ * for each hook, so an observer can pace it. However long a hook takes, a
+ * watched run grades exactly like an unwatched one: nothing in the simulation
+ * reads the wall clock or draws from a shared random source.
  */
-async function settlePathfinding(roadNetwork: RoadNetwork, drainMs: number): Promise<void> {
-  for (let pass = 0; pass < 2; pass++) {
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    await roadNetwork.drainPathfinding(drainMs);
-  }
+export interface ScenarioRunObserver {
+  /** Before the first step. Throwing here aborts the run. */
+  onStart?(modules: ScenarioRunModules): void | Promise<void>;
+  /** After every step, with the simulated milliseconds covered so far. */
+  onStep?(simMs: number): void | Promise<void>;
 }
 
 export interface ScenarioRunnerOptions {
@@ -60,25 +53,38 @@ export interface ScenarioRunnerOptions {
   stepMs?: number;
   /** RNG seed — the whole point of the harness is that this reproduces. */
   seed?: number;
-  /** Absolute start of the simulated window. Defaults to the clock's own start. */
+  /**
+   * Absolute start of the simulated window. Default: 2024-01-01T07:00Z. The hour
+   * of the day is read in UTC, so a run does not depend on the machine's zone.
+   */
   simStart?: Date;
   /**
    * Hard cap on simulated seconds, overriding the scenario's own `duration`.
    * Useful to smoke-test a long scenario in CI without editing the file.
    */
   maxSimSeconds?: number;
-  /** Steps between event-loop yields. */
-  chunkSteps?: number;
   /** Simulated seconds between job sweeps (SLA + pending-queue retry). */
   jobSweepSeconds?: number;
   /**
-   * Milliseconds to wait for in-flight pathfinding to settle at each step
-   * boundary. This is what makes a run REPRODUCIBLE: A* runs on worker threads,
-   * so without a drain a route lands at whatever step the worker happened to
-   * reply on, and the same seed produces slightly different movement each run.
-   * `0` disables the drain — faster on a large fleet, but no longer deterministic.
+   * Whether each step waits for the routes it asked for. This is what makes a
+   * run REPRODUCIBLE: A* runs on worker threads, so otherwise a route lands at
+   * whatever step the worker happened to reply on. `0` turns the wait off, which
+   * is faster on a large fleet but no longer deterministic. Any other value
+   * means on; how long the wait takes is not limited, because a limit would let
+   * a slow machine change the result.
    */
   drainPathfindingMs?: number;
+  observers?: ScenarioRunObserver[];
+  /** Starts the pathfinding workers; tests replace it. */
+  createWorker?: PathfindingWorkerFactory;
+}
+
+/** Whether the fleet could be routed, and what happened to every route asked for. */
+export interface ScenarioRoutingReport extends RoutingStats {
+  /** Vehicles that asked for a route and still had none when the run ended. */
+  unroutedVehicles: number;
+  /** The first few of them. */
+  unroutedVehicleIds: string[];
 }
 
 /** An action that threw while the timeline ran. */
@@ -107,26 +113,35 @@ export interface ScenarioRunReport {
   completed: boolean;
   eventErrors: ScenarioEventError[];
   metrics: ScenarioMetrics;
+  routing: ScenarioRoutingReport;
   assertions: AssertionResult[];
-  /** Every assertion held AND no action threw. This is the exit code. */
+  /**
+   * Every assertion held, no action threw AND no route search broke down
+   * (`routing.failed` is 0): a fleet that could not be routed proves nothing.
+   * This is the exit code.
+   */
   passed: boolean;
-  /** Wall-clock milliseconds the run took (reporting only — never simulated). */
+  /**
+   * Wall-clock milliseconds the run took. Not enumerable, so it is left out of
+   * the JSON: the serialized report is the same for the same seed and input.
+   */
   wallMs: number;
 }
 
 /**
  * Runs a scenario headlessly and grades it against its own assertions.
  *
- * The regression harness. It builds the real module graph — road network,
- * VehicleManager, IncidentManager, JobManager, ScenarioManager — and drives it
- * on an explicit `stepMs` clock with NO `setInterval` and NO wall-clock timing,
- * exactly like {@link HeadlessRunner} does for recording generation. The
- * scenario's events fire on simulated time (`ScenarioManager.advance`), so a
- * 10-minute scenario grades in a second of CI time and lands its events at the
- * simulated seconds it authored, not wherever the fast-forward happened to be.
+ * The regression harness. It builds a {@link Simulation} (the same road network,
+ * managers and fixed-step engine the live server runs on) and advances it on
+ * simulated time only, exactly like {@link HeadlessRunner} does for recording
+ * generation. The scenario's events fire on simulated time
+ * (`ScenarioManager.advance`), so a 10-minute scenario grades in a second of CI
+ * time and lands its events at the simulated seconds it authored, not wherever
+ * the fast-forward happened to be.
  *
  * The fleet is always synthetic and seeded: a harness whose verdict depends on
- * whatever an external source returned today is not a regression test.
+ * whatever an external source returned today is not a regression test. The same
+ * seed and input give a byte-identical report.
  */
 export class ScenarioRunner {
   /** Current and longest run of stationary simulated seconds, per vehicle id. */
@@ -141,10 +156,6 @@ export class ScenarioRunner {
     const { scenario, geojsonPath } = this.opts;
     const stepMs = this.opts.stepMs ?? DEFAULT_STEP_MS;
     const seed = this.opts.seed ?? 1;
-    const chunkSteps = this.opts.chunkSteps ?? DEFAULT_CHUNK_STEPS;
-    const sweepSeconds = this.opts.jobSweepSeconds ?? DEFAULT_JOB_SWEEP_SECONDS;
-    const vehicles = this.opts.vehicles ?? 0;
-    const drainMs = this.opts.drainPathfindingMs ?? DEFAULT_DRAIN_MS;
 
     if (stepMs <= 0) throw new Error("stepMs must be > 0");
 
@@ -153,70 +164,43 @@ export class ScenarioRunner {
     if (steps <= 0) throw new Error("The run covers no steps; raise maxSimSeconds or lower stepMs");
 
     const wallStart = Date.now();
-    const restoreRandom = installSeededRandom(seed);
-
-    // Synthetic, deterministic fleet: an empty adapterURL makes the
-    // VehicleManager constructor seed `vehicleCount` vehicles locally.
-    const prevVehicleCount = config.vehicleCount;
-    const prevAdapterURL = config.adapterURL;
-    (config as { vehicleCount: number }).vehicleCount = vehicles;
-    (config as { adapterURL: string }).adapterURL = "";
-
-    let jobManager: JobManager | undefined;
-    let roadNetwork: RoadNetwork | undefined;
+    const simulation = new Simulation({
+      geojsonPath,
+      seed,
+      startTime: this.opts.simStart,
+      // Synthetic fleet only: no source, and exactly the count asked for.
+      config: { vehicleCount: this.opts.vehicles ?? 0, vehicleTypes: undefined, adapterURL: "" },
+      lockstep: this.opts.drainPathfindingMs !== 0,
+      jobSweepSeconds: this.opts.jobSweepSeconds,
+      createWorker: this.opts.createWorker,
+    });
 
     try {
-      roadNetwork = new RoadNetwork(geojsonPath);
-      const fleetManager = new FleetManager();
-      const vehicleManager = new VehicleManager(roadNetwork, fleetManager);
-      const clock = vehicleManager.clock;
-      if (this.opts.simStart) clock.setTime(this.opts.simStart);
-      // Dwell on simulated time, or every vehicle parks at its first stop for
-      // the rest of the (wall-clock-instant) run. See RouteManager.setTimeSource.
-      vehicleManager.routeManager.setTimeSource(() => clock.now());
-
-      const incidentManager = new IncidentManager(clock);
-      const simulationController = new SimulationController(vehicleManager, incidentManager);
-      jobManager = new JobManager(vehicleManager);
-      // Never polls (enabled: false — a headless run must stay offline and
-      // deterministic); exists only so a scenario's `set_weather` events have
-      // something to apply the override to, feeding routing/movement via the
-      // same `RoadNetwork.setWeatherFactor` hook index.ts uses live.
-      const weatherManager = new WeatherManager({
-        enabled: false,
-        pollIntervalMs: 0,
-        fetchTimeoutMs: 0,
-        lat: 0,
-        lon: 0,
-      });
-      weatherManager.on("weather:changed", (state: { speedFactor: number }) => {
-        roadNetwork!.setWeatherFactor(state.speedFactor);
-      });
-      const scenarioManager = new ScenarioManager(
-        vehicleManager,
-        incidentManager,
-        simulationController,
-        jobManager,
-        weatherManager
-      );
+      const { vehicles, scenarios, jobs } = simulation;
 
       const eventErrors: ScenarioEventError[] = [];
-      scenarioManager.on("scenario:event-error", (payload: ScenarioEventError) => {
+      scenarios.on("scenario:event-error", (payload: ScenarioEventError) => {
         eventErrors.push({ at: payload.at, action: payload.action, error: payload.error });
       });
       let completed = false;
-      scenarioManager.on("scenario:completed", () => {
+      scenarios.on("scenario:completed", () => {
         completed = true;
       });
 
-      // The synthetic fleet asks for its first routes inside the VehicleManager
-      // constructor. Settling them before the timeline starts means step 1 sees a
-      // routed fleet in every run, instead of a fleet whose routes may or may not
-      // have landed depending on how fast the workers spun up.
-      if (drainMs > 0) await settlePathfinding(roadNetwork, drainMs);
+      const observers = this.opts.observers ?? [];
+      const modules: ScenarioRunModules = {
+        roadNetwork: simulation.network,
+        vehicleManager: vehicles,
+        incidentManager: simulation.incidents,
+      };
+      for (const observer of observers) await observer.onStart?.(modules);
 
-      scenarioManager.loadScenario(scenario);
-      scenarioManager.startManual();
+      // The synthetic fleet asks for its first routes as it is built, so step 1
+      // sees a routed fleet.
+      await simulation.ready();
+
+      scenarios.loadScenario(scenario);
+      scenarios.startManual();
 
       log.info(
         `Running scenario "${scenario.name}": ${steps} steps @ ${stepMs}ms ` +
@@ -224,42 +208,23 @@ export class ScenarioRunner {
           `${scenario.assertions?.length ?? 0} assertions, seed ${seed}`
       );
 
-      const sweepEveryMs = sweepSeconds * 1000;
-      let sinceSweepMs = 0;
-      let step = 0;
-
-      while (step < steps) {
-        const chunkEnd = Math.min(step + chunkSteps, steps);
-        for (; step < chunkEnd; step++) {
-          // Timeline first: an event scheduled at this simulated second takes
-          // effect before the vehicles move through it.
-          await scenarioManager.advance(stepMs);
-          vehicleManager.advance(stepMs);
-          if (drainMs > 0) await settlePathfinding(roadNetwork, drainMs);
-          this.sampleIdle(vehicleManager, stepMs);
-
-          sinceSweepMs += stepMs;
-          if (sinceSweepMs >= sweepEveryMs) {
-            sinceSweepMs = 0;
-            // The 1 Hz sweep the live JobManager runs on a timer: retries the
-            // pending queue so a job that found no routable vehicle at creation
-            // still gets assigned once one frees up.
-            await jobManager.sweep();
-          }
-        }
-        if (drainMs === 0) {
-          // With draining off nothing else yields, and pathfinding-worker
-          // replies only land between macrotasks.
-          await new Promise<void>((resolve) => setImmediate(resolve));
-        }
+      for (let step = 0; step < steps; step++) {
+        // Timeline first: an event scheduled at this simulated second takes
+        // effect before the vehicles move through it.
+        await simulation.whileSettling(scenarios.advance(stepMs));
+        await simulation.advance(stepMs);
+        this.sampleIdle(vehicles, stepMs);
+        for (const observer of observers) await observer.onStep?.((step + 1) * stepMs);
       }
 
       const simSeconds = (steps * stepMs) / 1000;
-      const metrics = this.collectMetrics(vehicleManager, jobManager, simSeconds);
+      const metrics = this.collectMetrics(vehicles, jobs, simSeconds);
+      const routing = this.collectRouting(vehicles);
       const assertions = evaluateAssertions(scenario.assertions ?? [], metrics);
-      const passed = assertions.every((a) => a.passed) && eventErrors.length === 0;
+      const passed =
+        assertions.every((a) => a.passed) && eventErrors.length === 0 && routing.failed === 0;
 
-      return {
+      const report = {
         scenario: {
           name: scenario.name,
           description: scenario.description,
@@ -271,25 +236,42 @@ export class ScenarioRunner {
         stepMs,
         steps,
         simSeconds,
-        eventsExecuted: scenarioManager.getStatus().eventsExecuted,
+        eventsExecuted: scenarios.getStatus().eventsExecuted,
         completed,
         eventErrors,
         metrics,
+        routing,
         assertions,
         passed,
-        wallMs: Date.now() - wallStart,
       };
+      return Object.defineProperty(report, "wallMs", {
+        value: Date.now() - wallStart,
+        enumerable: false,
+      }) as ScenarioRunReport;
     } finally {
-      // The sweep interval is unref'd, but leaving it running would keep
-      // assigning against a dead graph in a long-lived process (the tests).
-      jobManager?.dispose();
-      // Pathfinding workers are NOT unref'd: without this a CLI run would hang
-      // after printing its verdict, and a test run would leak a thread per case.
-      await roadNetwork?.shutdownWorkers();
-      (config as { vehicleCount: number }).vehicleCount = prevVehicleCount;
-      (config as { adapterURL: string }).adapterURL = prevAdapterURL;
-      restoreRandom();
+      // Workers are not unref'd: without this a CLI run would hang after
+      // printing its verdict, and a test run would leak threads per case.
+      await simulation.dispose();
     }
+  }
+
+  private collectRouting(vehicles: VehicleManager): ScenarioRoutingReport {
+    const stats = vehicles.routeManager.getRoutingStats();
+    const unrouted = vehicles.routeManager.getUnroutedVehicleIds();
+    if (stats.failed > 0) {
+      log.error(
+        `${stats.failed} of ${stats.requested} route searches failed, so this run cannot pass: ` +
+          stats.lastError
+      );
+    }
+    if (unrouted.length > 0) {
+      log.warn(`${unrouted.length} vehicles had no route when the run ended`);
+    }
+    return {
+      ...stats,
+      unroutedVehicles: unrouted.length,
+      unroutedVehicleIds: unrouted.slice(0, MAX_UNROUTED_IDS),
+    };
   }
 
   /**

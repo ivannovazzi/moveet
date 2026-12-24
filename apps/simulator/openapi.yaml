@@ -3594,6 +3594,16 @@ components:
         timeOfDay:
           type: string
           enum: [morning_rush, midday, evening_rush, night]
+        timeline:
+          type: number
+          description: >-
+            Simulated timestamp (epoch ms) that only moves forward and stands still while
+            the simulation is stopped. Incident, job and condition times are measured on it.
+        achievedMultiplier:
+          type: number
+          description: >-
+            Speed the simulation really runs at. Below speedMultiplier when the machine
+            cannot keep up. Sent in status and clock messages.
 
     # ─── Directions ──────────────────────────────────────────────────
     DirectionRequest:

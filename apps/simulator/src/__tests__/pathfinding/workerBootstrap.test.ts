@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import fs from "fs";
 import path from "path";
+import type { EventEmitter } from "events";
 import { builtinModules } from "module";
 
 /**
@@ -39,6 +40,8 @@ vi.mock("worker_threads", async (importOriginal) => {
 
 import { PathfindingPool } from "../../modules/PathfindingPool";
 import { DEFAULT_LANDMARK_COUNT } from "../../modules/pathfinding/landmarks";
+import { RoadNetwork } from "../../modules/RoadNetwork";
+import { config } from "../../utils/config";
 import logger from "../../utils/logger";
 import type { PathfindingWorkerData } from "../../workers/pathfinding-worker";
 
@@ -84,12 +87,28 @@ describe("PathfindingPool → worker bootstrap (workerData)", () => {
     }
   });
 
+  it("runs the kernel the road network was given, or the configured one", async () => {
+    for (const [pathfindingKernel, expected] of [
+      ["typescript", "typescript"],
+      [undefined, config.pathfindingKernel],
+    ] as const) {
+      workerSpawns.length = 0;
+      const network = new RoadNetwork(geojsonPath, { pathfindingKernel });
+      network.assertRoutingAvailable();
+      expect(spawnedWorkerData()[0].kernel).toBe(expected);
+      await network.shutdownWorkers();
+    }
+  });
+
   it("logs a kernel fallback once, however many workers report it", async () => {
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const pool = new PathfindingPool(geojsonPath, { poolSize: 3 });
     // @ts-expect-error: private, to speak as the workers would.
-    for (const worker of pool.workers) {
-      worker.emit("message", { type: "kernelFallback", reason: "no such file" });
+    for (const { worker } of pool.slots) {
+      (worker as unknown as EventEmitter).emit("message", {
+        type: "kernelFallback",
+        reason: "no such file",
+      });
     }
     expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("no such file"));
     warn.mockRestore();

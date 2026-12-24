@@ -1,4 +1,5 @@
 import type { VehicleProfile, VehicleType } from "../types";
+import { rng } from "./rng";
 
 export const VEHICLE_PROFILES: Record<VehicleType, VehicleProfile> = {
   car: {
@@ -74,10 +75,10 @@ export const DEFAULT_VEHICLE_TYPE_WEIGHTS: Record<VehicleType, number> = {
 /**
  * Picks a random vehicle type based on the default weight distribution.
  */
-export function pickRandomType(): VehicleType {
+export function pickRandomType(random: () => number = rng): VehicleType {
   const entries = Object.entries(DEFAULT_VEHICLE_TYPE_WEIGHTS) as [VehicleType, number][];
   const total = entries.reduce((sum, [, w]) => sum + w, 0);
-  let roll = Math.random() * total;
+  let roll = random() * total;
   for (const [type, weight] of entries) {
     roll -= weight;
     if (roll <= 0) return type;

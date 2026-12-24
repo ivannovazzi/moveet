@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
+import { simulatedNow } from "@/lib/simulatedTime";
 import { Button, SquaredButton } from "@/components/Inputs";
 import { Input } from "@/components/ui/input";
 import { Eyebrow, LList, LRow, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
@@ -132,14 +133,14 @@ export default function JobsPanel({
   jobByVehicleId,
   error,
 }: JobsPanelProps) {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => simulatedNow());
   /** Job whose reassign control is expanded, if any. */
   const [reassigningId, setReassigningId] = useState<string | null>(null);
 
   // One shared 1 Hz tick drives every countdown; no timer per row.
   useEffect(() => {
     if (counts.live === 0) return;
-    const interval = setInterval(() => setNow(Date.now()), 1000);
+    const interval = setInterval(() => setNow(simulatedNow()), 1000);
     return () => clearInterval(interval);
   }, [counts.live]);
 
