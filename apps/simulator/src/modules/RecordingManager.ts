@@ -2,6 +2,8 @@ import { EventEmitter } from "events";
 import fs from "fs";
 import path from "path";
 import type { SimulationClock } from "./SimulationClock";
+import { ROADS_LINE, RoadNumbers } from "./recordingFile";
+import logger from "../utils/logger";
 import type {
   RecordingEventType,
   RecordingHeader,
@@ -17,6 +19,12 @@ const POSITION_DELTA_THRESHOLD = 0.00001;
 
 /** Maximum number of buffered events before a forced flush. */
 const BUFFER_FLUSH_COUNT = 1000;
+
+/**
+ * Length of the buffered lines that forces a flush. They are joined into one
+ * string, which has to stay far below the longest one the runtime allows.
+ */
+const BUFFER_FLUSH_LENGTH = 8_000_000;
 
 /** Flush interval in milliseconds. */
 const BUFFER_FLUSH_INTERVAL_MS = 1000;
@@ -67,6 +75,10 @@ export interface KeyframeState {
    * Last `direction` payload per vehicle that still has an active route
    * (removed again on `route:completed`, matching what the UI does). Carries
    * the drawn route polyline / waypoints, which no vehicle snapshot contains.
+   *
+   * A version 2 recording has `{ vehicleId, event }` here instead, with the
+   * place of the event among the recorded ones: the payloads of a large fleet
+   * exceed the longest string there can be. See {@link DirectionReference}.
    */
   directions: Record<string, unknown>[];
   /**
@@ -81,6 +93,13 @@ export interface KeyframeState {
    * latest payload alone is the complete state.
    */
   heatzones: Record<string, unknown> | null;
+}
+
+/** Points a keyframe at the `direction` event that announced a route. */
+export interface DirectionReference {
+  vehicleId: unknown;
+  /** Index of the event among all events of the recording. */
+  event: number;
 }
 
 /**
@@ -254,13 +273,23 @@ export interface RawRecordingOptions {
   clock: SimulationClock;
 }
 
+/** Payload of `recording:error`. */
+export interface RecordingFailure {
+  /** What went wrong, in words for the user. */
+  error: string;
+  /** The recording up to there. */
+  recording: RecordingMetadata;
+}
+
 /**
  * Records simulation events to NDJSON files for later replay.
  *
  * Emits:
  * - `recording:started` — when a new recording begins
  * - `recording:stopped` — with RecordingMetadata when a recording ends
- * - `recording:error` — on write errors
+ * - `recording:error` with a {@link RecordingFailure} when a recording had to
+ *   end, whatever the reason. What was written before stays playable, and
+ *   nothing is thrown at the simulation that was being recorded.
  */
 export class RecordingManager extends EventEmitter {
   private recording = false;
@@ -271,7 +300,14 @@ export class RecordingManager extends EventEmitter {
   private eventCount = 0;
 
   private fd: number | null = null;
+  /** Bytes of whole lines in the file. */
+  private written = 0;
   private buffer: string[] = [];
+  private bufferLength = 0;
+  /** Why the last recording had to end. */
+  private failure: string | undefined;
+
+  private roads = new RoadNumbers();
   private flushTimer: NodeJS.Timeout | null = null;
 
   /** Last known position per vehicle id, used for delta dedup. */
@@ -349,6 +385,10 @@ export class RecordingManager extends EventEmitter {
     this.lastPositions.clear();
     this.described.clear();
     this.buffer = [];
+    this.bufferLength = 0;
+    this.written = 0;
+    this.failure = undefined;
+    this.roads = new RoadNumbers();
     this.keyframeState.clear();
     this.keyframeCount = 0;
     // First keyframe is due one full interval in, not at t=0: a seek into the
@@ -376,7 +416,7 @@ export class RecordingManager extends EventEmitter {
     // Write header as first line
     const header: RecordingHeader = {
       format: "moveet-recording",
-      version: 1,
+      version: 2,
       startTime: this.startTimeISO,
       vehicleCount,
       options,
@@ -389,12 +429,20 @@ export class RecordingManager extends EventEmitter {
         header.vehicleMeta = this.raw.vehicleMeta;
       }
     }
-    fs.writeSync(this.fd, JSON.stringify(header) + "\n");
+    try {
+      this.write(JSON.stringify(header) + "\n");
+    } catch (error) {
+      this.closeFile();
+      throw error;
+    }
 
     // Start periodic flush timer (live mode only). In raw mode the headless
     // loop drives writes synchronously and must not start a setInterval.
     if (!this.raw) {
-      this.flushTimer = setInterval(() => this.flushBuffer(), BUFFER_FLUSH_INTERVAL_MS);
+      this.flushTimer = setInterval(
+        () => this.orFail(() => this.flushBuffer()),
+        BUFFER_FLUSH_INTERVAL_MS
+      );
     }
 
     this.recording = true;
@@ -404,7 +452,8 @@ export class RecordingManager extends EventEmitter {
   }
 
   /**
-   * Finalizes the recording file and returns metadata.
+   * Finalizes the recording file and returns metadata. Throws when its last
+   * lines cannot be written; the recording has ended then as well.
    */
   stopRecording(): RecordingMetadata {
     if (!this.recording) {
@@ -412,20 +461,56 @@ export class RecordingManager extends EventEmitter {
     }
 
     // Flush remaining buffered events
-    this.flushBuffer();
+    this.orFail(() => this.flushBuffer());
+    if (this.failure !== undefined) throw new Error(this.failure);
 
-    // Stop flush timer
+    const metadata = this.finish();
+    this.emit("recording:stopped", metadata);
+    return metadata;
+  }
+
+  /** Runs a step of the recording. If it throws, the recording ends and the caller goes on. */
+  private orFail(step: () => void): void {
+    try {
+      step();
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  private fail(cause: unknown): void {
+    if (!this.recording) return;
+    this.failure = `Recording stopped: ${cause instanceof Error ? cause.message : String(cause)}`;
+    this.buffer = [];
+    this.bufferLength = 0;
+    try {
+      // A write that ran out of space may have left half a line.
+      if (this.fd !== null) fs.ftruncateSync(this.fd, this.written);
+    } catch {
+      // The reader leaves out a last line that was cut off.
+    }
+    const recording = this.finish();
+    logger.error(`${this.failure} (${recording.filePath})`);
+    this.emit("recording:error", { error: this.failure, recording } satisfies RecordingFailure);
+  }
+
+  private closeFile(): void {
+    if (this.fd === null) return;
+    try {
+      fs.closeSync(this.fd);
+    } catch (error) {
+      logger.warn(`Could not close ${this.filePath}: ${error}`);
+    }
+    this.fd = null;
+  }
+
+  /** Stops the timer, closes the file and describes the recording. */
+  private finish(): RecordingMetadata {
     if (this.flushTimer) {
       clearInterval(this.flushTimer);
       this.flushTimer = null;
     }
-
-    // Close file descriptor
-    if (this.fd !== null) {
-      fs.closeSync(this.fd);
-      this.fd = null;
-    }
-
+    this.closeFile();
     this.recording = false;
 
     // Raw mode: duration is the simulated span (max sim-relative offset) so
@@ -440,7 +525,7 @@ export class RecordingManager extends EventEmitter {
       // ignore
     }
 
-    const metadata: RecordingMetadata = {
+    return {
       filePath: this.filePath,
       startTime: this.startTimeISO,
       duration,
@@ -448,9 +533,11 @@ export class RecordingManager extends EventEmitter {
       fileSize,
       vehicleCount: this.vehicleCount,
     };
+  }
 
-    this.emit("recording:stopped", metadata);
-    return metadata;
+  /** Why the last recording had to end, until the next one starts. */
+  getFailure(): string | undefined {
+    return this.failure;
   }
 
   /**
@@ -477,8 +564,10 @@ export class RecordingManager extends EventEmitter {
    * @param vehicles - Current vehicle DTOs from the game loop tick
    */
   captureVehicleSnapshot(vehicles: VehicleDTO[]): void {
-    if (!this.recording) return;
+    if (this.recording) this.orFail(() => this.writeVehicles(vehicles));
+  }
 
+  private writeVehicles(vehicles: VehicleDTO[]): void {
     const changed: VehicleSnapshot[] = [];
 
     for (const v of vehicles) {
@@ -530,8 +619,10 @@ export class RecordingManager extends EventEmitter {
    * @param data - Arbitrary event payload
    */
   recordEvent(type: RecordingEventType, data: Record<string, unknown>): void {
-    if (!this.recording) return;
+    if (this.recording) this.orFail(() => this.writeEvent(type, data));
+  }
 
+  private writeEvent(type: RecordingEventType, data: Record<string, unknown>): void {
     // RAW mode: stamp a SIM-CLOCK-relative offset (sim-now minus historical
     // start) so `header.startTime + event.timestamp` reconstructs absolute sim
     // time. Live mode: wall-clock offset since recording began.
@@ -539,21 +630,26 @@ export class RecordingManager extends EventEmitter {
       ? this.raw.clock.getState().currentTime.getTime() - this.rawStartMs
       : Date.now() - this.startTime;
 
+    const packed = this.roads.pack(type, data);
+    if (packed.roads.length > 0) {
+      this.writeLine({ timestamp, type: ROADS_LINE, data: { edges: packed.roads } });
+    }
     const event: RecordingEvent = {
       timestamp,
       type,
-      data,
+      data: packed.data,
     };
 
-    this.buffer.push(JSON.stringify(event));
-    this.eventCount++;
+    this.writeLine(event);
+    const index = this.eventCount++;
     if (timestamp > this.maxEventTimestamp) this.maxEventTimestamp = timestamp;
 
     // Fold into the running state BEFORE deciding on a keyframe, so a keyframe
     // written at this timestamp already includes this event. Replay therefore
     // rolls forward from the keyframe's event index (exclusive of everything
     // the keyframe already covers).
-    this.keyframeState.apply(type, data);
+    const reference: DirectionReference = { vehicleId: data?.vehicleId, event: index };
+    this.keyframeState.apply(type, type === "direction" ? { ...reference } : data);
 
     if (this.keyframeIntervalMs > 0 && timestamp >= this.nextKeyframeTs) {
       this.writeKeyframe(timestamp);
@@ -562,9 +658,15 @@ export class RecordingManager extends EventEmitter {
       this.nextKeyframeTs = timestamp + this.keyframeIntervalMs;
     }
 
-    if (this.buffer.length >= BUFFER_FLUSH_COUNT) {
+    if (this.buffer.length >= BUFFER_FLUSH_COUNT || this.bufferLength >= BUFFER_FLUSH_LENGTH) {
       this.flushBuffer();
     }
+  }
+
+  private writeLine(line: object): void {
+    const text = JSON.stringify(line);
+    this.buffer.push(text);
+    this.bufferLength += text.length;
   }
 
   /** Number of keyframe lines written in the current (or last) recording. */
@@ -583,7 +685,7 @@ export class RecordingManager extends EventEmitter {
       type: "keyframe",
       state: this.keyframeState.toKeyframeState(),
     };
-    this.buffer.push(JSON.stringify(keyframe));
+    this.writeLine(keyframe);
     this.keyframeCount++;
   }
 
@@ -595,6 +697,14 @@ export class RecordingManager extends EventEmitter {
 
     const chunk = this.buffer.join("\n") + "\n";
     this.buffer = [];
-    fs.writeSync(this.fd, chunk);
+    this.bufferLength = 0;
+    this.write(chunk);
+  }
+
+  private write(text: string): void {
+    if (this.fd === null) return;
+    const bytes = Buffer.from(text);
+    for (let done = 0; done < bytes.length; ) done += fs.writeSync(this.fd, bytes, done);
+    this.written += bytes.length;
   }
 }

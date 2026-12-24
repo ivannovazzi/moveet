@@ -651,6 +651,8 @@ describe("SimulationService", () => {
       "offGenerateComplete",
       "onGenerateError",
       "offGenerateError",
+      "onRecordingError",
+      "offRecordingError",
       // clock / traffic / analytics
       "getClock",
       "setClock",

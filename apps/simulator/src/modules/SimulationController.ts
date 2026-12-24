@@ -455,7 +455,10 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
     try {
       header = await replay.loadRecording(filePath);
       // stopReplay() while the file was being read.
-      if (this.loadingReplay !== replay) throw new Error("Replay stopped before it started");
+      if (this.loadingReplay !== replay) {
+        replay.stopReplay();
+        throw new Error("Replay stopped before it started");
+      }
     } finally {
       if (this.loadingReplay === replay) this.loadingReplay = undefined;
     }

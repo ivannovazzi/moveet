@@ -49,7 +49,7 @@ describe("RecordingManager", () => {
       const lines = fs.readFileSync(filePath, "utf-8").trim().split("\n");
       const header = JSON.parse(lines[0]);
       expect(header.format).toBe("moveet-recording");
-      expect(header.version).toBe(1);
+      expect(header.version).toBe(2);
       expect(header.vehicleCount).toBe(5);
       expect(header.options).toEqual(defaultOptions);
     });

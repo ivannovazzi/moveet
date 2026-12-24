@@ -263,7 +263,8 @@ export type RecordingEventType =
 
 export interface RecordingHeader {
   format: "moveet-recording";
-  version: 1;
+  /** 2 writes each road once and lets routes refer to it; 1 repeats it in every route. */
+  version: 1 | 2;
   startTime: string; // ISO 8601
   vehicleCount: number;
   options: StartOptions;

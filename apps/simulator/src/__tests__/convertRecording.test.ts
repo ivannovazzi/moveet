@@ -1,4 +1,7 @@
-import { describe, it, expect } from "vitest";
+import { afterAll, describe, it, expect } from "vitest";
+import fs from "fs";
+import os from "os";
+import path from "path";
 import { convertRecordingToScenario, parseRecording } from "../modules/scenario/convertRecording";
 import { scenarioSchema } from "../modules/scenario/types";
 import type { RecordingHeader, RecordingEvent } from "../types";
@@ -37,7 +40,16 @@ function makeEvent(
 // ─── parseRecording ────────────────────────────────────────────────
 
 describe("parseRecording", () => {
-  it("parses header and events from NDJSON string", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "convert-recording-"));
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const parse = (ndjson: string) => {
+    const file = path.join(dir, "recording.ndjson");
+    fs.writeFileSync(file, ndjson);
+    return parseRecording(file);
+  };
+
+  it("reads the header and the events a scenario can take over", async () => {
     const header = makeHeader();
     const event1 = makeEvent(1000, "spawn", { vehicleType: "car" });
     const event2 = makeEvent(2000, "vehicle", { vehicles: [] });
@@ -45,31 +57,46 @@ describe("parseRecording", () => {
       "\n"
     );
 
-    const result = parseRecording(ndjson);
+    const result = await parse(ndjson);
     expect(result.header).toEqual(header);
-    expect(result.events).toHaveLength(2);
-    expect(result.events[0].type).toBe("spawn");
-    expect(result.events[1].type).toBe("vehicle");
+    expect(result.events).toEqual([event1]);
   });
 
-  it("handles trailing newlines and blank lines", () => {
+  it("finds where a trip leads when the recording numbers its roads", async () => {
+    const end = { end: { coordinates: [1, 2] } };
+    const route = { edges: [1, 0], distance: 1 };
+    const result = await parse(
+      [
+        makeHeader({ version: 2 }),
+        { timestamp: 0, type: "roads", data: { edges: [end] } },
+        { timestamp: 0, type: "roads", data: { edges: [{}] } },
+        makeEvent(0, "direction", { vehicleId: "v1", reason: "dispatch", route }),
+      ]
+        .map((line) => JSON.stringify(line))
+        .join("\n")
+    );
+    const { events } = convertRecordingToScenario(result.header, result.events);
+    expect(events.at(-1)?.action).toMatchObject({ waypoints: [{ lat: 1, lng: 2 }] });
+  });
+
+  it("handles trailing newlines and blank lines", async () => {
     const header = makeHeader();
     const event = makeEvent(500, "spawn", {});
     const ndjson = JSON.stringify(header) + "\n" + JSON.stringify(event) + "\n\n\n";
 
-    const result = parseRecording(ndjson);
+    const result = await parse(ndjson);
     expect(result.header.format).toBe("moveet-recording");
     expect(result.events).toHaveLength(1);
   });
 
-  it("throws on empty input", () => {
-    expect(() => parseRecording("")).toThrow("Empty recording file");
-    expect(() => parseRecording("  \n  \n  ")).toThrow("Empty recording file");
+  it("throws on empty input", async () => {
+    await expect(parse("")).rejects.toThrow("Empty recording file");
+    await expect(parse("  \n  \n  ")).rejects.toThrow("Empty recording file");
   });
 
-  it("returns empty events array for header-only recording", () => {
+  it("returns empty events array for header-only recording", async () => {
     const header = makeHeader();
-    const result = parseRecording(JSON.stringify(header));
+    const result = await parse(JSON.stringify(header));
     expect(result.events).toHaveLength(0);
   });
 });

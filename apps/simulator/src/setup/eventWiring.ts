@@ -3,7 +3,7 @@ import type { VehicleManager } from "../modules/VehicleManager";
 import type { FleetManager } from "../modules/FleetManager";
 import type { JobManager } from "../modules/JobManager";
 import type { IncidentManager } from "../modules/IncidentManager";
-import type { RecordingManager } from "../modules/RecordingManager";
+import type { RecordingFailure, RecordingManager } from "../modules/RecordingManager";
 import type { SimulationController } from "../modules/SimulationController";
 import type { WebSocketBroadcaster } from "../modules/WebSocketBroadcaster";
 import type { GeoFenceManager } from "../modules/GeoFenceManager";
@@ -237,15 +237,18 @@ export function wireEvents(ctx: EventWiringContext): {
   );
 
   // ─── Recording metadata persistence ────────────────────────────────
-  if (stateStore) {
-    recordingManager.on("recording:stopped", (metadata: RecordingMetadata) => {
-      try {
-        stateStore.insertRecording(metadata);
-      } catch (err) {
-        logger.error(`Failed to persist recording metadata: ${err}`);
-      }
-    });
-  }
+  const saveRecording = (metadata: RecordingMetadata) => {
+    try {
+      stateStore?.insertRecording(metadata);
+    } catch (err) {
+      logger.error(`Failed to persist recording metadata: ${err}`);
+    }
+  };
+  recordingManager.on("recording:stopped", saveRecording);
+  recordingManager.on("recording:error", ({ error, recording }: RecordingFailure) => {
+    saveRecording(recording);
+    broadcaster.broadcast("recording:error", { error, filePath: recording.filePath });
+  });
 
   // ─── Headless generation events → stateStore + WS broadcaster ──────
   generationManager.on("generate:progress", (data) => {

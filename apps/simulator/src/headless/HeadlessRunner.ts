@@ -140,6 +140,8 @@ export class HeadlessRunner {
         for (; i < end; i++) {
           await simulation.advance(stepMs);
           recordingManager.captureVehicleSnapshot(vehicleManager.getVehicles());
+          const failure = recordingManager.getFailure();
+          if (failure) throw new Error(failure);
         }
         onProgress?.(i, steps);
       }

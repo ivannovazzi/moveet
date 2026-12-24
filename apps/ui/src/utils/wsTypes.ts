@@ -15,6 +15,7 @@ export type {
   GenerateProgressPayload,
   GenerateCompletePayload,
   GenerateErrorPayload,
+  RecordingErrorPayload,
   MapStatusPayload,
 } from "@moveet/shared-types";
 

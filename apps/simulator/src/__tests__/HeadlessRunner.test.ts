@@ -45,7 +45,7 @@ describe("HeadlessRunner (RecordingManager raw mode)", () => {
 
     const header = JSON.parse(readLines(out)[0]) as RecordingHeader;
     expect(header.format).toBe("moveet-recording");
-    expect(header.version).toBe(1);
+    expect(header.version).toBe(2);
     expect(header.startTime).toBe("2026-05-25T00:00:00.000Z");
     expect(header.generated).toBe(true);
     expect(header.stepMs).toBe(1000);

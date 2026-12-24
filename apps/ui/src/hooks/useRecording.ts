@@ -41,6 +41,18 @@ export function useRecording() {
   useEffect(refresh, [refresh]);
   useReconnect(refresh);
 
+  // The simulator ended it, for want of disk space for example.
+  useEffect(() => {
+    const onError = ({ error }: { error: string }) => {
+      setIsRecording(false);
+      setError(error);
+      toast.error(error);
+      void refreshRecordings();
+    };
+    client.onRecordingError(onError);
+    return () => client.offRecordingError(onError);
+  }, [refreshRecordings]);
+
   const startRecording = useCallback(async () => {
     setError(null);
     try {

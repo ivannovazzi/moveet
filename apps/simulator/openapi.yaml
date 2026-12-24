@@ -960,6 +960,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "500":
+          description: The file cannot be written
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /recording/stop:
     post:
@@ -975,6 +981,12 @@ paths:
                 $ref: "#/components/schemas/RecordingMetadata"
         "409":
           description: No recording in progress
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: The last lines could not be written. The recording has ended
           content:
             application/json:
               schema:
@@ -996,6 +1008,12 @@ paths:
                 properties:
                   recording:
                     type: boolean
+                  error:
+                    type: string
+                    description: >-
+                      Why the last recording had to end. Absent once the next one starts. The
+                      `recording:error` message says the same when it happens. The simulation goes
+                      on, and what was written before can be played.
 
   /recordings:
     get:
@@ -5308,7 +5326,12 @@ components:
           enum: [moveet-recording]
         version:
           type: integer
-          enum: [1]
+          enum: [1, 2]
+          description: >
+            Version 2 writes each road once, on lines of type `roads`. The `edges` of a route
+            are numbers that count the roads of all these lines from 0. A `keyframe` line names
+            the `direction` event of each route by its place among the events, from 0, with
+            `roads` and `keyframe` lines not counted. Version 1 spells out every route.
         startTime:
           type: string
           format: date-time

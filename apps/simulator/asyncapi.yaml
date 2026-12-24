@@ -94,6 +94,8 @@ channels:
         $ref: "#/components/messages/generateComplete"
       generateError:
         $ref: "#/components/messages/generateError"
+      recordingError:
+        $ref: "#/components/messages/recordingError"
       clock:
         $ref: "#/components/messages/clock"
       traffic:
@@ -171,6 +173,7 @@ operations:
       - $ref: "#/components/messages/generateProgress"
       - $ref: "#/components/messages/generateComplete"
       - $ref: "#/components/messages/generateError"
+      - $ref: "#/components/messages/recordingError"
       - $ref: "#/components/messages/clock"
       - $ref: "#/components/messages/traffic"
       - $ref: "#/components/messages/signals"
@@ -604,6 +607,21 @@ components:
             const: generate:error
           data:
             $ref: "#/components/schemas/GenerateErrorPayload"
+    recordingError:
+      name: recording:error
+      title: Recording failed
+      summary: A recording had to end. What was written before is kept and can be played.
+      payload:
+        type: object
+        required:
+          - type
+          - data
+        properties:
+          type:
+            type: string
+            const: recording:error
+          data:
+            $ref: "#/components/schemas/RecordingErrorPayload"
     clock:
       name: clock
       title: Simulation clock
@@ -1265,6 +1283,18 @@ components:
           type: string
         recording:
           $ref: "#/components/schemas/GeneratedRecording"
+    RecordingErrorPayload:
+      type: object
+      required:
+        - error
+        - filePath
+      properties:
+        error:
+          type: string
+          description: What went wrong, in words for the user.
+        filePath:
+          type: string
+          description: Path of the recording file.
     GenerateErrorPayload:
       type: object
       required:
