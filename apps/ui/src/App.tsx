@@ -254,11 +254,11 @@ export default function App() {
   );
 
   // ─── Device faults ──────────────────────────────────────────────
-  // Status counters are polled only while the Faults view is open; the
+  // Status counters are polled only while the Conditions view is open; the
   // configuration itself arrives on `faults:config` either way, so the dock
   // badge stays honest with the panel closed.
   const faults = useFaults(
-    dockNavigation.expanded === "monitor" && dockNavigation.tab === "faults"
+    dockNavigation.expanded === "monitor" && dockNavigation.tab === "conditions"
   );
   const faultsEnabled = faults.config?.enabled ?? false;
   const toggleFaults = useCallback(
