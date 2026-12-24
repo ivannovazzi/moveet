@@ -11,7 +11,12 @@ import { isMappablePoi } from "@/Map/POI/categories";
 import { Button } from "@/components/Inputs";
 import { useRoadsContext } from "@/data/useData";
 import { usePois } from "@/hooks/usePois";
-import { shownSpeed, useVehicleStatus, VEHICLE_STATUS_TONE } from "@/hooks/vehicleStatus";
+import {
+  shownSpeed,
+  useVehicleStatus,
+  VEHICLE_STATUS_LABEL,
+  VEHICLE_STATUS_TONE,
+} from "@/hooks/vehicleStatus";
 import { Kbd } from "@/Dock/DockBarKit";
 import { toneFillClass } from "@/Dock/DockPanelKit";
 import { isRoad } from "@/utils/typeGuards";
@@ -375,6 +380,7 @@ export default function SearchBar({
                   const item = r.item;
                   const vehicle = isVehicle(item) ? item : null;
                   const status = vehicle ? statusOf(vehicle) : "idle";
+                  const speed = vehicle ? shownSpeed(vehicle.speed, status) : null;
                   const road = !isVehicle(item) && isRoad(item);
                   return (
                     // The keyboard goes through the input, as the pattern has it.
@@ -418,7 +424,7 @@ export default function SearchBar({
                       {/* A road says it is one in the heading above it. */}
                       {vehicle && (
                         <span className="shrink-0 text-meta tabular-nums text-muted-foreground">
-                          {shownSpeed(vehicle.speed, status)} km/h
+                          {speed === null ? VEHICLE_STATUS_LABEL[status] : `${speed} km/h`}
                         </span>
                       )}
                     </div>

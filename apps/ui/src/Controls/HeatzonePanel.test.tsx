@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { ComponentProps } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Heatzone } from "@/types";
@@ -24,10 +25,10 @@ let startMode: ReturnType<typeof vi.fn>;
  * entry point rather than poking the editor directly — same as the dock's
  * launcher and the keyboard shortcut do.
  */
-function renderPanel() {
+function renderPanel(props: ComponentProps<typeof HeatzonePanel> = {}) {
   return render(
     <ModeEntryProvider value={{ start: startMode, switchMap: vi.fn() }}>
-      <HeatzonePanel />
+      <HeatzonePanel {...props} />
     </ModeEntryProvider>
   );
 }
@@ -72,6 +73,18 @@ beforeEach(() => {
 });
 
 describe("HeatzonePanel", () => {
+  it("says when the map does not draw the zones it lists, and shows them on request", async () => {
+    const onShow = vi.fn();
+    zones = [zone("a", 0.5)];
+    const { unmount } = renderPanel({ hidden: true, onShow });
+    expect(screen.getByText(/Not drawn on the map/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show on map" }));
+    expect(onShow).toHaveBeenCalledOnce();
+    unmount();
+    renderPanel({ hidden: false, onShow });
+    expect(screen.queryByText(/Not drawn on the map/)).not.toBeInTheDocument();
+  });
+
   it("starts drawing from the Draw button", async () => {
     const user = userEvent.setup();
     renderPanel();

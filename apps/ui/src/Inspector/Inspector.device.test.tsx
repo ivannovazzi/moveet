@@ -80,6 +80,21 @@ describe("Inspector device section", () => {
     expect(screen.queryByText("Reporting clean")).not.toBeInTheDocument();
   });
 
+  it("dates the last report of an offline vehicle instead of calling it idle", () => {
+    const vehicle = createVehicle({
+      id: "v1",
+      speed: 0,
+      timestamp: new Date(2026, 0, 1, 9, 30, 15).getTime(),
+      faults: { active: ["signal_loss"] },
+    });
+    render(<Inspector vehicle={vehicle} onClose={vi.fn()} />);
+
+    expect(screen.getByText("Offline")).toBeInTheDocument();
+    expect(screen.queryByText("0 km/h")).not.toBeInTheDocument();
+    expect(screen.getByText("Last report").parentElement).toHaveTextContent("09:30:15");
+    expect(screen.queryByText("Device time")).not.toBeInTheDocument();
+  });
+
   it("shows the remaining battery when the profile models one", () => {
     render(
       <Inspector

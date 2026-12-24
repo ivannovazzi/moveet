@@ -429,6 +429,31 @@ describe("Heatzones selection (plain click, non-hijacking)", () => {
     expect(editor.deselect).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves the zone alone while a click places something", () => {
+    heatzones = [ZONE];
+    const { rerender } = render(<Heatzones visible selectable={false} />);
+    down(18, 12);
+    // Placing is over before the browser reports the click of the same press.
+    rerender(<Heatzones visible selectable />);
+    clickAt(18, 12);
+    expect(editor.select).not.toHaveBeenCalled();
+    down(18, 12);
+    clickAt(18, 12);
+    expect(editor.select).toHaveBeenCalledWith("hz-1");
+  });
+
+  it("does not grab a handle of the selected zone while a click places something", () => {
+    heatzones = [ZONE];
+    editor = makeEditor({ mode: "selected", selectedId: "hz-1" });
+    render(<Heatzones visible selectable={false} />);
+    down(10, 10);
+    move(40, 40);
+    up(40, 40);
+    clickAt(40, 40);
+    expect(editor.commitGeometry).not.toHaveBeenCalled();
+    expect(editor.deselect).not.toHaveBeenCalled();
+  });
+
   it("does not (de)select while drawing", () => {
     heatzones = [BIG_ZONE];
     editor = makeEditor({ mode: "draw", isDrawing: true });
