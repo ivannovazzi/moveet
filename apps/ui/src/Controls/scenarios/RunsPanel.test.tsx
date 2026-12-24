@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { requestRun } from "@/hooks/runFocus";
 import RunsPanel from "./RunsPanel";
 import { summary, run } from "@/test/scenarioRuns";
 import type { ScenarioEventPayload } from "@/types";
@@ -8,15 +9,18 @@ import type { ScenarioEventPayload } from "@/types";
 const getScenarioRuns = vi.fn();
 const getScenarioRun = vi.fn();
 const deleteScenarioRun = vi.fn();
-const onScenarioEvent = vi.fn();
 const offScenarioEvent = vi.fn();
+const onScenarioEvent = vi.fn();
+const onRepeatableRun = vi.fn();
+const onConnectionStateChange = vi.fn();
 vi.mock("@/utils/client", () => ({
   default: {
     getScenarioRuns: (...a: unknown[]) => getScenarioRuns(...a),
     getScenarioRun: (...a: unknown[]) => getScenarioRun(...a),
     deleteScenarioRun: (...a: unknown[]) => deleteScenarioRun(...a),
     onScenarioEvent: (...a: unknown[]) => onScenarioEvent(...a),
-    offScenarioEvent: (...a: unknown[]) => offScenarioEvent(...a),
+    onRepeatableRun: (...a: unknown[]) => onRepeatableRun(...a),
+    onConnectionStateChange: (...a: unknown[]) => onConnectionStateChange(...a),
   },
 }));
 
@@ -36,6 +40,9 @@ const ungraded = run("ungraded", {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  onScenarioEvent.mockReturnValue(offScenarioEvent);
+  onRepeatableRun.mockReturnValue(() => {});
+  onConnectionStateChange.mockReturnValue(() => {});
   const all = [newer, older, ungraded];
   getScenarioRuns.mockResolvedValue({
     data: { persistent: true, total: 3, runs: all.map(summary) },
@@ -110,6 +117,93 @@ describe("RunsPanel", () => {
     await user.click(screen.getByRole("button", { name: "Delete for good" }));
     expect(deleteScenarioRun).toHaveBeenCalledWith("new");
     await waitFor(() => expect(getScenarioRuns).toHaveBeenCalledTimes(2));
+  });
+
+  it("offers another try, and tries by itself when the simulator is back", async () => {
+    getScenarioRuns.mockResolvedValue({ error: "Failed to fetch" });
+    render(<RunsPanel />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load the runs: the simulator does not answer.");
+    await userEvent.setup().click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(getScenarioRuns).toHaveBeenCalledTimes(2);
+
+    getScenarioRuns.mockResolvedValue({
+      data: { persistent: true, total: 1, runs: [summary(older)] },
+    });
+    const state = onConnectionStateChange.mock.calls[0][0];
+    act(() => {
+      state({ state: "reconnecting" });
+      state({ state: "connected" });
+    });
+    expect(await screen.findByRole("button", { name: /^Open run/ })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows how each run was started, in the list and side by side", async () => {
+    const user = userEvent.setup();
+    const setup = { mode: "repeatable", strategy: "nearest", forced: false, vehicles: 0 } as const;
+    const a = run("a", { seed: 7, setup });
+    const b = run("b", {
+      startedAt: "2026-05-03T10:00:00.000Z",
+      seed: 7,
+      setup: { ...setup, strategy: "insertion", forced: true },
+    });
+    getScenarioRuns.mockResolvedValue({
+      data: { persistent: true, total: 2, runs: [b, a].map(summary) },
+    });
+    getScenarioRun.mockImplementation(async (id: string) => ({ data: id === "a" ? a : b }));
+    render(<RunsPanel />);
+    const rows = await screen.findAllByRole("button", { name: /^Open run/ });
+    expect(rows[0]).toHaveTextContent("Repeatable, seed 7, Insertion, 0 vehicles at start");
+    expect(rows[1]).toHaveTextContent("Nearest by default");
+
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "Compare" }));
+    expect(await screen.findByRole("note")).toHaveTextContent("differ in dispatch strategy");
+    expect(screen.getByRole("region", { name: "Run B" })).toHaveTextContent("Insertion");
+  });
+
+  it("says better or worse in words, and that two live runs always differ a little", async () => {
+    const user = userEvent.setup();
+    const setup = { mode: "live", strategy: "nearest", forced: false, vehicles: 9 } as const;
+    const a = run("a", { setup });
+    const { jobs } = a.metrics;
+    const b = run("b", {
+      startedAt: "2026-05-03T10:00:00.000Z",
+      setup,
+      metrics: { ...a.metrics, simSeconds: 60, jobs: { ...jobs, complete: 1, failed: 1 } },
+      elapsedSeconds: 61,
+    });
+    getScenarioRuns.mockResolvedValue({
+      data: { persistent: true, total: 2, runs: [b, a].map(summary) },
+    });
+    getScenarioRun.mockImplementation(async (id: string) => ({ data: id === "a" ? a : b }));
+    render(<RunsPanel />);
+    for (const box of await screen.findAllByRole("checkbox")) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "Compare" }));
+    const row = (name: string) => screen.getByRole("rowheader", { name }).closest("tr");
+    await screen.findByRole("table");
+    expect(row("Jobs completed")).toHaveTextContent("-1 worse");
+    expect(row("Scenario time")).toHaveTextContent("+1");
+    expect(row("Scenario time")).not.toHaveTextContent(/better|worse/);
+    expect(screen.getByRole("note")).toHaveTextContent("Repeatable");
+  });
+
+  it("refreshes when a repeatable run ends", async () => {
+    render(<RunsPanel />);
+    await screen.findAllByRole("checkbox");
+    const handler = onRepeatableRun.mock.calls[0][0];
+    act(() => handler({ state: "running", progress: 0.2 }));
+    expect(getScenarioRuns).toHaveBeenCalledTimes(1);
+    act(() => handler({ state: "completed", progress: 1 }));
+    await waitFor(() => expect(getScenarioRuns).toHaveBeenCalledTimes(2));
+  });
+
+  it("opens the run a notice asked for", async () => {
+    render(<RunsPanel />);
+    await screen.findAllByRole("checkbox");
+    act(() => requestRun("new"));
+    expect(await screen.findByRole("region", { name: "Run result" })).toHaveTextContent("Failed");
   });
 
   it("refreshes when a run ends", async () => {

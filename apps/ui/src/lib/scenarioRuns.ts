@@ -1,5 +1,12 @@
 import type { StatusTone } from "@/Dock/DockPanelKit";
-import type { ScenarioAssertionState, ScenarioRunResult, ScenarioVerdict } from "@/types";
+import type {
+  ApiResponse,
+  JobAssignmentStrategy,
+  ScenarioAssertionState,
+  ScenarioRunResult,
+  ScenarioRunSummary,
+  ScenarioVerdict,
+} from "@/types";
 
 export const VERDICT: Record<ScenarioVerdict, { label: string; tone: StatusTone }> = {
   pending: { label: "In progress", tone: "accent" },
@@ -15,6 +22,40 @@ export const ASSERTION_STATE: Record<ScenarioAssertionState, { label: string; to
     failed: { label: "Fail", tone: "error" },
     skipped: { label: "Skipped", tone: "idle" },
   };
+
+export const STRATEGY: Record<JobAssignmentStrategy, string> = {
+  nearest: "Nearest",
+  best_eta: "Best ETA",
+  insertion: "Insertion",
+  external: "External dispatcher",
+  manual: "Manual",
+};
+
+export const countOf = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
+
+/** What a run was started with. Runs of an older simulator only have the seed. */
+export function describeSetup({
+  seed,
+  setup,
+}: Pick<ScenarioRunSummary, "seed" | "setup">): string[] {
+  const seeded = seed === null ? "no seed" : `seed ${seed}`;
+  if (!setup) return [seeded];
+  const strategy = STRATEGY[setup.strategy];
+  return [
+    setup.mode === "live" ? "Live" : `Repeatable, ${seeded}`,
+    setup.forced ? strategy : `${strategy} by default`,
+    `${countOf(setup.vehicles, "vehicle")} at start`,
+  ];
+}
+
+/** Why something from the simulator is not on screen, in words. */
+export function loadFailure(what: string, { error, status }: ApiResponse<unknown>): string {
+  // Browsers word a request that got no answer each in their own way.
+  const unanswered = status === undefined && (!error || /fetch|network|load failed/i.test(error));
+  return unanswered
+    ? `Could not load the ${what}: the simulator does not answer. This loads by itself once it is back.`
+    : `Could not load the ${what}: ${error}`;
+}
 
 /** One line on why the run got its verdict. */
 export function explainVerdict(run: ScenarioRunResult): string {

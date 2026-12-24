@@ -45,6 +45,52 @@ describe("compareMetrics", () => {
     expect(find("Longest idle", base, slower)).toMatchObject({ b: "40 s", delta: "+31" });
   });
 
+  it("puts what happened to the jobs first", () => {
+    const labels = compareMetrics(makeRun(), makeRun()).map((row) => row.label);
+    expect(labels.slice(0, 5)).toEqual([
+      "Jobs completed",
+      "Jobs failed",
+      "Jobs unfinished",
+      "Jobs late",
+      "Jobs past SLA",
+    ]);
+    expect(labels.indexOf("Scenario time")).toBeGreaterThan(labels.indexOf("Driven empty"));
+  });
+
+  it("says which change is better, and only where there is a better", () => {
+    const base = makeRun({ elapsedSeconds: 60 });
+    const { jobs, vehicles } = base.metrics;
+    const other = makeRun({
+      elapsedSeconds: 90,
+      metrics: {
+        ...base.metrics,
+        jobs: { ...jobs, complete: 1, failed: 1, etaToPickupSeconds: [5, 9] },
+        vehicles: { ...vehicles, totalDistanceKm: 9 },
+      },
+    });
+    expect(find("Jobs completed", base, other)).toMatchObject({ delta: "-1", verdict: "worse" });
+    expect(find("Jobs failed", base, other)).toMatchObject({ delta: "+1", verdict: "worse" });
+    expect(find("Pickup ETA, p95", base, other).verdict).toBe("better");
+    // A longer way or a longer run is neither.
+    expect(find("Distance", base, other)).toMatchObject({ delta: "+7.5" });
+    expect(find("Distance", base, other).verdict).toBeUndefined();
+    expect(find("Scenario time", base, other).verdict).toBeUndefined();
+    expect(find("Jobs completed", base, base).verdict).toBeUndefined();
+  });
+
+  it("does not judge a measured change under one percent", () => {
+    const withEta = (seconds: number) => {
+      const base = makeRun();
+      return makeRun({
+        metrics: { ...base.metrics, jobs: { ...base.metrics.jobs, etaToPickupSeconds: [seconds] } },
+      });
+    };
+    const row = find("Pickup ETA, p95", withEta(200), withEta(201));
+    expect(row).toMatchObject({ delta: "+1" });
+    expect(row.verdict).toBeUndefined();
+    expect(find("Pickup ETA, p95", withEta(200), withEta(210)).verdict).toBe("worse");
+  });
+
   it("takes the difference between the values it shows", () => {
     const row = find(
       "Scenario time",
@@ -133,5 +179,20 @@ describe("differentSetups", () => {
         })
       )
     ).toEqual(["scenario", "map", "seed", "outcome"]);
+  });
+
+  it("names the choices made at the start", () => {
+    const setup = { mode: "repeatable", strategy: "nearest", forced: false, vehicles: 0 } as const;
+    const a = makeRun({ setup });
+    expect(
+      differentSetups(
+        a,
+        makeRun({ setup: { mode: "live", strategy: "insertion", forced: true, vehicles: 9 } })
+      )
+    ).toEqual(["kind of run", "dispatch strategy", "vehicles at start"]);
+    // Asking for the default by name changes nothing.
+    expect(differentSetups(a, makeRun({ setup: { ...setup, forced: true } }))).toEqual([]);
+    // An older run does not say what it was started with.
+    expect(differentSetups(a, makeRun())).toEqual([]);
   });
 });

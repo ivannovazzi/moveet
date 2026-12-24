@@ -246,6 +246,24 @@ export class JobManager extends EventEmitter {
     this.strategy = { default: strategy.default ?? "nearest", force: strategy.force };
   }
 
+  /**
+   * Overrides what jobs ask for until the returned function is called.
+   * @throws {Error} When there is no such dispatcher.
+   */
+  forceStrategy(strategy: JobAssignmentStrategy): () => void {
+    this.assertStrategy(strategy);
+    const before = this.strategy;
+    const forced = { ...before, force: strategy };
+    this.strategy = forced;
+    return () => {
+      if (this.strategy === forced) this.strategy = before;
+    };
+  }
+
+  get isStrategyForced(): boolean {
+    return this.strategy.force !== undefined;
+  }
+
   get defaultStrategy(): JobAssignmentStrategy {
     return this.strategy.force ?? this.strategy.default;
   }

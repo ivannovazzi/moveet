@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import express from "express";
 import request from "supertest";
 import { createScenarioRoutes } from "../../routes/scenarios";
+import { SimulationClock } from "../../modules/SimulationClock";
 import type { RouteContext } from "../../routes/types";
 
 // Mock logger to suppress output
@@ -60,6 +61,7 @@ function createMockScenarioManager() {
     pause: vi.fn(),
     resume: vi.fn(),
     stop: vi.fn(),
+    getScenario: vi.fn().mockReturnValue(null),
     getStatus: vi.fn().mockReturnValue({
       state: "idle",
       scenario: null,
@@ -80,12 +82,27 @@ function createMockContext(
   };
   return {
     network: {} as RouteContext["network"],
-    jobManager: {} as RouteContext["jobManager"],
-    vehicleManager: {} as RouteContext["vehicleManager"],
+    jobManager: {
+      defaultStrategy: "nearest",
+      hasExternal: false,
+      forceStrategy: vi.fn().mockReturnValue(vi.fn()),
+    } as unknown as RouteContext["jobManager"],
+    vehicleManager: {
+      getVehicles: () => [{}, {}],
+      adapterSync: { isEnabled: () => false },
+    } as unknown as RouteContext["vehicleManager"],
     fleetManager: {} as RouteContext["fleetManager"],
     incidentManager: {} as RouteContext["incidentManager"],
     recordingManager: {} as RouteContext["recordingManager"],
-    simulationController: {} as RouteContext["simulationController"],
+    simulationController: {
+      getClock: () => new SimulationClock(),
+      setTempo: vi.fn(),
+    } as unknown as RouteContext["simulationController"],
+    repeatableRuns: {
+      start: vi.fn().mockReturnValue({ state: "running", progress: 0 }),
+      status: vi.fn().mockReturnValue({ state: "idle", progress: 0 }),
+      cancel: vi.fn().mockReturnValue(false),
+    } as unknown as RouteContext["repeatableRuns"],
     scenarioManager: scenarioManager as unknown as RouteContext["scenarioManager"],
     generationManager: {} as RouteContext["generationManager"],
     weatherManager: {} as RouteContext["weatherManager"],
@@ -215,6 +232,84 @@ describe("Scenario routes", () => {
       const res = await request(app).post("/scenarios/start");
       expect(res.status).toBe(409);
       expect(res.body.error).toBe("Scenario is already running");
+    });
+  });
+
+  describe("start options", () => {
+    it("takes a strategy and a tempo for the run", async () => {
+      const res = await request(app)
+        .post("/scenarios/start")
+        .send({ strategy: "insertion", speedMultiplier: 60 });
+      expect(res.status).toBe(200);
+      expect(ctx.jobManager.forceStrategy).toHaveBeenCalledWith("insertion");
+    });
+
+    it.each([
+      ["a seed, which a live run cannot honour", { seed: 1 }],
+      ["a dispatcher URL", { dispatchUrl: "http://127.0.0.1:1" }],
+      ["a strategy that needs a vehicle per job", { strategy: "manual" }],
+      ["a negative fleet", { vehicles: -1 }],
+    ])("refuses %s", async (_what, body) => {
+      const res = await request(app).post("/scenarios/start").send(body);
+      expect(res.status).toBe(400);
+      expect(ctx.scenarioManager.start).not.toHaveBeenCalled();
+    });
+
+    it("offers external only when a dispatcher is configured", async () => {
+      const choices = await request(app).get("/scenarios/start-options");
+      expect(choices.body).toEqual({
+        strategies: ["nearest", "best_eta", "insertion"],
+        defaultStrategy: "nearest",
+        vehicles: 2,
+        fleetSource: "simulator",
+        maxVehicles: 10_000,
+      });
+      Object.assign(ctx.jobManager, { hasExternal: true });
+      const more = await request(app).get("/scenarios/start-options");
+      expect(more.body.strategies).toContain("external");
+    });
+  });
+
+  describe("/scenarios/repeatable-run", () => {
+    const runs = () => ctx.repeatableRuns as unknown as Record<string, ReturnType<typeof vi.fn>>;
+    const loaded = () =>
+      (ctx.scenarioManager.getScenario as ReturnType<typeof vi.fn>).mockReturnValue(validScenario);
+
+    it("runs the loaded scenario with the seed", async () => {
+      loaded();
+      const body = { seed: 7, vehicles: 3, strategy: "best_eta" };
+      const res = await request(app).post("/scenarios/repeatable-run").send(body);
+      expect(res.status).toBe(202);
+      expect(res.body.state).toBe("running");
+      expect(runs().start).toHaveBeenCalledWith(validScenario, body);
+    });
+
+    it("answers 409 with nothing loaded, no dispatcher or a run in progress", async () => {
+      const none = await request(app).post("/scenarios/repeatable-run");
+      expect([none.status, none.body.error]).toEqual([409, "No scenario loaded"]);
+
+      loaded();
+      const external = await request(app)
+        .post("/scenarios/repeatable-run")
+        .send({ strategy: "external" });
+      expect(external.status).toBe(409);
+
+      runs().start.mockImplementation(() => {
+        throw new Error("A repeatable run is already in progress");
+      });
+      const busy = await request(app).post("/scenarios/repeatable-run");
+      expect([busy.status, busy.body.error]).toEqual([
+        409,
+        "A repeatable run is already in progress",
+      ]);
+    });
+
+    it("reports and cancels", async () => {
+      const status = await request(app).get("/scenarios/repeatable-run");
+      expect(status.body).toEqual({ state: "idle", progress: 0 });
+      expect((await request(app).delete("/scenarios/repeatable-run")).status).toBe(409);
+      runs().cancel.mockReturnValue(true);
+      expect((await request(app).delete("/scenarios/repeatable-run")).status).toBe(200);
     });
   });
 

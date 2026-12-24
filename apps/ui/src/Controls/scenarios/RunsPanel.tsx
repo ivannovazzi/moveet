@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import client from "@/utils/client";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -8,8 +9,11 @@ import {
   describeMetrics,
   differentSetups,
   type AssertionChange,
+  type MetricRow,
 } from "@/lib/compareRuns";
-import { ASSERTION_STATE, VERDICT } from "@/lib/scenarioRuns";
+import { ASSERTION_STATE, VERDICT, describeSetup, loadFailure } from "@/lib/scenarioRuns";
+import { useRequestedRun } from "@/hooks/runFocus";
+import { useReconnect } from "@/hooks/useReconnect";
 import { Button } from "@/components/Inputs";
 import { ScenarioIcon } from "@/components/Icons";
 import { Eyebrow, LList, Tag, mono, toneFillClass, type StatusTone } from "@/Dock/DockPanelKit";
@@ -38,12 +42,9 @@ function formatStart(iso: string): string {
   });
 }
 
-const setupLine = (run: ScenarioRunSummary) =>
-  [
-    formatStart(run.startedAt),
-    run.map ?? "unknown map",
-    run.seed === null ? "no seed" : `seed ${run.seed}`,
-  ].join(" · ");
+const setupLine = (run: ScenarioRunSummary) => describeSetup(run).join(", ");
+const whenLine = (run: ScenarioRunSummary) =>
+  `${formatStart(run.startedAt)}, ${run.map ?? "unknown map"}`;
 
 /**
  * Finished scenario runs. One opens in full; two are compared side by side.
@@ -58,18 +59,26 @@ export default function RunsPanel() {
 
   const refresh = useCallback(() => {
     client.getScenarioRuns().then((res) => {
-      setError(res.data ? null : (res.error ?? "Could not read the run history"));
+      setError(res.data ? null : loadFailure("runs", res));
       if (res.data) setList(res.data);
     });
   }, []);
 
   useEffect(() => {
     refresh();
-    client.onScenarioEvent((data) => {
-      if (data.type === "scenario:completed" || data.type === "scenario:stopped") refresh();
-    });
-    return () => client.offScenarioEvent();
+    const offs = [
+      client.onScenarioEvent((data) => {
+        if (data.type === "scenario:completed" || data.type === "scenario:stopped") refresh();
+      }),
+      client.onRepeatableRun(({ state }) => {
+        if (state === "completed") refresh();
+      }),
+    ];
+    return () => {
+      for (const off of offs) off();
+    };
   }, [refresh]);
+  useReconnect(refresh);
 
   const open = async (ids: string[]) => {
     const results = await Promise.all(ids.map((id) => client.getScenarioRun(id)));
@@ -87,6 +96,8 @@ export default function RunsPanel() {
         : { kind: "run", run: runs[0] }
     );
   };
+
+  useRequestedRun((id) => void open([id]));
 
   const remove = async (id: string) => {
     const res = await client.deleteScenarioRun(id);
@@ -110,7 +121,7 @@ export default function RunsPanel() {
         {view.kind === "compare" && <RunComparison a={view.a} b={view.b} onBack={back} />}
         {view.kind === "list" && (
           <>
-            {error && <PanelErrorState>{error}</PanelErrorState>}
+            {error && <PanelErrorState onRetry={refresh}>{error}</PanelErrorState>}
             {!list && !error && <PanelLoadingState>Reading runs…</PanelLoadingState>}
             {list && (
               <RunList
@@ -181,7 +192,7 @@ function RunList({
             ))}
           </LList>
           {list.total > list.runs.length && (
-            <p className="text-meta text-muted-foreground/70">
+            <p className="text-meta text-muted-foreground">
               Showing the newest {list.runs.length} of {list.total} runs.
             </p>
           )}
@@ -209,14 +220,17 @@ function RunRow({
   const graded = run.scenario.assertionCount ?? 0;
   return (
     <div className="flex items-center gap-2.5 border-t border-border-soft first:border-t-0">
-      <input
-        type="checkbox"
-        checked={checked}
-        disabled={!checked && !canCheck}
-        onChange={(e) => onCheck(e.target.checked)}
-        aria-label={`Compare ${name}`}
-        className="size-3.5 shrink-0 scheme-dark accent-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
-      />
+      {/* The label is the target: the box alone is too small to hit. */}
+      <label className="-mx-1 grid size-6 shrink-0 cursor-pointer place-items-center has-disabled:cursor-not-allowed">
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={!checked && !canCheck}
+          onChange={(e) => onCheck(e.target.checked)}
+          aria-label={`Compare ${name}`}
+          className="size-3.5 scheme-dark accent-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+        />
+      </label>
       <button
         type="button"
         onClick={onOpen}
@@ -227,11 +241,9 @@ function RunRow({
           <span className="block truncate text-label font-medium text-foreground">
             {run.scenario.name}
           </span>
-          <span
-            className={cn(mono, "mt-0.5 block truncate text-micro text-muted-foreground/70")}
-            title={setupLine(run)}
-          >
-            {setupLine(run)}
+          <span className="mt-0.5 block text-micro text-muted-foreground">{setupLine(run)}</span>
+          <span className={cn(mono, "mt-0.5 block truncate text-micro text-muted-foreground")}>
+            {whenLine(run)}
           </span>
         </span>
         <span className="flex items-center gap-2">
@@ -285,7 +297,8 @@ function RunDetail({
       </BackRow>
       <div>
         <h3 className="text-sm font-semibold text-foreground">{run.scenario.name}</h3>
-        <p className={cn(mono, "mt-0.5 text-micro text-muted-foreground/70")}>{setupLine(run)}</p>
+        <p className="mt-0.5 text-micro text-muted-foreground">{setupLine(run)}</p>
+        <p className={cn(mono, "mt-0.5 text-micro text-muted-foreground")}>{whenLine(run)}</p>
       </div>
       <RunResult
         run={{
@@ -342,7 +355,7 @@ function RunComparison({
   return (
     <>
       <BackRow onBack={onBack}>
-        <label className="flex cursor-pointer items-center gap-2 text-meta text-muted-foreground">
+        <label className="flex min-h-6 cursor-pointer items-center gap-2 text-meta text-muted-foreground">
           <input
             type="checkbox"
             checked={onlyDifferences}
@@ -363,6 +376,12 @@ function RunComparison({
           role="note"
         >
           These runs differ in {setups.join(", ")}, which can explain the differences below.
+        </p>
+      )}
+      {setups.length === 0 && a.setup?.mode === "live" && (
+        <p className="text-meta text-muted-foreground" role="note">
+          Two live runs differ a little even when started alike, because real time paces them.
+          Repeatable runs with one seed do not.
         </p>
       )}
 
@@ -431,21 +450,28 @@ function RunComparison({
                 <th scope="row" className={cn(cell, "text-left font-normal text-muted-foreground")}>
                   {row.label}
                 </th>
-                <td className={cn(cell, mono, "whitespace-nowrap text-right text-foreground")}>
-                  {row.a}
-                </td>
-                <td className={cn(cell, mono, "whitespace-nowrap text-right text-foreground")}>
-                  {row.b}
-                </td>
+                {[row.a, row.b].map((value, i) => (
+                  <td
+                    key={i === 0 ? "a" : "b"}
+                    className={cn(
+                      cell,
+                      mono,
+                      "whitespace-nowrap text-right",
+                      row.delta === null ? "text-muted-foreground" : "text-foreground"
+                    )}
+                  >
+                    {value}
+                  </td>
+                ))}
                 <td
                   className={cn(
                     cell,
                     mono,
                     "whitespace-nowrap text-right",
-                    row.delta === null ? "text-muted-foreground/60" : "text-accent"
+                    row.verdict ? CHANGE_TEXT[row.verdict] : "text-muted-foreground"
                   )}
                 >
-                  {row.delta ?? "same"}
+                  <MetricChange row={row} />
                 </td>
               </tr>
             ))}
@@ -453,6 +479,21 @@ function RunComparison({
         </table>
       )}
     </>
+  );
+}
+
+const CHANGE_TEXT = { better: "text-status-ok", worse: "text-status-error" };
+
+/** The difference, and whether that is good. The arrow points where the value went. */
+function MetricChange({ row: { delta, verdict } }: { row: MetricRow }) {
+  if (delta === null) return "same";
+  if (!verdict) return delta;
+  const Arrow = delta.startsWith("-") ? ArrowDown : ArrowUp;
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Arrow className="size-3" aria-hidden />
+      {delta} <span className="font-sans">{verdict}</span>
+    </span>
   );
 }
 
@@ -474,10 +515,14 @@ function RunCard({ letter, run }: { letter: "A" | "B"; run: ScenarioRunRecord })
         {verdict.label}
         {run.verdict !== "not_graded" && `, ${run.assertionsPassed}/${run.assertions.length} held`}
       </div>
-      <div className={cn(mono, "flex flex-col text-micro text-muted-foreground/70")}>
-        <span>{formatStart(run.startedAt)}</span>
-        <span className="truncate">{run.map ?? "unknown map"}</span>
-        <span>{run.seed === null ? "no seed" : `seed ${run.seed}`}</span>
+      <div className="flex flex-col text-micro text-muted-foreground">
+        {describeSetup(run).map((part) => (
+          <span key={part} className="text-foreground">
+            {part}
+          </span>
+        ))}
+        <span className={cn(mono, "mt-0.5")}>{formatStart(run.startedAt)}</span>
+        <span className={cn(mono, "truncate")}>{run.map ?? "unknown map"}</span>
       </div>
     </section>
   );

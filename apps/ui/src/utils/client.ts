@@ -207,7 +207,11 @@ class SimulationService {
   stopScenario: ScenarioSegment["stopScenario"];
   getScenarioStatus: ScenarioSegment["getScenarioStatus"];
   onScenarioEvent: ScenarioSegment["onScenarioEvent"];
-  offScenarioEvent: ScenarioSegment["offScenarioEvent"];
+  onRepeatableRun: ScenarioSegment["onRepeatableRun"];
+  getStartChoices: ScenarioSegment["getStartChoices"];
+  getRepeatableRun: ScenarioSegment["getRepeatableRun"];
+  startRepeatableRun: ScenarioSegment["startRepeatableRun"];
+  cancelRepeatableRun: ScenarioSegment["cancelRepeatableRun"];
 
   constructor(http: HttpClient, ws: WebSocketClient) {
     const deps: ClientDeps = { http, ws };
@@ -403,7 +407,11 @@ class SimulationService {
     this.stopScenario = scenarios.stopScenario;
     this.getScenarioStatus = scenarios.getScenarioStatus;
     this.onScenarioEvent = scenarios.onScenarioEvent;
-    this.offScenarioEvent = scenarios.offScenarioEvent;
+    this.onRepeatableRun = scenarios.onRepeatableRun;
+    this.getStartChoices = scenarios.getStartChoices;
+    this.getRepeatableRun = scenarios.getRepeatableRun;
+    this.startRepeatableRun = scenarios.startRepeatableRun;
+    this.cancelRepeatableRun = scenarios.cancelRepeatableRun;
   }
 }
 

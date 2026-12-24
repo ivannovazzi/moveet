@@ -93,6 +93,33 @@ describe("RecordReplay — generate historical", () => {
     expect(screen.getByLabelText("Generate historical recording")).toBeInTheDocument();
   });
 
+  it("lists the saved recordings before the form that makes new ones", () => {
+    renderPanel();
+    const saved = screen.getByRole("button", { name: /^Play recording/ });
+    const generate = screen.getByLabelText("Generate historical recording");
+    expect(saved.compareDocumentPosition(generate)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("says why a recording cannot be emitted", () => {
+    renderPanel({ recordings: [{ ...recordings[0], id: undefined }] });
+    const emit = screen.getByRole("button", { name: /^Emit recording/ });
+    expect(emit).toBeDisabled();
+    expect(emit).toHaveAccessibleDescription(/PERSISTENCE_ENABLED=true/);
+  });
+
+  it("tells a list that could not load from an empty one", async () => {
+    const onRefreshRecordings = vi.fn();
+    renderPanel({
+      recordings: [],
+      listError: "Could not load the recordings",
+      onRefreshRecordings,
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load the recordings");
+    expect(screen.queryByText(/No recordings yet/)).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRefreshRecordings).toHaveBeenCalled();
+  });
+
   it("resyncs a running job on mount via getGenerateStatus", async () => {
     mockGetGenerateStatus.mockResolvedValue({
       data: { state: "running", jobId: "j9", step: 5, totalSteps: 10, pct: 50 },

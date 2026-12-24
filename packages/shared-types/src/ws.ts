@@ -24,7 +24,7 @@ import type {
   ConditionDTO,
   WeatherDTO,
 } from "./index";
-import type { MapJob, MapMeta, ScenarioRunResult } from "./rest";
+import type { MapJob, MapMeta, RepeatableRunStatus, ScenarioRunResult } from "./rest";
 
 // ─── UI/producer-shared payload shapes ──────────────────────────────
 // These moved out of the UI so both producer (simulator) and consumer
@@ -147,15 +147,22 @@ export interface TrafficEdge {
  * A recording row as surfaced to the UI by the `/recordings` listing.
  */
 export interface RecordingFile {
-  /** Numeric id assigned by the simulator stateStore (present for generated/persisted recordings). */
+  /** Id in the simulator's database. Absent when persistence is off. */
   id?: number;
   fileName: string;
+  /** Path as the simulator stores it, e.g. `recordings/<fileName>`. */
+  filePath: string;
   fileSize: number;
   modifiedAt: string;
-  /** Number of vehicles captured (populated for generated recordings). */
+  /** Recorded time in ms. This and the fields below come from the database, like `id`. */
+  duration?: number;
+  eventCount?: number;
+  startTime?: string;
+  createdAt?: string;
+  /** Number of vehicles captured. */
   vehicleCount?: number;
   /** True when produced by the headless historical generator. */
-  generated?: boolean;
+  generated: boolean;
 }
 
 /**
@@ -189,6 +196,8 @@ export interface ScenarioEventPayload {
   error?: string;
   /** On `scenario:completed` and `scenario:stopped`: how the run was graded. */
   run?: ScenarioRunResult;
+  /** On the same two: the tempo the run had, and the one from before it, now back in force. */
+  tempo?: { during: number; after: number };
 }
 
 // ─── WS payload interfaces (moved from apps/ui/src/utils/wsTypes.ts) ─
@@ -308,6 +317,8 @@ export interface WsMessageMap {
   "scenario:resumed": ScenarioEventPayload;
   "scenario:completed": ScenarioEventPayload;
   "scenario:stopped": ScenarioEventPayload;
+  /** A repeatable run started, moved on or ended. */
+  "scenario:repeatable": RepeatableRunStatus;
   /** Device fault-injection configuration changed (startup or runtime edit). */
   "faults:config": DeviceFaultConfig;
   /** The set of conditions changed (created, removed, or expired). The whole list. */
@@ -389,6 +400,7 @@ const DATA_MESSAGE_TYPES: ReadonlySet<string> = new Set<WsDataMessageType>([
   "scenario:resumed",
   "scenario:completed",
   "scenario:stopped",
+  "scenario:repeatable",
   "faults:config",
   "conditions",
   "weather",

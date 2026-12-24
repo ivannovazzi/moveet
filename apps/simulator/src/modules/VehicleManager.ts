@@ -21,7 +21,12 @@ import { serializeVehicle } from "../utils/serializer";
 import { TrafficManager } from "./TrafficManager";
 import { TrafficFlow, type TrafficTally } from "./traffic/TrafficFlow";
 import { FleetManager } from "./FleetManager";
-import { VEHICLE_PROFILES, getProfile, pickRandomType } from "../utils/vehicleProfiles";
+import {
+  VEHICLE_PROFILES,
+  distributeByWeight,
+  getProfile,
+  pickRandomType,
+} from "../utils/vehicleProfiles";
 import { VehicleRegistry } from "./VehicleRegistry";
 import { RouteManager } from "./RouteManager";
 import { GameLoop } from "./GameLoop";
@@ -438,7 +443,7 @@ export class VehicleManager extends EventEmitter {
 
   // ─── Reset ────────────────────────────────────────────────────────
 
-  public async reset(): Promise<void> {
+  public async reset(fleetSize?: number): Promise<void> {
     const adapterVehicles = await this.adapterSync.fetchAdapterVehicles();
 
     this.clock.reset();
@@ -458,8 +463,10 @@ export class VehicleManager extends EventEmitter {
       adapterVehicles.forEach((v) => {
         this.addVehicle(v.id, v.name, v.position, v.type ?? this.pickType(), v.metadata);
       });
-    } else {
+    } else if (fleetSize === undefined) {
       this.loadFromData(this.pendingVehicleTypes);
+    } else if (fleetSize > 0) {
+      this.loadFromData(distributeByWeight(fleetSize));
     }
 
     this.gameLoop.reset();

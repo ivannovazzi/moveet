@@ -14,9 +14,11 @@ import { SimulationController } from "./modules/SimulationController";
 import { GeoFenceManager } from "./modules/GeoFenceManager";
 import {
   MemoryScenarioRunStore,
+  RepeatableRuns,
   ScenarioManager,
   ScenarioRunRecorder,
   SqliteScenarioRunStore,
+  liveRunSetup,
 } from "./modules/scenario";
 import { StateStore } from "./modules/StateStore";
 import { PersistenceManager } from "./modules/PersistenceManager";
@@ -227,10 +229,20 @@ scenarioManager.setRunRecorder(
     vehicles: vehicleManager,
     jobs: jobManager,
     fleetUse: () => dispatch.metrics.totals(),
-    context: () => ({ map: mapSwitcher.getActiveId(), seed: null }),
+    context: () => ({
+      map: mapSwitcher.getActiveId(),
+      seed: null,
+      setup: liveRunSetup(jobManager, vehicleManager),
+    }),
     timers,
   })
 );
+const repeatableRuns = new RepeatableRuns({
+  map: () => {
+    const id = mapSwitcher.getActiveId();
+    return { id, geojsonPath: mapLibrary.networkPath(id) };
+  },
+});
 
 // ─── Map builds (Geofabrik + osmium, in a child process) ─────────────
 
@@ -268,6 +280,7 @@ const ctx: RouteContext = {
   recordingManager,
   simulationController,
   scenarioManager,
+  repeatableRuns,
   scenarioRuns: stateStore
     ? new SqliteScenarioRunStore(stateStore, config.scenarioRunHistoryLimit)
     : new MemoryScenarioRunStore(),

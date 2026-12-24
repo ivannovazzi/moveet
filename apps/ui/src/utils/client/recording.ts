@@ -14,6 +14,16 @@ import type {
   GenerateErrorPayload,
 } from "../wsTypes";
 
+/**
+ * A listed recording with the file name everything here goes by. Simulators up
+ * to 0.2.1 left it out when they listed from their database.
+ */
+function withFileName(file: RecordingFile): RecordingFile[] {
+  const fileName = file.fileName ?? file.filePath?.split("/").pop();
+  if (!fileName) return [];
+  return [{ ...file, fileName, modifiedAt: file.modifiedAt ?? file.createdAt }];
+}
+
 /** Recording capture, replay transport controls, and historical generation. */
 export class RecordingSegment {
   constructor(private deps: ClientDeps) {
@@ -48,7 +58,8 @@ export class RecordingSegment {
   }
 
   async getRecordings(): Promise<ApiResponse<RecordingFile[]>> {
-    return this.deps.http.get<RecordingFile[]>("/recordings");
+    const res = await this.deps.http.get<RecordingFile[]>("/recordings");
+    return res.data ? { ...res, data: res.data.flatMap(withFileName) } : res;
   }
 
   async startReplay(file: string, speed?: number): Promise<ApiResponse<{ status: string }>> {
