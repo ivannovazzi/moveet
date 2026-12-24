@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import client from "@/utils/client";
+import { loadAndResync } from "@/utils/loadAndResync";
 import { toast } from "@/lib/toast";
 import type { CreateJobRequest, JobAssignmentStrategy, JobDTO, JobStatus } from "@/types";
 
@@ -56,27 +57,29 @@ export function useJobs(): UseJobs {
   useEffect(() => {
     let cancelled = false;
 
-    const load = () => {
+    const load = () =>
       client
         .getJobs()
         .then((res) => {
-          if (cancelled) return;
+          if (cancelled) return true;
           if (res.error) {
             setError(res.error);
             console.warn("useJobs: failed to fetch jobs", res.error);
-            return;
+            return false;
           }
           if (res.data) setJobs(res.data);
+          return true;
         })
         .catch((e) => {
-          if (cancelled) return;
+          if (cancelled) return true;
           const msg = e instanceof Error ? e.message : "Unknown error";
           setError(msg);
           console.warn("useJobs: failed to fetch jobs", msg);
+          return false;
         });
-    };
+    const reload = () => void load();
 
-    load();
+    const stopResync = loadAndResync(load);
 
     const upsert = (job: JobDTO) => {
       setJobs((prev) => {
@@ -101,15 +104,16 @@ export function useJobs(): UseJobs {
     client.onJobUpdated(upsert);
     client.onJobSlaBreach(breached);
     client.onJobDeleted(removed);
-    client.onReset(load);
+    client.onReset(reload);
 
     return () => {
       cancelled = true;
+      stopResync();
       client.offJobCreated(upsert);
       client.offJobUpdated(upsert);
       client.offJobSlaBreach(breached);
       client.offJobDeleted(removed);
-      client.offReset(load);
+      client.offReset(reload);
     };
   }, []);
 

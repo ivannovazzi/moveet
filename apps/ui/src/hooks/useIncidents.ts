@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import client from "@/utils/client";
+import { loadAndResync } from "@/utils/loadAndResync";
 import type { IncidentDTO, IncidentType } from "@/types";
 
 export interface UseIncidents {
@@ -15,21 +16,25 @@ export function useIncidents(): UseIncidents {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    client
-      .getIncidents()
-      .then((res) => {
-        if (res.error) {
-          setError(res.error);
-          console.warn("useIncidents: failed to fetch incidents", res.error);
-          return;
-        }
-        if (res.data) setIncidents(res.data);
-      })
-      .catch((e) => {
-        const msg = e instanceof Error ? e.message : "Unknown error";
-        setError(msg);
-        console.warn("useIncidents: failed to fetch incidents", msg);
-      });
+    const stopResync = loadAndResync(() =>
+      client
+        .getIncidents()
+        .then((res) => {
+          if (res.error) {
+            setError(res.error);
+            console.warn("useIncidents: failed to fetch incidents", res.error);
+            return false;
+          }
+          if (res.data) setIncidents(res.data);
+          return true;
+        })
+        .catch((e) => {
+          const msg = e instanceof Error ? e.message : "Unknown error";
+          setError(msg);
+          console.warn("useIncidents: failed to fetch incidents", msg);
+          return false;
+        })
+    );
 
     const createdHandler = (incident: IncidentDTO) => {
       setIncidents((prev) => [...prev, incident]);
@@ -43,6 +48,7 @@ export function useIncidents(): UseIncidents {
     client.onIncidentCleared(clearedHandler);
 
     return () => {
+      stopResync();
       client.offIncidentCreated(createdHandler);
       client.offIncidentCleared(clearedHandler);
     };

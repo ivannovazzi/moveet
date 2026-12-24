@@ -17,6 +17,8 @@ vi.mock("@/utils/client", () => ({
     offFleetCreated: vi.fn(),
     offFleetDeleted: vi.fn(),
     offFleetAssigned: vi.fn(),
+    onConnect: vi.fn(),
+    offConnect: vi.fn(),
     subscribe: vi.fn(),
   },
 }));
@@ -333,5 +335,21 @@ describe("useFleets error handling", () => {
       await result.current.createFleet("Success");
     });
     expect(result.current.error).toBeNull();
+  });
+});
+
+describe("useFleets after a simulator restart", () => {
+  it("drops what the restarted simulator no longer has", async () => {
+    vi.mocked(client.getFleets).mockResolvedValue({ data: [createFleet()] });
+    const { result } = renderHook(() => useFleets());
+    await vi.waitFor(() => expect(result.current.fleets).toHaveLength(1));
+
+    const connect = vi.mocked(client.onConnect).mock.calls[0][0];
+    act(() => connect()); // the page's first connection
+    expect(client.getFleets).toHaveBeenCalledTimes(1);
+
+    vi.mocked(client.getFleets).mockResolvedValue({ data: [] });
+    await act(async () => connect());
+    expect(result.current.fleets).toEqual([]);
   });
 });

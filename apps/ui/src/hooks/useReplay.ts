@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import client from "@/utils/client";
+import { loadAndResync } from "@/utils/loadAndResync";
 import type { ReplayStatus } from "@/types";
 
 export function useReplay() {
@@ -13,8 +14,14 @@ export function useReplay() {
       setReplayStatus(data);
     };
     client.onReplayStatus(handler);
+    const stopResync = loadAndResync(async () => {
+      const { data } = await client.getReplayStatus();
+      if (data) setReplayStatus(data);
+      return data !== undefined;
+    });
 
     return () => {
+      stopResync();
       client.offReplayStatus(handler);
     };
   }, []);

@@ -11,6 +11,8 @@ vi.mock("@/utils/client", () => ({
     onIncidentCleared: vi.fn(),
     offIncidentCreated: vi.fn(),
     offIncidentCleared: vi.fn(),
+    onConnect: vi.fn(),
+    offConnect: vi.fn(),
     createRandomIncident: vi.fn(),
     removeIncident: vi.fn(),
     createIncidentAtPosition: vi.fn(),
@@ -242,5 +244,21 @@ describe("useIncidents error handling", () => {
       await result.current.createRandom();
     });
     expect(result.current.error).toBeNull();
+  });
+});
+
+describe("useIncidents after a simulator restart", () => {
+  it("drops what the restarted simulator no longer has", async () => {
+    vi.mocked(client.getIncidents).mockResolvedValue({ data: [createIncident()] });
+    const { result } = renderHook(() => useIncidents());
+    await vi.waitFor(() => expect(result.current.incidents).toHaveLength(1));
+
+    const connect = vi.mocked(client.onConnect).mock.calls[0][0];
+    act(() => connect()); // the page's first connection
+    expect(client.getIncidents).toHaveBeenCalledTimes(1);
+
+    vi.mocked(client.getIncidents).mockResolvedValue({ data: [] });
+    await act(async () => connect());
+    expect(result.current.incidents).toEqual([]);
   });
 });
