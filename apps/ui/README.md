@@ -120,12 +120,21 @@ mode goes through `useModeGuard`, which asks before discarding in-flight work
 
 - A `MapView` with a controller; view state is managed by `useDeckViewState` (fit-to-bounds on first load, pan/zoom/`FlyToInterpolator`).
 - A `WebMercatorViewport` is rebuilt from the view state and exposed through `useMapContext()` (`project`, `getZoom`, `getBoundingBox`, `viewport`/`viewState`).
+- **Layers that change every frame** go through `useLayerPublisher(id)` instead, which hands them to deck.gl imperatively (`deck.setProps`) without a React render. The registry stays the single source: a React render composes its `layers` from it, so it never puts back an older frame.
 - **Layer registry pattern**: feature components (`src/Map/**`) render `null` and register their deck.gl layers via `useRegisterLayers(id, layers)` (`src/components/Map/hooks/useDeckLayers.ts`). The manager batches register/unregister into one microtask-coalesced rebuild, sorts by a fixed z-order, and feeds a single `layers` array to `<DeckGL>`. Road layers are built directly in `DeckGLMap`.
 - `DeckGLMap` is loaded lazily (`React.lazy` + `Suspense`) so the shell/controls paint before the deck.gl/luma.gl chunk is fetched and the GL context is created.
 
 ### Vehicle rendering hot path
 
-`src/Map/Vehicle/VehiclesLayer.tsx` runs a `requestAnimationFrame` loop that reads `vehicleStore` directly, interpolates per-vehicle position/heading (EMA-timed lerp with teleport detection), viewport-culls, and publishes a throttled (~30 fps) snapshot to an `IconLayer` (sprites from a lazily-built canvas atlas) plus a `ScatterplotLayer` selection/hover ring. `updateTriggers` keep non-positional accessors (icon, ring colors) from re-evaluating on pure-movement frames.
+Built for fleets of 10,000. A vehicle update creates no objects between the socket and the GPU, and React is not involved per frame:
+
+1. `wsClient` offers the `moveet.vehicles.v1` WebSocket subprotocol, so vehicle batches arrive as binary frames (layout in `packages/shared-types/src/vehicleFrame.ts`). JSON batches still work and are what a replay sends. Frames are decoded on the main thread: the columns are views on the received buffer, which is faster than handing the buffer to a worker and back.
+2. `vehicleStore` keeps one typed array per field, indexed by slot. Vehicle objects are only built for callers that ask for them. `useVehicles` refreshes React's list once a second, updating one object per vehicle in place, so memoize on the array and copy a vehicle before memoizing on it. Trails are recorded only while the breadcrumb layer is mounted.
+3. `VehiclesLayer` runs a `requestAnimationFrame` loop: `vehicleMotion` interpolates position and heading (EMA-timed, with teleport detection), `vehicleInstances` writes the visible vehicles into reused buffers, and `vehicleLayers` wraps those as binary attributes for an `IconLayer` (sprites from a lazily built canvas atlas) or, close in, one `SimpleMeshLayer` per vehicle type. Positions are uploaded every frame, colours and icons only when the visible set or a vehicle's looks change (`vehicleStyles`).
+
+**Density view.** Zoomed out on 3,000 vehicles or more, the map switches to the hexagon density view by itself (below zoom 12.5, until zoom 13 or fewer than 2,400 vehicles). Pressing the Density key overrides that either way until the page is reloaded. Pressed by hand it works from 200 vehicles, as before.
+
+To measure a change here, run `npm run bench:map` from the monorepo root: the built dashboard in headless Chrome with a synthetic fleet, frame times taken from the trace.
 
 ### Styling
 
@@ -144,7 +153,7 @@ mode goes through `useModeGuard`, which asks before discarding in-flight work
 ### Communication
 
 - `src/utils/httpClient.ts` — typed fetch wrapper returning `ApiResponse<T>` (never throws; returns `{ error }`)
-- `src/utils/wsClient.ts` — WebSocket with exponential-backoff reconnection
+- `src/utils/wsClient.ts` — WebSocket with exponential-backoff reconnection; text frames are JSON, binary frames are vehicle batches
 - `src/utils/wsTypes.ts` — discriminated union of WS message types + runtime type guard
 - `src/utils/client.ts` — `SimulationService` singleton that composes per-domain segment classes from `src/utils/client/` (`connection`, `simulation`, `fleets`, `geofences`, `incidents`, `recording`, `scenarios`, `telemetry`, `types`) and re-exposes their bound methods, so the public API is unchanged
 
