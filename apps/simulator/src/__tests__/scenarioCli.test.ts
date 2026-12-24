@@ -1,5 +1,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import fs from "fs";
+import http from "http";
+import type { AddressInfo } from "net";
 import os from "os";
 import path from "path";
 import {
@@ -11,6 +13,9 @@ import {
   resolveScenarioPath,
 } from "../headless/scenario-cli";
 import type { ScenarioRunReport } from "../headless/ScenarioRunner";
+import type { ScenarioCliReport } from "../headless/reporters";
+import { ReplayManager } from "../modules/ReplayManager";
+import { config } from "../utils/config";
 
 const FIXTURE_PATH = path.join(__dirname, "fixtures", "integration-network.geojson");
 
@@ -99,6 +104,27 @@ describe("parseArgs", () => {
     expect(() => parseArgs(["a.json", "--seed", "abc"])).toThrow("--seed requires a number");
     expect(() => parseArgs(["a.json", "--seed"])).toThrow("--seed requires a number");
     expect(() => parseArgs(["a.json", "--network"])).toThrow("--network requires a value");
+    expect(() => parseArgs(["a.json", "--vehicles", "-1"])).toThrow("--vehicles must be");
+    expect(() => parseArgs(["a.json", "--vehicles", "1.5"])).toThrow("--vehicles must be");
+    expect(() => parseArgs(["a.json", "--pace", "-1"])).toThrow("--pace must be 0 or more");
+    expect(() => parseArgs(["a.json", "--record", "x", "--record-on-failure", "y"])).toThrow(
+      "Use either"
+    );
+  });
+});
+
+describe("parseArgs --adapter", () => {
+  const adapter = (url: string) => parseArgs(["a.json", "--adapter", url]).adapter;
+
+  it("normalises the base URL", () => {
+    expect(adapter("http://localhost:5011/")).toBe("http://localhost:5011");
+    expect(adapter("https://host/base/?x=1")).toBe("https://host/base");
+  });
+
+  it("refuses anything it could not push to or would leak into a report", () => {
+    expect(() => adapter("localhost:5011")).toThrow("http(s) URL");
+    expect(() => adapter("nope")).toThrow("http(s) URL");
+    expect(() => adapter("http://user:secret@host")).toThrow("must not contain credentials");
   });
 });
 
@@ -217,5 +243,257 @@ describe("scenario CLI", () => {
 
     expect(code).toBe(EXIT_USAGE);
     expect(lines.join("\n")).toContain("Scenario run failed");
+  });
+});
+
+/** Runs the CLI on the fixture network with one vehicle and returns what it left behind. */
+async function runCli(scenario: string, ...args: string[]) {
+  const file = tmpFile(scenario);
+  const reportPath = tmpPath();
+  const { lines, out } = capture();
+  const code = await main(
+    [file, "--network", FIXTURE_PATH, "--vehicles", "1", "--report", reportPath, ...args],
+    out
+  );
+  const report = fs.existsSync(reportPath)
+    ? (JSON.parse(fs.readFileSync(reportPath, "utf-8")) as ScenarioCliReport)
+    : undefined;
+  return { code, report, text: lines.join("\n") };
+}
+
+const PASSING = scenarioJson([{ type: "no_stranded_vehicles", idleSeconds: 120 }]);
+const FAILING = scenarioJson([{ type: "fleet_avg_speed", atLeastKph: 500 }]);
+
+describe("scenario CLI grading and reports", () => {
+  it("prints the usage and exits 0 for --help", async () => {
+    const { lines, out } = capture();
+    expect(await main(["--help"], out)).toBe(EXIT_PASS);
+    expect(lines.join("\n")).toContain("--require-assertions");
+  });
+
+  it("does not report an ungraded run as a pass, and can be told to fail it", async () => {
+    const loose = await runCli(scenarioJson([]));
+    expect(loose.code).toBe(EXIT_PASS);
+    expect(loose.report?.verdict).toBe("ungraded");
+    expect(loose.text).not.toContain("PASSED");
+
+    const strict = await runCli(scenarioJson([]), "--require-assertions");
+    expect(strict.code).toBe(EXIT_ASSERTION_FAILURE);
+    expect(strict.report?.verdict).toBe("failed");
+  });
+
+  it("writes the JUnit and Markdown reports, creating their directory", async () => {
+    const dir = tmpPath("");
+    const junit = path.join(dir, "deep", "junit.xml");
+    const markdown = path.join(dir, "summary.md");
+    try {
+      await runCli(FAILING, "--junit", junit, "--markdown", markdown);
+      expect(fs.readFileSync(junit, "utf-8")).toContain('failures="1"');
+      expect(fs.readFileSync(markdown, "utf-8")).toContain("FAILED (1/1 assertions");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a scenario written for another map unless told to snap it", async () => {
+    const offMap = JSON.stringify({
+      name: "elsewhere",
+      duration: 5,
+      events: [
+        {
+          at: 1,
+          action: {
+            type: "create_incident",
+            incidentType: "accident",
+            duration: 10,
+            position: { lat: 45.6, lng: -73.57 },
+          },
+        },
+      ],
+    });
+    const refused = await runCli(offMap);
+    expect(refused.code).toBe(EXIT_USAGE);
+    expect(refused.text).toContain("1 of 1 scenario positions are outside the map");
+    expect((await runCli(offMap, "--allow-off-map")).code).toBe(EXIT_PASS);
+  });
+
+  it("falls back to the bundled demo map when the library has no active map", async () => {
+    const mapsDir = config.mapsDir;
+    (config as { mapsDir: string }).mapsDir = path.join(os.tmpdir(), "no-such-map-library");
+    try {
+      const { lines, out } = capture();
+      expect(await main([tmpFile(PASSING), "--max-seconds", "1"], out)).toBe(EXIT_PASS);
+      expect(lines.join("\n")).toContain("Map: bundled demo map");
+    } finally {
+      (config as { mapsDir: string }).mapsDir = mapsDir;
+    }
+  });
+});
+
+describe("scenario CLI recording", () => {
+  it("keeps a replayable recording of a failed run", async () => {
+    const recording = tmpPath(".ndjson");
+    const { report } = await runCli(FAILING, "--record-on-failure", recording);
+
+    expect(report?.recording).toBe(recording);
+    expect(fs.existsSync(`${recording}.partial`)).toBe(false);
+    const replay = new ReplayManager();
+    const header = await replay.loadRecording(recording);
+    expect(header).toMatchObject({ generated: true, stepMs: 1000, seed: 1, vehicleCount: 1 });
+    const types = fs
+      .readFileSync(recording, "utf-8")
+      .trim()
+      .split("\n")
+      .slice(1)
+      .map((line) => JSON.parse(line).type);
+    expect(types).toContain("vehicle");
+    expect(types).toContain("direction");
+  });
+
+  it("leaves nothing behind when the run passes, unless asked to always record", async () => {
+    const recording = tmpPath(".ndjson");
+    await runCli(PASSING, "--record-on-failure", recording);
+    expect(fs.existsSync(recording)).toBe(false);
+    expect(fs.existsSync(`${recording}.partial`)).toBe(false);
+
+    await runCli(PASSING, "--record", recording);
+    expect(fs.existsSync(recording)).toBe(true);
+  });
+
+  it("does not change the run it records", async () => {
+    const plain = await runCli(PASSING);
+    const recorded = await runCli(PASSING, "--record", tmpPath(".ndjson"));
+    expect(recorded.report?.metrics).toEqual(plain.report?.metrics);
+  });
+});
+
+describe("scenario CLI telemetry", () => {
+  interface Push {
+    vehicles: { id: string; timestamp: number; latitude: number }[];
+  }
+
+  /** A stand-in adapter that records every push and answers with `respond`'s status and body. */
+  async function withAdapter(
+    respond: (n: number, authorization?: string) => [number, object],
+    test: (url: string, pushes: Push[]) => Promise<void>
+  ) {
+    const pushes: Push[] = [];
+    const server = http.createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        pushes.push(JSON.parse(body) as Push);
+        const [status, payload] = respond(pushes.length, req.headers.authorization);
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(payload));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      await test(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, pushes);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }
+
+  it("pushes every step with simulated fix times, without changing the run", async () => {
+    const plain = await runCli(PASSING);
+    await withAdapter(
+      () => [200, { status: "success" }],
+      async (url, pushes) => {
+        const { code, report } = await runCli(PASSING, "--adapter", url, "--pace", "0");
+        expect(code).toBe(EXIT_PASS);
+        // The starting positions, then one push per simulated second.
+        expect(pushes).toHaveLength(11);
+        expect(report?.telemetry).toEqual({ url, pushes: 11, failedPushes: 0, samples: 11 });
+        const times = pushes.slice(1).map((push) => push.vehicles[0].timestamp);
+        expect(times[9] - times[0]).toBe(9000);
+        expect(report?.metrics).toEqual(plain.report?.metrics);
+      }
+    );
+  });
+
+  it("paces the run against the wall clock", async () => {
+    const started = Date.now();
+    const { report } = await runCli(PASSING, "--pace", "20");
+    // 10 simulated seconds at 20x is half a second.
+    expect(Date.now() - started).toBeGreaterThanOrEqual(490);
+    expect(report?.telemetry).toBeUndefined();
+  });
+
+  it("fails the run when the adapter stops taking telemetry", async () => {
+    await withAdapter(
+      (n) => (n < 5 ? [200, { status: "success" }] : [200, { status: "partial" }]),
+      async (url) => {
+        const { code, report } = await runCli(PASSING, "--adapter", url, "--pace", "0");
+        expect(code).toBe(EXIT_ASSERTION_FAILURE);
+        expect(report?.failures[0]).toContain("7 of 11 telemetry pushes failed");
+      }
+    );
+  });
+
+  it("exits 2 when the adapter never accepted anything", async () => {
+    await withAdapter(
+      () => [400, { error: "no" }],
+      async (url) => {
+        const { code, text } = await runCli(PASSING, "--adapter", url, "--pace", "0");
+        expect(code).toBe(EXIT_USAGE);
+        expect(text).toContain("did not accept telemetry");
+      }
+    );
+  });
+
+  it("sends the adapter's API token, and keeps it out of the report", async () => {
+    const previous = config.adapterApiToken;
+    (config as { adapterApiToken: string }).adapterApiToken = "s3cret-token";
+    try {
+      await withAdapter(
+        (_n, authorization) => [authorization === "Bearer s3cret-token" ? 200 : 401, {}],
+        async (url) => {
+          const { code, report, text } = await runCli(PASSING, "--adapter", url, "--pace", "0");
+          expect(code).toBe(EXIT_PASS);
+          expect(text + JSON.stringify(report)).not.toContain("s3cret-token");
+        }
+      );
+    } finally {
+      (config as { adapterApiToken: string }).adapterApiToken = previous;
+    }
+  });
+
+  it("sends what a faulty device reports, and the truth for the others", async () => {
+    const scenario = JSON.stringify({
+      name: "faulty",
+      duration: 5,
+      events: [
+        {
+          at: 0,
+          action: {
+            type: "add_condition",
+            condition: {
+              target: { vehicleIds: ["0"] },
+              faults: { signal: { lossProbability: 1, storeAndForward: false } },
+            },
+          },
+        },
+      ],
+    });
+    await withAdapter(
+      () => [200, { status: "success" }],
+      async (url, pushes) => {
+        await runCli(scenario, "--adapter", url, "--pace", "0", "--vehicles", "2");
+        expect(pushes[0].vehicles.map((v) => v.id).sort()).toEqual(["0", "1"]);
+        // The last step completes the scenario, which lifts its conditions.
+        for (const push of pushes.slice(1, -1)) {
+          expect(push.vehicles.map((v) => v.id)).toEqual(["1"]);
+        }
+        expect(
+          pushes
+            .at(-1)
+            ?.vehicles.map((v) => v.id)
+            .sort()
+        ).toEqual(["0", "1"]);
+        expect(Math.abs(pushes[1].vehicles[0].timestamp - Date.now())).toBeLessThan(60_000);
+      }
+    );
   });
 });

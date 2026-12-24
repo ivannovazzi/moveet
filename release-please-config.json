@@ -12,6 +12,7 @@
         "apps/simulator/package.json",
         "apps/adapter/package.json",
         "apps/ui/package.json",
+        "packages/cli/package.json",
         { "type": "generic", "path": "apps/simulator/openapi.yaml" },
         { "type": "generic", "path": "apps/simulator/asyncapi.yaml" }
       ]

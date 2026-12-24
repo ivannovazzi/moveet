@@ -1,0 +1,121 @@
+name: Moveet scenario
+description: Run a Moveet fleet scenario headlessly and fail the job when its assertions do not hold
+branding:
+  icon: truck
+  color: blue
+
+inputs:
+  scenario:
+    description: Path to a scenario file, or the name of a shipped one (dispatch-regression)
+    required: true
+  seed:
+    description: RNG seed; the same seed replays the same run
+    default: "1"
+  vehicles:
+    description: Synthetic vehicles seeded before the timeline starts
+    default: "0"
+  map:
+    description: GeoJSON road network to run on; "bundled" is the small demo map
+    default: bundled
+  max-seconds:
+    description: Cap on simulated seconds, overriding the scenario's duration
+    default: ""
+  require-assertions:
+    description: Fail a scenario that has no assertions, since it graded nothing
+    default: "true"
+  adapter-url:
+    description: Moveet adapter to push telemetry to during the run
+    default: ""
+  adapter-token:
+    description: The adapter's API_TOKEN, when it has one; pass it from a secret
+    default: ""
+  pace:
+    description: Simulated seconds per real second, 0 for as fast as possible (default 1 with adapter-url, else 0)
+    default: ""
+  json-report:
+    description: Where to write the JSON report
+    default: moveet-report/report.json
+  junit-report:
+    description: Where to write the JUnit XML report
+    default: moveet-report/junit.xml
+  markdown-report:
+    description: Where to write the Markdown summary, which is also added to the job summary
+    default: moveet-report/summary.md
+  recording:
+    description: Where to save a replayable recording when the run fails; empty to skip
+    default: moveet-report/recording.ndjson
+
+outputs:
+  verdict:
+    description: passed, failed, ungraded (no assertions), or error when the scenario could not run
+    value: ${{ steps.run.outputs.verdict }}
+
+runs:
+  using: composite
+  steps:
+    # The CLI needs Node 22. The runner's own Node is left alone when it will do,
+    # so the action does not change the version later steps see.
+    - id: node
+      shell: bash
+      run: |
+        major="$(node --version 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/' || true)"
+        if [ "${major:-0}" -ge 22 ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; fi
+    - if: steps.node.outputs.ok != 'true'
+      uses: actions/setup-node@v7
+      with:
+        node-version: 26
+
+    # Built from the checked-out action, so a pinned ref always runs its own code.
+    - name: Build the Moveet CLI
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        if [ ! -f packages/cli/dist/cli.js ]; then
+          npm ci --ignore-scripts --no-audit --no-fund --workspace @moveet/cli
+          npm run build --workspace @moveet/cli
+        fi
+
+    - id: run
+      name: Run the scenario
+      shell: bash
+      env:
+        CLI: ${{ github.action_path }}/packages/cli/bin/moveet.mjs
+        SCENARIO: ${{ inputs.scenario }}
+        SEED: ${{ inputs.seed }}
+        VEHICLES: ${{ inputs.vehicles }}
+        MAP: ${{ inputs.map }}
+        MAX_SECONDS: ${{ inputs.max-seconds }}
+        REQUIRE_ASSERTIONS: ${{ inputs.require-assertions }}
+        ADAPTER: ${{ inputs.adapter-url }}
+        ADAPTER_API_TOKEN: ${{ inputs.adapter-token }}
+        PACE: ${{ inputs.pace }}
+        JSON_REPORT: ${{ inputs.json-report }}
+        JUNIT_REPORT: ${{ inputs.junit-report }}
+        MARKDOWN_REPORT: ${{ inputs.markdown-report }}
+        RECORDING: ${{ inputs.recording }}
+      run: |
+        args=(run "$SCENARIO" --seed "$SEED" --vehicles "$VEHICLES" --network "$MAP")
+        args+=(--report "$JSON_REPORT" --junit "$JUNIT_REPORT" --markdown "$MARKDOWN_REPORT")
+        if [ -n "$MAX_SECONDS" ]; then args+=(--max-seconds "$MAX_SECONDS"); fi
+        if [ "$REQUIRE_ASSERTIONS" = "true" ]; then args+=(--require-assertions); fi
+        if [ -n "$ADAPTER" ]; then args+=(--adapter "$ADAPTER"); fi
+        if [ -n "$PACE" ]; then args+=(--pace "$PACE"); fi
+        if [ -n "$RECORDING" ]; then args+=(--record-on-failure "$RECORDING"); fi
+
+        # A report left by an earlier run must not stand in for this one.
+        rm -f -- "$JSON_REPORT" "$JUNIT_REPORT" "$MARKDOWN_REPORT" ${RECORDING:+"$RECORDING"}
+
+        code=0
+        node "$CLI" "${args[@]}" || code=$?
+
+        verdict=error
+        if [ -f "$JSON_REPORT" ]; then
+          verdict="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).verdict' "$JSON_REPORT")"
+        fi
+        echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+        if [ -f "$MARKDOWN_REPORT" ]; then
+          cat "$MARKDOWN_REPORT" >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "## Moveet scenario could not run, see the job log" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit "$code"
