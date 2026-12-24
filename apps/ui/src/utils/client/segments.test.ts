@@ -601,8 +601,7 @@ describe("ScenarioSegment", () => {
 
   it("subscribes/unsubscribes the full consolidated scenario event set", () => {
     const fn = vi.fn();
-    seg.onScenarioEvent(fn);
-    seg.offScenarioEvent();
+    seg.onScenarioEvent(fn)();
     const events = [
       "scenario:event",
       "scenario:event-error",
@@ -617,8 +616,23 @@ describe("ScenarioSegment", () => {
       // The payload does not carry its message type, so the segment adds it.
       call?.[1]({ name: "s" });
       expect(fn).toHaveBeenLastCalledWith({ name: "s", type: e });
-      expect(h.ws.off).toHaveBeenCalledWith(e);
+      // Only this listener goes: others may listen to the same messages.
+      expect(h.ws.off).toHaveBeenCalledWith(e, call?.[1]);
     }
     expect(fn).toHaveBeenCalledTimes(events.length);
+  });
+
+  it("starts live and repeatable runs with their options", async () => {
+    await seg.startScenario({ strategy: "insertion" });
+    await seg.startRepeatableRun({ seed: 7, vehicles: 0 });
+    await seg.cancelRepeatableRun();
+    expect(h.http.post.mock.calls).toEqual([
+      ["/scenarios/start", { strategy: "insertion" }],
+      ["/scenarios/repeatable-run", { seed: 7, vehicles: 0 }],
+    ]);
+    expect(h.http.delete).toHaveBeenCalledWith("/scenarios/repeatable-run");
+    const onRun = vi.fn();
+    seg.onRepeatableRun(onRun)();
+    expect(h.ws.off).toHaveBeenCalledWith("scenario:repeatable", onRun);
   });
 });

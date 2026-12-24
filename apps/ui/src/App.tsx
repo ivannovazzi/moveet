@@ -42,6 +42,7 @@ import { useReplay } from "./hooks/useReplay";
 import { useDispatchFlow } from "./hooks/useDispatchFlow";
 import { useDockNavigation } from "./hooks/useDockNavigation";
 import { useGeofenceManager } from "./hooks/useGeofenceManager";
+import { useScenarioNotices } from "./hooks/useScenarioNotices";
 import {
   useInteractionMode,
   useInteractionKeyboard,
@@ -195,6 +196,7 @@ export default function App() {
   // calling this contract rather than looking up the dock's cluster buttons by
   // aria-label and clicking them.
   const dockNavigation = useDockNavigation();
+  useScenarioNotices(dockNavigation.open);
 
   const {
     vehicles,
@@ -1198,6 +1200,7 @@ export default function App() {
                 replayStatus: replay.replayStatus,
                 onStartReplay: replay.startReplay,
                 onRefreshRecordings: recording.refreshRecordings,
+                listError: recording.listError,
               }}
               advanced={{ maxSpeedRef }}
             />
