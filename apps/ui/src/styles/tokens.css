@@ -84,6 +84,14 @@
      light on it: well under the label ink, so the city fabric reads as context and never competes with roads, routes or units. */
   --color-map-building: oklch(0.47 0.014 258);
 
+  /* The ground (Map/Land): a small step each from the plain map, all of them
+     darker than the smallest road, so that they never compete with it. */
+  --color-map-land-built: oklch(0.218 0.016 266);
+  --color-map-land-park: oklch(0.222 0.022 172);
+  --color-map-land-wood: oklch(0.24 0.028 168);
+  --color-map-land-water: oklch(0.25 0.04 240);
+  --color-map-land-paved: oklch(0.262 0.014 262);
+
   /* Roads (components/Map), in four steps of importance, with the dark casing
      that sets them off from the ground, and close up their kerb and markings. */
   --color-map-road-minor: oklch(0.32 0.013 260);

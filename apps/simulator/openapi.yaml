@@ -460,6 +460,24 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /land:
+    get:
+      operationId: getLand
+      summary: Water, parks and land use of the active map
+      description: >-
+        The ground to draw under the roads, from OpenStreetMap (ODbL), written
+        by the network pipeline and stored with the active map
+        (`<MAPS_DIR>/<id>/land.geojson`). Optional: a map without it answers
+        with an empty collection. The features are in the order to draw them.
+      tags: [Network]
+      responses:
+        "200":
+          description: Areas and lines, each with its kind
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LandCollection"
+
   /buildings:
     get:
       operationId: getBuildingsIndex
@@ -4474,6 +4492,36 @@ components:
           type: string
           description: Road type (e.g. primary, residential)
 
+    LandCollection:
+      type: object
+      required: [type, features]
+      properties:
+        type:
+          type: string
+          enum: [FeatureCollection]
+        features:
+          type: array
+          items:
+            type: object
+            required: [type, properties, geometry]
+            properties:
+              type:
+                type: string
+                enum: [Feature]
+              properties:
+                type: object
+                required: [kind]
+                properties:
+                  kind:
+                    type: string
+                    description: >-
+                      Areas are built, park, wood, water or paved; lines are
+                      stream, river, taxiway or runway.
+                    enum: [built, park, wood, water, paved, stream, river, taxiway, runway]
+              geometry:
+                type: object
+                description: A GeoJSON Polygon (areas) or LineString (lines).
+
     BuildingsIndex:
       type: object
       required: [version, zoom, scale, bbox, buildings, tiles, region, source, generatedAt]
@@ -4928,7 +4976,7 @@ components:
         step:
           type: string
           enum:
-            [queued, download, extract, filter, export, prune, validate, buildings, finalize, activate]
+            [queued, download, extract, filter, export, prune, validate, land, buildings, finalize, activate]
         progress:
           type: number
           minimum: 0

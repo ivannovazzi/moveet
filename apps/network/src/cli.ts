@@ -10,6 +10,7 @@ import { validate } from "./commands/validate.js";
 import { diff } from "./commands/diff.js";
 import { prepare } from "./commands/prepare.js";
 import { buildings, DEFAULT_BUILDINGS_OUTPUT } from "./commands/buildings.js";
+import { land, DEFAULT_LAND_OUTPUT } from "./commands/land.js";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
@@ -156,6 +157,29 @@ program
       opts: { bbox?: string; geofabrik?: string; output: string; force?: boolean }
     ) => {
       await buildings({
+        region,
+        bbox: opts.bbox ? parseBbox(opts.bbox) : undefined,
+        geofabrik: opts.geofabrik,
+        output: opts.output,
+        force: opts.force,
+        cacheDir: CACHE_DIR,
+      });
+    }
+  );
+
+program
+  .command("land [region]")
+  .description("Optional: extract water, parks and land use for the ground of the UI's map")
+  .option("--bbox <w,s,e,n>", "Custom bounding box (west,south,east,north)")
+  .option("--geofabrik <path>", "Geofabrik path (e.g. africa/kenya)")
+  .option("--output <path>", "Output GeoJSON path", DEFAULT_LAND_OUTPUT)
+  .option("--force", "Force re-download even if cached")
+  .action(
+    async (
+      region: string | undefined,
+      opts: { bbox?: string; geofabrik?: string; output: string; force?: boolean }
+    ) => {
+      await land({
         region,
         bbox: opts.bbox ? parseBbox(opts.bbox) : undefined,
         geofabrik: opts.geofabrik,

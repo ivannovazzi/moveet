@@ -78,6 +78,7 @@ const JobsLayer = lazy(() => import("./Jobs/JobsLayer"));
 const StartPointsLayer = lazy(() => import("./StartPoints/StartPointsLayer"));
 // Optional 3D buildings: lazy and only mounted while toggled on, so the off
 // state downloads, fetches and parses nothing.
+const LandLayer = lazy(() => import("./Land/LandLayer"));
 const BuildingsLayer = lazy(() => import("./Buildings/BuildingsLayer"));
 
 interface MapProps {
@@ -253,9 +254,10 @@ export default function Map({
           htmlMarkers={htmlMarkers}
           getTooltip={getTooltip}
         >
-          {/* The map's ground — density bloom + honeycomb lattice, in geographic
-            coordinates so it pans and zooms with everything drawn on it. Sits
-            in the layer manager's underlay band, beneath the roads. */}
+          {/* Water, parks and land use, beneath the roads. */}
+          <Suspense fallback={null}>
+            <LandLayer />
+          </Suspense>
           {modifiers.showBuildings && (
             <Suspense fallback={null}>
               <BuildingsLayer />

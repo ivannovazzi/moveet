@@ -9,6 +9,7 @@ import logger from "../../utils/logger";
  * Layout under the root (`MAPS_DIR`):
  *
  *   <id>/network.geojson   the road network, as written by `apps/network`
+ *   <id>/land.geojson      optional water, parks and land use
  *   <id>/buildings/        optional 3D building tiles (`index.json` + z/x/y.json)
  *   <id>/meta.json         {@link MapMeta}
  *   state.json             `{ "activeId": "<id>" }`, so the choice survives restarts
@@ -18,6 +19,7 @@ import logger from "../../utils/logger";
  */
 
 export const NETWORK_FILE = "network.geojson";
+export const LAND_FILE = "land.geojson";
 export const BUILDINGS_SUBDIR = "buildings";
 export const META_FILE = "meta.json";
 export const STATE_FILE = "state.json";
@@ -45,6 +47,8 @@ export interface ImportMapInput {
   label: string;
   /** GeoJSON file to copy in as `network.geojson`. */
   networkPath: string;
+  /** Optional water, parks and land use to copy in as `land.geojson`; ignored when missing. */
+  landPath?: string;
   /** Optional building tile directory to copy in as `buildings/`. */
   buildingsDir?: string;
   source: MapSource;
@@ -72,7 +76,8 @@ export interface MigrationSources {
   /** Pre-library building tiles (`data/buildings`), imported with it. */
   legacyBuildingsDir?: string;
   /**
-   * Small default map shipped with the simulator, the last resort. A
+   * Small default map shipped with the simulator, the last resort. Its
+   * `land.geojson` lies beside it. A
    * `meta.json` beside it may give its `label` and `attribution`.
    */
   bundledNetworkPath?: string;
@@ -159,6 +164,12 @@ export class MapLibrary {
 
   networkPath(id: string): string {
     return path.join(this.mapDir(id), NETWORK_FILE);
+  }
+
+  /** The map's water, parks and land use, or null when it has none. */
+  landPath(id: string): string | null {
+    const file = path.join(this.mapDir(id), LAND_FILE);
+    return fs.existsSync(file) ? file : null;
   }
 
   /** The map's building tile directory, or null when it has none. */
@@ -256,7 +267,7 @@ export class MapLibrary {
   // ─── Mutations ────────────────────────────────────────────────────
 
   /**
-   * Copies a network (and optional buildings) into a new library entry and
+   * Copies a network (and optional land and buildings) into a new library entry and
    * writes its meta. The source files are left untouched.
    */
   importMap(input: ImportMapInput): MapMeta {
@@ -272,6 +283,9 @@ export class MapLibrary {
     fs.mkdirSync(staging, { recursive: true });
     try {
       fs.writeFileSync(path.join(staging, NETWORK_FILE), raw);
+      if (input.landPath && fs.existsSync(input.landPath)) {
+        fs.copyFileSync(input.landPath, path.join(staging, LAND_FILE));
+      }
       let buildingsBytes = 0;
       const hasBuildings = !!input.buildingsDir && fs.existsSync(input.buildingsDir);
       if (hasBuildings) {
@@ -364,8 +378,8 @@ export class MapLibrary {
 
   /**
    * Creates the library when missing and, when it holds no maps, seeds it:
-   * first from the pre-library `data/network.geojson` (+ `data/buildings/`) so
-   * an existing local setup keeps its city, otherwise from the bundled default.
+   * first from the pre-library `data/network.geojson` (+ `data/land.geojson` and
+   * `data/buildings/`) so an existing local setup keeps its city, otherwise from the bundled default.
    * Returns the id to activate: the persisted one, else the oldest map.
    *
    * @throws when the library is empty and there is nothing to seed it from.
@@ -380,6 +394,7 @@ export class MapLibrary {
           id: "imported",
           label: "Imported network",
           networkPath: legacyNetworkPath,
+          landPath: path.join(path.dirname(legacyNetworkPath), LAND_FILE),
           buildingsDir: legacyBuildingsDir,
           // Relative: an absolute host or container path says nothing useful.
           source: { type: "import", from: path.relative(process.cwd(), legacyNetworkPath) },
@@ -391,6 +406,7 @@ export class MapLibrary {
           id: "demo",
           label: sidecar.label ?? "Demo map (bundled)",
           networkPath: bundledNetworkPath,
+          landPath: path.join(path.dirname(bundledNetworkPath), LAND_FILE),
           source: { type: "bundled" },
           ...(sidecar.attribution ? { attribution: sidecar.attribution } : {}),
         });
