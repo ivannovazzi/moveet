@@ -81,6 +81,22 @@ async function search(user: ReturnType<typeof userEvent.setup>, q = "Porto") {
   return screen.findByRole("button", { name: /Porto, Portugal/ }, { timeout: 2000 });
 }
 
+/**
+ * What `read` returned at the moment `find` first found its element. The
+ * observer runs right after React commits, before effects it left for later, so
+ * this sees what the picker's map shows in the frame the form changes.
+ */
+function atFirstPaint<T>(find: () => Element | null, read: () => T): { values: T[] } {
+  const seen: { values: T[] } = { values: [] };
+  const observer = new MutationObserver(() => {
+    if (!find()) return;
+    seen.values.push(read());
+    observer.disconnect();
+  });
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  return seen;
+}
+
 beforeEach(() => {
   resetMapsStore();
   clearAreaDraft();
@@ -118,6 +134,28 @@ describe("New map form", () => {
     // Nothing is chosen until a click.
     expect(getAreaDraft().bbox).toBeNull();
     expect(setBounds).not.toHaveBeenCalled();
+  });
+
+  it("keeps the map in step with the form in every frame", async () => {
+    server();
+    const user = await openForm();
+
+    // The top hit is on the map in the frame that lists it: later, and it would
+    // replace the preview of a result hovered in between.
+    const preview = atFirstPaint(
+      () => screen.queryByText(/Porto, Portugal/),
+      () => getAreaDraft().preview?.bbox
+    );
+    const porto = await search(user);
+    expect(preview.values).toEqual([PORTO_BBOX]);
+
+    const extract = atFirstPaint(
+      () => screen.queryByText("380.0 MB"),
+      () => getAreaDraft().extract.selected
+    );
+    await user.click(porto);
+    await screen.findByText("380.0 MB");
+    expect(extract.values).toEqual(["europe/portugal"]);
   });
 
   it("builds exactly the picked place's box from the smallest extract", async () => {

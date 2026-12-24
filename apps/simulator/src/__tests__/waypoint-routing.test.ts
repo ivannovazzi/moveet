@@ -253,13 +253,11 @@ describe("Multi-stop waypoint routing", () => {
       ]);
 
       const vehicle = manager.registry.getAll().get(vehicleId)!;
-      const beforeDwell = Date.now();
       (manager.routeManager as any).handleRouteCompleted(vehicle);
 
-      // dwellUntil should be approximately now + customDwell seconds
-      const dwellDelta = vehicle.dwellUntil! - beforeDwell;
-      expect(dwellDelta).toBeGreaterThanOrEqual(customDwell * 1000 - 100);
-      expect(dwellDelta).toBeLessThanOrEqual(customDwell * 1000 + 100);
+      // Dwell is measured on the simulation's timeline, which stands still here
+      // (nothing ticks), so the deadline is exact however slow the machine is.
+      expect(vehicle.dwellUntil).toBe(manager.clock.timeline() + customDwell * 1000);
     });
   });
 

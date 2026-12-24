@@ -8,6 +8,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { isDeepStrictEqual } from "util";
 import { afterAll, describe, expect, it } from "vitest";
 import type { FeatureCollection } from "geojson";
 import { RoadNetwork } from "../../modules/RoadNetwork";
@@ -182,6 +183,19 @@ function describeNetwork(network: RoadNetwork) {
   };
 }
 
+/**
+ * Fails unless both networks hold the same data. `toEqual` takes several times
+ * as long as Node's comparison on a real map, so it only runs to explain a
+ * difference.
+ */
+function expectSameNetwork(actual: RoadNetwork, expected: RoadNetwork): void {
+  const a = describeNetwork(actual);
+  const b = describeNetwork(expected);
+  if (isDeepStrictEqual(a, b)) return;
+  expect(a).toEqual(b);
+  expect.fail("the networks differ in a way toEqual ignores (undefined keys or prototypes)");
+}
+
 const fixtures: Array<[string, () => string]> = [
   ["rich synthetic network", richNetworkPath],
   ["test-network fixture", () => path.join(FIXTURES, "test-network.geojson")],
@@ -196,8 +210,10 @@ describe("off-thread graph build", () => {
       const expected = new RoadNetwork(p);
       const actual = await RoadNetwork.loadOffThread(p);
       expect(actual.edgeCount).toBeGreaterThan(0);
-      expect(describeNetwork(actual)).toEqual(describeNetwork(expected));
-    });
+      expectSameNetwork(actual, expected);
+      // Real work for the bundled map: two graph builds and a worker start. Under a
+      // second when idle, close to the default 5 s on an overloaded machine.
+    }, 20_000);
   }
 
   it("equals the main-thread build with landmarks off and speed profiles on", async () => {
@@ -205,7 +221,7 @@ describe("off-thread graph build", () => {
     const options = { landmarkCount: 0, speedProfileRatio: 1.3 };
     const expected = new RoadNetwork(p, options);
     const actual = await RoadNetwork.loadOffThread(p, options);
-    expect(describeNetwork(actual)).toEqual(describeNetwork(expected));
+    expectSameNetwork(actual, expected);
   });
 
   it("covers the branches it claims to (sanity check on the rich fixture)", () => {

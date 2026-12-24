@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { SpatialVehicleIndex } from "../modules/SpatialVehicleIndex";
 import { SPATIAL_GRID } from "../constants";
 import { mulberry32 } from "../utils/rng";
@@ -325,25 +325,27 @@ describe("SpatialVehicleIndex", () => {
 
       expect(index.size).toBe(vehicleCount);
 
+      // Count the cells a query looks up: the work it does, however slow the
+      // machine is.
+      const { grid } = index as unknown as { grid: Map<string, Set<string>> };
+      const lookups = vi.spyOn(grid, "get");
+
       // Query a small bbox (should return a subset)
-      const start = performance.now();
       const smallResult = index.queryBbox({
         minLat: -1.3,
         maxLat: -1.28,
         minLng: 36.8,
         maxLng: 36.82,
       });
-      const smallQueryMs = performance.now() - start;
+      const smallLookups = lookups.mock.calls.length;
 
       // Query the full area (should return all)
-      const startFull = performance.now();
       const fullResult = index.queryBbox({
         minLat: -1.35,
         maxLat: -1.2,
         minLng: 36.75,
         maxLng: 36.9,
       });
-      const fullQueryMs = performance.now() - startFull;
 
       // Small query should return a subset of all vehicles
       expect(smallResult.size).toBeLessThan(vehicleCount);
@@ -352,9 +354,13 @@ describe("SpatialVehicleIndex", () => {
       // Full query should return all vehicles
       expect(fullResult.size).toBe(vehicleCount);
 
-      // Both queries should be fast (< 50ms each)
-      expect(smallQueryMs).toBeLessThan(50);
-      expect(fullQueryMs).toBeLessThan(50);
+      // The small query looks only at the cells its bbox touches, and returns
+      // only what they hold: a small part of the fleet, not a scan of it.
+      // (Its edges lie on cell borders, where rounding can add a cell each side.)
+      const side = Math.ceil(0.02 / SPATIAL_GRID.CELL_SIZE) + 2;
+      expect(smallLookups).toBeGreaterThan(0);
+      expect(smallLookups).toBeLessThanOrEqual(side * side);
+      expect(smallResult.size).toBeLessThan(vehicleCount * 0.1);
     });
 
     it("should efficiently update moving vehicles", () => {
@@ -371,17 +377,18 @@ describe("SpatialVehicleIndex", () => {
       }
 
       // Simulate movement (update all positions)
-      const start = performance.now();
+      const { grid } = index as unknown as { grid: Map<string, Set<string>> };
+      const lookups = vi.spyOn(grid, "get");
       for (let i = 0; i < vehicleCount; i++) {
         const lat = -1.35 + rng.next() * 0.15;
         const lng = 36.75 + rng.next() * 0.15;
         index.update(`v${i}`, lat, lng);
       }
-      const updateMs = performance.now() - start;
 
       expect(index.size).toBe(vehicleCount);
-      // All updates should complete fast (< 100ms)
-      expect(updateMs).toBeLessThan(100);
+      // A move touches the cell left and the cell entered, whatever the fleet size.
+      expect(lookups.mock.calls.length).toBeGreaterThan(0);
+      expect(lookups.mock.calls.length).toBeLessThanOrEqual(2 * vehicleCount);
     });
   });
 });

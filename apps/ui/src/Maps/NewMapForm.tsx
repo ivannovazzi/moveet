@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button, Switch } from "@/components/Inputs";
 import { Input } from "@/components/ui/input";
 import { Eyebrow, mono } from "@/Dock/DockPanelKit";
@@ -91,10 +91,12 @@ export default function NewMapForm({
   useEffect(() => () => clearAreaDraft(), []);
 
   // Live: the top result shows on the map as soon as it arrives.
+  // A layout effect, so it runs with the commit that lists the result. Later,
+  // it could replace the preview of a result hovered in between.
   const top = search.results[0] ?? null;
   const topKey = top ? `${top.name}|${top.bbox.join(",")}` : "";
   // biome-ignore lint/correctness/useExhaustiveDependencies: follow the top result, by value.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (top && !picked) previewArea({ bbox: top.bbox, outline: top.outline });
   }, [topKey]);
 
@@ -129,7 +131,8 @@ export default function NewMapForm({
   const region =
     lookup.regions?.find((r) => r.path === chosenExtract) ?? lookup.regions?.[0] ?? null;
 
-  useEffect(() => {
+  // With the commit too: the map highlights the extract the form shows.
+  useLayoutEffect(() => {
     setResolvedExtract({ selected: bbox ? (region?.path ?? null) : null });
   }, [bbox, region?.path]);
 

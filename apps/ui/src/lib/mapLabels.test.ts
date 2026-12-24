@@ -1,5 +1,5 @@
 import { renderHook } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   declutter,
   estimateLabelSize,
@@ -155,16 +155,25 @@ describe("useVisibleLabels", () => {
       items.push(item(`far-${i}`, 5000 + i, 5000 + i, 10));
     }
 
-    const started = performance.now();
+    // Counted rather than timed, so a busy machine cannot fail it: labels
+    // projected, and id comparisons made by the declutter's sort.
+    const project = vi.fn(sizedViewport.project);
+    const compare = vi.spyOn(String.prototype, "localeCompare");
     const { result, unmount } = renderHook(() =>
-      useVisibleLabels("bulk", items, sizedViewport, 16)
+      useVisibleLabels("bulk", items, { ...sizedViewport, project }, 16)
     );
-    const elapsed = performance.now() - started;
+    const comparisons = compare.mock.calls.length;
+    compare.mockRestore();
 
     expect(result.current.size).toBeGreaterThan(0);
     expect(result.current.size).toBeLessThanOrEqual(onScreen);
     for (const id of result.current) expect(id.startsWith("near-")).toBe(true);
-    expect(elapsed).toBeLessThan(50);
+    // One pass on mount and one once the labels are registered, each projecting
+    // every label once and sorting only those on screen (n log n of 50, not 5000).
+    const passes = 2;
+    expect(project.mock.calls.length).toBeLessThanOrEqual(passes * items.length);
+    expect(comparisons).toBeGreaterThan(0);
+    expect(comparisons).toBeLessThanOrEqual(passes * onScreen * Math.ceil(Math.log2(onScreen)));
     unmount();
   });
 
