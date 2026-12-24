@@ -224,11 +224,12 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
     console.error("deck.gl error:", error, layer ?? "(deck-level)");
     if (!layer) setMapError(error);
   }, []);
-  const { viewState, onViewStateChange, controls, fitted } = useDeckViewState({
-    data,
-    width: size.width,
-    height: size.height,
-  });
+  const { viewState, onViewStateChange, onInteractionStateChange, controls, fitted } =
+    useDeckViewState({
+      data,
+      width: size.width,
+      height: size.height,
+    });
   const {
     registeredLayers,
     readLayers,
@@ -476,6 +477,7 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
                     onViewStateChange={
                       onViewStateChange as Parameters<typeof DeckGL>[0]["onViewStateChange"]
                     }
+                    onInteractionStateChange={onInteractionStateChange}
                     layers={allLayers}
                     effects={effects}
                     onClick={handleClick}

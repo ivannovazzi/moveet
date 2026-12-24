@@ -1,6 +1,7 @@
 import { afterEach, describe, it, expect } from "vitest";
 import { renderHook, act } from "@testing-library/react";
-import { WebMercatorViewport } from "@deck.gl/core";
+import { MapController, MapView, WebMercatorViewport } from "@deck.gl/core";
+import type { MapViewState } from "@deck.gl/core";
 import type { RoadNetwork } from "@/types";
 import { useDeckViewState, easeInOutCubic } from "./useDeckViewState";
 import { resetInsets, setInset } from "../mapInsets";
@@ -142,6 +143,114 @@ describe("centring on the loaded network", () => {
     rerender({ width: 640 });
 
     expect(result.current.viewState.zoom).toBe(zoomed);
+  });
+});
+
+/**
+ * deck.gl's own controller, driven the way `ViewManager` drives it, so the size
+ * correction under test is the library's and not a guess at its shape.
+ */
+function deckController(
+  onViewStateChange: ConstructorParameters<typeof MapController>[0]["onViewStateChange"]
+) {
+  const view = new MapView({ id: "main" });
+  let size = { width: 0, height: 0 };
+  const controller = new MapController({
+    timeline: undefined as never,
+    eventManager: { on: () => {}, off: () => {} } as never,
+    makeViewport: (viewState) => view.makeViewport({ viewState, ...size })!,
+    onViewStateChange,
+    onStateChange: () => {},
+  });
+  return (viewState: MapViewState, width: number, height: number) => {
+    size = { width, height };
+    controller.setProps({ ...viewState, id: "main", x: 0, y: 0, width, height } as never);
+  };
+}
+
+describe("a blank map that never recovers", () => {
+  it("does not let deck's size correction send the camera from before the fit back", () => {
+    const { result } = renderHook(() =>
+      useDeckViewState({ data: NETWORK, width: 800, height: 600 })
+    );
+    const fittedView = { ...result.current.viewState };
+    const received: unknown[] = [];
+    const setProps = deckController((params) => {
+      received.push(params);
+      result.current.onViewStateChange(params as never);
+    });
+
+    // Deck still holds the placeholder camera when the canvas gets its size.
+    const placeholder = { ...fittedView, longitude: 0, latitude: 0, zoom: DEFAULT_ZOOM };
+    act(() => setProps(placeholder, 800, 600));
+    act(() => setProps(placeholder, 800, 590));
+
+    expect(received.length).toBeGreaterThan(0);
+    expect(result.current.viewState).toMatchObject({
+      longitude: fittedView.longitude,
+      latitude: fittedView.latitude,
+      zoom: fittedView.zoom,
+    });
+  });
+
+  it("still follows a drag, a wheel zoom and a running fly", () => {
+    const { result } = renderHook(() =>
+      useDeckViewState({ data: NETWORK, width: 800, height: 600 })
+    );
+    const moves = [
+      { isDragging: true, isPanning: true },
+      { isZooming: true },
+      { inTransition: true },
+    ];
+    moves.forEach((interactionState, i) => {
+      const longitude = 36.7 + i / 100;
+      act(() =>
+        result.current.onViewStateChange({
+          viewState: { ...result.current.viewState, longitude },
+          interactionState,
+        })
+      );
+      expect(result.current.viewState.longitude).toBe(longitude);
+    });
+  });
+
+  it("goes back to the network when a gesture ends far outside it", () => {
+    const { result } = renderHook(() =>
+      useDeckViewState({ data: NETWORK, width: 800, height: 600 })
+    );
+    const home = result.current.viewState.longitude;
+    act(() =>
+      result.current.onViewStateChange({
+        viewState: { ...result.current.viewState, longitude: 50 },
+        interactionState: { isDragging: true },
+      })
+    );
+    // Not mid-drag: the map must not fight the hand that is moving it.
+    expect(result.current.viewState.longitude).toBe(50);
+
+    act(() => result.current.onInteractionStateChange({ isDragging: false }));
+
+    expect(result.current.viewState.longitude).toBeCloseTo(home, 6);
+  });
+
+  it("goes back to the network when the camera is put far outside it", () => {
+    const { result } = renderHook(() =>
+      useDeckViewState({ data: NETWORK, width: 800, height: 600 })
+    );
+    const home = { ...result.current.viewState };
+    act(() => result.current.controls.focusOn(0, 0, 12, { duration: 0 }));
+
+    expect(result.current.viewState.longitude).toBeCloseTo(home.longitude, 6);
+    expect(result.current.viewState.latitude).toBeCloseTo(home.latitude, 6);
+  });
+
+  it("leaves a camera just past the edge of the network alone", () => {
+    const { result } = renderHook(() =>
+      useDeckViewState({ data: NETWORK, width: 800, height: 600 })
+    );
+    act(() => result.current.controls.focusOn(37.05, -1.25, 15, { duration: 0 }));
+
+    expect(result.current.viewState.longitude).toBeCloseTo(37.05, 6);
   });
 });
 
