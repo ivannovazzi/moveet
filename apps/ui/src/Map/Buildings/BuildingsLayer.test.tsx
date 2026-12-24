@@ -20,7 +20,7 @@ vi.mock("@/components/Map/hooks", () => ({
   useMapContext: () => ({ viewport: viewportRef.current }),
 }));
 
-import BuildingsLayer, { BUILDINGS_MIN_ZOOM } from "./BuildingsLayer";
+import BuildingsLayer, { BUILDINGS_MIN_ZOOM, drawnHeight } from "./BuildingsLayer";
 import { resetBuildingsData } from "./buildingsData";
 import { getBuildingsStatus } from "./buildingsStatus";
 
@@ -90,8 +90,9 @@ describe("BuildingsLayer", () => {
     expect(building.height).toBe(9);
     expect(building.polygon).toHaveLength(6);
     const color = layer.props.getFillColor as number[];
-    expect(color[3]).toBeGreaterThan(0);
-    expect(color[3]).toBeLessThan(255);
+    // Solid: through a see-through wall its own far side shows, and whichever
+    // building is drawn next.
+    expect(color[3]).toBe(255);
   });
 
   it("reuses the index and tiles when remounted (toggled off and on)", async () => {
@@ -118,5 +119,22 @@ describe("BuildingsLayer", () => {
     await waitFor(() => expect(getBuildingsStatus()).toBe("unavailable"));
     expect(paths()).toEqual(["/buildings"]);
     expect(registeredLayers.get("buildings")).toEqual([]);
+  });
+});
+
+describe("drawnHeight", () => {
+  const at = (height: number, lng: number) => ({ height, polygon: [lng, -1.29, lng, -1.28] });
+
+  it("keeps a height that is on record", () => {
+    expect(drawnHeight(at(9, 36.82))).toBe(9);
+    expect(drawnHeight(at(120, 36.82))).toBe(120);
+  });
+
+  it("varies the default around itself, the same way every time", () => {
+    const heights = Array.from({ length: 200 }, (_, i) => drawnHeight(at(7, 36.8 + i * 1e-4)));
+    expect(new Set(heights).size).toBeGreaterThan(150);
+    expect(Math.min(...heights)).toBeGreaterThan(4.5);
+    expect(Math.max(...heights)).toBeLessThan(10);
+    expect(drawnHeight(at(7, 36.8))).toBe(heights[0]);
   });
 });

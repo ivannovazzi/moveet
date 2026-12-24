@@ -91,6 +91,7 @@
      neutrals so it reads as terrain rather than as one more panel. The edge
      tone only frames the modal-mode inset below. */
   --color-map-ground: oklch(0.205 0.012 258);
+  --color-map-haze: oklch(0.225 0.016 256);
   --color-map-edge: oklch(0.17 0.013 258 / 0.5);
 
   /* Domain semantic status tokens (decoupled from deck.gl color ramps) */
@@ -318,6 +319,19 @@
   /* A flat ground. The density bloom, honeycomb lattice and vignette that
      used to sit here read as noise under the roads and are gone. */
   background-color: var(--color-map-ground);
+}
+
+/* Air between the camera and the far end of a tilted map: the ground there runs
+   into a flat tone instead of ending in a tangle of hairline roads. DeckGLMap
+   sets how much of it shows. */
+@utility map-haze {
+  height: 34%;
+  background: linear-gradient(
+    to bottom,
+    var(--color-map-haze),
+    color-mix(in oklch, var(--color-map-haze) 55%, transparent) 38%,
+    transparent
+  );
 }
 
 /* Modal-mode vignette. While a map tool owns the next click, the map itself

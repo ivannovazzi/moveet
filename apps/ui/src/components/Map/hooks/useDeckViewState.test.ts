@@ -380,6 +380,63 @@ describe("flying to a target the chrome is covering", () => {
   });
 });
 
+describe("fitting the network on load", () => {
+  afterEach(() => resetInsets());
+
+  it("keeps clear of the search bar, the dock and the layer rail", () => {
+    setInset("search", { top: 70 });
+    setInset("dock", { bottom: 80 });
+    setInset("visibility-rail", { left: 60 });
+    const { result } = renderHook(() =>
+      useDeckViewState({ data: NETWORK, width: 800, height: 600 })
+    );
+    const { longitude, latitude, zoom } = result.current.viewState;
+    const vp = new WebMercatorViewport({
+      width: 800,
+      height: 600,
+      longitude: longitude!,
+      latitude: latitude!,
+      zoom: zoom!,
+    });
+    const [west, south] = vp.project([36.6, -1.4]);
+    const [east, north] = vp.project([37.0, -1.1]);
+    expect(west).toBeGreaterThan(60);
+    expect(east).toBeLessThan(800);
+    expect(north).toBeGreaterThan(70);
+    expect(south).toBeLessThan(600 - 80);
+  });
+});
+
+describe("camera controls held across a resize", () => {
+  const CITY: [[number, number], [number, number]] = [
+    [36.6, -1.4],
+    [37.0, -1.1],
+  ];
+
+  it("fit and aim at the map as it is now, not as it was when they were handed out", () => {
+    // The map controls sit outside the map and do not render with it, so they
+    // still held the wide map's fit after the console had opened beside it.
+    const { result, rerender } = renderHook(
+      ({ width }: { width: number }) => useDeckViewState({ data: null, width, height: 600 }),
+      { initialProps: { width: 1200 } }
+    );
+    const held = result.current.controls;
+    rerender({ width: 500 });
+
+    act(() => held.setBounds(CITY));
+    const { longitude, latitude, zoom } = result.current.viewState;
+    const vp = new WebMercatorViewport({
+      width: 500,
+      height: 600,
+      longitude: longitude!,
+      latitude: latitude!,
+      zoom: zoom!,
+    });
+    expect(vp.project([36.6, -1.25])[0]).toBeGreaterThan(0);
+    expect(vp.project([37.0, -1.25])[0]).toBeLessThan(500);
+  });
+});
+
 describe("easeInOutCubic", () => {
   it("starts at 0, ends at 1 and crosses the midpoint at 0.5", () => {
     expect(easeInOutCubic(0)).toBe(0);

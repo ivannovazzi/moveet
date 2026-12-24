@@ -74,7 +74,6 @@ function renderLayer(selectable?: boolean) {
   const onClick = vi.fn();
   render(
     <VehiclesLayer
-      scale={1.5}
       vehicleFleetMap={new Map<string, Fleet>()}
       hiddenFleetIds={new Set<string>()}
       hiddenVehicleTypes={new Set<VehicleType>()}
@@ -154,7 +153,6 @@ describe("VehiclesLayer sprite selection", () => {
     const onHover = vi.fn();
     render(
       <VehiclesLayer
-        scale={1.5}
         vehicleFleetMap={new Map<string, Fleet>()}
         hiddenFleetIds={new Set<string>()}
         hiddenVehicleTypes={new Set<VehicleType>()}

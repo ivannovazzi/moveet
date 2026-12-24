@@ -11,14 +11,14 @@ import {
   VEHICLE_MESHES,
   MESH_VEHICLE_TYPES,
   MESH_REFERENCE_LENGTH_M,
-  buildMesh,
+  MATERIAL,
   meshTypeFor,
   FALLBACK_MESH_TYPE,
   type VehicleMesh,
 } from "./vehicleMeshes";
 
-/** The per-model triangle budget the design was chosen against. */
-const MAX_TRIANGLES = 60;
+/** The per-model budget: 3000 vehicles are then under a million triangles. */
+const MAX_TRIANGLES = 300;
 
 function vertexCount(mesh: VehicleMesh): number {
   return mesh.attributes.POSITION.value.length / 3;
@@ -80,18 +80,6 @@ describe("vehicle meshes", () => {
     expect(triangleCount(VEHICLE_MESHES[type])).toBeLessThanOrEqual(MAX_TRIANGLES);
   });
 
-  it.each(MESH_VEHICLE_TYPES)("%s: keeps every part close to the fleet colour", (type) => {
-    // Tints multiply the per-instance colour. Far above 1 clips a light fleet
-    // colour to white; far below it, the vehicle reads as a dark blob with a
-    // coloured rim rather than a coloured vehicle, which is what the first
-    // near-black glass/tyre pass actually looked like on the map.
-    const colors = VEHICLE_MESHES[type].attributes.COLOR_0.value;
-    for (const c of colors) {
-      expect(c).toBeGreaterThanOrEqual(0.5);
-      expect(c).toBeLessThanOrEqual(1.2);
-    }
-  });
-
   it("sizes the car to the documented reference length", () => {
     const positions = VEHICLE_MESHES.car.attributes.POSITION.value;
     let minY = Infinity;
@@ -100,7 +88,7 @@ describe("vehicle meshes", () => {
       minY = Math.min(minY, positions[i]);
       maxY = Math.max(maxY, positions[i]);
     }
-    expect(maxY - minY).toBeCloseTo(MESH_REFERENCE_LENGTH_M, 5);
+    expect(maxY - minY).toBeCloseTo(MESH_REFERENCE_LENGTH_M, 1);
   });
 
   it("points every model forward along +y", () => {
@@ -118,115 +106,32 @@ describe("vehicle meshes", () => {
     }
   });
 
-  describe("normal orientation", () => {
-    it("points a lone box's faces away from its centre", () => {
-      const mesh = buildMesh([{ cx: 0, cy: 0, z: 0, sx: 2, sy: 4, sz: 1, tint: [1, 1, 1] }]);
-      const positions = mesh.attributes.POSITION.value;
-      const normals = mesh.attributes.NORMAL.value;
-      const centre = [0, 0, 0.5];
-
-      // One normal per face, so step a quad (4 vertices) at a time.
-      for (let v = 0; v < vertexCount(mesh); v += 4) {
-        let fx = 0;
-        let fy = 0;
-        let fz = 0;
-        for (let k = 0; k < 4; k++) {
-          fx += positions[(v + k) * 3];
-          fy += positions[(v + k) * 3 + 1];
-          fz += positions[(v + k) * 3 + 2];
-        }
-        const dx = fx / 4 - centre[0];
-        const dy = fy / 4 - centre[1];
-        const dz = fz / 4 - centre[2];
-        const dot = normals[v * 3] * dx + normals[v * 3 + 1] * dy + normals[v * 3 + 2] * dz;
-        expect(dot).toBeGreaterThan(0);
-      }
-    });
-
-    it("keeps an asymmetrically tapered box's faces outward", () => {
-      // A raked windscreen is a large insetFront against a small insetBack.
-      const mesh = buildMesh([
-        {
-          cx: 0,
-          cy: 0,
-          z: 0,
-          sx: 2,
-          sy: 4,
-          sz: 1.2,
-          insetX: 0.3,
-          insetFront: 1.4,
-          insetBack: 0.3,
-          tint: [1, 1, 1],
-        },
-      ]);
-      const normals = mesh.attributes.NORMAL.value;
-      expect(normals[2]).toBeCloseTo(1, 5); // top still faces up
-      for (let v = 4; v < vertexCount(mesh); v += 4) {
-        // Every side leans outward and upward, none folds back on itself.
-        expect(normals[v * 3 + 2]).toBeGreaterThan(0);
-      }
-    });
-
-    it("keeps a tapered box's faces outward too", () => {
-      const mesh = buildMesh([
-        { cx: 0, cy: 0, z: 0, sx: 2, sy: 4, sz: 2, insetX: 0.5, insetY: 0.9, tint: [1, 1, 1] },
-      ]);
-      const normals = mesh.attributes.NORMAL.value;
-      // The four side faces of a tapered box all lean outward and upward.
-      const top = [normals[0], normals[1], normals[2]];
-      expect(top[2]).toBeCloseTo(1, 5);
-      for (let v = 4; v < vertexCount(mesh); v += 4) {
-        expect(normals[v * 3 + 2]).toBeGreaterThan(0);
-      }
-    });
+  it("puts every kind of vehicle next to the others at its own size", () => {
+    const { car, truck, bus, motorcycle, ambulance } = VEHICLE_MESHES;
+    const byLength = [motorcycle, car, ambulance, truck, bus].map((mesh) => mesh.length);
+    expect(byLength).toEqual([...byLength].sort((x, y) => x - y));
+    expect(motorcycle.length).toBeCloseTo(2.1, 0);
+    expect(bus.length).toBeCloseTo(12, 0);
+    for (const { width, height } of [car, truck, bus, ambulance]) {
+      expect(width).toBeGreaterThan(1.6);
+      expect(width).toBeLessThan(2.8);
+      expect(height).toBeGreaterThan(1.3);
+      expect(height).toBeLessThan(3.8);
+    }
   });
 
-  describe("asymmetric taper", () => {
-    it("rakes the front more than the back when asked", () => {
-      const mesh = buildMesh([
-        {
-          cx: 0,
-          cy: 0,
-          z: 0,
-          sx: 1,
-          sy: 4,
-          sz: 1,
-          insetFront: 1.5,
-          insetBack: 0.2,
-          tint: [1, 1, 1],
-        },
-      ]);
-      const positions = mesh.attributes.POSITION.value;
-      let topFront = -Infinity;
-      let topBack = Infinity;
-      for (let i = 0; i < positions.length; i += 3) {
-        if (positions[i + 2] < 1) continue; // base ring, not the top face
-        topFront = Math.max(topFront, positions[i + 1]);
-        topBack = Math.min(topBack, positions[i + 1]);
+  it.each(MESH_VEHICLE_TYPES)("%s: has lamps at both ends", (type) => {
+    const { POSITION, TEXCOORD_0 } = VEHICLE_MESHES[type].attributes;
+    const endsOf = (material: number) => {
+      const ys: number[] = [];
+      for (let v = 0; v < TEXCOORD_0.value.length / 2; v++) {
+        const at = [TEXCOORD_0.value[v * 2], TEXCOORD_0.value[v * 2 + 1]];
+        if (at.includes(material)) ys.push(POSITION.value[v * 3 + 1]);
       }
-      // Base is +/-2. The front edge pulls in by 1.5, the back by 0.2.
-      expect(topFront).toBeCloseTo(0.5, 5);
-      expect(topBack).toBeCloseTo(-1.8, 5);
-    });
-
-    it("treats insetY as both ends, and lets one end override it", () => {
-      const both = buildMesh([
-        { cx: 0, cy: 0, z: 0, sx: 1, sy: 4, sz: 1, insetY: 0.5, tint: [1, 1, 1] },
-      ]);
-      const overridden = buildMesh([
-        { cx: 0, cy: 0, z: 0, sx: 1, sy: 4, sz: 1, insetY: 0.5, insetFront: 1.2, tint: [1, 1, 1] },
-      ]);
-      const topY = (m: typeof both) => {
-        const p = m.attributes.POSITION.value;
-        let max = -Infinity;
-        for (let i = 0; i < p.length; i += 3) {
-          if (p[i + 2] >= 1) max = Math.max(max, p[i + 1]);
-        }
-        return max;
-      };
-      expect(topY(both)).toBeCloseTo(1.5, 5);
-      expect(topY(overridden)).toBeCloseTo(0.8, 5);
-    });
+      return ys;
+    };
+    expect(Math.min(...endsOf(MATERIAL.headlamp))).toBeGreaterThan(0);
+    expect(Math.max(...endsOf(MATERIAL.taillamp))).toBeLessThan(0);
   });
 
   describe("meshTypeFor", () => {

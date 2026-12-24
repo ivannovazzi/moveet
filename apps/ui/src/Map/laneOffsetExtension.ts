@@ -3,7 +3,7 @@ import { LayerExtension, type Accessor, type Layer, type UpdateParameters } from
 export interface LaneOffsetProps<DataT = unknown> {
   /** To the right of the path's direction, in line widths. */
   getLaneOffset?: Accessor<DataT, number>;
-  /** Share of the offset that applies now, 0 to 1: a map can fold the lanes far out. */
+  /** What the offset is multiplied by now: 0 folds the lanes, as a map does far out. */
   laneSpread?: number;
 }
 
@@ -19,7 +19,7 @@ export class LaneOffsetExtension extends LayerExtension {
   static extensionName = "LaneOffsetExtension";
   static defaultProps = {
     getLaneOffset: { type: "accessor", value: 0 },
-    laneSpread: { type: "number", value: 1, min: 0, max: 1 },
+    laneSpread: { type: "number", value: 1, min: 0 },
   };
 
   getShaders() {

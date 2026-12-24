@@ -1,9 +1,11 @@
 /**
- * When vehicles render as 3D meshes rather than flat sprites.
+ * When vehicles render as dots, flat sprites or 3D meshes.
  *
- * Top-down, a mesh is just a smaller, harder-to-click sprite: from overhead a
- * car model shows its roof and nothing else, and below about zoom 18 it is held
- * at a 7px floor against the sprite's 24px. Meshes only earn their place once
+ * Across a whole city the shape of a vehicle is a smudge: it is a dot in its
+ * colour there, and a sprite from the zoom at which streets come apart.
+ *
+ * Top-down, a mesh is just a softer sprite: from overhead a car model shows its
+ * roof and little else. Meshes only earn their place once
  * the camera leans over and the sides of a vehicle come into view, or once it
  * is close enough that true scale is legible on its own. So:
  *
@@ -46,4 +48,22 @@ export function nextUse3D(prev: boolean, zoom: number, pitch: number): boolean {
     zoom >= MESH_TOP_DOWN_MIN_ZOOM - zoomSlack ||
     (zoom >= MESH_PITCHED_MIN_ZOOM - zoomSlack && safePitch >= MESH_MIN_PITCH_DEG - pitchSlack)
   );
+}
+
+/** How the fleet is drawn. */
+export type Representation = "dots" | "sprites" | "meshes";
+
+/** Zoom from which a vehicle has a shape. */
+export const SPRITE_MIN_ZOOM = 13;
+const SPRITE_ZOOM_HYSTERESIS = 0.25;
+
+export function nextRepresentation(
+  prev: Representation,
+  zoom: number,
+  pitch: number
+): Representation {
+  if (!Number.isFinite(zoom)) return prev;
+  if (nextUse3D(prev === "meshes", zoom, pitch)) return "meshes";
+  const slack = prev === "dots" ? 0 : SPRITE_ZOOM_HYSTERESIS;
+  return zoom >= SPRITE_MIN_ZOOM - slack ? "sprites" : "dots";
 }

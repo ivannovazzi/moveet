@@ -3,24 +3,32 @@
  * which is how deck.gl takes updates; the GPU state behind them carries over by
  * layer id.
  */
-import type { GetPickingInfoParams, Layer, PickingInfo } from "@deck.gl/core";
+import type { GetPickingInfoParams, Layer } from "@deck.gl/core";
 import { IconLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
-import { SimpleMeshLayer } from "@deck.gl/mesh-layers";
+import type { MapLight } from "../../components/Map/light";
 import { resolveMapColor } from "../../lib/mapColor";
 import { MARK_PARKED, type VehicleMark } from "../../lib/conditions";
 import { LABEL_TOKEN, mapLabelProps } from "../../lib/mapLabels";
 import type { VehicleAtlas } from "./vehicleIconAtlas";
 import type { BinaryData } from "./vehicleInstances";
+import {
+  VehicleMeshLayer,
+  withVehicle,
+  type PickedVehicle,
+  type VehicleAt,
+} from "./VehicleMeshLayer";
 import { VEHICLE_MESHES } from "./vehicleMeshes";
+
+export type { PickedVehicle };
 
 /** Selection shares the route's blue so vehicle and route read as one object. */
 const SELECTED_TOKEN = "var(--color-route-selected)";
-const SELECTED_FILL_ALPHA = 70;
-const SELECTED_HALO_ALPHA = 38;
+const SELECTED_FILL_ALPHA = 165;
+const SELECTED_HALO_ALPHA = 70;
 /** Hover is the shared interaction amber, distinct from the selection blue. */
 const HOVER_TOKEN = "var(--color-overlay-hover)";
 const HOVER_STROKE_ALPHA = 255;
-const HOVER_BG_ALPHA = 40;
+const HOVER_BG_ALPHA = 34;
 /**
  * Conditions: an amber ring for "a condition holds this vehicle", the same
  * amber the fault tags use; a parked vehicle also carries a "P" badge, since
@@ -30,17 +38,17 @@ const CONDITION_TOKEN = "var(--color-overlay-warning)";
 const CONDITION_RING_ALPHA = 230;
 const PARKED_BADGE_ALPHA = 235;
 
-/** The sprites' layer id, and the prefix of the per-type mesh layers'. */
+/** The sprites' layer id, and the prefix of the dots' and the per-type mesh layers'. */
 export const VEHICLES_LAYER_ID = "vehicles";
+export const DOTS_LAYER_ID = `${VEHICLES_LAYER_ID}-dots`;
 
-/** Whether a layer draws vehicles themselves, as sprites or meshes. */
+/** Whether a layer draws vehicles themselves, as dots, sprites or meshes. */
 export function isVehicleLayer(id: string | undefined): boolean {
-  return id === VEHICLES_LAYER_ID || (id?.startsWith(`${VEHICLES_LAYER_ID}-mesh-`) ?? false);
-}
-
-/** What a pick of a vehicle carries as its `object`. */
-export interface PickedVehicle {
-  id: string;
+  return (
+    id === VEHICLES_LAYER_ID ||
+    id === DOTS_LAYER_ID ||
+    (id?.startsWith(`${VEHICLES_LAYER_ID}-mesh-`) ?? false)
+  );
 }
 
 export interface VehicleHandlers {
@@ -48,16 +56,8 @@ export interface VehicleHandlers {
   onHover: (info: { object?: PickedVehicle }) => void;
 }
 
-/** Looks up the vehicle drawn at an instance index. */
-type VehicleAt = (index: number) => PickedVehicle | undefined;
 interface VehicleLayerProps {
   vehicleAt: VehicleAt;
-}
-
-/** Binary data has no objects for deck.gl to find, so name the vehicle here. */
-function withVehicle(info: PickingInfo, vehicleAt: VehicleAt): PickingInfo<PickedVehicle> {
-  info.object = info.index >= 0 ? vehicleAt(info.index) : undefined;
-  return info;
 }
 
 class VehicleSpriteLayer extends IconLayer<PickedVehicle, VehicleLayerProps> {
@@ -68,30 +68,30 @@ class VehicleSpriteLayer extends IconLayer<PickedVehicle, VehicleLayerProps> {
   }
 }
 
-class VehicleMeshLayer extends SimpleMeshLayer<PickedVehicle, VehicleLayerProps> {
-  static layerName = "VehicleMeshLayer";
-
-  getPickingInfo(params: GetPickingInfoParams) {
-    return withVehicle(super.getPickingInfo(params), this.props.vehicleAt);
-  }
-}
+/**
+ * Nothing on the map hides a vehicle: seen through a building, a sprite is still
+ * the thing to look at.
+ */
+const OVER_EVERYTHING = { depthWriteEnabled: false, depthCompare: "always" } as const;
 
 export function spriteLayer(
+  id: typeof VEHICLES_LAYER_ID | typeof DOTS_LAYER_ID,
   data: BinaryData,
   atlas: VehicleAtlas,
-  size: number,
+  opacity: number,
   vehicleAt: VehicleAt,
   handlers: VehicleHandlers
 ): Layer {
   return new VehicleSpriteLayer({
-    id: VEHICLES_LAYER_ID,
+    id,
     data,
     iconAtlas: atlas.iconAtlas,
     iconMapping: atlas.iconMapping,
-    getSize: size,
+    opacity,
     sizeUnits: "pixels",
     billboard: false,
-    pickable: true,
+    parameters: OVER_EVERYTHING,
+    pickable: opacity === 1,
     vehicleAt,
     onClick: handlers.onClick,
     // Hover feedback is the ring below (via onHover and hoveredId), not
@@ -103,7 +103,7 @@ export function spriteLayer(
 export function meshLayer(
   type: string,
   data: BinaryData,
-  sizeScale: number,
+  look: { opacity: number; light: MapLight; seeThrough: boolean },
   vehicleAt: VehicleAt,
   handlers: VehicleHandlers
 ): Layer {
@@ -111,16 +111,8 @@ export function meshLayer(
     id: `${VEHICLES_LAYER_ID}-mesh-${type}`,
     data,
     mesh: VEHICLE_MESHES[type],
-    sizeScale,
-    // Matte: vehicles should read by silhouette and shading, not by a
-    // specular highlight sliding across them as the camera turns.
-    material: {
-      ambient: 0.6,
-      diffuse: 0.78,
-      shininess: 24,
-      specularColor: [38, 40, 48],
-    },
-    pickable: true,
+    ...look,
+    pickable: look.opacity === 1,
     vehicleAt,
     onClick: handlers.onClick,
     onHover: handlers.onHover,
@@ -136,13 +128,21 @@ export interface MarkedVehicle {
   isHovered: boolean;
   /** Condition mark (0 none, 1 condition, 2 parked). */
   mark: VehicleMark;
+  /** How long it is drawn, in pixels. Rings are sized to clear it. */
+  size: number;
 }
+
+/** Pixels from a vehicle's ends to the ring around it. */
+const RING_CLEARANCE = 5;
+const ringRadius = (d: MarkedVehicle) => d.size / 2 + RING_CLEARANCE;
 
 /** Colours of the rings and badges. Reads computed style: resolve once, not per frame. */
 export function resolveMarkColors() {
   return {
-    selectedStroke: resolveMapColor(SELECTED_TOKEN),
-    selectedFill: resolveMapColor(SELECTED_TOKEN, SELECTED_FILL_ALPHA),
+    // A pale ring round a dark disc. The selection's blue is also that of its
+    // route and of every bus: in a blue ring, on a blue line, a bus was gone.
+    selectedStroke: resolveMapColor(LABEL_TOKEN),
+    selectedFill: resolveMapColor("var(--color-map-casing)", SELECTED_FILL_ALPHA),
     selectedHalo: resolveMapColor(SELECTED_TOKEN, SELECTED_HALO_ALPHA),
     hoverStroke: resolveMapColor(HOVER_TOKEN, HOVER_STROKE_ALPHA),
     hoverBg: resolveMapColor(HOVER_TOKEN, HOVER_BG_ALPHA),
@@ -156,11 +156,7 @@ export function resolveMarkColors() {
 export type MarkColors = ReturnType<typeof resolveMarkColors>;
 
 /** Halo and ring under the selected and hovered vehicles. */
-export function highlightLayers(
-  highlighted: MarkedVehicle[],
-  ringSize: number,
-  colors: MarkColors
-): Layer[] {
+export function highlightLayers(highlighted: MarkedVehicle[], colors: MarkColors): Layer[] {
   const ringKey = highlighted.map((d) => `${d.id}:${d.isSelected}`).join("|");
   return [
     // Wide soft disc behind the selected vehicle only: findable at any zoom
@@ -170,11 +166,10 @@ export function highlightLayers(
       data: highlighted.filter((d) => d.isSelected),
       getPosition: (d) => d.position,
       getFillColor: colors.selectedHalo,
-      getRadius: ringSize * 1.7,
+      getRadius: (d) => ringRadius(d) + 7,
       radiusUnits: "pixels",
       stroked: false,
       pickable: false,
-      transitions: { getRadius: 200 },
     }),
     new ScatterplotLayer<MarkedVehicle>({
       id: "vehicle-highlight-ring",
@@ -182,8 +177,8 @@ export function highlightLayers(
       getPosition: (d) => d.position,
       getFillColor: (d) => (d.isSelected ? colors.selectedFill : colors.hoverBg),
       getLineColor: (d) => (d.isSelected ? colors.selectedStroke : colors.hoverStroke),
-      getRadius: (d) => ringSize * (d.isSelected ? 0.95 : 0.75),
-      getLineWidth: (d) => (d.isSelected ? 3 : 2),
+      getRadius: ringRadius,
+      getLineWidth: (d) => (d.isSelected ? 2.5 : 1.75),
       radiusUnits: "pixels",
       lineWidthUnits: "pixels",
       stroked: true,
@@ -191,16 +186,11 @@ export function highlightLayers(
       updateTriggers: {
         getFillColor: ringKey,
         getLineColor: ringKey,
-        getRadius: [ringKey, ringSize],
+        getRadius: ringKey,
         getLineWidth: ringKey,
       },
-      // Animate hover/select transitions instead of popping instantly between
-      // colors/radius: deck.gl interpolates internally, no extra state needed.
-      transitions: {
-        getFillColor: 200,
-        getLineColor: 200,
-        getRadius: 200,
-      },
+      // No colour or radius transitions: with new data every frame they would
+      // start over each time, and never get to the end on a moving vehicle.
     }),
   ];
 }
@@ -209,11 +199,7 @@ export function highlightLayers(
  * Condition ring and parked badge. Built from the marked subset only, so a run
  * without conditions adds no layers and no per-vehicle work.
  */
-export function conditionLayers(
-  marked: MarkedVehicle[],
-  ringSize: number,
-  colors: MarkColors
-): Layer[] {
+export function conditionLayers(marked: MarkedVehicle[], colors: MarkColors): Layer[] {
   if (marked.length === 0) return [];
   const parked = marked.filter((d) => d.mark === MARK_PARKED);
   const layers: Layer[] = [
@@ -222,7 +208,7 @@ export function conditionLayers(
       data: marked,
       getPosition: (d) => d.position,
       // Outside the selection ring (0.95), so both read at once.
-      getRadius: ringSize * 1.2,
+      getRadius: (d) => ringRadius(d) + 4,
       radiusUnits: "pixels",
       getLineColor: colors.condition,
       getLineWidth: (d) => (d.mark === MARK_PARKED ? 2.5 : 1.5),
@@ -245,11 +231,10 @@ export function conditionLayers(
         background: true,
         getBackgroundColor: colors.parkedBadge,
         backgroundPadding: [3, 1, 3, 1],
-        getPixelOffset: [ringSize * 0.95, -ringSize * 0.95],
+        getPixelOffset: (d) => [ringRadius(d), -ringRadius(d)],
         getTextAnchor: "middle",
         getAlignmentBaseline: "center",
         pickable: false,
-        updateTriggers: { getPixelOffset: ringSize },
       })
     );
   }

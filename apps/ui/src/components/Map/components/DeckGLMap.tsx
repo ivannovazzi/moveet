@@ -1,13 +1,7 @@
 import type React from "react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import DeckGL, { type DeckGLRef } from "@deck.gl/react";
-import {
-  AmbientLight,
-  DirectionalLight,
-  LightingEffect,
-  MapView,
-  WebMercatorViewport,
-} from "@deck.gl/core";
+import { MapView, WebMercatorViewport } from "@deck.gl/core";
 import type { Layer, MapViewState, PickingInfo } from "@deck.gl/core";
 
 // `TooltipContent` isn't re-exported from the @deck.gl/core package root
@@ -23,7 +17,6 @@ type TooltipContent =
     };
 import { SectionErrorFallback } from "@/components/ErrorBoundary";
 import { webgl2Adapter } from "@luma.gl/webgl";
-import { PathLayer } from "@deck.gl/layers";
 import type { Position, RoadNetwork } from "@/types";
 import { useResizeObserver } from "@/hooks/useResizeObserver";
 import { isPlainClick, noteContextMenu, notePress } from "../pointerPress";
@@ -33,37 +26,14 @@ import { useDeckLayerManager, DeckLayersContext } from "../hooks/useDeckLayers";
 import { DeckMapContextProvider } from "../providers/MapContextProvider";
 import { DeckControlsProvider } from "../providers/ControlsContextProvider";
 import { DeckOverlayProvider } from "../providers/OverlayContextProvider";
-import { FLAT_ON_GROUND } from "../flatOnGround";
 import { networkBounds } from "@/utils/coordinates";
-import { resolveMapColor } from "@/lib/mapColor";
-import {
-  CULL_MARGIN,
-  computeFeatureBounds,
-  cullRoadFeatures,
-  minorRoadZoom,
-  type ViewportBox,
-} from "./roadCulling";
-import {
-  MAJOR_ROAD_MIN_PX,
-  MINOR_ROAD_MIN_PX,
-  flatten,
-  isMajorRoad,
-  roadWidthMeters,
-} from "./roadStyle";
-
-/**
- * Recompute viewport culling at most this often (ms). Panning fires viewState
- * changes every animation frame; without throttling we would re-cull the whole
- * network ~60x/s. A coarse cadence keeps panning smooth while still updating
- * the bound feature set promptly.
- */
-const CULL_THROTTLE_MS = 120;
+import { minorRoadZoom } from "./roadCulling";
+import { useRoadLayers } from "./useRoadLayers";
 
 interface DeckGLMapProps {
   data: RoadNetwork;
-  strokeColor?: string;
-  /** How strongly the roads stand out from the ground; 0 draws none. */
-  strokeOpacity?: number;
+  /** Draw the road network. */
+  showRoads?: boolean;
   children?: React.ReactNode;
   htmlMarkers?: React.ReactNode;
   onClick?: (event: React.MouseEvent, position: Position) => void;
@@ -79,12 +49,6 @@ interface DeckGLMapProps {
   panLocked?: boolean;
 }
 
-// Major roads sit a step above minor roads (whose color arrives as `strokeColor`)
-// so the trunk network reads first. Both are pitched to stay legible over the
-// lifted map ground (`map-backdrop` in index.css); the old near-black-era
-// #444 disappeared into it.
-const HIGHWAY_COLOR = "#7b8798";
-const GROUND_TOKEN = "var(--color-map-ground)";
 /** The margin the camera leaves when it fits the network (useDeckViewState). */
 const FIT_PADDING_PX = 40;
 
@@ -103,144 +67,17 @@ function useFittedZoom(data: RoadNetwork, width: number, height: number): number
   }, [bounds, width, height]);
 }
 
-// Separate road features into minor and major roads for distinct styling,
-// then cull each group to the current viewport + zoom LOD before binding.
-function useRoadLayers(
-  data: RoadNetwork,
-  strokeColor: string,
-  strokeOpacity: number,
-  viewportBox: ViewportBox | null,
-  zoom: number,
-  minorFrom: number
-) {
-  // Split the (large) feature set and precompute per-feature bounds ONCE per
-  // network load. Toggling stroke opacity (showDirections) or panning must not
-  // re-run this O(features) work. The bounds arrays are index-aligned with the
-  // feature arrays and feed the bbox-intersection test in cullRoadFeatures.
-  const { roads, highways, roadBounds, highwayBounds } = useMemo(() => {
-    const roads: RoadNetwork["features"] = [];
-    const highways: RoadNetwork["features"] = [];
-    for (const f of data.features) {
-      (isMajorRoad(f.properties) ? highways : roads).push(f);
-    }
-    return {
-      roads,
-      highways,
-      roadBounds: computeFeatureBounds(roads),
-      highwayBounds: computeFeatureBounds(highways),
-    };
-  }, [data]);
+/** The ground far off sinks into a haze as the camera leans back. */
+const HAZE_PITCH = [30, 60] as const;
 
-  // Cull to the viewport (+ margin) and zoom LOD. Recomputed only when the
-  // (throttled) viewport box or zoom changes — see useThrottledCullInputs — so
-  // panning does not re-slice on every animation frame. Highways are major
-  // arterials and are never dropped by the LOD filter; only the bbox cull
-  // applies to them.
-  const visibleRoads = useMemo<readonly RoadNetwork["features"][number][]>(() => {
-    if (!viewportBox) return roads;
-    return cullRoadFeatures(roads, roadBounds, viewportBox, zoom, CULL_MARGIN, minorFrom);
-  }, [roads, roadBounds, viewportBox, zoom, minorFrom]);
-
-  const visibleHighways = useMemo<readonly RoadNetwork["features"][number][]>(() => {
-    if (!viewportBox) return highways;
-    return cullRoadFeatures(highways, highwayBounds, viewportBox, zoom);
-  }, [highways, highwayBounds, viewportBox, zoom]);
-
-  return useMemo(() => {
-    const ground = resolveMapColor(GROUND_TOKEN);
-    const roadColor = flatten(resolveMapColor(strokeColor), ground, strokeOpacity);
-    const highwayColor = flatten(resolveMapColor(HIGHWAY_COLOR), ground, strokeOpacity);
-    const shared = {
-      ...FLAT_ON_GROUND,
-      getPath: (d: RoadNetwork["features"][number]) => d.geometry.coordinates as [number, number][],
-      getWidth: (d: RoadNetwork["features"][number]) => roadWidthMeters(d.properties.highway),
-      widthUnits: "meters" as const,
-      jointRounded: true,
-      capRounded: true,
-      visible: strokeOpacity > 0,
-    };
-    // Color/opacity flows through getColor with an updateTriggers key so only
-    // the color attribute re-evaluates. Geometry re-uploads only when the
-    // bound `data` array actually changes (viewport/zoom cull), and deck.gl
-    // diff-updates by the stable layer id, so a color/opacity-only change does
-    // not rebind geometry.
-    const colorTrigger = `${strokeColor}:${strokeOpacity}`;
-
-    return [
-      new PathLayer({
-        id: "roads",
-        ...shared,
-        data: visibleRoads as RoadNetwork["features"],
-        getColor: roadColor,
-        widthMinPixels: MINOR_ROAD_MIN_PX,
-        updateTriggers: { getColor: colorTrigger },
-      }),
-      new PathLayer({
-        id: "highways",
-        ...shared,
-        data: visibleHighways as RoadNetwork["features"],
-        getColor: highwayColor,
-        widthMinPixels: MAJOR_ROAD_MIN_PX,
-        updateTriggers: { getColor: `${HIGHWAY_COLOR}:${strokeOpacity}` },
-      }),
-    ];
-  }, [visibleRoads, visibleHighways, strokeColor, strokeOpacity]);
-}
-
-/**
- * Throttle the culling inputs (viewport bbox + zoom) derived from viewState so
- * the O(features) cull runs at most once per CULL_THROTTLE_MS during a pan/zoom
- * gesture, with a trailing update so the final resting frame is never skipped.
- */
-function useThrottledCullInputs(
-  viewport: WebMercatorViewport | null,
-  zoom: number
-): { box: ViewportBox | null; zoom: number } {
-  const computeBox = useCallback((): ViewportBox | null => {
-    if (!viewport) return null;
-    const [west, south, east, north] = viewport.getBounds();
-    return [
-      [west, south],
-      [east, north],
-    ];
-  }, [viewport]);
-
-  const [inputs, setInputs] = useState<{
-    box: ViewportBox | null;
-    zoom: number;
-  }>(() => ({
-    box: computeBox(),
-    zoom,
-  }));
-
-  const lastRunRef = useRef(0);
-  const trailingRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    const apply = () => {
-      lastRunRef.current = Date.now();
-      setInputs({ box: computeBox(), zoom });
-    };
-    const elapsed = Date.now() - lastRunRef.current;
-    if (elapsed >= CULL_THROTTLE_MS) {
-      apply();
-    } else {
-      // Schedule a trailing run so the last gesture frame still updates.
-      if (trailingRef.current) clearTimeout(trailingRef.current);
-      trailingRef.current = setTimeout(apply, CULL_THROTTLE_MS - elapsed);
-    }
-    return () => {
-      if (trailingRef.current) clearTimeout(trailingRef.current);
-    };
-  }, [computeBox, zoom]);
-
-  return inputs;
+function hazeAt(pitch: number): number {
+  const [from, to] = HAZE_PITCH;
+  return Math.min(1, Math.max(0, (pitch - from) / (to - from)));
 }
 
 export const DeckGLMap: React.FC<DeckGLMapProps> = ({
   data,
-  strokeColor = "#33f",
-  strokeOpacity = 0.4,
+  showRoads = true,
   children,
   onClick,
   onContextClick,
@@ -288,18 +125,8 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
     });
   }, [size.width, size.height, viewState]);
 
-  // Throttled viewport box + zoom feed the road culling/LOD. Decoupling these
-  // from per-frame viewState changes keeps panning smooth on large networks.
-  const cullInputs = useThrottledCullInputs(viewport, viewState.zoom ?? 0);
   const fittedZoom = useFittedZoom(data, size.width, size.height);
-  const roadLayers = useRoadLayers(
-    data,
-    strokeColor,
-    strokeOpacity,
-    cullInputs.box,
-    cullInputs.zoom,
-    minorRoadZoom(fittedZoom)
-  );
+  const roadLayers = useRoadLayers(data, viewport, showRoads, minorRoadZoom(fittedZoom));
   // Not memoized: layers published between renders are only in the registry.
   const allLayers = [...registeredLayers.under, ...roadLayers, ...registeredLayers.over];
 
@@ -313,41 +140,6 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
       return true;
     };
   }, [pushRef, readLayers, roadLayers]);
-
-  /**
-   * Lighting for the 3D vehicle meshes (`SimpleMeshLayer` in VehiclesLayer).
-   *
-   * Nothing else on the map is lit: the road/route `PathLayer`s and the
-   * scatterplot/icon layers ignore lighting entirely, and the density
-   * `HexagonLayer` is `extruded: false`, so this changes the appearance of the
-   * vehicle meshes and nothing else.
-   *
-   * No shadows. `LightingEffect` will cast them with `_shadow: true`, but each
-   * shadow-casting light costs a full extra scene render pass every frame —
-   * the single most expensive thing this map could switch on, for a cue that a
-   * vehicle at 20px doesn't need. The strong ambient term plus a shallow key
-   * light gives the faceted models enough tonal separation on their own.
-   */
-  const lightingEffect = useMemo(
-    () =>
-      new LightingEffect({
-        ambient: new AmbientLight({ color: [255, 255, 255], intensity: 2.1 }),
-        key: new DirectionalLight({
-          color: [255, 252, 244],
-          intensity: 1.25,
-          // From the upper left and behind the camera's default bearing, so the
-          // lit face is the one turned towards the viewer.
-          direction: [-0.6, -0.8, -1],
-        }),
-        fill: new DirectionalLight({
-          color: [212, 224, 255],
-          intensity: 0.65,
-          direction: [0.8, 0.6, -0.4],
-        }),
-      }),
-    []
-  );
-  const effects = useMemo(() => [lightingEffect], [lightingEffect]);
 
   /** Returns [[west, south], [east, north]] i.e. [[minLng, minLat], [maxLng, maxLat]]. */
   const getBoundingBox = useCallback((): [[number, number], [number, number]] => {
@@ -506,7 +298,6 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
                     }
                     onInteractionStateChange={onInteractionStateChange}
                     layers={allLayers}
-                    effects={effects}
                     onClick={handleClick}
                     onLoad={handleLoad}
                     onError={handleDeckError}
@@ -534,6 +325,11 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
                   </DeckGL>
                 )}
               </div>
+              <div
+                aria-hidden
+                className="map-haze pointer-events-none absolute inset-x-0 top-0"
+                style={{ opacity: hazeAt(viewState.pitch ?? 0) }}
+              />
               {/* Layer components (VehiclesLayer, BreadcrumbLayer, etc.) render null
                   and register deck.gl layers via useRegisterLayers hooks. */}
               {children}

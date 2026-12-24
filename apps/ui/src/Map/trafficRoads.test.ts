@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { TrafficRoad } from "@moveet/shared-types";
+import { roadWidthMeters } from "@/components/Map/components/roadStyle";
 import type { RoadNetwork } from "@/types";
-import { laneSpread, trafficFromZoom, trafficLine } from "./trafficRoads";
+import { colorScale, laneSpread, trafficFromZoom, trafficLine } from "./trafficRoads";
 
 const way = (properties: Record<string, unknown>) =>
   ({
@@ -50,6 +51,14 @@ describe("trafficLine", () => {
     }
   );
 
+  it("stays a line in the middle of its half on a road of many lanes", () => {
+    const usual = line([0, 0, 2, 1]);
+    const wide = line([0, 0, 2, 1], { lanes: "6" });
+    expect(wide?.widthMeters).toBeCloseTo(usual?.widthMeters ?? 0);
+    const aside = (wide?.offset ?? 0) * (wide?.widthMeters ?? 0);
+    expect(aside).toBeCloseTo(roadWidthMeters({ highway: "primary", lanes: "6" }) / 4);
+  });
+
   it("gets wider with every level, so that the colour is not all there is", () => {
     const widths = ([1, 2, 3, 4] as const).map((level) => line([0, 0, 2, level])?.widthMeters ?? 0);
     expect(widths).toEqual([...widths].sort((a, b) => a - b));
@@ -72,5 +81,11 @@ describe("what is shown at a zoom", () => {
   it("parts the directions only where a road has room for two", () => {
     expect(laneSpread(12)).toBe(0);
     expect(laneSpread(17)).toBe(1);
+  });
+
+  it("makes room for the lanes close up", () => {
+    expect(colorScale(15)).toBe(1);
+    expect(colorScale(19)).toBeLessThan(0.5);
+    expect(colorScale(17.5)).toBeGreaterThan(colorScale(18));
   });
 });

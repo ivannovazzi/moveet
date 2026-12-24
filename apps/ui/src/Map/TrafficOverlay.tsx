@@ -12,6 +12,7 @@ import { renderInSlot, useLegendSlot, type LegendSlot } from "./LegendStack";
 import { LaneOffsetExtension, type LaneOffsetProps } from "./laneOffsetExtension";
 import TrafficLegend from "./TrafficLegend";
 import {
+  colorScale,
   laneSpread,
   SMALL_ROADS_FROM_ZOOM,
   TRAFFIC_LEVELS,
@@ -64,6 +65,7 @@ export default function TrafficOverlay({ network, legendSlot }: TrafficOverlayPr
   // In steps, so that the layers are left alone while the map zooms.
   const detail = Math.max(0, ...TRAFFIC_ZOOMS.filter((from) => from <= zoom));
   const spread = laneSpread(zoom);
+  const widthScale = colorScale(zoom);
 
   // After a map switch the traffic and the network arrive one after the other.
   const traffic = latest?.ways === network.features.length ? latest : null;
@@ -117,7 +119,9 @@ export default function TrafficOverlay({ network, legendSlot }: TrafficOverlayPr
           new PathLayer<TrafficLine, Props>({
             ...props,
             visible: from <= detail,
-            laneSpread: spread,
+            widthScale,
+            // The offset counts in line widths, and each half stays where it is.
+            laneSpread: spread / widthScale,
             widthMinPixels: between(FREE_MIN_PX, spread),
           })
       ),
@@ -128,7 +132,8 @@ export default function TrafficOverlay({ network, legendSlot }: TrafficOverlayPr
         getColor: resolveMapColor(CASING_TOKEN),
         getWidth: (line) => line.widthMeters * EDGE_SCALE,
         getLaneOffset: (line) => line.offset / EDGE_SCALE,
-        laneSpread: spread,
+        widthScale,
+        laneSpread: spread / widthScale,
         widthMinPixels: between(SLOW_MIN_PX, spread) * EDGE_SCALE,
       }),
       new PathLayer<TrafficLine, Props>({
@@ -138,11 +143,12 @@ export default function TrafficOverlay({ network, legendSlot }: TrafficOverlayPr
         getColor: (line) => colors[line.level - 1],
         getWidth: (line) => line.widthMeters,
         getLaneOffset: (line) => line.offset,
-        laneSpread: spread,
+        widthScale,
+        laneSpread: spread / widthScale,
         widthMinPixels: between(SLOW_MIN_PX, spread),
       }),
     ];
-  }, [free, freeLayers, slow, detail, spread]);
+  }, [free, freeLayers, slow, detail, spread, widthScale]);
 
   useRegisterLayers("traffic-overlay", layers);
 
