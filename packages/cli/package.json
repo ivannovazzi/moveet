@@ -1,0 +1,41 @@
+{
+  "name": "@moveet/cli",
+  "version": "0.2.1",
+  "description": "Run Moveet fleet scenarios headlessly and grade them, in any CI",
+  "type": "module",
+  "bin": {
+    "moveet": "bin/moveet.mjs"
+  },
+  "files": [
+    "bin",
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "prepack": "node build.mjs",
+    "test": "vitest run",
+    "test:ci": "vitest run"
+  },
+  "author": "Ivan Novazzi",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ivannovazzi/moveet.git",
+    "directory": "packages/cli"
+  },
+  "keywords": [
+    "fleet-management",
+    "vehicle-simulation",
+    "scenario-testing",
+    "ci",
+    "telemetry"
+  ],
+  "devDependencies": {
+    "@moveet/simulator": "*",
+    "esbuild": "0.28.2",
+    "vitest": "^5.0.0"
+  }
+}

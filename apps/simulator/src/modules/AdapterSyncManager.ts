@@ -8,7 +8,7 @@ import logger from "../utils/logger";
 const PERSISTENT_FAILURE_THRESHOLD = 5;
 
 /** One update per vehicle, from the vehicle's true current state. */
-function buildSnapshotPayload(vehicles: Vehicle[]): SyncVehicle[] {
+export function buildSnapshotPayload(vehicles: Vehicle[]): SyncVehicle[] {
   return vehicles.map((v) => ({
     id: v.id,
     name: v.name,
@@ -29,7 +29,7 @@ function buildSnapshotPayload(vehicles: Vehicle[]): SyncVehicle[] {
  * `metadata.faults` so a downstream consumer can tell an injected fault from a
  * real one while testing against it.
  */
-function buildFaultedPayload(samples: VehicleDTO[], vehicles: Vehicle[]): SyncVehicle[] {
+export function buildFaultedPayload(samples: VehicleDTO[], vehicles: Vehicle[]): SyncVehicle[] {
   const sourceMetadata = new Map<string, Record<string, unknown>>();
   for (const v of vehicles) {
     if (v.sourceMetadata !== undefined) sourceMetadata.set(v.id, v.sourceMetadata);

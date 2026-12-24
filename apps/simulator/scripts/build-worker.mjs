@@ -23,6 +23,8 @@ import path from "path";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..");
+// packages/cli bundles the workers into its own dist: node build-worker.mjs <outdir>
+const outDir = path.resolve(process.argv[2] ?? path.join(root, "dist", "workers"));
 
 for (const name of ["pathfinding-worker", "graph-build-worker"]) {
   await build({
@@ -32,7 +34,7 @@ for (const name of ["pathfinding-worker", "graph-build-worker"]) {
     format: "cjs",
     target: "node26",
     packages: "external",
-    outfile: path.join(root, "dist", "workers", `${name}.cjs`),
+    outfile: path.join(outDir, `${name}.cjs`),
   });
   console.log(`Bundled dist/workers/${name}.cjs`);
 }
@@ -47,7 +49,7 @@ await build({
   platform: "node",
   format: "esm",
   target: "node26",
-  outfile: path.join(root, "dist", "workers", "map-build-child.mjs"),
+  outfile: path.join(outDir, "map-build-child.mjs"),
 });
 
 console.log("Bundled dist/workers/map-build-child.mjs");
