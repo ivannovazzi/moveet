@@ -17,17 +17,24 @@ import type { TrafficManager } from "./TrafficManager";
 import { EventEmitter } from "events";
 import * as utils from "../utils/helpers";
 import { getProfile, FOLLOWING_DISTANCE_BY_SIZE } from "../utils/vehicleProfiles";
-import { rng } from "../utils/rng";
+import { rng, type Rng } from "../utils/rng";
+import { createThrottledLog } from "../utils/throttledLog";
 import logger from "../utils/logger";
 import { setUnroutedVehicles } from "../metrics";
 import { config } from "../utils/config";
 import { HEAT_ZONE_DEFAULTS } from "../constants";
+import {
+  RouteRequestCancelledError,
+  type RoutePriority,
+  type RouteRequestOptions,
+} from "./PathfindingPool";
 import type { TraversalRecorder } from "./speedprofiles/TraversalRecorder";
 import {
   priceRoute,
   remainingDistanceKm,
   remainingEtaSeconds,
   type EtaBreakdown,
+  type EtaPricingInputs,
   type RoutePricing,
 } from "./eta";
 
@@ -86,6 +93,64 @@ export function heatZoneSpeedFactorFor(baseFactor: number, intensity: number | n
 /** Error of a route search whose vehicle was relocated or replaced before it landed. */
 export const STALE_ROUTE_ERROR = "Vehicle was relocated or replaced while its route was found";
 
+/** Error of a route search withdrawn because the vehicle was given a newer one. */
+export const SUPERSEDED_ROUTE_ERROR = "Superseded by a newer route request for this vehicle";
+
+/**
+ * Searches made for one new route before giving up because the vehicle keeps
+ * driving out from under them.
+ */
+const MAX_ONWARD_SEARCHES = 3;
+
+/** What came of the routes asked for since the last reset. */
+export interface RoutingStats {
+  /** Routes asked for, by anyone. */
+  requested: number;
+  /** Asked for and found. */
+  routed: number;
+  /** No road connects the two points (or the vehicle may not use it). */
+  noRoute: number;
+  /** Withdrawn because the vehicle got a newer request, a relocation or a reset. */
+  superseded: number;
+  /** The search itself failed: a crashed or stuck worker, no worker at all. */
+  failed: number;
+  /** Message of the latest failure. */
+  lastError?: string;
+}
+
+const noRouting = (): RoutingStats => ({
+  requested: 0,
+  routed: 0,
+  noRoute: 0,
+  superseded: 0,
+  failed: 0,
+});
+
+export interface RouteManagerOptions {
+  /** Source of every random choice made here. Default: the ambient one. */
+  random?: Rng;
+  /** Clock behind dwell and retry times. See {@link RouteManager.setTimeSource}. */
+  now?: () => number;
+  /** Ms a vehicle without a route waits before asking again. */
+  pathfindCooldownMs?: number;
+  /** Told how many vehicles are waiting for a route. Default: the Prometheus gauge. */
+  onUnroutedCount?: (count: number) => void;
+}
+
+/**
+ * The one route search a vehicle has under way. A newer request replaces it, so
+ * a vehicle never has two answers racing to be applied.
+ */
+interface RouteTicket {
+  vehicle: Vehicle;
+  /** The vehicle's {@link RouteManager.routeGeneration} when it was asked for. */
+  generation: number;
+  priority: RoutePriority;
+  abort: AbortController;
+  /** Incidents known when it was asked for; later ones may lie on the answer. */
+  incidentSeq: number;
+}
+
 /**
  * Manages route/waypoint tracking, pathfinding, and route-based movement.
  * Emits: 'direction', 'waypoint:reached', 'route:completed', 'vehicle:rerouted'
@@ -94,7 +159,7 @@ export class RouteManager extends EventEmitter {
   private routes: Map<string, Route> = new Map();
   private waypointRoutes: Map<string, MultiStopRoute> = new Map();
   private lastPathfindAttempt: Map<string, number> = new Map();
-  private static readonly PATHFIND_COOLDOWN = config.pathfindCooldownMs;
+  private readonly pathfindCooldownMs: number;
   /** Consecutive pathfind-retry count per vehicle, cleared once a route is set. */
   private unroutedAttempts: Map<string, number> = new Map();
   /**
@@ -127,29 +192,28 @@ export class RouteManager extends EventEmitter {
    */
   private routePricing: Map<string, { pricing: RoutePricing; arrivalEdge?: Edge }> = new Map();
 
-  // ─── Incident reroute staggering ──────────────────────────────────
-  // A single incident can overlap every vehicle on an edge. Dispatching a
-  // pathfind for all of them at once floods the bounded worker-pool queue and
-  // starts getting rejected (reroutes then silently do not happen). Instead we
-  // enqueue affected vehicles and drain in small batches spaced apart, which
-  // spreads the load under the queue cap. The map debounces: a vehicle already
-  // queued just has its target incident updated rather than enqueued twice.
-  private rerouteQueue: Map<string, string> = new Map(); // vehicleId -> incidentId
-  private rerouteDrainTimer: NodeJS.Timeout | null = null;
-  private static readonly REROUTE_BATCH_SIZE = 20;
-  private static readonly REROUTE_STAGGER_MS = 100;
+  /** The route search each vehicle has under way, if any. */
+  private tickets: Map<string, RouteTicket> = new Map();
+
+  /** Incidents in force, by id, with the order they were announced in. */
+  private activeIncidents: Map<string, { seq: number; edgeIds: Set<string> }> = new Map();
+  private incidentSeq = 0;
+  /** {@link incidentSeq} when a vehicle's multi-stop trip was planned. */
+  private tripPlannedAt: Map<string, number> = new Map();
+
+  private stats: RoutingStats = noRouting();
+  private readonly random: Rng;
+  private readonly onUnroutedCount: (count: number) => void;
+  private readonly warnRouting = createThrottledLog((message) => logger.warn(message));
 
   /**
    * Clock behind dwell deadlines (`vehicle.dwellUntil`) and the pathfind-retry
    * cooldown — the two pieces of movement bookkeeping measured in absolute time
-   * rather than in the `deltaMs` the caller passes. Wall time by default,
-   * which is what the live sim wants. The headless runners swap in the
-   * simulation clock: a fast-forward compresses hours of simulated time into
-   * seconds of wall time, so a wall-clock dwell would park a vehicle at its
-   * first stop for the rest of the run — and make the output depend on how fast
-   * the machine ran, which is the opposite of a deterministic generation.
+   * rather than in the `deltaMs` the caller passes. `VehicleManager` passes the
+   * simulation's timeline, live and headless: a dwell of 30 s is 30 simulated
+   * seconds whatever the speed multiplier. Wall time when nothing is passed.
    */
-  private now: () => number = Date.now;
+  private now: () => number;
 
   /**
    * Learned-speed-profile `sim` source (see `speedprofiles/TraversalRecorder`),
@@ -161,9 +225,14 @@ export class RouteManager extends EventEmitter {
   constructor(
     private network: RoadNetwork,
     private registry: VehicleRegistry,
-    private traffic: TrafficManager
+    private traffic: TrafficManager,
+    options: RouteManagerOptions = {}
   ) {
     super();
+    this.random = options.random ?? { next: rng };
+    this.now = options.now ?? (() => Date.now());
+    this.pathfindCooldownMs = options.pathfindCooldownMs ?? config.pathfindCooldownMs;
+    this.onUnroutedCount = options.onUnroutedCount ?? ((count) => setUnroutedVehicles(count));
   }
 
   /** Replaces the dwell clock. See {@link now}. */
@@ -172,9 +241,8 @@ export class RouteManager extends EventEmitter {
   }
 
   /**
-   * The movement clock's current time: wall time live, simulated time in a
-   * headless run. Other per-vehicle timing (device faults, conditions) reads
-   * it so every timer in a run agrees on what "now" is.
+   * The movement clock's current time. Other per-vehicle timing (device faults,
+   * conditions) reads it so every timer in a run agrees on what "now" is.
    */
   currentTime(): number {
     return this.now();
@@ -192,6 +260,10 @@ export class RouteManager extends EventEmitter {
     }
     this.deleteRoute(vehicleId);
     this.routeGenerations.set(vehicleId, this.routeGeneration(vehicleId) + 1);
+    // After the bump, so whoever is waiting sees the route as stale.
+    const ticket = this.tickets.get(vehicleId);
+    this.tickets.delete(vehicleId);
+    ticket?.abort.abort();
   }
 
   /** Bumped by {@link dropRoute}; see {@link isStale}. */
@@ -237,6 +309,7 @@ export class RouteManager extends EventEmitter {
    */
   private setRouteFor(vehicleId: string, route: Route, arrivalEdge?: Edge): void {
     this.routes.set(vehicleId, route);
+    if (this.unroutedAttempts.delete(vehicleId)) this.publishUnroutedCount();
     this.serializedRouteCache.delete(vehicleId);
     this.routePricing.set(vehicleId, {
       pricing: this.price(vehicleId, route, arrivalEdge),
@@ -251,33 +324,38 @@ export class RouteManager extends EventEmitter {
   private price(vehicleId: string, route: Route, arrivalEdge?: Edge): RoutePricing {
     const vehicle = this.registry.get(vehicleId);
     const profile = getProfile(vehicle?.type ?? "car");
-    return priceRoute(
-      route.edges,
-      {
-        learnedSpeedKmh: (edge) => this.network.learnedSpeedKmh(edge),
-        turnCostHours: (from, to) => this.network.turnCostHours(from, to),
-        weatherFactor: this.network.getWeatherFactor(),
-        profileMaxSpeed: profile.maxSpeed,
-      },
-      arrivalEdge
-    );
+    return priceRoute(route.edges, this.pricingInputs(profile.maxSpeed), arrivalEdge);
+  }
+
+  /** What {@link priceRoute} needs from the network, as of now. */
+  private pricingInputs(profileMaxSpeed: number): EtaPricingInputs {
+    return {
+      learnedSpeedKmh: (edge) => this.network.learnedSpeedKmh(edge),
+      turnCostHours: (from, to) => this.network.turnCostHours(from, to),
+      weatherFactor: this.network.getWeatherFactor(),
+      profileMaxSpeed,
+      incidentFactor: (edge) => this.network.incidentSpeedFactor(edge.id),
+      incidentVersion: this.network.incidentVersion,
+    };
   }
 
   /**
-   * The vehicle's cached route pricing, repriced if the weather factor has
-   * moved since it was computed.
+   * The vehicle's cached route pricing, repriced if the weather factor or the
+   * incidents have changed since it was computed.
    *
-   * Weather is the only pricing input that changes under a route that is
-   * already assigned (a learned-profile refresh flushes the route cache and
-   * reroutes follow; incidents reroute outright). Repricing is O(edges) but
-   * only runs on the poll boundary that actually moved the factor, not per
-   * tick.
+   * Those are the pricing inputs that change under a route that is already
+   * assigned (a learned-profile refresh flushes the route cache and reroutes
+   * follow). Repricing is O(edges) but only runs when one of them actually
+   * moved, not per tick.
    */
   private pricingFor(vehicleId: string): RoutePricing | undefined {
     const entry = this.routePricing.get(vehicleId);
     if (!entry) return undefined;
     const factor = this.network.getWeatherFactor();
-    if (entry.pricing.pricedAtWeatherFactor !== factor) {
+    if (
+      entry.pricing.pricedAtWeatherFactor !== factor ||
+      entry.pricing.pricedAtIncidentVersion !== (this.network.incidentVersion ?? 0)
+    ) {
       const route = this.routes.get(vehicleId);
       if (!route) return entry.pricing;
       entry.pricing = this.price(vehicleId, route, entry.arrivalEdge);
@@ -395,71 +473,194 @@ export class RouteManager extends EventEmitter {
   // ─── Random destination ───────────────────────────────────────────
 
   private pickDestination(): Node {
-    if (rng() < 0.6) {
-      const poiNode = this.network.getRandomPOINode();
+    if (this.random.next() < 0.6) {
+      const poiNode = this.network.getRandomPOINode(this.random);
       if (poiNode) return poiNode;
     }
-    return this.network.getRandomNode();
+    return this.network.getRandomNode(this.random);
   }
 
   setRandomDestination(vehicleId: string): void {
     const vehicle = this.registry.get(vehicleId);
     if (!vehicle) return;
+    const ticket = this.claim(vehicle, "wander");
+    if (!ticket) return;
 
-    const destination = this.pickDestination();
-    const generation = this.routeGeneration(vehicleId);
-
-    const profile = getProfile(vehicle.type);
-    this.routeFromCurrentEdge(vehicle, destination, profile.restrictedHighways)
-      .then((route) => {
-        if (this.isStale(vehicleId, vehicle, generation)) return;
-
-        if (route) {
-          // Same reasoning as findAndSetRoutes: a wander destination replaces a
-          // multi-stop route, so its legs must not outlive it.
-          this.clearWaypointState(vehicle);
-          // Routed from the end of the current edge, so that edge is the
-          // arrival edge and its turn onto the route is charged.
-          this.setRouteFor(vehicleId, route, vehicle.currentEdge);
-          vehicle.edgeIndex = -1;
-          if (this.unroutedAttempts.delete(vehicleId)) {
-            setUnroutedVehicles(this.countUnroutedVehicles());
-          }
-          this.emit("direction", {
-            vehicleId,
-            route: this.getSerializedRoute(vehicleId, route),
-            eta: this.pricingFor(vehicleId)?.totalSeconds,
-            etaBreakdown: this.etaBreakdownFor(vehicleId),
-            reason: "random",
-          });
-        }
+    this.searchOnward(ticket, this.pickDestination())
+      .then((found) => {
+        if (!found) return;
+        // Same reasoning as findAndSetRoutes: a wander destination replaces a
+        // multi-stop route, so its legs must not outlive it.
+        this.clearWaypointState(vehicle);
+        // Routed from the end of the current edge, so that edge is the
+        // arrival edge and its turn onto the route is charged.
+        this.setRouteFor(vehicleId, found.route, found.arrival);
+        vehicle.edgeIndex = found.edgeIndex;
+        this.emit("direction", {
+          vehicleId,
+          route: this.getSerializedRoute(vehicleId, found.route),
+          eta: this.pricingFor(vehicleId)?.totalSeconds,
+          etaBreakdown: this.etaBreakdownFor(vehicleId),
+          reason: "random",
+        });
+        this.avoidNewIncidents(vehicleId, ticket.incidentSeq);
       })
-      .catch((error) => {
-        logger.warn("Pathfinding failed for vehicle %s: %o", vehicleId, error);
-      });
+      .catch((error) => this.reportSearchFailure(vehicleId, error))
+      .finally(() => this.release(ticket));
+  }
+
+  // ─── Route searches ───────────────────────────────────────────────
+
+  /**
+   * Makes a new route search THE one for this vehicle, withdrawing the one it
+   * replaces. Returns null when the one under way should stand instead: nothing
+   * but another dispatch replaces a dispatch, and an idle vehicle already
+   * waiting for somewhere to go keeps its place in the queue.
+   */
+  private claim(vehicle: Vehicle, priority: RoutePriority): RouteTicket | null {
+    const current = this.tickets.get(vehicle.id);
+    if (current && this.holds(current)) {
+      if (current.priority === "dispatch" && priority !== "dispatch") return null;
+      if (current.priority === "wander" && priority === "wander") return null;
+    }
+    const ticket: RouteTicket = {
+      vehicle,
+      generation: this.routeGeneration(vehicle.id),
+      priority,
+      abort: new AbortController(),
+      incidentSeq: this.incidentSeq,
+    };
+    this.tickets.set(vehicle.id, ticket);
+    current?.abort.abort();
+    return ticket;
+  }
+
+  /** Whether the search's answer may still be applied. */
+  private holds(ticket: RouteTicket): boolean {
+    const { vehicle } = ticket;
+    return (
+      this.tickets.get(vehicle.id) === ticket &&
+      !this.isStale(vehicle.id, vehicle, ticket.generation)
+    );
+  }
+
+  private release(ticket: RouteTicket): void {
+    if (this.tickets.get(ticket.vehicle.id) === ticket) this.tickets.delete(ticket.vehicle.id);
+  }
+
+  /** Runs one request for a route and counts what came of it. */
+  private async counted(search: () => Promise<Route | null>): Promise<Route | null> {
+    this.stats.requested++;
+    try {
+      const route = await search();
+      if (route) this.stats.routed++;
+      else this.stats.noRoute++;
+      return route;
+    } catch (error) {
+      if (error instanceof RouteRequestCancelledError) {
+        this.stats.superseded++;
+      } else {
+        this.stats.failed++;
+        this.stats.lastError = error instanceof Error ? error.message : String(error);
+      }
+      throw error;
+    }
+  }
+
+  /** What came of every route asked for since the last reset. */
+  getRoutingStats(): RoutingStats {
+    return { ...this.stats };
+  }
+
+  /** Vehicles driving around without a route because none has been found for them yet. */
+  getUnroutedVehicleIds(): string[] {
+    return [...this.unroutedAttempts.keys()].filter((id) => this.registry.has(id));
+  }
+
+  /** Logs a failed background search; a withdrawn one is not a failure. */
+  private reportSearchFailure(vehicleId: string, error: unknown): void {
+    if (error instanceof RouteRequestCancelledError) return;
+    const message = error instanceof Error ? error.message : String(error);
+    this.warnRouting(`Pathfinding failed for vehicle ${vehicleId}: ${message}`);
+  }
+
+  /** The result of a dispatch whose search did not complete. */
+  private failedSearch(ticket: RouteTicket, error?: unknown): DirectionResult {
+    const { vehicle, generation } = ticket;
+    let message: string;
+    if (this.isStale(vehicle.id, vehicle, generation)) {
+      message = STALE_ROUTE_ERROR;
+    } else if (error === undefined || error instanceof RouteRequestCancelledError) {
+      message = SUPERSEDED_ROUTE_ERROR;
+    } else {
+      this.reportSearchFailure(vehicle.id, error);
+      message = error instanceof Error ? error.message : String(error);
+    }
+    return { vehicleId: vehicle.id, status: "error", error: message };
   }
 
   /**
-   * Routes a moving vehicle from the end of its current edge, with that edge as
-   * the search's arrival edge so the turn it makes there obeys the same bans,
+   * Finds a route to `destination` for a vehicle that keeps driving meanwhile.
+   *
+   * The search starts at the end of the edge the vehicle is on. By the time it
+   * lands the vehicle may have moved on: if it is on the found route anyway it
+   * joins it there, otherwise the search is made again from where it is now.
+   * Applying it regardless would jump the vehicle back to the old edge's end.
+   * Null when there is no route or the search is no longer wanted.
+   */
+  private async searchOnward(
+    ticket: RouteTicket,
+    destination: Node
+  ): Promise<{ route: Route; arrival: Edge; edgeIndex: number } | null> {
+    const { vehicle } = ticket;
+    const { restrictedHighways } = getProfile(vehicle.type);
+    for (let attempt = 0; attempt < MAX_ONWARD_SEARCHES; attempt++) {
+      const arrival = vehicle.currentEdge;
+      ticket.incidentSeq = this.incidentSeq;
+      const route = await this.counted(() =>
+        this.routeFromEdge(arrival, destination, restrictedHighways, {
+          // It has waited its turn already; do not send it to the back.
+          priority: attempt > 0 ? "reroute" : ticket.priority,
+          signal: ticket.abort.signal,
+        })
+      );
+      if (!route || !this.holds(ticket)) return null;
+      const { currentEdge } = vehicle;
+      if (currentEdge.end.id === arrival.end.id) return { route, arrival, edgeIndex: -1 };
+      const edgeIndex = route.edges.findIndex((edge) => edge.id === currentEdge.id);
+      if (edgeIndex !== -1) return { route, arrival, edgeIndex };
+    }
+    return null;
+  }
+
+  /**
+   * Routes from the end of `arrival`, the edge a moving vehicle is on, with it
+   * as the search's arrival edge so the turn made there obeys the same bans,
    * U-turn rule and turn cost as every later turn. If that constraint leaves no
    * route (e.g. every exit is banned), retries unconstrained rather than
    * stranding the vehicle.
    */
-  private async routeFromCurrentEdge(
-    vehicle: Vehicle,
+  private async routeFromEdge(
+    arrival: Edge,
     destination: Node,
-    restrictedHighways?: string[]
+    restrictedHighways: string[],
+    request: RouteRequestOptions
   ): Promise<Route | null> {
-    const arrival = vehicle.currentEdge;
     const route = await this.network.findRouteAsync(
       arrival.end,
       destination,
       restrictedHighways,
-      arrival
+      arrival,
+      request
     );
     if (route) return route;
-    return this.network.findRouteAsync(arrival.end, destination, restrictedHighways);
+    return this.network.findRouteAsync(
+      arrival.end,
+      destination,
+      restrictedHighways,
+      undefined,
+      request
+    );
   }
 
   // ─── Next edge logic ──────────────────────────────────────────────
@@ -502,11 +703,11 @@ export class RouteManager extends EventEmitter {
     const vehicleVisitedEdges = this.registry.getVisitedEdges(vehicle.id);
     const unvisitedEdges = possibleEdges.filter((e) => !vehicleVisitedEdges?.has(e.id));
     if (unvisitedEdges.length > 0) {
-      const nextEdge = unvisitedEdges[Math.floor(rng() * unvisitedEdges.length)];
+      const nextEdge = unvisitedEdges[Math.floor(this.random.next() * unvisitedEdges.length)];
       vehicleVisitedEdges?.add(nextEdge.id);
       return nextEdge;
     }
-    return possibleEdges[Math.floor(rng() * possibleEdges.length)];
+    return possibleEdges[Math.floor(this.random.next() * possibleEdges.length)];
   }
 
   /**
@@ -558,7 +759,7 @@ export class RouteManager extends EventEmitter {
       });
 
       if (wpIndex < vehicle.waypoints.length - 1) {
-        const dwellSeconds = waypoint?.dwellTime ?? 10 + rng() * 50;
+        const dwellSeconds = waypoint?.dwellTime ?? 10 + this.random.next() * 50;
         vehicle.dwellUntil = this.now() + dwellSeconds * 1000;
         vehicle.speed = 0; // Will be set by caller via options.minSpeed
 
@@ -573,12 +774,14 @@ export class RouteManager extends EventEmitter {
           );
           vehicle.currentWaypointIndex = wpIndex + 1;
           vehicle.edgeIndex = -1;
+          // The leg was planned when the trip was; a road on it may have closed.
+          this.avoidNewIncidents(vehicle.id, this.tripPlannedAt.get(vehicle.id) ?? 0);
         }
         return null;
       } else {
         this.emit("route:completed", { vehicleId: vehicle.id });
         this.clearWaypointState(vehicle);
-        const dwellSeconds = waypoint?.dwellTime ?? 10 + rng() * 50;
+        const dwellSeconds = waypoint?.dwellTime ?? 10 + this.random.next() * 50;
         vehicle.dwellUntil = this.now() + dwellSeconds * 1000;
         vehicle.speed = 0; // Will be set by caller via options.minSpeed
         this.deleteRoute(vehicle.id);
@@ -586,7 +789,7 @@ export class RouteManager extends EventEmitter {
       }
     }
 
-    const dwellSeconds = 10 + rng() * 50;
+    const dwellSeconds = 10 + this.random.next() * 50;
     vehicle.dwellUntil = this.now() + dwellSeconds * 1000;
     vehicle.speed = 0; // Will be set by caller via options.minSpeed
     this.deleteRoute(vehicle.id);
@@ -597,11 +800,12 @@ export class RouteManager extends EventEmitter {
     vehicle.waypoints = undefined;
     vehicle.currentWaypointIndex = undefined;
     this.waypointRoutes.delete(vehicle.id);
+    this.tripPlannedAt.delete(vehicle.id);
   }
 
-  /** Current count of vehicles with at least one pending unrouted pathfind attempt. */
-  private countUnroutedVehicles(): number {
-    return this.unroutedAttempts.size;
+  /** Publishes how many vehicles have at least one unsuccessful attempt at a route. */
+  private publishUnroutedCount(): void {
+    this.onUnroutedCount(this.unroutedAttempts.size);
   }
 
   // ─── Position update core ─────────────────────────────────────────
@@ -700,23 +904,22 @@ export class RouteManager extends EventEmitter {
 
     if (!route || route.edges.length === 0) {
       this.updatePositionCore(vehicle, deltaMs, options);
-      // Same clock as dwell: on wall time live, on simulated time headlessly,
-      // where a wall-clock cooldown would gate retries on how fast the machine
-      // ran the fast-forward instead of on simulated seconds.
+      // Same clock as dwell. A vehicle whose search is still queued or running
+      // is not asked for again: that would only make the queue longer.
       const now = this.now();
       const lastAttempt = this.lastPathfindAttempt.get(vehicle.id) ?? 0;
-      if (now - lastAttempt > RouteManager.PATHFIND_COOLDOWN) {
+      if (now - lastAttempt > this.pathfindCooldownMs && !this.tickets.has(vehicle.id)) {
         this.lastPathfindAttempt.set(vehicle.id, now);
 
         const attempts = (this.unroutedAttempts.get(vehicle.id) ?? 0) + 1;
         this.unroutedAttempts.set(vehicle.id, attempts);
         if (attempts === 1 || attempts % UNROUTED_LOG_SAMPLE_RATE === 0) {
-          const unroutedForMs = attempts * RouteManager.PATHFIND_COOLDOWN;
+          const unroutedForMs = attempts * this.pathfindCooldownMs;
           logger.warn(
             `Vehicle ${vehicle.id} still unrouted after ${attempts} pathfind attempt(s) (~${unroutedForMs}ms)`
           );
         }
-        setUnroutedVehicles(this.countUnroutedVehicles());
+        this.publishUnroutedCount();
 
         this.setRandomDestination(vehicle.id);
       }
@@ -808,11 +1011,17 @@ export class RouteManager extends EventEmitter {
     // `applyDynamicCost` uses for weather x incidents in the routing cost, so a
     // route's ETA and how fast the vehicle actually drives it agree.
     const weatherFactor = this.network.getWeatherFactor();
+    // An incident on this very edge slows whoever is still on it, by the factor
+    // routing priced the edge at (a closure leaves a crawl to get out).
+    const incidentFactor = this.network.incidentSpeedFactor(vehicle.currentEdge.id);
     const effectiveMax =
-      Math.min(profile.maxSpeed, adjustedEdgeMaxSpeed) * environmentFactor * weatherFactor;
+      Math.min(profile.maxSpeed, adjustedEdgeMaxSpeed) *
+      environmentFactor *
+      weatherFactor *
+      incidentFactor;
 
-    if (!vehicle.targetSpeed || rng() < deltaMs / 5000) {
-      const variation = 1 + (rng() * 2 - 1) * options.speedVariation;
+    if (!vehicle.targetSpeed || this.random.next() < deltaMs / 5000) {
+      const variation = 1 + (this.random.next() * 2 - 1) * options.speedVariation;
       vehicle.targetSpeed = Math.min(
         effectiveMax,
         Math.max(profile.minSpeed, effectiveMax * variation)
@@ -876,9 +1085,9 @@ export class RouteManager extends EventEmitter {
    * vehicle will actually drive the route, so it leaves out the terms the
    * search uses only to CHOOSE a route and that `updateSpeed` never applies to
    * movement — the static surface / smoothness / BPR penalties baked into the
-   * base cost, and incident speed factors. Adding them here would make ETAs
-   * disagree with simulated arrival times. Terms both sides share (free-flow
-   * or learned speed, node delay, turn cost, weather) are priced identically.
+   * base cost. Adding them here would make ETAs disagree with simulated arrival
+   * times. Terms both sides share (free-flow or learned speed, node delay, turn
+   * cost, weather, incidents) are priced identically.
    */
   async estimateTo(
     vehicleId: string,
@@ -896,16 +1105,17 @@ export class RouteManager extends EventEmitter {
     // arrival edge (same first-turn rules as a reroute) and charge that turn.
     let arrival: Edge | undefined =
       startNode.id === vehicle.currentEdge.end.id ? vehicle.currentEdge : undefined;
-    let route = await this.network.findRouteAsync(
-      startNode,
-      endNode,
-      profile.restrictedHighways,
-      arrival
-    );
-    if (!route && arrival) {
+    const route = await this.counted(async () => {
+      const constrained = await this.network.findRouteAsync(
+        startNode,
+        endNode,
+        profile.restrictedHighways,
+        arrival
+      );
+      if (constrained || !arrival) return constrained;
       arrival = undefined;
-      route = await this.network.findRouteAsync(startNode, endNode, profile.restrictedHighways);
-    }
+      return this.network.findRouteAsync(startNode, endNode, profile.restrictedHighways);
+    });
     if (!route || route.edges.length === 0) return null;
 
     // Each edge at the speed the movement model caps it at: the edge's free-flow
@@ -939,16 +1149,7 @@ export class RouteManager extends EventEmitter {
     // movement. Node delay is NOT scaled by weather (a red
     // light's expected wait doesn't get longer in the rain the way a moving
     // edge's travel time does), matching the routing cost side.
-    const pricing = priceRoute(
-      route.edges,
-      {
-        learnedSpeedKmh: (edge) => this.network.learnedSpeedKmh(edge),
-        turnCostHours: (from, to) => this.network.turnCostHours(from, to),
-        weatherFactor: this.network.getWeatherFactor(),
-        profileMaxSpeed: profile.maxSpeed,
-      },
-      arrival
-    );
+    const pricing = priceRoute(route.edges, this.pricingInputs(profile.maxSpeed), arrival);
     return {
       etaSeconds: pricing.totalSeconds,
       distanceKm: route.distance,
@@ -981,11 +1182,23 @@ export class RouteManager extends EventEmitter {
     }
 
     const profile = getProfile(vehicle.type);
-    const generation = this.routeGeneration(vehicleId);
-    const route = await this.network.findRouteAsync(startNode, endNode, profile.restrictedHighways);
-    if (this.isStale(vehicleId, vehicle, generation)) {
-      return { vehicleId, status: "error", error: STALE_ROUTE_ERROR };
+    // Never null: a dispatch replaces whatever search the vehicle has.
+    const ticket = this.claim(vehicle, "dispatch") as RouteTicket;
+    let route: Route | null;
+    try {
+      route = await this.counted(() =>
+        this.network.findRouteAsync(startNode, endNode, profile.restrictedHighways, undefined, {
+          priority: "dispatch",
+          signal: ticket.abort.signal,
+        })
+      );
+    } catch (error) {
+      const failure = this.failedSearch(ticket, error);
+      this.release(ticket);
+      return failure;
     }
+    if (!this.holds(ticket)) return this.failedSearch(ticket);
+    this.release(ticket);
     if (!route || route.edges.length === 0) {
       return {
         vehicleId,
@@ -1018,6 +1231,7 @@ export class RouteManager extends EventEmitter {
     this.registry.moveInEdgeIndex(vehicleId, previousEdgeId, vehicle.currentEdge.id);
     vehicle.progress = 0;
     vehicle.edgeIndex = 0;
+    this.avoidNewIncidents(vehicleId, ticket.incidentSeq);
 
     return {
       vehicleId,
@@ -1058,12 +1272,13 @@ export class RouteManager extends EventEmitter {
     }[] = [];
 
     const waypointProfile = getProfile(vehicle.type);
-    const generation = this.routeGeneration(vehicleId);
+    const ticket = this.claim(vehicle, "dispatch") as RouteTicket;
     for (let i = 0; i < positions.length - 1; i++) {
       const startNode = this.network.findNearestNode(positions[i]);
       const endNode = this.network.findNearestNode(positions[i + 1]);
 
       if (startNode.connections.length === 0 || endNode.connections.length === 0) {
+        this.release(ticket);
         return {
           vehicleId,
           status: "error",
@@ -1072,12 +1287,25 @@ export class RouteManager extends EventEmitter {
         };
       }
 
-      const route = await this.network.findRouteAsync(
-        startNode,
-        endNode,
-        waypointProfile.restrictedHighways
-      );
+      let route: Route | null;
+      try {
+        route = await this.counted(() =>
+          this.network.findRouteAsync(
+            startNode,
+            endNode,
+            waypointProfile.restrictedHighways,
+            undefined,
+            { priority: "dispatch", signal: ticket.abort.signal }
+          )
+        );
+      } catch (error) {
+        const failure = this.failedSearch(ticket, error);
+        this.release(ticket);
+        return failure;
+      }
+      if (!this.holds(ticket)) return this.failedSearch(ticket);
       if (!route || route.edges.length === 0) {
+        this.release(ticket);
         return {
           vehicleId,
           status: "error",
@@ -1098,15 +1326,14 @@ export class RouteManager extends EventEmitter {
       });
     }
 
-    if (this.isStale(vehicleId, vehicle, generation)) {
-      return { vehicleId, status: "error", error: STALE_ROUTE_ERROR };
-    }
+    this.release(ticket);
 
     const totalDistance = legs.reduce((sum, leg) => sum + leg.distance, 0);
     const allEdges = legs.flatMap((leg) => leg.edges);
 
     const multiRoute: MultiStopRoute = { legs, totalDistance };
     this.waypointRoutes.set(vehicleId, multiRoute);
+    this.tripPlannedAt.set(vehicleId, ticket.incidentSeq);
 
     vehicle.waypoints = waypoints;
     vehicle.currentWaypointIndex = 0;
@@ -1143,6 +1370,7 @@ export class RouteManager extends EventEmitter {
       currentWaypointIndex: 0,
       reason: "waypoints",
     });
+    this.avoidNewIncidents(vehicleId, ticket.incidentSeq);
 
     return {
       vehicleId,
@@ -1161,97 +1389,74 @@ export class RouteManager extends EventEmitter {
 
   // ─── Incident rerouting ───────────────────────────────────────────
 
+  /**
+   * Reroutes every vehicle with the incident ahead of it. They all queue at
+   * once: the worker pool hands out searches as it has room, dispatches first.
+   */
   handleIncidentCreated(incident: Incident): void {
-    const affectedEdgeIds = new Set(incident.edgeIds);
-
-    // Enqueue every affected vehicle; the drainer dispatches them in staggered
-    // batches so a mass reroute does not flood (and overflow) the worker-pool
-    // queue. Re-queuing an already-pending vehicle just updates its incident id.
-    for (const [vehicleId, route] of this.routes) {
-      const vehicle = this.registry.get(vehicleId);
-      if (!vehicle) continue;
-
-      const currentIdx = vehicle.edgeIndex ?? 0;
-      const hasOverlap = route.edges.some(
-        (edge, idx) => idx > currentIdx && affectedEdgeIds.has(edge.id)
-      );
-      if (!hasOverlap) continue;
-
-      this.rerouteQueue.set(vehicleId, incident.id);
-    }
-
-    this.scheduleRerouteDrain();
-  }
-
-  /** Starts the staggered drain loop if it is not already running. */
-  private scheduleRerouteDrain(): void {
-    if (this.rerouteDrainTimer || this.rerouteQueue.size === 0) return;
-    this.rerouteDrainTimer = setTimeout(() => this.drainRerouteQueue(), 0);
-  }
-
-  /** Dispatches up to one batch of pending reroutes, then reschedules if more remain. */
-  private drainRerouteQueue(): void {
-    this.rerouteDrainTimer = null;
-
-    let dispatched = 0;
-    for (const [vehicleId, incidentId] of this.rerouteQueue) {
-      if (dispatched >= RouteManager.REROUTE_BATCH_SIZE) break;
-      this.rerouteQueue.delete(vehicleId);
-      dispatched += 1;
-      this.dispatchReroute(vehicleId, incidentId);
-    }
-
-    if (this.rerouteQueue.size > 0) {
-      this.rerouteDrainTimer = setTimeout(
-        () => this.drainRerouteQueue(),
-        RouteManager.REROUTE_STAGGER_MS
-      );
+    const edgeIds = new Set(incident.edgeIds);
+    this.activeIncidents.set(incident.id, { seq: ++this.incidentSeq, edgeIds });
+    for (const vehicleId of [...this.routes.keys()]) {
+      if (this.liesAhead(vehicleId, edgeIds)) this.reroute(vehicleId, incident.id);
     }
   }
 
-  /** Pathfinds a fresh route for one vehicle and applies it if still valid. */
-  private dispatchReroute(vehicleId: string, incidentId: string): void {
+  handleIncidentCleared(incidentId: string): void {
+    this.activeIncidents.delete(incidentId);
+  }
+
+  /** Whether the vehicle's active route still has to cross one of these edges. */
+  private liesAhead(vehicleId: string, edgeIds: Set<string>): boolean {
+    const vehicle = this.registry.get(vehicleId);
+    const route = this.routes.get(vehicleId);
+    if (!vehicle || !route) return false;
+    const currentIdx = vehicle.edgeIndex ?? 0;
+    return route.edges.some((edge, idx) => idx > currentIdx && edgeIds.has(edge.id));
+  }
+
+  /**
+   * Reroutes a vehicle whose route was searched before an incident that lies on
+   * it was announced: it had no route to check at the time.
+   */
+  private avoidNewIncidents(vehicleId: string, searchedAt: number): void {
+    if (searchedAt === this.incidentSeq) return;
+    for (const [incidentId, { seq, edgeIds }] of this.activeIncidents) {
+      if (seq > searchedAt && this.liesAhead(vehicleId, edgeIds)) {
+        this.reroute(vehicleId, incidentId);
+        return;
+      }
+    }
+  }
+
+  /** Searches a fresh route to the vehicle's destination and applies it if still valid. */
+  private reroute(vehicleId: string, incidentId: string): void {
     const vehicle = this.registry.get(vehicleId);
     const route = this.routes.get(vehicleId);
     if (!vehicle || !route) return;
+    const ticket = this.claim(vehicle, "reroute");
+    if (!ticket) return;
 
-    const lastEdge = route.edges[route.edges.length - 1];
-    const destinationNode = lastEdge.end;
-    const rerouteProfile = getProfile(vehicle.type);
-    const generation = this.routeGeneration(vehicleId);
+    this.searchOnward(ticket, route.edges[route.edges.length - 1].end)
+      .then((found) => {
+        // The trip may have ended while the search ran.
+        if (!found || found.route.edges.length === 0 || !this.routes.has(vehicleId)) return;
 
-    this.routeFromCurrentEdge(vehicle, destinationNode, rerouteProfile.restrictedHighways)
-      .then((newRoute) => {
-        if (this.isStale(vehicleId, vehicle, generation)) return;
-        if (!this.routes.has(vehicleId)) return;
+        this.setRouteFor(vehicleId, found.route, found.arrival);
+        vehicle.edgeIndex = found.edgeIndex;
 
-        if (newRoute && newRoute.edges.length > 0) {
-          this.setRouteFor(vehicleId, newRoute, vehicle.currentEdge);
-          vehicle.edgeIndex = -1;
-
-          const serialized = this.getSerializedRoute(vehicleId, newRoute);
-          this.emit("vehicle:rerouted", {
-            vehicleId,
-            incidentId,
-            newRoute: serialized,
-          });
-
-          this.emit("direction", {
-            vehicleId,
-            route: serialized,
-            eta: this.pricingFor(vehicleId)?.totalSeconds,
-            etaBreakdown: this.etaBreakdownFor(vehicleId),
-            reason: "reroute",
-          });
-        }
+        const serialized = this.getSerializedRoute(vehicleId, found.route);
+        this.emit("vehicle:rerouted", { vehicleId, incidentId, newRoute: serialized });
+        this.emit("direction", {
+          vehicleId,
+          route: serialized,
+          eta: this.pricingFor(vehicleId)?.totalSeconds,
+          etaBreakdown: this.etaBreakdownFor(vehicleId),
+          reason: "reroute",
+        });
+        this.avoidNewIncidents(vehicleId, ticket.incidentSeq);
       })
-      .catch((error) => {
-        logger.warn("Reroute pathfinding failed for vehicle %s: %o", vehicleId, error);
-      });
-  }
-
-  handleIncidentCleared(_incidentId: string): void {
-    // noop -- reserved for future use
+      .catch((error) => this.reportSearchFailure(vehicleId, error))
+      .finally(() => this.release(ticket));
   }
 
   // ─── Reset ────────────────────────────────────────────────────────
@@ -1262,13 +1467,13 @@ export class RouteManager extends EventEmitter {
     this.lastPathfindAttempt = new Map();
     this.serializedRouteCache = new Map();
     this.routePricing = new Map();
-    this.rerouteQueue.clear();
-    if (this.rerouteDrainTimer) {
-      clearTimeout(this.rerouteDrainTimer);
-      this.rerouteDrainTimer = null;
-    }
+    this.tripPlannedAt.clear();
     this.unroutedAttempts.clear();
     this.routeGenerations.clear();
-    setUnroutedVehicles(0);
+    const { tickets } = this;
+    this.tickets = new Map();
+    for (const ticket of tickets.values()) ticket.abort.abort();
+    this.stats = noRouting();
+    this.publishUnroutedCount();
   }
 }

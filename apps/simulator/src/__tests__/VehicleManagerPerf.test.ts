@@ -66,11 +66,6 @@ describe("VehicleManager performance optimizations", () => {
     return manager.registry.getVehiclesByEdge();
   }
 
-  /** Helper: get lastUpdateTimes via the public game-loop sub-manager */
-  function lastUpdateTimes(): Map<string, number> {
-    return manager.gameLoop.getLastUpdateTimes();
-  }
-
   // ─── Task 1: Single game loop ──────────────────────────────────────
 
   describe("single game loop", () => {
@@ -158,10 +153,6 @@ describe("VehicleManager performance optimizations", () => {
       const vehicles = manager.getVehicles();
       manager.startVehicleMovement(vehicles[0].id, 500);
 
-      // Set a known last update time in the past
-      const now = Date.now();
-      lastUpdateTimes().set(vehicles[0].id, now - 250);
-
       const deltas: number[] = [];
       (manager as any).updateVehicle = (_vehicle: Vehicle, deltaMs: number) => {
         deltas.push(deltaMs);
@@ -170,10 +161,8 @@ describe("VehicleManager performance optimizations", () => {
       // Trigger the tick
       manager.gameLoop.gameLoopTick();
 
-      // deltaMs should be approximately 250ms (at least > 200, allowing for timing)
-      expect(deltas.length).toBe(1);
-      expect(deltas[0]).toBeGreaterThanOrEqual(200);
-      expect(deltas[0]).toBeLessThan(1000);
+      // One loop interval, whatever the wall-clock gap between two ticks was
+      expect(deltas).toEqual([500]);
     });
 
     it("should only update active vehicles, not inactive ones", () => {
@@ -549,19 +538,8 @@ describe("VehicleManager performance optimizations", () => {
         initialPositions.set(v.id, [...v.position]);
       }
 
-      // Set lastUpdateTimes in the past so the tick computes a meaningful deltaMs
-      const now = Date.now();
-      for (const v of vehicles) {
-        lastUpdateTimes().set(v.id, now - 500);
-      }
-
       // Run several game loop ticks
       for (let i = 0; i < 5; i++) {
-        // Push lastUpdateTimes back before each tick so delta is non-zero
-        const tickNow = Date.now();
-        for (const v of vehicles) {
-          lastUpdateTimes().set(v.id, tickNow - 500);
-        }
         manager.gameLoop.gameLoopTick();
       }
 

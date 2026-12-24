@@ -6,6 +6,7 @@ import { CircularBuffer } from "../utils/CircularBuffer";
 import { serializeVehicle } from "../utils/serializer";
 import type { FleetManager } from "./FleetManager";
 import { getProfile, distributeByWeight } from "../utils/vehicleProfiles";
+import type { Rng } from "../utils/rng";
 import type { EtaProvider } from "./GameLoop";
 
 /**
@@ -26,7 +27,13 @@ export class VehicleRegistry {
 
   constructor(
     private network: RoadNetwork,
-    private fleetManager: FleetManager
+    private fleetManager: FleetManager,
+    private readonly options: {
+      /** Synthetic fleet size, read when the roster is loaded. Default: VEHICLE_COUNT. */
+      vehicleCount?: () => number;
+      /** Source of random start edges. Default: the ambient one. */
+      random?: Rng;
+    } = {}
   ) {}
 
   // ─── Vehicle CRUD ──────────────────────────────────────────────────
@@ -79,9 +86,9 @@ export class VehicleRegistry {
    * position (or at an isolated node) it is a random edge.
    */
   pickStartEdge(position?: [number, number], heading?: number): Edge {
-    if (!position) return this.network.getRandomEdge();
+    if (!position) return this.network.getRandomEdge(this.options.random);
     const node = this.network.findNearestNode(position);
-    if (node.connections.length === 0) return this.network.getRandomEdge();
+    if (node.connections.length === 0) return this.network.getRandomEdge(this.options.random);
     if (heading === undefined) return node.connections[0];
     let best = node.connections[0];
     let bestDiff = Infinity;
@@ -136,7 +143,7 @@ export class VehicleRegistry {
     const types =
       vehicleTypes && Object.keys(vehicleTypes).length > 0
         ? vehicleTypes
-        : distributeByWeight(config.vehicleCount);
+        : distributeByWeight(this.options.vehicleCount?.() ?? config.vehicleCount);
 
     let idx = 0;
     const typeCounters: Partial<Record<VehicleType, number>> = {};

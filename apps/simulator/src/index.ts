@@ -90,8 +90,10 @@ logger.info(`Active map: ${initialMapId}`);
 
 const network = new RoadNetwork(mapLibrary.networkPath(initialMapId));
 const fleetManager = new FleetManager();
-const incidentManager = new IncidentManager();
 const vehicleManager = new VehicleManager(network, fleetManager);
+// Incidents, jobs and scenarios run on simulated time, like the vehicles.
+const { timers } = vehicleManager;
+const incidentManager = new IncidentManager(vehicleManager.clock, { timers });
 const simulationController = new SimulationController(vehicleManager, incidentManager);
 const recordingManager = new RecordingManager();
 // Headless generation runs on the active map unless the request names a file.
@@ -99,7 +101,7 @@ const generationManager = new GenerationManager(() =>
   mapLibrary.networkPath(mapSwitcher.getActiveId())
 );
 const geoFenceManager = new GeoFenceManager();
-const jobManager = new JobManager(vehicleManager);
+const jobManager = new JobManager(vehicleManager, undefined, { timers });
 
 // ─── Weather (fleetsim-all-1ajn.5) ───────────────────────────────────
 
@@ -129,7 +131,8 @@ const scenarioManager = new ScenarioManager(
   incidentManager,
   simulationController,
   jobManager,
-  weatherManager
+  weatherManager,
+  timers
 );
 
 // ─── Learned speed profiles (optional) ──────────────────────────────

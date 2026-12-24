@@ -12,7 +12,7 @@ import type {
 } from "../types";
 import { SimulationClock } from "./SimulationClock";
 import type { RoadNetwork } from "./RoadNetwork";
-import { config } from "../utils/config";
+import { config as processConfig, type AppConfig } from "../utils/config";
 import { EventEmitter } from "events";
 import { serializeVehicle } from "../utils/serializer";
 import { TrafficManager } from "./TrafficManager";
@@ -20,7 +20,8 @@ import { FleetManager } from "./FleetManager";
 import { VEHICLE_PROFILES, pickRandomType } from "../utils/vehicleProfiles";
 import { VehicleRegistry } from "./VehicleRegistry";
 import { RouteManager } from "./RouteManager";
-import { GameLoop, FAILURE_LOG_SAMPLE_RATE } from "./GameLoop";
+import { GameLoop } from "./GameLoop";
+import { splitIntoSteps, type SimulationEngine } from "./SimulationEngine";
 import { AdapterSyncManager } from "./AdapterSyncManager";
 import { AnalyticsAccumulator } from "./AnalyticsAccumulator";
 import { DeviceFaultManager, parseFaultProfilesEnv } from "./faults";
@@ -34,6 +35,22 @@ import {
   type Placement,
 } from "./conditions";
 import logger from "../utils/logger";
+import { SimulationRandom } from "../utils/simulationRandom";
+import type { Timers } from "../utils/timers";
+
+/** What one simulation is built from. Everything defaults to the live server's setup. */
+export interface VehicleManagerOptions {
+  /** Settings to run on. Default: the process configuration. */
+  config?: AppConfig;
+  /** Every random choice of the run. Default: unseeded. */
+  random?: SimulationRandom;
+  /** Simulated time. Default: 07:00 today at 1x, timestamps starting from now. */
+  clock?: SimulationClock;
+  /** Timestamp a faulted device puts on a fix reported at simulated time `now`. Default: real time. */
+  stampTime?: (now: number) => number;
+  /** Told how many vehicles are waiting for a route. Default: the Prometheus gauge. */
+  onUnroutedCount?: (count: number) => void;
+}
 
 /**
  * Thin facade/coordinator that delegates to focused sub-managers:
@@ -58,58 +75,70 @@ export class VehicleManager extends EventEmitter {
   public readonly conditions: ConditionManager;
   public readonly startPoints: StartPointManager;
 
-  public readonly clock = new SimulationClock({
-    startHour: 7,
-    speedMultiplier: 1,
-  });
-  private traffic = new TrafficManager(this.clock);
+  public readonly clock: SimulationClock;
+  /** The source of every random choice in this simulation. */
+  public readonly random: SimulationRandom;
+  private readonly config: AppConfig;
+  private readonly traffic: TrafficManager;
   public readonly fleets = new FleetManager();
 
   private pendingVehicleTypes?: Partial<Record<VehicleType, number>>;
 
-  /**
-   * Consecutive advance-failure count per vehicle, cleared on success.
-   * Used to log the first failure and then sample (see {@link advance}),
-   * mirroring GameLoop's per-vehicle failure throttling.
-   */
-  private advanceFailureCounts: Map<string, number> = new Map();
-
-  private options: StartOptions = {
-    updateInterval: config.updateInterval,
-    // 0 means "follow updateInterval"; resolve to a concrete value up front so
-    // the option is always a usable number.
-    adapterSyncInterval: config.adapterSyncInterval || config.updateInterval,
-    minSpeed: config.minSpeed,
-    maxSpeed: config.maxSpeed,
-    speedVariation: config.speedVariation,
-    acceleration: config.acceleration,
-    deceleration: config.deceleration,
-    turnThreshold: config.turnThreshold,
-    heatZoneSpeedFactor: config.heatZoneSpeedFactor,
-  };
+  private options: StartOptions;
 
   constructor(
     private network: RoadNetwork,
-    private readonly fleetManager: FleetManager
+    private readonly fleetManager: FleetManager,
+    options: VehicleManagerOptions = {}
   ) {
     super();
+    const config = options.config ?? processConfig;
+    this.config = config;
+    this.random = options.random ?? new SimulationRandom();
+    this.clock =
+      options.clock ??
+      new SimulationClock({ startHour: 7, speedMultiplier: 1, timelineStart: Date.now() });
+    this.traffic = new TrafficManager(this.clock);
+    this.options = {
+      updateInterval: config.updateInterval,
+      // 0 means "follow updateInterval"; resolve to a concrete value up front so
+      // the option is always a usable number.
+      adapterSyncInterval: config.adapterSyncInterval || config.updateInterval,
+      minSpeed: config.minSpeed,
+      maxSpeed: config.maxSpeed,
+      speedVariation: config.speedVariation,
+      acceleration: config.acceleration,
+      deceleration: config.deceleration,
+      turnThreshold: config.turnThreshold,
+      heatZoneSpeedFactor: config.heatZoneSpeedFactor,
+    };
 
     // Initialize sub-managers
-    this.registry = new VehicleRegistry(network, fleetManager);
-    this.routeManager = new RouteManager(network, this.registry, this.traffic);
+    this.registry = new VehicleRegistry(network, fleetManager, {
+      vehicleCount: () => config.vehicleCount,
+      random: this.random.stream("placement"),
+    });
+    this.routeManager = new RouteManager(network, this.registry, this.traffic, {
+      random: this.random.stream("movement"),
+      now: () => this.clock.timeline(),
+      pathfindCooldownMs: config.pathfindCooldownMs,
+      onUnroutedCount: options.onUnroutedCount,
+    });
     this.gameLoop = new GameLoop(
       this.registry,
       (vehicle, deltaMs) => this.updateVehicle(vehicle, deltaMs),
       fleetManager,
-      this.clock
+      this.clock,
+      config.updateInterval
     );
-    this.adapterSync = new AdapterSyncManager();
+    this.adapterSync = new AdapterSyncManager(config);
     this.analytics = new AnalyticsAccumulator(this.registry, fleetManager);
     // Throws on a malformed FAULT_PROFILES, aborting startup: a fault layer
     // that armed nothing because of a typo is worse than a boot failure.
     this.faults = new DeviceFaultManager({
       enabled: config.faultsEnabled,
-      seed: config.faultSeed,
+      seed: config.faultSeed ?? this.random.seed,
+      stampTime: options.stampTime ?? (() => Date.now()),
       ...parseFaultProfilesEnv(config.faultProfiles),
     });
     // Same fail-fast rule for CONDITIONS and START_POINTS. Both share the
@@ -190,7 +219,7 @@ export class VehicleManager extends EventEmitter {
   // ─── Initialization ───────────────────────────────────────────────
 
   private init(): void {
-    if (!config.adapterURL) {
+    if (!this.config.adapterURL) {
       this.loadFromData(this.pendingVehicleTypes);
     }
   }
@@ -204,16 +233,20 @@ export class VehicleManager extends EventEmitter {
   public async initFromAdapter(limit?: number): Promise<void> {
     await this.adapterSync.initFromAdapter(
       (id, name, position, type, metadata) => {
-        this.addVehicle(id, name, position, type ?? pickRandomType(), metadata);
+        this.addVehicle(id, name, position, type ?? this.pickType(), metadata);
       },
       () => this.loadFromData(),
       limit
     );
   }
 
+  private pickType(): VehicleType {
+    return pickRandomType(() => this.random.stream("placement").next());
+  }
+
   private loadFromData(vehicleTypes?: Partial<Record<VehicleType, number>>): void {
     // Priority: explicit vehicleTypes > env VEHICLE_TYPES > weighted default
-    const types = vehicleTypes ?? config.vehicleTypes;
+    const types = vehicleTypes ?? this.config.vehicleTypes;
     const placements = new Map<string, Placement>();
     this.registry.loadFromData(
       types as Partial<Record<VehicleType, number>> | undefined,
@@ -381,7 +414,7 @@ export class VehicleManager extends EventEmitter {
 
     if (adapterVehicles) {
       adapterVehicles.forEach((v) => {
-        this.addVehicle(v.id, v.name, v.position, v.type ?? pickRandomType(), v.metadata);
+        this.addVehicle(v.id, v.name, v.position, v.type ?? this.pickType(), v.metadata);
       });
     } else {
       this.loadFromData(this.pendingVehicleTypes);
@@ -389,7 +422,6 @@ export class VehicleManager extends EventEmitter {
 
     this.gameLoop.reset();
     this.adapterSync.stopLocationUpdates();
-    this.advanceFailureCounts.clear();
     // Device state (drained batteries, open frozen windows, queued samples) is
     // tied to the previous vehicle roster; the fault CONFIG survives the reset.
     this.faults.reset();
@@ -410,37 +442,45 @@ export class VehicleManager extends EventEmitter {
   }
 
   /**
-   * Headless fast-forward seam: the deterministic, explicit-`dt` equivalent of
-   * {@link GameLoop.gameLoopTick}, but with NO `Date.now()` and NO `setInterval`.
-   *
-   * Ticks the simulation clock by `deltaMs` and updates every registered vehicle
-   * by `deltaMs`. Per-vehicle analytics are accumulated exactly as the live loop
-   * does. This is the clean public seam over the otherwise-private
-   * `updateVehicle`, used by the headless generator to advance the whole sim a
-   * fixed step at a time without running in real time.
-   *
-   * @param deltaMs - Simulated milliseconds to advance this step.
+   * Keeps simulated time running at the given interval even with no vehicle to
+   * move, so timers and a scenario that spawns its own fleet still work.
+   * {@link releaseLoop} ends it.
    */
-  public advance(deltaMs: number): void {
-    this.clock.tick(deltaMs);
+  public holdLoop(intervalMs: number): void {
+    this.gameLoop.hold(intervalMs);
+  }
 
-    for (const vehicle of this.registry.getAll().values()) {
-      // Per-vehicle error isolation: one throwing vehicle must not abort
-      // the update of the remaining vehicles in this step.
-      try {
-        this.updateVehicle(vehicle, deltaMs);
-        this.analytics.updateVehicleStats(vehicle, deltaMs);
-        this.advanceFailureCounts.delete(vehicle.id);
-      } catch (error) {
-        // Log the first failure per vehicle, then sample so a deterministically
-        // failing vehicle doesn't log on every step.
-        const count = (this.advanceFailureCounts.get(vehicle.id) ?? 0) + 1;
-        this.advanceFailureCounts.set(vehicle.id, count);
-        if (count === 1 || count % FAILURE_LOG_SAMPLE_RATE === 0) {
-          logger.error(`Failed to advance vehicle ${vehicle.id} (failure #${count}): ${error}`);
-        }
-      }
-    }
+  public releaseLoop(): void {
+    this.gameLoop.release();
+  }
+
+  /** The fixed-step core this simulation runs on. New per-step behaviour is added here. */
+  public get engine(): SimulationEngine {
+    return this.gameLoop.engine;
+  }
+
+  /** Simulated time and scheduling for anything measured in it. */
+  public get timers(): Timers {
+    return this.gameLoop.engine.timers;
+  }
+
+  /**
+   * Advances the simulation by `simMs` of simulated time at once, in steps no
+   * longer than the engine allows, moving every registered vehicle. The headless
+   * counterpart of the live loop: same steps, no wall clock.
+   *
+   * Routes asked for on the way are found asynchronously and do not land until
+   * the caller yields. `Simulation.advance` waits for them after every step,
+   * which is what a reproducible run needs.
+   */
+  public advance(simMs: number): void {
+    const { count, stepMs } = splitIntoSteps(simMs);
+    for (let i = 0; i < count; i++) this.step(stepMs);
+  }
+
+  /** Runs exactly one engine step over the whole roster. */
+  public step(stepMs: number): void {
+    this.engine.step(stepMs, this.registry.getAll().values());
   }
 
   // ─── Adapter sync delegation ──────────────────────────────────────
@@ -509,7 +549,7 @@ export class VehicleManager extends EventEmitter {
     if (
       startOptions.adapterSyncInterval &&
       startOptions.adapterSyncInterval !== prevSyncInterval &&
-      config.adapterURL &&
+      this.config.adapterURL &&
       this.gameLoop.getActiveVehicles().size > 0
     ) {
       this.startLocationUpdates(this.options.adapterSyncInterval);
@@ -683,7 +723,7 @@ export class VehicleManager extends EventEmitter {
     return this.faults.isActive() ? this.faults.view(dto, this.now()) : dto;
   }
 
-  /** The run's clock: wall time live, simulated time headlessly. See {@link RouteManager.currentTime}. */
+  /** The run's simulated timestamp. See {@link RouteManager.currentTime}. */
   private now(): number {
     return this.routeManager.currentTime();
   }

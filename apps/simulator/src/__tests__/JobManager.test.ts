@@ -629,4 +629,32 @@ describe("JobManager", () => {
     expect(order[0]).toBe("created:pending");
     expect(order).toContain("updated:en_route");
   });
+
+  it("never gives two jobs queued at the same moment to one vehicle", async () => {
+    setup([vehicle("a", 0.1, 0.1), vehicle("b", 0.2, 0.2)]);
+
+    const jobs = await Promise.all([
+      manager.createJob({ pickup: PICKUP, dropoff: DROPOFF }),
+      manager.createJob({ pickup: PICKUP, dropoff: DROPOFF }),
+      manager.createJob({ pickup: PICKUP, dropoff: DROPOFF }),
+    ]);
+
+    expect(jobs.map((job) => job.vehicleId)).toEqual(["a", "b", undefined]);
+    expect(vehicles.routeCalls.map((call) => call.vehicleId)).toEqual(["a", "b"]);
+    // Finishing the first frees its vehicle for the job still waiting.
+    vehicles.arriveAtPickup("a");
+    vehicles.finishRoute("a");
+    await manager.sweep();
+    expect(manager.getJob(jobs[2].id)?.vehicleId).toBe("a");
+  });
+
+  it("does not assign a job cancelled while its vehicle was being chosen", async () => {
+    setup([vehicle("a", 0.1, 0.1)]);
+    const creating = manager.createJob({ pickup: PICKUP, dropoff: DROPOFF, strategy: "best_eta" });
+    manager.cancelJob(manager.getJobs()[0].id);
+
+    expect((await creating).status).toBe("cancelled");
+    expect(vehicles.routeCalls).toHaveLength(0);
+    expect(manager.isVehicleBusy("a")).toBe(false);
+  });
 });
