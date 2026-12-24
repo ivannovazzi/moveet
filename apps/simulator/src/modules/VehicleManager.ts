@@ -738,6 +738,11 @@ export class VehicleManager extends EventEmitter {
     return this.routeManager.getDirections(options);
   }
 
+  /** The active routes one at a time. See {@link RouteManager.eachDirection}. */
+  public eachDirection(options?: { edges?: boolean }): Generator<Direction, void> {
+    return this.routeManager.eachDirection(options);
+  }
+
   /** One vehicle's whole trip. See {@link RouteManager.getDirection}. */
   public getDirection(vehicleId: string): Direction | undefined {
     return this.routeManager.getDirection(vehicleId);

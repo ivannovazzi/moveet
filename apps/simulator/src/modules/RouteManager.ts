@@ -17,6 +17,7 @@ import type { VehicleRegistry } from "./VehicleRegistry";
 import type { TrafficManager } from "./TrafficManager";
 import { EventEmitter } from "events";
 import * as utils from "../utils/helpers";
+import { serializeRoute } from "../utils/serializer";
 import { getProfile, FOLLOWING_DISTANCE_BY_SIZE } from "../utils/vehicleProfiles";
 import { rng, type Rng } from "../utils/rng";
 import { createThrottledLog } from "../utils/throttledLog";
@@ -232,15 +233,6 @@ export class RouteManager extends EventEmitter {
   private routeGenerations: Map<string, number> = new Map();
 
   /**
-   * Per-vehicle cache of the lean, serialized (non-circular) route. Built once
-   * per route and reused across every `/vehicles` poll, `getStatus`, and event
-   * emit so we don't re-serialize an unchanged route O(vehicles×routeLength)
-   * times per request. Invalidated whenever the vehicle's route changes (see
-   * {@link setRouteFor} / {@link deleteRoute}).
-   */
-  private serializedRouteCache: Map<string, Route> = new Map();
-
-  /**
    * Per-vehicle route pricing (see `modules/eta.ts`), computed once at
    * {@link setRouteFor} and read by every ETA consumer: the `direction` event,
    * the per-tick live ETA on the wire, and `getDirections`.
@@ -383,18 +375,13 @@ export class RouteManager extends EventEmitter {
 
   deleteRoute(vehicleId: string): void {
     this.routes.delete(vehicleId);
-    this.serializedRouteCache.delete(vehicleId);
     this.routePricing.delete(vehicleId);
   }
 
-  /**
-   * Single chokepoint for assigning a vehicle's active route. Invalidates the
-   * vehicle's serialized-route cache so the next read re-serializes.
-   */
+  /** Single chokepoint for assigning a vehicle's active route. */
   private setRouteFor(vehicleId: string, route: Route, arrivalEdge?: Edge): void {
     this.routes.set(vehicleId, route);
     if (this.unroutedAttempts.delete(vehicleId)) this.publishUnroutedCount();
-    this.serializedRouteCache.delete(vehicleId);
     this.routePricing.set(vehicleId, {
       pricing: this.price(vehicleId, route, arrivalEdge),
       arrivalEdge,
@@ -522,26 +509,23 @@ export class RouteManager extends EventEmitter {
     return route.edges.findIndex((edge) => edge.id === vehicle.currentEdge.id);
   }
 
-  /**
-   * Returns the lean, serialized (non-circular) form of a vehicle's route,
-   * computing it once and caching until the route changes.
-   */
-  private getSerializedRoute(vehicleId: string, route: Route): Route {
-    let serialized = this.serializedRouteCache.get(vehicleId);
-    if (!serialized) {
-      serialized = utils.nonCircularRouteEdges(route);
-      this.serializedRouteCache.set(vehicleId, serialized);
-    }
-    return serialized;
+  /** Every active route. Without `edges`, each route's list of them is empty. */
+  getDirections(options?: { edges?: boolean }): Direction[] {
+    return [...this.eachDirection(options)];
   }
 
-  /** Every active route. Without `edges`, each route's list of them is empty. */
-  getDirections({ edges = true }: { edges?: boolean } = {}): Direction[] {
-    return Array.from(this.routes.entries()).map(([id, route]) => {
-      const vehicle = this.registry.get(id)!;
+  /**
+   * The routes of {@link getDirections} one at a time, each as it is when it is
+   * asked for: time may pass between them, and a trip that ended is left out.
+   */
+  *eachDirection({ edges = true }: { edges?: boolean } = {}): Generator<Direction, void> {
+    for (const id of [...this.routes.keys()]) {
+      const route = this.routes.get(id);
+      const vehicle = this.registry.get(id);
+      if (!route || !vehicle) continue;
       const direction: Direction = {
         vehicleId: id,
-        route: edges ? this.getSerializedRoute(id, route) : { edges: [], distance: route.distance },
+        route: edges ? serializeRoute(route) : { edges: [], distance: route.distance },
         // Remaining, not whole-route: this snapshot describes routes already in
         // flight, so the useful number is the time still to run.
         eta: this.etaSecondsFor(vehicle),
@@ -551,8 +535,8 @@ export class RouteManager extends EventEmitter {
         direction.waypoints = vehicle.waypoints;
         direction.currentWaypointIndex = vehicle.currentWaypointIndex;
       }
-      return direction;
-    });
+      yield direction;
+    }
   }
 
   /**
@@ -568,7 +552,7 @@ export class RouteManager extends EventEmitter {
     if (!trip || !waypoints || currentWaypointIndex === undefined) {
       return {
         vehicleId,
-        route: this.getSerializedRoute(vehicleId, route),
+        route: serializeRoute(route),
         eta: pricing.totalSeconds,
         etaBreakdown: pricing.breakdown,
       };
@@ -583,7 +567,7 @@ export class RouteManager extends EventEmitter {
     const { totalSeconds, breakdown } = this.price(vehicleId, whole);
     return {
       vehicleId,
-      route: utils.nonCircularRouteEdges(whole),
+      route: serializeRoute(whole),
       eta: totalSeconds,
       etaBreakdown: breakdown,
       waypoints,
@@ -643,7 +627,7 @@ export class RouteManager extends EventEmitter {
         vehicle.edgeIndex = found.edgeIndex;
         this.emit("direction", {
           vehicleId,
-          route: this.getSerializedRoute(vehicleId, found.route),
+          route: serializeRoute(found.route),
           eta: this.pricingFor(vehicleId)?.totalSeconds,
           etaBreakdown: this.etaBreakdownFor(vehicleId),
           reason: "random",
@@ -1569,7 +1553,7 @@ export class RouteManager extends EventEmitter {
     const eta = this.pricingFor(vehicleId)?.totalSeconds;
     this.emit("direction", {
       vehicleId,
-      route: this.getSerializedRoute(vehicleId, route),
+      route: serializeRoute(route),
       eta,
       etaBreakdown: this.etaBreakdownFor(vehicleId),
       reason: "dispatch",
@@ -1707,11 +1691,10 @@ export class RouteManager extends EventEmitter {
     const stitchedPricing = this.price(vehicleId, stitchedRoute, found.arrival);
 
     // The emitted direction shows the full stitched multi-leg route, which is
-    // distinct from the active (first-leg) route stored above — so it is
-    // serialized directly rather than via the per-vehicle active-route cache.
+    // distinct from the active (first-leg) route stored above.
     this.emit("direction", {
       vehicleId,
-      route: utils.nonCircularRouteEdges(stitchedRoute),
+      route: serializeRoute(stitchedRoute),
       eta: stitchedPricing.totalSeconds,
       etaBreakdown: stitchedPricing.breakdown,
       waypoints,
@@ -1805,7 +1788,7 @@ export class RouteManager extends EventEmitter {
         if (wandering) this.wanderRoutes.add(found.route);
         vehicle.edgeIndex = found.edgeIndex;
 
-        const serialized = this.getSerializedRoute(vehicleId, found.route);
+        const serialized = serializeRoute(found.route);
         this.emit("vehicle:rerouted", { vehicleId, incidentId, newRoute: serialized });
         this.emit("direction", {
           vehicleId,
@@ -1826,7 +1809,6 @@ export class RouteManager extends EventEmitter {
     this.routes = new Map();
     this.waypointRoutes = new Map();
     this.lastPathfindAttempt = new Map();
-    this.serializedRouteCache = new Map();
     this.routePricing = new Map();
     this.tripPlannedAt.clear();
     this.unroutedAttempts.clear();

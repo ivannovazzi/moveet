@@ -273,8 +273,12 @@ paths:
       summary: Get all active vehicle directions/routes
       description: >-
         While a recording plays, the routes the replay has announced. A route is mostly its
-        edges, about 50 kB of JSON each, so with a large fleet ask for `edges=false` and read
-        the routes you need one by one from `/directions/{vehicleId}`.
+        edges: some 50 kB of JSON on a small map, 340 kB on that of a large city. With a large
+        fleet ask for `edges=false` and read the routes you need one by one from
+        `/directions/{vehicleId}`. With edges, the answer is streamed: it has no
+        `Content-Length`, each route is as it was when it was sent, and the whole can run to
+        gigabytes, which is more than most clients can parse in one piece. An answer that breaks
+        off is not valid JSON.
       tags: [Vehicles]
       parameters:
         - name: edges

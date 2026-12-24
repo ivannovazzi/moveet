@@ -156,6 +156,21 @@ describe("serializeRoute", () => {
     expect(route.edges[0].start.connections.length).toBeGreaterThan(0);
   });
 
+  it("shares the form of an edge between the routes over it, however many there are", () => {
+    const route = makeRoute();
+    const first = serializeRoute(route);
+    const onward = serializeRoute({ edges: route.edges.slice(1), distance: 2 });
+    expect(onward.edges[0]).toBe(first.edges[1]);
+    expect(first.edges[1].start).toBe(first.edges[0].end);
+  });
+
+  it("keeps the two directions of a dead end apart, which share an id", () => {
+    const { edges } = makeRoute();
+    const back: Edge = { ...edges[0], start: edges[0].end, end: edges[0].start };
+    const out = serializeRoute({ edges: [edges[0], back], distance: 4 });
+    expect(out.edges.map((e) => e.start.id)).toEqual(["a", "b"]);
+  });
+
   it("produces JSON-serializable (non-circular) output", () => {
     const out = serializeRoute(makeRoute());
     expect(() => JSON.stringify(out)).not.toThrow();
