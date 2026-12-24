@@ -43,7 +43,8 @@ const USAGE = `Usage: moveet run <scenario.json|name> [options]
 
 Runs a scenario headlessly on simulated time and grades it against the
 assertions in the file. Exits ${EXIT_PASS} when it passed, ${EXIT_ASSERTION_FAILURE} when an assertion failed
-(or a scenario action threw), ${EXIT_USAGE} when the scenario could not be run.
+(or a scenario action threw, or a route search broke down), ${EXIT_USAGE} when the
+scenario could not be run.
 
 Run:
   --vehicles <n>      Synthetic vehicles seeded before the timeline (default 0)

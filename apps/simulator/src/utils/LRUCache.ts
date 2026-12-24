@@ -26,12 +26,15 @@ export interface LRUCacheOptions {
   ttlMs: number;
   /** When true, a cache hit refreshes the entry's TTL (sliding expiry). Default: false. */
   updateAgeOnGet: boolean;
+  /** Clock behind the TTL. Default: wall time. */
+  now: () => number;
 }
 
 const DEFAULT_OPTIONS: LRUCacheOptions = {
   maxSize: 500,
   ttlMs: 60_000,
   updateAgeOnGet: false,
+  now: () => Date.now(),
 };
 
 export class LRUCache<T> {
@@ -39,6 +42,7 @@ export class LRUCache<T> {
   private readonly maxSize: number;
   private readonly ttlMs: number;
   private readonly updateAgeOnGet: boolean;
+  private now: () => number;
 
   private hitCount = 0;
   private missCount = 0;
@@ -48,6 +52,12 @@ export class LRUCache<T> {
     this.maxSize = resolved.maxSize;
     this.ttlMs = resolved.ttlMs;
     this.updateAgeOnGet = resolved.updateAgeOnGet;
+    this.now = resolved.now;
+  }
+
+  /** Replaces the clock behind the TTL. */
+  setTimeSource(now: () => number): void {
+    this.now = now;
   }
 
   /**
@@ -64,7 +74,7 @@ export class LRUCache<T> {
     }
 
     // Check TTL expiry
-    if (this.ttlMs > 0 && Date.now() - entry.createdAt > this.ttlMs) {
+    if (this.ttlMs > 0 && this.now() - entry.createdAt > this.ttlMs) {
       this.entries.delete(key);
       this.missCount++;
       return undefined;
@@ -77,7 +87,7 @@ export class LRUCache<T> {
 
     // Sliding expiry: refresh the TTL on hit when configured
     if (this.updateAgeOnGet) {
-      entry.createdAt = Date.now();
+      entry.createdAt = this.now();
     }
 
     return entry.value;
@@ -102,7 +112,7 @@ export class LRUCache<T> {
       }
     }
 
-    this.entries.set(key, { value, createdAt: Date.now() });
+    this.entries.set(key, { value, createdAt: this.now() });
   }
 
   /** Remove all entries and reset stats. */
@@ -131,7 +141,7 @@ export class LRUCache<T> {
   has(key: string): boolean {
     const entry = this.entries.get(key);
     if (!entry) return false;
-    if (this.ttlMs > 0 && Date.now() - entry.createdAt > this.ttlMs) {
+    if (this.ttlMs > 0 && this.now() - entry.createdAt > this.ttlMs) {
       this.entries.delete(key);
       return false;
     }

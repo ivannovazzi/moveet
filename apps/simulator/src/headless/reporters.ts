@@ -37,6 +37,14 @@ export function gradeReport(report: ScenarioRunReport, context: GradeContext): S
   if (!graded && context.requireAssertions) {
     failures.push("nothing was graded: the scenario has no assertions (--require-assertions)");
   }
+  // The runner already fails such a run, but its report has no line saying why.
+  const { routing } = report;
+  if (routing.failed > 0) {
+    failures.push(
+      `${routing.failed} of ${routing.requested} route searches failed` +
+        (routing.lastError ? `: ${routing.lastError}` : "")
+    );
+  }
   const { telemetry } = context;
   if (telemetry && telemetry.failedPushes > 0) {
     failures.push(
@@ -44,7 +52,7 @@ export function gradeReport(report: ScenarioRunReport, context: GradeContext): S
     );
   }
   const passed = report.passed && failures.length === 0;
-  return {
+  const result = {
     ...report,
     passed,
     verdict: !passed ? "failed" : graded ? "passed" : "ungraded",
@@ -52,6 +60,12 @@ export function gradeReport(report: ScenarioRunReport, context: GradeContext): S
     map: context.map,
     ...(telemetry ? { telemetry } : {}),
   };
+  // Not enumerable in the runner's report, so the spread leaves it behind. Kept
+  // that way: the JSON report is identical for the same seed and input.
+  return Object.defineProperty(result, "wallMs", {
+    value: report.wallMs,
+    enumerable: false,
+  }) as ScenarioCliReport;
 }
 
 const NOT_GRADED = "No assertions in this scenario, nothing was graded.";
@@ -62,7 +76,23 @@ function headline(report: ScenarioCliReport): string {
   if (report.verdict === "ungraded") return "NOT GRADED (nothing was graded: 0 assertions)";
   if (report.verdict === "passed") return `PASSED (${total} assertions)`;
   const failed = report.assertions.filter((a) => !a.passed).length;
-  return `FAILED (${failed}/${total} assertions, ${report.eventErrors.length} action errors)`;
+  const routes = report.routing.failed;
+  return (
+    `FAILED (${failed}/${total} assertions, ${report.eventErrors.length} action errors` +
+    `${routes > 0 ? `, ${routes} failed route searches` : ""})`
+  );
+}
+
+function routingLine({ routing }: ScenarioCliReport): string {
+  const { unroutedVehicles, unroutedVehicleIds: ids } = routing;
+  const more = unroutedVehicles > ids.length ? ", ..." : "";
+  return (
+    `${routing.requested} requested, ${routing.routed} routed, ` +
+    `${routing.noRoute} without a route, ${routing.superseded} superseded, ${routing.failed} failed` +
+    (unroutedVehicles > 0
+      ? `; ${unroutedVehicles} vehicles still unrouted at the end (${ids.join(", ")}${more})`
+      : "")
+  );
 }
 
 function telemetryLine({ url, pushes, failedPushes, samples }: TelemetryStats): string {
@@ -90,6 +120,7 @@ export function toText(report: ScenarioCliReport): string {
       `${metrics.jobs.failed} failed, ${metrics.jobs.cancelled} cancelled, ` +
       `${metrics.jobs.unfinished} unfinished`
   );
+  lines.push(`  Routing: ${routingLine(report)}`);
   if (report.telemetry) lines.push(`  Telemetry: ${telemetryLine(report.telemetry)}`);
   if (report.recording) lines.push(`  Recording: ${report.recording}`);
 
@@ -237,6 +268,7 @@ export function toMarkdown(report: ScenarioCliReport): string {
     `| Seed | ${report.seed} |`,
     `| Vehicles | ${metrics.vehicles.count}, average ${metrics.vehicles.avgSpeedKph.toFixed(1)} km/h |`,
     `| Jobs | ${metrics.jobs.complete} of ${metrics.jobs.total} complete, ${metrics.jobs.failed} failed |`,
+    `| Routing | ${md(routingLine(report))} |`,
     `| Timeline | ${report.eventsExecuted} of ${report.scenario.eventCount} events |`,
     `| Time | ${report.simSeconds}s simulated in ${(report.wallMs / 1000).toFixed(1)}s |`
   );

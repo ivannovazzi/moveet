@@ -22,8 +22,9 @@ import type { Edge, EtaBreakdown } from "../types";
  *
  *  - **Edge speed** — the learned profile speed if the edge has one, else its
  *    free-flow speed, else the posted limit; capped by the vehicle profile's
- *    top speed, then scaled by the global weather factor. Scaling speed by the
- *    factor is equivalent to the routing cost's dividing travel time by it.
+ *    top speed, then scaled by the global weather factor and by any incident on
+ *    the edge. Scaling speed by a factor is equivalent to the routing cost's
+ *    dividing travel time by it.
  *  - **Node delay** — the edge's precomputed `nodeDelayH` (signal / stop /
  *    give-way / crossing / level crossing / traffic calming at its end node),
  *    additive and deliberately NOT weather-scaled: a red light's expected wait
@@ -34,8 +35,8 @@ import type { Edge, EtaBreakdown } from "../types";
  *
  * It deliberately leaves out the terms the route SEARCH uses only to choose
  * between routes and that `updateSpeed` never applies to movement — the static
- * surface/smoothness/BPR penalties in the base cost, and incident speed
- * factors. Including them would make ETAs disagree with simulated arrival.
+ * surface/smoothness/BPR penalties in the base cost. Including them would make
+ * ETAs disagree with simulated arrival.
  */
 
 /** Minimum speed (km/h) an edge may be priced at, so a pathological input can't divide by ~0. */
@@ -55,6 +56,10 @@ export interface EtaPricingInputs {
   weatherFactor: number;
   /** The vehicle profile's top speed (km/h) — the movement model's cap. */
   profileMaxSpeed: number;
+  /** Speed multiplier in (0, 1] of the incidents on an edge; absent = none anywhere. */
+  incidentFactor?(edge: Edge): number;
+  /** Version of the incident set behind {@link incidentFactor}. */
+  incidentVersion?: number;
 }
 
 /** A priced route: per-edge seconds plus the suffix sums that make a live ETA O(1). */
@@ -89,6 +94,8 @@ export interface RoutePricing {
    * per vehicle and reprice when the live factor no longer matches this.
    */
   pricedAtWeatherFactor: number;
+  /** Like {@link pricedAtWeatherFactor}, for the incident set. */
+  pricedAtIncidentVersion: number;
 }
 
 /** An empty pricing, for a vehicle with no route. Shared, so it allocates nothing. */
@@ -107,6 +114,7 @@ const EMPTY_PRICING: RoutePricing = Object.freeze({
     learnedDistanceShare: 0,
   }),
   pricedAtWeatherFactor: 1,
+  pricedAtIncidentVersion: 0,
 }) as RoutePricing;
 
 /**
@@ -141,7 +149,9 @@ export function priceRoute(
     const learned = inputs.learnedSpeedKmh(edge);
     const baseSpeed = learned ?? edge.freeFlowSpeed ?? edge.maxSpeed;
     const speed = Math.max(
-      Math.min(inputs.profileMaxSpeed, baseSpeed) * weatherFactor,
+      Math.min(inputs.profileMaxSpeed, baseSpeed) *
+        weatherFactor *
+        (inputs.incidentFactor?.(edge) ?? 1),
       MIN_PRICED_SPEED_KMH
     );
 
@@ -186,6 +196,7 @@ export function priceRoute(
       learnedDistanceShare: totalKm > 0 ? learnedKm / totalKm : 0,
     },
     pricedAtWeatherFactor: weatherFactor,
+    pricedAtIncidentVersion: inputs.incidentVersion ?? 0,
   };
 }
 

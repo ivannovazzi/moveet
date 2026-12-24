@@ -1,16 +1,14 @@
-import { RoadNetwork } from "../modules/RoadNetwork";
-import { VehicleManager } from "../modules/VehicleManager";
-import { FleetManager } from "../modules/FleetManager";
-import { IncidentManager } from "../modules/IncidentManager";
+import type { IncidentManager } from "../modules/IncidentManager";
+import type { PathfindingWorkerFactory } from "../modules/PathfindingPool";
 import { RecordingManager } from "../modules/RecordingManager";
+import { Simulation } from "../simulation/Simulation";
 import { config } from "../utils/config";
 import { createLogger } from "../utils/logger";
-import { installSeededRandom } from "./seededRandom";
 import type { RecordingMetadata, VehicleSnapshot } from "../types";
 
 const log = createLogger("headless");
 
-/** Number of sim steps processed between event-loop yields. */
+/** Number of sim steps between progress reports. */
 const DEFAULT_CHUNK_STEPS = 200;
 
 export interface HeadlessRunnerOptions {
@@ -26,9 +24,9 @@ export interface HeadlessRunnerOptions {
   totalSimMs: number;
   /** Output NDJSON path (inside the recordings/ dir). */
   out: string;
-  /** Sim RNG seed (best-effort determinism — see {@link installSeededRandom}). */
+  /** RNG seed: the same seed and input write a byte-identical recording. */
   seed: number;
-  /** Steps to process between event-loop yields (keeps the server responsive). */
+  /** Steps between progress reports. */
   chunkSteps?: number;
   /**
    * Load vehicles from the configured external source (adapter) instead of
@@ -37,6 +35,8 @@ export interface HeadlessRunnerOptions {
    * is set (i.e. the simulator is wired to a source), false otherwise.
    */
   useSource?: boolean;
+  /** Starts the pathfinding workers; tests replace it. */
+  createWorker?: PathfindingWorkerFactory;
 }
 
 /** Progress callback fired roughly once per processed chunk. */
@@ -45,12 +45,10 @@ export type HeadlessProgress = (step: number, totalSteps: number) => void;
 /**
  * Headless fast-forward generator.
  *
- * Builds the real module graph the way `src/index.ts` does (RoadNetwork +
- * VehicleManager + sim clock), seeds N synthetic vehicles via the existing
- * synthetic-vehicle path (the VehicleManager constructor's `loadFromData` +
- * `setRandomDestination`, exercised by forcing the relevant config), sets the
- * clock to an absolute historical `simStart`, then advances the sim a fixed
- * `stepMs` at a time — with NO `setInterval` and NO `Date.now()`.
+ * Builds a {@link Simulation} with N synthetic vehicles (or the configured
+ * source's real ones), starts its clock at an absolute historical `simStart`,
+ * then advances it a fixed `stepMs` at a time, waiting after every step for the
+ * routes that step asked for.
  *
  * Output reuses the EXISTING RecordingManager NDJSON format (header +
  * relative-offset `vehicle` events) in RAW mode: timestamps are
@@ -60,9 +58,8 @@ export type HeadlessProgress = (step: number, totalSteps: number) => void;
  */
 export class HeadlessRunner {
   /**
-   * IncidentManager wired to the sim clock so any incident timestamps back-date
-   * consistently in the headless path (no `Date.now()` leak). Exposed for
-   * callers that want to seed incidents before/while running.
+   * The run's incidents, on its simulated clock. Exposed for callers that want
+   * to add some while it runs.
    */
   public incidentManager?: IncidentManager;
 
@@ -75,7 +72,7 @@ export class HeadlessRunner {
 
   /**
    * Runs the fast-forward generation, writing a back-dated NDJSON recording via
-   * RecordingManager raw mode. Yields to the event loop between chunks so a
+   * RecordingManager raw mode. Yields to the event loop after every step so a
    * long generation does not block the server. Resolves with the resulting
    * {@link RecordingMetadata} (ready to insert into stateStore exactly like a
    * normal recording).
@@ -91,46 +88,24 @@ export class HeadlessRunner {
     const steps = this.totalSteps;
     const chunkSteps = this.opts.chunkSteps ?? DEFAULT_CHUNK_STEPS;
 
-    // Deterministic seeding. The placement/routing seams (SpatialIndex random
-    // node/edge, RouteManager destination + dwell + speed jitter) now draw from
-    // the injectable ambient Rng (src/utils/rng.ts), so we install a seeded
-    // mulberry32 stream there. A single shared stream also backs the legacy
-    // global `Math.random` swap so any not-yet-threaded spot (heat zones, etc.)
-    // stays reproducible too. Both are restored in `finally`.
-    const restoreRandom = installSeededRandom(seed);
-
     // Vehicle origin: mirror the simulator's configured source. When an adapter
     // URL is set we load the real fleet (real ids + GPS metadata.devices) the
-    // way the live sim does; otherwise we seed synthetic vehicles (empty
-    // adapterURL makes the VehicleManager constructor call loadFromData(), and
-    // vehicleCount controls how many). We snapshot/restore the live config.
+    // way the live sim does; otherwise exactly `vehicles` synthetic ones.
     const useSource = this.opts.useSource ?? !!config.adapterURL;
-    const prevVehicleCount = config.vehicleCount;
-    const prevAdapterURL = config.adapterURL;
-    if (!useSource) {
-      (config as { vehicleCount: number }).vehicleCount = vehicles;
-      (config as { adapterURL: string }).adapterURL = "";
-    }
-
     const recordingManager = new RecordingManager();
+    const simulation = new Simulation({
+      geojsonPath,
+      seed,
+      startTime: simStart,
+      // The window is authored in local time, like the live clock.
+      utc: false,
+      config: useSource ? {} : { vehicleCount: vehicles, vehicleTypes: undefined, adapterURL: "" },
+      createWorker: this.opts.createWorker,
+    });
 
     try {
-      const roadNetwork = new RoadNetwork(geojsonPath);
-      const fleetManager = new FleetManager();
-      // With a source configured the constructor does NOT auto-seed; synthetic
-      // vehicles are seeded in the constructor when adapterURL is empty.
-      const vehicleManager = new VehicleManager(roadNetwork, fleetManager);
-      // IncidentManager shares the sim clock so any incident timestamps back-date
-      // consistently (no Date.now() leak in the headless path).
-      this.incidentManager = new IncidentManager(vehicleManager.clock);
-
-      const clock = vehicleManager.clock;
-      clock.setTime(simStart);
-      // Waypoint dwell must be measured in SIMULATED time here: a fast-forward
-      // finishes hours of sim time in seconds of wall time, so a wall-clock
-      // dwell would freeze every vehicle at its first stop for the rest of the
-      // generation — and for a duration that depends on machine speed.
-      vehicleManager.routeManager.setTimeSource(() => clock.now());
+      const { vehicles: vehicleManager, clock } = simulation;
+      this.incidentManager = simulation.incidents;
 
       // Load the real fleet from the configured source (ids + metadata.devices),
       // assigning each a route so it moves — same path as the live sim. The
@@ -138,6 +113,7 @@ export class HeadlessRunner {
       if (useSource) {
         await vehicleManager.initFromAdapter(vehicles > 0 ? vehicles : undefined);
       }
+      await simulation.ready();
 
       const actualVehicleCount = vehicleManager.getVehicles().length;
       // Real GPS device mapping (vehicleId → { devices: [...] }), recorded once
@@ -162,17 +138,17 @@ export class HeadlessRunner {
       while (i < steps) {
         const end = Math.min(i + chunkSteps, steps);
         for (; i < end; i++) {
-          vehicleManager.advance(stepMs);
+          await simulation.advance(stepMs);
           recordingManager.captureVehicleSnapshot(vehicleManager.getVehicles());
         }
         onProgress?.(i, steps);
-        // Yield to the macrotask queue (not just microtasks) so pending I/O —
-        // incoming HTTP requests, WS progress broadcasts — can run between
-        // chunks and the server stays responsive during a long generation.
-        await new Promise<void>((resolve) => setImmediate(resolve));
       }
 
       const metadata = recordingManager.stopRecording();
+      const { failed, requested, lastError } = vehicleManager.routeManager.getRoutingStats();
+      if (failed > 0) {
+        log.error(`${failed} of ${requested} route searches failed: ${lastError}`);
+      }
       onProgress?.(steps, steps);
       log.info(`Done: wrote ${steps} steps (${metadata.eventCount} events) to ${out}`);
       return metadata;
@@ -184,9 +160,7 @@ export class HeadlessRunner {
           // already stopped / never started
         }
       }
-      (config as { vehicleCount: number }).vehicleCount = prevVehicleCount;
-      (config as { adapterURL: string }).adapterURL = prevAdapterURL;
-      restoreRandom();
+      await simulation.dispose();
     }
   }
 }

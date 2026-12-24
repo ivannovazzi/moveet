@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
+import { simulatedNow } from "@/lib/simulatedTime";
 import { Button, SquaredButton } from "@/components/Inputs";
 import { Eyebrow, Tag, mono } from "@/Dock/DockPanelKit";
 import {
@@ -63,12 +64,12 @@ export default function VehicleConditions({
   onDismissError,
 }: VehicleConditionsProps) {
   const [parkFor, setParkFor] = useState(0);
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => simulatedNow());
 
   useEffect(() => {
     if (conditions.length === 0) return;
-    setNow(Date.now());
-    const interval = setInterval(() => setNow(Date.now()), 1000);
+    setNow(simulatedNow());
+    const interval = setInterval(() => setNow(simulatedNow()), 1000);
     return () => clearInterval(interval);
   }, [conditions.length]);
 

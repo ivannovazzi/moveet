@@ -396,9 +396,10 @@ describe("scenario CLI telemetry", () => {
   });
 
   it("paces the run against the wall clock", async () => {
+    const started = Date.now();
     const { report } = await runCli(PASSING, "--pace", "20");
     // 10 simulated seconds at 20x is half a second.
-    expect(report?.wallMs).toBeGreaterThanOrEqual(490);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(490);
     expect(report?.telemetry).toBeUndefined();
   });
 
