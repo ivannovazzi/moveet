@@ -75,7 +75,7 @@ describe("HeatzonePanel", () => {
   it("starts drawing from the Draw button", async () => {
     const user = userEvent.setup();
     renderPanel();
-    await user.click(screen.getByRole("button", { name: /draw zone/i }));
+    await user.click(screen.getByRole("button", { name: /draw heat zone/i }));
     expect(startMode).toHaveBeenCalledWith("draw-heatzone");
     expect(editor.startDraw).not.toHaveBeenCalled();
   });
