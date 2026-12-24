@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import client from "../utils/client";
-import type { Modifiers, Position, Vehicle, VehicleDTO } from "../types";
+import type { Modifiers, Vehicle, VehicleDTO } from "../types";
 import { vehicleStore } from "./vehicleStore";
 
 export interface Filters {
@@ -75,23 +75,23 @@ export function vehicleDTOChanged(prev: VehicleDTO, next: VehicleDTO): boolean {
 
 /**
  * Throttled React state for the vehicle list (control panel).
- * WS updates go into vehicleStore immediately; React state updates
- * at most once per second to avoid 800-element list re-renders.
+ * WS updates go into vehicleStore immediately; React hears about them
+ * at most once per second to avoid whole-list re-renders.
  */
 const REACT_THROTTLE_MS = 1000;
 
-function useVehicleChanges(): [VehicleDTO[], (vehicles: VehicleDTO[]) => void] {
-  const [vehicles, setVehicles] = useState<VehicleDTO[]>([]);
-  const lastVersionRef = useRef(-1);
+/** The store version React should be showing, and a way to replace the fleet. */
+function useVehicleChanges(): [number, (vehicles: VehicleDTO[]) => void] {
+  const [version, setVersion] = useState(() => vehicleStore.getVersion());
 
-  // Wire up WS → vehicleStore (fast path, no React). Updates are queued and
-  // applied atomically at the next store read so RAF/interval readers never
-  // see a partially-applied batch.
+  // Wire up WS → vehicleStore (fast path, no React). JSON updates are queued
+  // and applied atomically at the next store read so RAF/interval readers never
+  // see a partially-applied batch; a binary frame is a whole batch already.
   useEffect(() => {
-    const onVehicle = (vehicle: VehicleDTO) => {
-      vehicleStore.enqueue(vehicle);
-    };
-    client.onVehicle(onVehicle);
+    client.onVehicle(
+      (vehicle) => vehicleStore.enqueue(vehicle),
+      (frame) => vehicleStore.applyFrame(frame)
+    );
     return () => {
       client.offVehicle();
     };
@@ -99,27 +99,53 @@ function useVehicleChanges(): [VehicleDTO[], (vehicles: VehicleDTO[]) => void] {
 
   // Throttled React state sync (slow path for control panel)
   useEffect(() => {
-    const tick = () => {
-      const currentVersion = vehicleStore.getVersion();
-      if (currentVersion !== lastVersionRef.current) {
-        lastVersionRef.current = currentVersion;
-        setVehicles(vehicleStore.snapshot());
-      }
-    };
-
-    // Initial sync
+    // Setting the same version again is a no-op, so an idle fleet costs nothing.
+    const tick = () => setVersion(vehicleStore.getVersion());
     tick();
-
     const interval = setInterval(tick, REACT_THROTTLE_MS);
     return () => clearInterval(interval);
   }, []);
 
-  const setVehiclesArr = useCallback((vehicles: VehicleDTO[]) => {
+  const setVehicles = useCallback((vehicles: VehicleDTO[]) => {
     vehicleStore.replace(vehicles);
-    setVehicles(vehicles);
+    setVersion(vehicleStore.getVersion());
   }, []);
 
-  return [vehicles, setVehiclesArr];
+  return [version, setVehicles];
+}
+
+/**
+ * Bring `views` up to date with the store and return them in store order.
+ *
+ * There is one object per vehicle, updated in place, and a new array around
+ * them each time. Cloning 10,000 vehicles every second for a list that shows a
+ * dozen was most of what React's side of an update cost. It does mean that a
+ * vehicle's identity says nothing about whether it changed: memoize on the
+ * array, or copy the vehicle out of it.
+ */
+function syncViews(
+  views: Map<string, Vehicle>,
+  isVisible: (vehicle: Vehicle) => boolean
+): Vehicle[] {
+  const vehicles: Vehicle[] = [];
+  for (const [id, slot] of vehicleStore.entries()) {
+    let view = views.get(id);
+    if (!view) {
+      // selected/hovered are retained for type compatibility; they never
+      // reflect live selection/hover.
+      view = { position: [0, 0], selected: false, hovered: false } as unknown as Vehicle;
+      views.set(id, view);
+    }
+    vehicleStore.read(slot, view);
+    view.position.reverse(); // the store has [lat, lng], the UI wants [lng, lat]
+    view.visible = isVisible(view);
+    vehicles.push(view);
+  }
+  if (views.size > vehicles.length) {
+    views.clear();
+    for (const view of vehicles) views.set(view.id, view);
+  }
+  return vehicles;
 }
 
 interface UseVehicle extends FiltersActions {
@@ -131,7 +157,7 @@ interface UseVehicle extends FiltersActions {
 }
 
 export function useVehicles(): UseVehicle {
-  const [vehicles, setVehicles] = useVehicleChanges();
+  const [version, setVehicles] = useVehicleChanges();
   const { filters, ...actions } = useFilters();
   const [modifiers, setModifiers] = useState<Modifiers>({
     showDirections: true,
@@ -148,32 +174,27 @@ export function useVehicles(): UseVehicle {
 
   // Position swap + text/visibility filtering. Deliberately independent of
   // selection/hover: selecting or hovering a vehicle no longer re-maps the
-  // whole (~800-element) array, so it can't reallocate the list or fan
-  // re-renders into Heatmap/PendingDispatch/the vehicle list. Live selection
-  // and hover are exposed as the scalar `filters.selected`/`filters.hovered`
-  // and derived per-row by the consumers that actually need them (the map
-  // reads them via refs; the list derives them inline).
-  const mappedVehicles = useMemo(() => {
+  // whole array, so it can't fan re-renders into Heatmap/PendingDispatch/the
+  // vehicle list. Live selection and hover are exposed as the scalar
+  // `filters.selected`/`filters.hovered` and derived per-row by the consumers
+  // that actually need them (the map reads them via refs; the list derives
+  // them inline).
+  const viewsRef = useRef(new Map<string, Vehicle>());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `version` stands for the store's contents, which are read directly.
+  const vehicles = useMemo(() => {
     const visibleSet = filters.visible.length > 0 ? new Set(filters.visible) : null;
-
-    return vehicles.map((vehicle) => {
-      const matchesFilter =
-        !lowerCaseFilter ||
-        (vehicle.name ?? "").toLowerCase().includes(lowerCaseFilter) ||
-        (vehicle.type ?? "").toLowerCase().includes(lowerCaseFilter);
-      return {
-        ...vehicle,
-        position: [vehicle.position[1], vehicle.position[0]] as Position,
-        visible: (visibleSet === null || visibleSet.has(vehicle.id)) && matchesFilter,
-        // Retained for type compatibility; never reflects live selection/hover.
-        selected: false,
-        hovered: false,
-      };
-    });
-  }, [vehicles, filters.visible, lowerCaseFilter]);
+    return syncViews(
+      viewsRef.current,
+      (vehicle) =>
+        (visibleSet === null || visibleSet.has(vehicle.id)) &&
+        (!lowerCaseFilter ||
+          (vehicle.name ?? "").toLowerCase().includes(lowerCaseFilter) ||
+          (vehicle.type ?? "").toLowerCase().includes(lowerCaseFilter))
+    );
+  }, [version, filters.visible, lowerCaseFilter]);
 
   return {
-    vehicles: mappedVehicles,
+    vehicles,
     filters,
     setVehicles,
     ...actions,

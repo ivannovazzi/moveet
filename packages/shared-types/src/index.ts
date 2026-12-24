@@ -868,6 +868,10 @@ export interface ReplayStatus {
 // The full simulator -> UI WS message contract lives in ./ws.ts.
 export * from "./ws";
 
+// ─── Binary vehicle frames ──────────────────────────────────────────
+// The negotiated compact encoding of the `vehicles` message.
+export * from "./vehicleFrame";
+
 // ─── REST Response Contract ─────────────────────────────────────────
 // Shared simulator REST response/request DTOs live in ./rest.ts.
 export * from "./rest";

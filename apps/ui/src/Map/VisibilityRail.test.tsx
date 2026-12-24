@@ -139,6 +139,24 @@ describe("VisibilityRail", () => {
     expect(key("Buildings")).toHaveAttribute("title", "Hide Buildings (zoom 14+)");
   });
 
+  it("says so when the density view came on by itself, and offers to turn it off", () => {
+    const setter = vi.fn();
+    render(
+      <VisibilityRail
+        modifiers={{ ...createModifiers(), showDensity: true }}
+        onChangeModifiers={() => setter}
+        hiddenVehicleTypes={new Set()}
+        onToggleVehicleType={vi.fn()}
+        vehicleCount={10_000}
+        densityAuto
+      />
+    );
+    expect(key("Density")).toHaveAttribute("aria-pressed", "true");
+    expect(key("Density").title).toMatch(/by itself/);
+    fireEvent.click(key("Density"));
+    expect(setter).toHaveBeenCalledWith(false);
+  });
+
   it("reads an absent optional modifier as off", () => {
     renderRail({ showDensity: undefined, showJobs: undefined });
 

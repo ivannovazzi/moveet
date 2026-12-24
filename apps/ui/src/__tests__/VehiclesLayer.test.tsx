@@ -3,9 +3,10 @@ import React from "react";
 import { render, act } from "@testing-library/react";
 import type { Fleet } from "@/types";
 import { vehicleStore } from "@/hooks/vehicleStore";
+import { drawnVehicles, type DrawnVehicle } from "@/test/vehicleLayers";
 
 // ---------------------------------------------------------------------------
-// Capture registered layers via useRegisterLayers mock
+// Capture published layers via useLayerPublisher mock
 // ---------------------------------------------------------------------------
 const { registeredLayers, registerCallCount } = vi.hoisted(() => {
   const registeredLayers = new Map<string, unknown[]>();
@@ -13,16 +14,13 @@ const { registeredLayers, registerCallCount } = vi.hoisted(() => {
   return { registeredLayers, registerCallCount };
 });
 
-vi.mock("@/components/Map/hooks/useDeckLayers", () => ({
-  useRegisterLayers: (id: string, layers: unknown[]) => {
+vi.mock("@/components/Map/hooks/useDeckLayers", () => {
+  const publish = (layers: unknown[]) => {
     registerCallCount.current++;
-    registeredLayers.set(id, layers);
-  },
-  useDeckLayersContext: () => ({
-    registerLayers: () => {},
-    unregisterLayers: () => {},
-  }),
-}));
+    registeredLayers.set("vehicles", layers);
+  };
+  return { useLayerPublisher: () => publish };
+});
 
 // Import AFTER mocks
 import VehiclesLayer from "@/Map/Vehicle/VehiclesLayer";
@@ -71,22 +69,9 @@ function renderAndTick(props: Partial<typeof defaultProps> = {}) {
   return result;
 }
 
-/** Extract the vehicles IconLayer data from registered layers. */
-function getVehiclesLayerData(): Array<{
-  id: string;
-  position: [number, number];
-  angle: number;
-  icon: string;
-  isSelected: boolean;
-  isHovered: boolean;
-}> {
-  const layers = registeredLayers.get("vehicles") ?? [];
-  // The vehicles layer has id="vehicles" — last in the array
-  // [haloLayer, ringLayer, vehiclesLayer]
-  const vehiclesLayer = layers.find(
-    (l) => (l as { props: { id: string } }).props.id === "vehicles"
-  ) as { props: { data: ReturnType<typeof getVehiclesLayerData> } } | undefined;
-  return vehiclesLayer?.props.data ?? [];
+/** What the vehicles IconLayer draws, read back from its binary attributes. */
+function getVehiclesLayerData(): DrawnVehicle[] {
+  return drawnVehicles(registeredLayers.get("vehicles") ?? []);
 }
 
 /** Extract the selection/hover highlight ring layer data. */
@@ -597,6 +582,40 @@ describe("VehiclesLayer viewport culling", () => {
     expect(data.map((d) => d.id)).toEqual(["near-edge"]);
   });
 
+  it("grows the atlas for a colour that first comes into view while panning", () => {
+    const fleets = makeFleetMap(["outside", { color: "#0000ff" }]);
+    vehicleStore.replace([
+      { id: "inside", name: "In", position: [-1.29, 36.82], speed: 0, heading: 0 },
+      { id: "outside", name: "Out", position: [10, 50], speed: 0, heading: 0 },
+    ]);
+    const { rerender } = renderWithViewport({ vehicleFleetMap: fleets });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    // Same vehicles, same looks, only the camera has moved.
+    rerender(
+      <DeckMapContext.Provider
+        value={{
+          viewport: null,
+          viewState: null,
+          getZoom: () => 12,
+          getPitch: () => 0,
+          project: () => null,
+          getBoundingBox: () => [
+            [49, 9],
+            [51, 11],
+          ],
+        }}
+      >
+        <VehiclesLayer {...defaultProps} vehicleFleetMap={fleets} />
+      </DeckMapContext.Provider>
+    );
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    expect(getVehiclesLayerData().map((d) => [d.id, d.icon])).toEqual([["outside", "car|#0000ff"]]);
+  });
+
   it("never culls the selected vehicle", () => {
     vehicleStore.replace([
       { id: "outside", name: "Out", position: [10, 50], speed: 30, heading: 0 },
@@ -650,6 +669,92 @@ describe("VehiclesLayer hit testing (deck.gl)", () => {
     // Hover feedback is the React-driven ring only — autoHighlight would
     // stack a second, GL-side hover treatment on top of it.
     expect(vehiclesLayer.props.autoHighlight).toBe(false);
+  });
+});
+
+describe("VehiclesLayer binary attributes", () => {
+  type Data = {
+    length: number;
+    attributes: Record<string, { value: { buffer: ArrayBufferLike } }>;
+  };
+  function published(): Data {
+    const layer = registeredLayers
+      .get("vehicles")!
+      .find((l) => (l as { id: string }).id === "vehicles") as { props: { data: Data } };
+    return layer.props.data;
+  }
+  const at = (lat: number, speed = 30) => ({
+    id: "v1",
+    name: "V1",
+    position: [lat, -1.29] as [number, number],
+    speed,
+    heading: 0,
+  });
+  const tick = () =>
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+
+  it("rewrites the same buffers and re-uploads only what moved", () => {
+    vehicleStore.replace([at(36.82)]);
+    renderAndTick();
+    const before = published();
+    vehicleStore.set(at(36.8201));
+    tick();
+    const after = published();
+
+    expect(after).not.toBe(before);
+    for (const name of ["instancePositions", "instanceAngles"]) {
+      // A new description is what makes deck.gl upload; the memory is the same.
+      expect(after.attributes[name]).not.toBe(before.attributes[name]);
+      expect(after.attributes[name].value.buffer).toBe(before.attributes[name].value.buffer);
+    }
+    expect(after.attributes.instanceColors).toBe(before.attributes.instanceColors);
+    expect(after.attributes.instanceIconDefs).toBe(before.attributes.instanceIconDefs);
+  });
+
+  it("re-uploads the looks when a vehicle stops", () => {
+    vehicleStore.replace([at(36.82)]);
+    renderAndTick();
+    const before = published();
+    expect(getVehiclesLayerData()[0].color[3]).toBe(255);
+    vehicleStore.set(at(36.82, 0));
+    tick();
+    expect(published().attributes.instanceColors).not.toBe(before.attributes.instanceColors);
+    expect(getVehiclesLayerData()[0].color[3]).toBeLessThan(255);
+  });
+
+  it("draws a vehicle that is renamed into another type with the new sprite", () => {
+    vehicleStore.replace([at(36.82)]);
+    renderAndTick();
+    vehicleStore.set({ ...at(36.82), type: "bus" });
+    tick();
+    expect(getVehiclesLayerData()[0].icon).toMatch(/^bus\|/);
+  });
+
+  it("names the picked vehicle by its instance index", () => {
+    vehicleStore.replace([at(36.82), { ...at(36.83), id: "v2" }]);
+    renderAndTick();
+    const layer = registeredLayers
+      .get("vehicles")!
+      .find((l) => (l as { id: string }).id === "vehicles") as {
+      getPickingInfo: (params: unknown) => { object?: { id: string } };
+    };
+    const pick = (index: number) =>
+      layer.getPickingInfo({ info: { index }, mode: "hover", sourceLayer: null }).object?.id;
+    expect(pick(1)).toBe("v2");
+    expect(pick(-1)).toBeUndefined();
+  });
+
+  it("gives a slot taken over by another vehicle that vehicle's looks and place", () => {
+    vehicleStore.replace([at(36.82)]);
+    renderAndTick();
+    vehicleStore.replace([{ ...at(10), id: "v9", type: "truck" }]);
+    tick();
+    const [drawn] = getVehiclesLayerData();
+    expect(drawn.id).toBe("v9");
+    expect(drawn.icon).toMatch(/^truck\|/);
+    expect(drawn.position[1]).toBe(10);
   });
 });
 

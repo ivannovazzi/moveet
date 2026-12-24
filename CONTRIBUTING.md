@@ -88,6 +88,18 @@ cd apps/ui && npm test
 
 If you are adding a new feature or fixing a bug, include tests that cover the change.
 
+### Benchmarks
+
+Changes to the map's vehicle layers, the vehicle store or the WebSocket fan-out should come with numbers from before and after. All three use the same seeded synthetic fleet and take fleet sizes as `--counts`; the header of each file in `scripts/bench/` lists the other options.
+
+```bash
+npm run bench:map      # the built dashboard in headless Chrome, frame times from the trace
+npm run bench:fanout   # server fan-out over real sockets, per encoding and filter mix
+npm run bench:codec    # vehicle encodings against each other
+```
+
+`bench:map` prints the WebGL renderer it got. Compare runs on the same machine under a similar load, and add `--throttle 4` for an idea of an ordinary laptop.
+
 ## Pull Request Process
 
 1. **Fork** the repository and create a new branch from `main`:

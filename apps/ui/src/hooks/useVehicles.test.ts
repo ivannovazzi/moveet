@@ -3,6 +3,7 @@ import { renderHook, act } from "@testing-library/react";
 import { useVehicles } from "./useVehicles";
 import { createVehicleDTO } from "@/test/mocks/types";
 import client from "@/utils/client";
+import { decodeVehicleFrame, encodeVehicleFrame, type VehicleFrame } from "@moveet/shared-types";
 import { vehicleStore } from "./vehicleStore";
 
 vi.mock("@/utils/client", () => ({
@@ -135,6 +136,60 @@ describe("useVehicles", () => {
 });
 
 describe("useVehicleChanges (via client.onVehicle)", () => {
+  it("receives binary frames alongside JSON updates", () => {
+    const { result } = renderHook(() => useVehicles());
+    const dto = createVehicleDTO({ id: "bin-1", name: "Binary", position: [-1.5, 36.5] });
+    const { id, name, type } = dto;
+    const frame = decodeVehicleFrame(
+      encodeVehicleFrame(1, [dto], [0], [{ handle: 0, id, name, type }])
+    ) as VehicleFrame;
+
+    act(() => {
+      vi.mocked(client.onVehicle).mock.calls[0][1]?.(frame);
+      flushStore();
+    });
+
+    expect(result.current.vehicles).toEqual([
+      expect.objectContaining({ id: "bin-1", name: "Binary", position: [36.5, -1.5] }),
+    ]);
+  });
+
+  it("hands over a new array per update but does not clone the vehicles in it", () => {
+    const { result } = renderHook(() => useVehicles());
+    act(() => {
+      result.current.setVehicles([
+        createVehicleDTO({ id: "v1", speed: 10, faults: { active: [] } }),
+        createVehicleDTO({ id: "v2" }),
+      ]);
+    });
+    const before = result.current.vehicles;
+    const [first] = before;
+
+    act(() => {
+      vi.mocked(client.onVehicle).mock.calls[0][0](createVehicleDTO({ id: "v1", speed: 20 }));
+      flushStore();
+    });
+    expect(result.current.vehicles).not.toBe(before);
+    expect(result.current.vehicles[0]).toBe(first);
+    expect(first.speed).toBe(20);
+    expect(first.faults).toBeUndefined();
+
+    act(() => {
+      result.current.setVehicles([createVehicleDTO({ id: "v2" })]);
+    });
+    expect(result.current.vehicles.map((v) => v.id)).toEqual(["v2"]);
+  });
+
+  it("keeps the array while nothing changes", () => {
+    const { result } = renderHook(() => useVehicles());
+    act(() => {
+      result.current.setVehicles([createVehicleDTO({ id: "v1" })]);
+    });
+    const before = result.current.vehicles;
+    act(() => flushStore());
+    expect(result.current.vehicles).toBe(before);
+  });
+
   it("receives vehicles from WebSocket via vehicleStore after throttle", () => {
     const { result } = renderHook(() => useVehicles());
 

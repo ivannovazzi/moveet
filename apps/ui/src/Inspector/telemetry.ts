@@ -72,7 +72,7 @@ export function useVehicleTelemetry(vehicleId: string | undefined): TelemetrySam
     const take = () => {
       // Direct read of the external store — no subscription, so vehicle ticks
       // between polls cost React nothing.
-      const dto = vehicleStore.getAll().get(vehicleId);
+      const dto = vehicleStore.get(vehicleId);
       if (!dto) return;
       buffer = pushSample(buffer, {
         t: Date.now(),

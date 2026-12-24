@@ -76,6 +76,9 @@ export default function BreadcrumbLayer({
   const hiddenFleetsRef = useRef(hiddenFleetIds);
   hiddenFleetsRef.current = hiddenFleetIds;
 
+  // Trails are only recorded while something draws them.
+  useEffect(() => vehicleStore.retainTrails(), []);
+
   // RAF loop: reads from vehicleStore, updates React state for deck.gl
   // Throttled to avoid overwhelming React with state updates
   useEffect(() => {

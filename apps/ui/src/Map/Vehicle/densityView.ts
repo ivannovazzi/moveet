@@ -60,6 +60,28 @@ export function shouldAggregate({ enabled, zoom, vehicleCount }: DensitySwitchIn
 }
 
 /**
+ * The thresholds for the density view coming on by itself, when the user has
+ * not touched its key. Stricter than the ones above: a view nobody asked for
+ * should only replace the sprites where they are plainly past reading.
+ *
+ * Leaving takes a clear step back over the line in either direction, so
+ * neither a wheel tick at the edge nor a fleet that breathes around the count
+ * flips the picture back and forth.
+ */
+export const AUTO_DENSITY_ENTER_ZOOM = 12.5;
+export const AUTO_DENSITY_LEAVE_ZOOM = DENSITY_ZOOM_THRESHOLD;
+export const AUTO_DENSITY_ENTER_VEHICLES = 3000;
+export const AUTO_DENSITY_LEAVE_VEHICLES = 2400;
+
+/** Whether the density view should be on by itself, given whether it is now. */
+export function nextAutoDensity(on: boolean, zoom: number, vehicleCount: number): boolean {
+  if (!Number.isFinite(zoom)) return on;
+  return on
+    ? zoom < AUTO_DENSITY_LEAVE_ZOOM && vehicleCount >= AUTO_DENSITY_LEAVE_VEHICLES
+    : zoom < AUTO_DENSITY_ENTER_ZOOM && vehicleCount >= AUTO_DENSITY_ENTER_VEHICLES;
+}
+
+/**
  * Hexagon radius in metres that keeps bins at a roughly constant on-screen
  * size as the user zooms.
  *

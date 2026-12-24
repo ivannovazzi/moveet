@@ -1,10 +1,17 @@
 import type { WebSocketServer, WebSocket } from "ws";
 import type { VehicleDTO, SubscribeFilter } from "../../types";
-import type { WsMessageMap, WsDataMessageType } from "@moveet/shared-types";
+import {
+  BINARY_VEHICLES_PROTOCOL,
+  encodeVehicleFrame,
+  type VehicleDefinition,
+  type WsDataMessageType,
+  type WsMessageMap,
+} from "@moveet/shared-types";
 import { WS_BROADCASTER } from "../../constants";
-import { SpatialVehicleIndex } from "../SpatialVehicleIndex";
 import { recordWsDroppedFlush, recordWsBackpressureDisconnect } from "../../metrics";
 import logger from "../../utils/logger";
+import { SentState } from "./SentState";
+import { VehicleHandles } from "./VehicleHandles";
 
 /**
  * WebSocket readyState constants.
@@ -25,8 +32,8 @@ const SIGNALS_FRAME = '{"type":"signals"';
  * Per-client tracking state for backpressure, delta updates, and heartbeat.
  */
 interface ClientState {
-  /** Last sent position per vehicle id. */
-  lastSent: Map<string, [number, number]>;
+  /** What this client was last sent; absent until its first batch. */
+  sent?: SentState;
   /** Number of consecutive flushes this client was skipped due to backpressure. */
   droppedFlushes: number;
   /** Timestamp (ms) of the last pong received from this client. */
@@ -35,6 +42,29 @@ interface ClientState {
   lastPingSent: number;
   /** Optional subscribe filter. When set, only matching vehicles are sent. */
   filter?: SubscribeFilter;
+  /** Equal for clients whose filters select the same vehicles. */
+  filterKey: string;
+}
+
+/** Clients that want the same vehicles in the same encoding. */
+interface Audience {
+  clients: WebSocket[];
+  binary: boolean;
+  filter?: SubscribeFilter;
+}
+
+/** One flush: the vehicles plus the columns every audience filters on. */
+interface Batch {
+  vehicles: VehicleDTO[];
+  handles: Uint32Array;
+  lat: Float64Array;
+  lng: Float64Array;
+  /**
+   * `JSON.stringify` of each vehicle, filled in as audiences need them. Only
+   * present when several JSON audiences overlap; for a single one, serializing
+   * the whole message at once is faster.
+   */
+  json?: string[];
 }
 
 export interface ClientFanoutOptions {
@@ -49,11 +79,13 @@ export interface ClientFanoutOptions {
  * in-process broadcaster AND the standalone WS gateway share one
  * implementation instead of copy-pasting it.
  *
- * Owns everything that scales O(clients x vehicles): per-client delta
- * filtering, bbox/subscribe filtering via a spatial index (queried once per
- * unique bbox per flush), per-client backpressure (64KB buffer cap, disconnect
- * after too many dropped flushes), per-client `JSON.stringify`, and the
- * ping/pong heartbeat.
+ * Owns everything that scales with clients and vehicles: per-client delta
+ * filtering, bbox/subscribe filtering, backpressure (64KB buffer cap,
+ * disconnect after too many dropped flushes), encoding (JSON, or binary frames
+ * for clients that negotiated them), and the ping/pong heartbeat.
+ *
+ * Clients with the same filter and encoding are served together: the batch is
+ * filtered and encoded once and every one of them is handed the same buffer.
  *
  * It does NOT own the flush timer or the inbound message buffer - that stays
  * with the caller (the broadcaster batches at 10Hz; the gateway pushes each
@@ -65,7 +97,8 @@ export class ClientFanout {
   private readonly pingIntervalMs: number;
   private readonly pongTimeoutMs: number;
   private readonly clientStates: WeakMap<WebSocket, ClientState> = new WeakMap();
-  private readonly spatialIndex = new SpatialVehicleIndex();
+  private readonly handles = new VehicleHandles();
+  private readonly trackedVehicles = new Set<string>();
   private heartbeatTimer: NodeJS.Timeout | null = null;
 
   constructor(wss: WebSocketServer, options: ClientFanoutOptions) {
@@ -82,13 +115,13 @@ export class ClientFanout {
     }
   }
 
-  /** Stops the heartbeat timer and clears the spatial index. */
+  /** Stops the heartbeat timer and forgets every vehicle. */
   stop(): void {
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
-    this.spatialIndex.clear();
+    this.clearIndex();
   }
 
   /** Registers a client for heartbeat tracking. Call this when a client connects. */
@@ -103,19 +136,27 @@ export class ClientFanout {
     });
   }
 
-  /** Inserts/moves a vehicle in the spatial index used for bbox pre-filtering. */
-  indexVehicle(id: string, lat: number, lng: number): void {
-    this.spatialIndex.update(id, lat, lng);
+  /**
+   * Notes that a vehicle exists. Its position is not needed: bbox filters are
+   * tested against the batch itself, which is cheaper than keeping a grid of
+   * every vehicle current (see scripts/bench/fanout.mts).
+   */
+  indexVehicle(id: string, _lat: number, _lng: number): void {
+    this.trackedVehicles.add(id);
   }
 
-  /** Removes a vehicle from the spatial index. */
+  /** Notes that a vehicle is gone. */
   removeVehicle(vehicleId: string): void {
-    this.spatialIndex.remove(vehicleId);
+    this.trackedVehicles.delete(vehicleId);
   }
 
-  /** Clears the spatial index (e.g. on simulation reset). */
+  /**
+   * Forgets every vehicle (e.g. on simulation reset). Clients are sent the new
+   * roster from scratch, and binary clients a new epoch with it.
+   */
   clearIndex(): void {
-    this.spatialIndex.clear();
+    this.trackedVehicles.clear();
+    this.handles.reset();
   }
 
   /**
@@ -125,6 +166,10 @@ export class ClientFanout {
   setClientFilter(client: WebSocket, filter: SubscribeFilter | null): void {
     const state = this.getClientState(client);
     state.filter = filter ?? undefined;
+    // `signals` picks messages, not vehicles, so it must not split an audience.
+    const { signals: _signals, ...vehicleFilter } = filter ?? {};
+    const key = JSON.stringify(vehicleFilter);
+    state.filterKey = key === "{}" ? "" : key;
   }
 
   /**
@@ -166,70 +211,41 @@ export class ClientFanout {
 
   /**
    * Fans a batch of (already deduplicated) vehicle updates out to every open
-   * client, applying backpressure, spatial-index bbox pre-filtering, delta
-   * filtering, and the subscribe filter per client. This is the O(clients x
-   * vehicles) hot path.
+   * client: backpressure per client, then filtering, delta check and encoding
+   * once per audience. This is the hot path.
    */
   fanoutVehicles(vehicles: VehicleDTO[]): void {
     if (vehicles.length === 0) return;
 
-    // Cache bbox query results within this fan-out so multiple clients
-    // sharing the same bbox don't re-query the spatial index.
-    const bboxCache = new Map<string, Set<string>>();
-
+    const audiences = new Map<string, Audience>();
     for (const client of this.wss.clients) {
       if (client.readyState !== WebSocketReadyState.OPEN) continue;
-
       const state = this.getClientState(client);
+      if (this.isBackpressured(client, state)) continue;
 
-      // Backpressure check
-      if (
-        (client as unknown as { bufferedAmount: number }).bufferedAmount >
-        WS_BROADCASTER.BACKPRESSURE_THRESHOLD
-      ) {
-        state.droppedFlushes++;
-        recordWsDroppedFlush();
-        if (state.droppedFlushes > WS_BROADCASTER.MAX_DROPPED_FLUSHES) {
-          recordWsBackpressureDisconnect();
-          client.close();
-        }
-        continue;
+      const binary = client.protocol === BINARY_VEHICLES_PROTOCOL;
+      const key = `${binary ? "binary" : "json"}:${state.filterKey}`;
+      const audience = audiences.get(key);
+      if (audience) audience.clients.push(client);
+      else audiences.set(key, { clients: [client], binary, filter: state.filter });
+    }
+    if (audiences.size === 0) return;
+
+    const batch = this.prepareBatch(vehicles, audiences.values());
+    for (const audience of audiences.values()) {
+      // A client that has had nothing yet needs everything; the others only
+      // what changed. From the next flush on they are served together.
+      const [fresh, known] = [[], []] as [WebSocket[], WebSocket[]];
+      for (const client of audience.clients) {
+        const sent = this.getClientState(client).sent;
+        (sent?.epoch === this.handles.epoch ? known : fresh).push(client);
       }
-
-      // Determine candidate vehicles using spatial index for bbox filters
-      let candidates: VehicleDTO[];
-      if (state.filter?.bbox) {
-        const bbox = state.filter.bbox;
-        const cacheKey = `${bbox.minLat},${bbox.maxLat},${bbox.minLng},${bbox.maxLng}`;
-        let inBboxIds = bboxCache.get(cacheKey);
-        if (!inBboxIds) {
-          inBboxIds = this.spatialIndex.queryBbox(bbox);
-          bboxCache.set(cacheKey, inBboxIds);
-        }
-        candidates = vehicles.filter((v) => inBboxIds!.has(v.id));
-      } else {
-        candidates = vehicles;
+      if (fresh.length > 0) {
+        this.deliver(batch, { ...audience, clients: fresh }, new SentState(this.handles.epoch));
       }
-
-      // Delta filtering: only send vehicles whose position changed above threshold
-      const changed = candidates.filter((v) => this.hasPositionChanged(v, state.lastSent));
-
-      // Subscribe filter: only send vehicles matching this client's filter criteria
-      const toSend = changed.filter((v) => this.passesFilter(v, state.filter));
-
-      if (toSend.length === 0) continue;
-
-      const message = JSON.stringify({ type: "vehicles", data: toSend });
-      // Guard the send so one failing socket cannot abort the flush for the
-      // remaining clients. On failure, skip the state update so the vehicles
-      // are re-sent on the next flush once the socket recovers (or is closed).
-      if (!this.safeSend(client, message)) continue;
-
-      // Update last-sent positions and reset dropped counter
-      for (const v of toSend) {
-        state.lastSent.set(v.id, [v.position[0], v.position[1]]);
+      if (known.length > 0) {
+        this.deliver(batch, { ...audience, clients: known }, this.commonState(known));
       }
-      state.droppedFlushes = 0;
     }
   }
 
@@ -238,9 +254,9 @@ export class ClientFanout {
     return this.wss.clients.size;
   }
 
-  /** Number of vehicles tracked in the spatial index. */
+  /** Number of vehicles the fan-out knows of. */
   get indexedVehicleCount(): number {
-    return this.spatialIndex.size;
+    return this.trackedVehicles.size;
   }
 
   /**
@@ -248,9 +264,11 @@ export class ClientFanout {
    * socket cannot abort iteration over the remaining clients.
    * Returns true if the send did not throw.
    */
-  private safeSend(client: WebSocket, message: string): boolean {
+  private safeSend(client: WebSocket, message: string | Uint8Array, asText = false): boolean {
     try {
-      client.send(message);
+      // Bytes go out as a binary frame unless told that they are JSON text.
+      if (asText) client.send(message, { binary: false });
+      else client.send(message);
       return true;
     } catch (error) {
       logger.warn(`WebSocket send failed: ${error}`);
@@ -263,53 +281,176 @@ export class ClientFanout {
     let state = this.clientStates.get(client);
     if (!state) {
       state = {
-        lastSent: new Map(),
         droppedFlushes: 0,
         lastPong: 0,
         lastPingSent: 0,
-        filter: undefined,
+        filterKey: "",
       };
       this.clientStates.set(client, state);
     }
     return state;
   }
 
-  /**
-   * Determines whether a vehicle's position has changed enough to warrant
-   * sending an update to this client.
-   */
-  private hasPositionChanged(
-    vehicle: VehicleDTO,
-    lastSent: Map<string, [number, number]>
-  ): boolean {
-    const prev = lastSent.get(vehicle.id);
-    if (!prev) return true; // Never sent - always include
-    const dlat = vehicle.position[0] - prev[0];
-    const dlng = vehicle.position[1] - prev[1];
-    return (
-      Math.abs(dlat) >= WS_BROADCASTER.POSITION_DELTA_THRESHOLD ||
-      Math.abs(dlng) >= WS_BROADCASTER.POSITION_DELTA_THRESHOLD
-    );
+  /** Skips a client that is not keeping up, and lets go of it in the end. */
+  private isBackpressured(client: WebSocket, state: ClientState): boolean {
+    if (client.bufferedAmount > WS_BROADCASTER.BACKPRESSURE_THRESHOLD) {
+      state.droppedFlushes++;
+      recordWsDroppedFlush();
+      if (state.droppedFlushes > WS_BROADCASTER.MAX_DROPPED_FLUSHES) {
+        recordWsBackpressureDisconnect();
+        client.close();
+      }
+      return true;
+    }
+    return false;
+  }
+
+  private prepareBatch(vehicles: VehicleDTO[], audiences: Iterable<Audience>): Batch {
+    const batch: Batch = {
+      vehicles,
+      handles: new Uint32Array(vehicles.length),
+      lat: new Float64Array(vehicles.length),
+      lng: new Float64Array(vehicles.length),
+    };
+    vehicles.forEach((v, i) => {
+      batch.handles[i] = this.handles.resolve(v);
+      batch.lat[i] = v.position[0];
+      batch.lng[i] = v.position[1];
+    });
+    if ([...audiences].filter((audience) => !audience.binary).length > 1) batch.json = [];
+    return batch;
   }
 
   /**
-   * Returns true if the vehicle passes the client's subscribe filter.
-   * A missing filter always passes.
+   * One state that holds for all of `clients` and that nobody else holds.
+   * Clients of one audience can know different things: one joined later, or
+   * missed a flush. What they disagree on is treated as unsent, which brings
+   * them back together with the next update of the vehicles concerned.
    */
-  private passesFilter(vehicle: VehicleDTO, filter: SubscribeFilter | undefined): boolean {
-    if (!filter) return true;
-    if (filter.fleetIds?.length) {
-      if (!vehicle.fleetId || !filter.fleetIds.includes(vehicle.fleetId)) return false;
+  private commonState(clients: WebSocket[]): SentState {
+    const distinct = new Set(clients.map((client) => this.getClientState(client).sent!));
+    let common: SentState | undefined;
+    for (const sent of distinct) {
+      if (common) common.intersect(sent);
+      else common = distinct.size === 1 && sent.holders === clients.length ? sent : sent.clone();
     }
-    if (filter.vehicleTypes?.length) {
-      if (!filter.vehicleTypes.includes(vehicle.type)) return false;
+    return common!;
+  }
+
+  private hold(client: WebSocket, sent: SentState): void {
+    const state = this.getClientState(client);
+    if (state.sent === sent) return;
+    if (state.sent) state.sent.holders--;
+    state.sent = sent;
+    sent.holders++;
+  }
+
+  /** Filter and encode the batch once, then send it to the whole audience. */
+  private deliver(batch: Batch, audience: Audience, sent: SentState): void {
+    sent.reserve(this.handles.size);
+    const selected = this.select(batch, audience.filter, sent);
+    if (selected.length === 0) {
+      for (const client of audience.clients) this.hold(client, sent);
+      return;
     }
-    if (filter.bbox) {
-      const [lat, lng] = vehicle.position;
-      const { minLat, maxLat, minLng, maxLng } = filter.bbox;
-      if (lat < minLat || lat > maxLat || lng < minLng || lng > maxLng) return false;
+
+    const { clients, binary } = audience;
+    const payload = binary
+      ? this.encodeBinary(batch, selected, sent)
+      : this.encodeJson(batch, selected, clients.length > 1);
+    // Guard each send so one failing socket cannot abort the flush for the
+    // others. A client whose send failed keeps the state from before it, so
+    // the vehicles are sent again once the socket recovers (or is closed).
+    const failed: WebSocket[] = [];
+    for (const client of clients) {
+      const ok = this.safeSend(client, payload, !binary && typeof payload !== "string");
+      if (ok) this.getClientState(client).droppedFlushes = 0;
+      else failed.push(client);
     }
-    return true;
+    if (failed.length > 0) {
+      const before = sent.clone();
+      for (const client of failed) this.hold(client, before);
+    }
+
+    for (const i of selected) {
+      const handle = batch.handles[i];
+      sent.lat[handle] = batch.lat[i];
+      sent.lng[handle] = batch.lng[i];
+      if (binary) sent.revision[handle] = this.handles.revision(handle);
+    }
+    for (const client of clients) {
+      if (!failed.includes(client)) this.hold(client, sent);
+    }
+  }
+
+  /**
+   * Indexes of the vehicles that pass the filter and moved further than the
+   * delta threshold since they were last sent.
+   */
+  private select(batch: Batch, filter: SubscribeFilter | undefined, sent: SentState): number[] {
+    const { vehicles, handles, lat, lng } = batch;
+    const threshold = WS_BROADCASTER.POSITION_DELTA_THRESHOLD;
+    const bbox = filter?.bbox;
+    const fleetIds = filter?.fleetIds?.length ? filter.fleetIds : undefined;
+    const vehicleTypes = filter?.vehicleTypes?.length ? filter.vehicleTypes : undefined;
+    const selected: number[] = [];
+    for (let i = 0; i < vehicles.length; i++) {
+      if (
+        bbox &&
+        (lat[i] < bbox.minLat ||
+          lat[i] > bbox.maxLat ||
+          lng[i] < bbox.minLng ||
+          lng[i] > bbox.maxLng)
+      ) {
+        continue;
+      }
+      const handle = handles[i];
+      if (
+        Math.abs(lat[i] - sent.lat[handle]) < threshold &&
+        Math.abs(lng[i] - sent.lng[handle]) < threshold
+      ) {
+        continue;
+      }
+      const { fleetId, type } = vehicles[i];
+      if (fleetIds && !(fleetId && fleetIds.includes(fleetId))) continue;
+      if (vehicleTypes && !vehicleTypes.includes(type)) continue;
+      selected.push(i);
+    }
+    return selected;
+  }
+
+  private encodeJson(batch: Batch, selected: number[], shared: boolean): string | Uint8Array {
+    const { vehicles, json } = batch;
+    let message: string;
+    if (json) {
+      let data = "";
+      for (const i of selected) {
+        json[i] ??= JSON.stringify(vehicles[i]);
+        data += data ? `,${json[i]}` : json[i];
+      }
+      message = `{"type":"vehicles","data":[${data}]}`;
+    } else {
+      message = JSON.stringify({ type: "vehicles", data: selected.map((i) => vehicles[i]) });
+    }
+    // Converted to UTF-8 here, or `ws` would do it again for every client.
+    return shared ? Buffer.from(message) : message;
+  }
+
+  private encodeBinary(batch: Batch, selected: number[], sent: SentState): Uint8Array {
+    const definitions: VehicleDefinition[] = [];
+    const handles = selected.map((i) => {
+      const handle = batch.handles[i];
+      if (sent.revision[handle] !== this.handles.revision(handle)) {
+        definitions.push(this.handles.definition(handle));
+      }
+      return handle;
+    });
+    return encodeVehicleFrame(
+      this.handles.epoch,
+      selected.map((i) => batch.vehicles[i]),
+      handles,
+      definitions
+    );
   }
 
   /**

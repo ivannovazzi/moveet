@@ -1,13 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { WebSocketClient } from "./wsClient";
 import type { ConnectionStateInfo } from "./wsClient";
+import { BINARY_VEHICLES_PROTOCOL, encodeVehicleFrame } from "@moveet/shared-types";
 
 // Minimal mock WebSocket that lets us trigger lifecycle events
 class MockWebSocket {
   onopen: (() => void) | null = null;
   onclose: (() => void) | null = null;
-  onmessage: ((evt: { data: string }) => void) | null = null;
+  onmessage: ((evt: { data: string | ArrayBuffer }) => void) | null = null;
   onerror: ((err: unknown) => void) | null = null;
+  binaryType = "blob";
+  protocols: string[] = [];
 
   close() {
     // Simulate the browser calling onclose asynchronously
@@ -29,8 +32,9 @@ beforeEach(() => {
   vi.useFakeTimers();
 
   (globalThis as any).WebSocket = class extends MockWebSocket {
-    constructor(_url: string) {
+    constructor(_url: string, protocols: string[] = []) {
       super();
+      this.protocols = protocols;
       mockInstances.push(this);
     }
   };
@@ -361,6 +365,59 @@ describe("WebSocketClient connection state", () => {
 
     const stateSequence = states.map((s) => s.state);
     expect(stateSequence).toEqual(["connecting", "connected", "reconnecting", "connected"]);
+  });
+});
+
+describe("WebSocketClient vehicle encodings", () => {
+  const vehicle = {
+    id: "v1",
+    name: "Unit 1",
+    type: "car" as const,
+    position: [-1.25, 36.75] as [number, number],
+    speed: 30,
+    heading: 90,
+  };
+
+  function connected() {
+    const client = createClient();
+    client.connect();
+    const onFrame = vi.fn();
+    const onVehicles = vi.fn();
+    client.on("vehicles:binary", onFrame);
+    client.on("vehicles", onVehicles);
+    return { ws: mockInstances[0], onFrame, onVehicles };
+  }
+
+  it("offers the binary protocol and asks for array buffers", () => {
+    const { ws } = connected();
+    expect(ws.protocols).toEqual([BINARY_VEHICLES_PROTOCOL]);
+    expect(ws.binaryType).toBe("arraybuffer");
+  });
+
+  it("decodes binary frames on their own channel", () => {
+    const { ws, onFrame, onVehicles } = connected();
+    const definition = { handle: 4, id: "v1", name: "Unit 1", type: "car" as const };
+    ws.onmessage?.({ data: encodeVehicleFrame(9, [vehicle], [4], [definition]).buffer });
+    expect(onVehicles).not.toHaveBeenCalled();
+    const frame = onFrame.mock.calls[0][0];
+    expect([frame.epoch, frame.count, frame.handles[0]]).toEqual([9, 1, 4]);
+    expect(frame.definitions).toEqual([definition]);
+  });
+
+  it("still takes JSON batches, from a replay or a server that has no binary frames", () => {
+    const { ws, onFrame, onVehicles } = connected();
+    ws.onmessage?.({ data: JSON.stringify({ type: "vehicles", data: [vehicle] }) });
+    expect(onVehicles).toHaveBeenCalledWith([vehicle]);
+    expect(onFrame).not.toHaveBeenCalled();
+  });
+
+  it("reports a binary message it cannot read and carries on", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { ws, onFrame } = connected();
+    ws.onmessage?.({ data: new ArrayBuffer(3) });
+    expect(onFrame).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
   });
 });
 

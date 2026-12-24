@@ -962,12 +962,32 @@ npm run format    # Biome format (write)
 
 ## Scaling WebSocket Clients
 
-The default (`WS_TRANSPORT=inprocess`) fan-out — per-client delta filtering, bbox
-spatial-index pre-filter, backpressure, per-client `JSON.stringify`, and the ping/pong
-heartbeat, all in `ClientFanout` — runs on the simulation's own event loop, once per flush
-(10 Hz by default). Its cost is O(clients x vehicles) per flush, so it is fine for the
-common case (tens to low hundreds of dashboard clients at the default 70-vehicle fleet) but
-competes with the simulation tick for the same thread as client count grows.
+The default (`WS_TRANSPORT=inprocess`) fan-out (delta filtering, bbox filtering,
+backpressure, encoding and the ping/pong heartbeat, all in `ClientFanout`) runs on the
+simulation's own event loop, once per flush (10 Hz by default). Clients with the same
+`subscribe` filter and encoding are served from one filtered, encoded buffer, so the cost
+follows the number of distinct filters rather than the number of clients. It still competes
+with the simulation tick for the same thread, and dashboards that each send their own
+viewport bbox count as distinct.
+
+### Binary vehicle frames
+
+A client that connects with the WebSocket subprotocol `moveet.vehicles.v1` receives vehicle
+batches as binary frames of 20 bytes per vehicle; everything else stays JSON text on the same
+socket. The dashboard does this by default. Clients that offer no subprotocol are unaffected
+and keep getting JSON. The layout is specified in `asyncapi.yaml` (`vehiclesBinary`), and
+`VehicleFrameReader` in `@moveet/shared-types` turns frames back into vehicle objects:
+
+```ts
+const reader = new VehicleFrameReader(); // one per connection
+const ws = new WebSocket("ws://localhost:5010", [BINARY_VEHICLES_PROTOCOL]);
+ws.binaryType = "arraybuffer";
+ws.onmessage = ({ data }) => {
+  const vehicles = typeof data === "string" ? JSON.parse(data).data : reader.read(data);
+};
+```
+
+It works the same through the Redis gateway, which does the encoding for its own clients.
 
 ### When to enable `WS_TRANSPORT=redis`
 
@@ -1025,8 +1045,11 @@ fleet, and measures per-flush wall-clock time:
 | 500     | ~5.63 ms                |
 
 (Measured locally; exact numbers vary by machine — see the test file for the harness and
-re-run with `npm test -- ClientFanoutLoad` to reproduce. Scaling is linear in client count
-for a fixed vehicle count, as expected from the O(clients x vehicles) design.)
+re-run with `npm test -- ClientFanoutLoad` to reproduce. The table predates shared encoding,
+which mostly removes the client count from the cost when filters are equal.)
+
+For real sockets, larger fleets and binary frames, run `npm run bench:fanout` from the
+monorepo root.
 
 These numbers use mocked sends (no real socket I/O, no OS-level backpressure) and are a
 **lower bound** — real deployments will see higher per-flush cost from actual `send()`

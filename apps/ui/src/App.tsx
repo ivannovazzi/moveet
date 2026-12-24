@@ -3,6 +3,7 @@ import client from "./utils/client";
 import Dock from "./Dock/Dock";
 import useTracking from "./Controls/useTracking";
 import MapView from "./Map/Map";
+import { useAutoDensity } from "./Map/Vehicle/densityGate";
 import VisibilityRail from "./Map/VisibilityRail";
 import SearchBar from "./SearchBar";
 import ShellGrid from "./shell/ShellGrid";
@@ -391,6 +392,14 @@ export default function App() {
     [setModifiers]
   );
 
+  // The rail and the palette show what is on the map, so a density view that
+  // came on by itself reads as on there, and pressing it turns it off for good.
+  const autoDensity = useAutoDensity();
+  const shownModifiers = useMemo(
+    () => ({ ...modifiers, showDensity: modifiers.showDensity ?? autoDensity }),
+    [modifiers, autoDensity]
+  );
+
   const conditionMarks = useConditionMarks(conditions.conditions, conditions.clock);
   const activeConditionCount = useMemo(() => {
     const now = Math.max(conditions.clock, simulatedNow());
@@ -400,10 +409,12 @@ export default function App() {
   // ─── Inspector selection ────────────────────────────────────────
   // Resolve the selected vehicle / POI objects from the existing selection
   // state (no new selection source) to feed the on-demand Inspector panel.
-  const selectedVehicle = useMemo(
-    () => (filters.selected ? vehicles.find((v) => v.id === filters.selected) : undefined),
-    [filters.selected, vehicles]
-  );
+  // Copied: the objects in `vehicles` are updated in place, and everything
+  // downstream of the selection is memoized on this one's identity.
+  const selectedVehicle = useMemo(() => {
+    const vehicle = filters.selected && vehicles.find((v) => v.id === filters.selected);
+    return vehicle ? { ...vehicle } : undefined;
+  }, [filters.selected, vehicles]);
   const selectedPoi = selectedItem && !isRoad(selectedItem) ? selectedItem : undefined;
 
   // ─── First-run start affordance ─────────────────────────────────
@@ -761,7 +772,7 @@ export default function App() {
         onClearFaultState: clearFaultState,
         onCreateRandomIncident: incidents.createRandom,
         heatzones: heatzoneEditor,
-        modifiers,
+        modifiers: shownModifiers,
         onChangeModifiers,
         onClearSelection: resetSelection,
       }),
@@ -789,7 +800,7 @@ export default function App() {
       clearFaultState,
       incidents.createRandom,
       heatzoneEditor,
-      modifiers,
+      shownModifiers,
       onChangeModifiers,
       resetSelection,
     ]
@@ -1040,7 +1051,8 @@ export default function App() {
                           Settings › Visibility tab and the bottom-left type
                           legend. */}
                       <VisibilityRail
-                        modifiers={modifiers}
+                        modifiers={shownModifiers}
+                        densityAuto={autoDensity}
                         onChangeModifiers={onChangeModifiers}
                         hiddenVehicleTypes={hiddenVehicleTypes}
                         onToggleVehicleType={toggleVehicleType}
