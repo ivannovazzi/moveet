@@ -124,6 +124,8 @@ function makeHarness(opts: {
   const network = {
     isPositionInHeatZone: () => inHeatZone,
     getConnectedEdges: () => [nextEdge],
+    getWanderEdges: () => [nextEdge],
+    isInMainPart: () => true,
     getFallbackEdge: () => nextEdge,
     getWeatherFactor: () => 1,
     incidentSpeedFactor: () => 1,

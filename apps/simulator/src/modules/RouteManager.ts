@@ -102,6 +102,9 @@ export const SUPERSEDED_ROUTE_ERROR = "Superseded by a newer route request for t
  */
 const MAX_ONWARD_SEARCHES = 3;
 
+/** Limit on the growing retry wait of a cut-off vehicle: 64 times the usual one. */
+const MAX_RETRY_DOUBLINGS = 6;
+
 /** What came of the routes asked for since the last reset. */
 export interface RoutingStats {
   /** Routes asked for, by anyone. */
@@ -704,7 +707,7 @@ export class RouteManager extends EventEmitter {
       // Route exhausted or vehicle off-route → fall through to connected guess.
     }
 
-    const possibleEdges = this.network.getConnectedEdges(currentEdge);
+    const possibleEdges = this.network.getWanderEdges(currentEdge);
     if (possibleEdges.length === 0) {
       return this.network.getFallbackEdge(currentEdge);
     }
@@ -713,7 +716,7 @@ export class RouteManager extends EventEmitter {
 
   getNextEdge(vehicle: Vehicle): Edge {
     const currentEdge = vehicle.currentEdge;
-    const possibleEdges = this.network.getConnectedEdges(currentEdge);
+    const possibleEdges = this.network.getWanderEdges(currentEdge);
     if (possibleEdges.length === 0) {
       return this.network.getFallbackEdge(currentEdge);
     }
@@ -926,7 +929,7 @@ export class RouteManager extends EventEmitter {
       // is not asked for again: that would only make the queue longer.
       const now = this.now();
       const lastAttempt = this.lastPathfindAttempt.get(vehicle.id) ?? 0;
-      if (now - lastAttempt > this.pathfindCooldownMs && !this.tickets.has(vehicle.id)) {
+      if (now - lastAttempt > this.retryDelayMs(vehicle) && !this.tickets.has(vehicle.id)) {
         this.lastPathfindAttempt.set(vehicle.id, now);
 
         const attempts = (this.unroutedAttempts.get(vehicle.id) ?? 0) + 1;
@@ -934,7 +937,10 @@ export class RouteManager extends EventEmitter {
         if (attempts === 1 || attempts % UNROUTED_LOG_SAMPLE_RATE === 0) {
           const unroutedForMs = attempts * this.pathfindCooldownMs;
           logger.warn(
-            `Vehicle ${vehicle.id} still unrouted after ${attempts} pathfind attempt(s) (~${unroutedForMs}ms)`
+            `Vehicle ${vehicle.id} still unrouted after ${attempts} pathfind attempt(s) ` +
+              (this.network.isInMainPart(vehicle.currentEdge.end)
+                ? `(~${unroutedForMs}ms)`
+                : "on a road cut off from the main part of the map")
           );
         }
         this.publishUnroutedCount();
@@ -944,6 +950,17 @@ export class RouteManager extends EventEmitter {
     } else {
       this.updatePositionCore(vehicle, deltaMs, options, route);
     }
+  }
+
+  /**
+   * How long an unrouted vehicle waits before asking again. Outside the main
+   * part of the map there may be no route to find, ever, so the wait doubles
+   * with each attempt, up to a limit: a road it takes may still lead back.
+   */
+  private retryDelayMs(vehicle: Vehicle): number {
+    if (this.network.isInMainPart(vehicle.currentEdge.end)) return this.pathfindCooldownMs;
+    const attempts = this.unroutedAttempts.get(vehicle.id) ?? 0;
+    return this.pathfindCooldownMs * 2 ** Math.min(attempts, MAX_RETRY_DOUBLINGS);
   }
 
   // ─── Heat-zone intensity ──────────────────────────────────────────

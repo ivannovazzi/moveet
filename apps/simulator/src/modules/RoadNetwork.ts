@@ -360,6 +360,30 @@ export class RoadNetwork extends EventEmitter {
   }
 
   /**
+   * Whether `node` is in the main part of the map, where every node can be
+   * reached from every other. A vehicle elsewhere may have no route to anywhere.
+   */
+  public isInMainPart(node: Node): boolean {
+    return this.spatial.isInMainPart(node);
+  }
+
+  /** Roads out of `node`, without those a vehicle could not come back from. */
+  public getRoadsToStartOn(node: Node): Edge[] {
+    return this.spatial.preferMainPart(node.connections);
+  }
+
+  /**
+   * Roads a vehicle with no route may take at the end of `edge`: like
+   * {@link getConnectedEdges}, but it stays in (or enters) the main part of the
+   * map while any road allows it, turning round if that is the only way.
+   */
+  public getWanderEdges(edge: Edge): Edge[] {
+    const connected = this.spatial.preferMainPart(this.getConnectedEdges(edge));
+    if (connected.length === 0 || this.isInMainPart(connected[0].end)) return connected;
+    return this.isInMainPart(edge.end) ? this.getRoadsToStartOn(edge.end) : connected;
+  }
+
+  /**
    * Finds the shortest route between two nodes using A* pathfinding.
    * Returns null if no route exists between the nodes.
    *
