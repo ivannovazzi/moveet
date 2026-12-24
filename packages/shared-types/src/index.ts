@@ -437,6 +437,8 @@ export interface Waypoint {
   position: Position;
   dwellTime?: number;
   label?: string;
+  /** Simulated time (epoch ms) the stop opens; its dwell does not start before. */
+  notBefore?: number;
 }
 
 export interface DirectionResult {
@@ -450,6 +452,8 @@ export interface DirectionResult {
   };
   eta?: number;
   snappedTo?: Position;
+  /** Index of the waypoint no route was found to. */
+  failedWaypoint?: number;
   waypointCount?: number;
   legs?: { start: Position; end: Position; distance: number }[];
 }

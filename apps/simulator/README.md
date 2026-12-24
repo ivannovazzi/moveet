@@ -97,6 +97,7 @@ All config is parsed and validated through a single zod schema in `src/utils/con
 | `HEATZONE_SPEED_FACTOR`       | Speed multiplier inside heat zones (0.0-1.0)                                             | 0.5                    |
 | `VEHICLE_COUNT`               | Number of synthetic vehicles when running without an adapter                             | 70                     |
 | `VEHICLE_TYPES`               | Optional JSON vehicle-type distribution override (empty = built-in weighting)            | (built-in)             |
+| `IDLE_VEHICLES`               | What a vehicle without a job does: `roam` to random places, or `hold` its position       | roam                   |
 | `ADAPTER_URL`                 | URL of the external adapter service. **Presence enables the adapter**; empty = disabled  | (empty)                |
 | `ADAPTER_API_TOKEN`           | Token sent to the adapter; set it to the adapter's `API_TOKEN`                           | (empty)                |
 | `ADAPTER_SYNC_INTERVAL`       | How often (ms) vehicle positions are pushed to the adapter. 0 = follow `UPDATE_INTERVAL` | 0                      |

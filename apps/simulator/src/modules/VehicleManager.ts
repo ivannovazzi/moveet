@@ -123,6 +123,7 @@ export class VehicleManager extends EventEmitter {
       now: () => this.clock.timeline(),
       pathfindCooldownMs: config.pathfindCooldownMs,
       onUnroutedCount: options.onUnroutedCount,
+      idleVehicles: config.idleVehicles,
     });
     this.gameLoop = new GameLoop(
       this.registry,

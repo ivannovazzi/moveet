@@ -197,6 +197,12 @@ const envObjectSchema = z.object({
   /** Seconds a vehicle spends on scene at the pickup before it starts transporting. */
   JOB_PICKUP_DWELL_SECONDS: z.coerce.number().int().min(0).default(30),
 
+  /**
+   * What a vehicle without a job does: `roam` drives to random places, `hold`
+   * parks where its last trip ended, which is what a dispatched fleet does.
+   */
+  IDLE_VEHICLES: z.enum(["roam", "hold"]).default("roam"),
+
   /** Pino log level */
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 
@@ -502,6 +508,7 @@ function buildConfig(env: EnvConfig) {
     analyticsInterval: env.ANALYTICS_INTERVAL,
     jobSlaSeconds: env.JOB_SLA_SECONDS,
     jobPickupDwellSeconds: env.JOB_PICKUP_DWELL_SECONDS,
+    idleVehicles: env.IDLE_VEHICLES,
     logLevel: env.LOG_LEVEL,
     wsTransport: env.WS_TRANSPORT,
     redisUrl: env.REDIS_URL,
