@@ -16,6 +16,7 @@ vi.mock("@/utils/client", () => ({
     getScenarioSchema: (...a: unknown[]) => getScenarioSchema(...a),
     validateScenario: (...a: unknown[]) => validateScenario(...a),
     saveScenarioFile: (...a: unknown[]) => saveScenarioFile(...a),
+    onConnectionStateChange: () => () => {},
   },
 }));
 
@@ -177,6 +178,49 @@ describe("ScenarioEditor", () => {
       "Edit event: Clear incidents at 0:50",
     ]);
     expect(screen.getByText(/runs of this scenario are not graded/)).toBeInTheDocument();
+  });
+
+  it("says where an event takes place", async () => {
+    const at = 1;
+    const place = (lat: number, lng: number, label?: string) => ({ lat, lng, label });
+    const places = {
+      name: "Places",
+      duration: 100,
+      events: [
+        {
+          at,
+          action: {
+            type: "create_job",
+            demand: 1,
+            pickup: place(-1.28, 36.82, "Market"),
+            dropoff: place(-1.29123456, 36.81),
+          },
+        },
+        {
+          at,
+          action: {
+            type: "dispatch",
+            vehicleId: "v1",
+            waypoints: [place(1, 2, "A"), place(1, 2, "B"), place(1, 2, "C")],
+          },
+        },
+        { at, action: { type: "relocate_vehicle", vehicleId: "v1", position: [1.5, 2] } },
+      ],
+    } as ScenarioDocument;
+    discardDraft();
+    openDraft(places, null);
+    await open();
+    expect(screen.getByText("Market to -1.2912, 36.81, demand 1")).toBeInTheDocument();
+    expect(screen.getByText("A to C, 1 stop between, vehicle id v1")).toBeInTheDocument();
+    expect(screen.getByText("1.5, 2, vehicle id v1")).toBeInTheDocument();
+  });
+
+  it("takes a description of several lines", async () => {
+    await open();
+    const box = screen.getByLabelText("Description");
+    fireEvent.change(box, { target: { value: "One\nTwo" } });
+    expect(box.tagName).toBe("TEXTAREA");
+    expect(current().description).toBe("One\nTwo");
   });
 
   it("moves an event with the keyboard, within the scenario", async () => {

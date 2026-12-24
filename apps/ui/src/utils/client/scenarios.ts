@@ -2,11 +2,15 @@ import type { JsonSchema } from "@/lib/scenarioSchema";
 import type { ClientDeps } from "./types";
 import type {
   ApiResponse,
+  RepeatableRunOptions,
+  RepeatableRunStatus,
   ScenarioDocument,
   ScenarioFile,
   ScenarioLoadResponse,
   ScenarioRunList,
   ScenarioRunRecord,
+  ScenarioStartChoices,
+  ScenarioStartOptions,
   ScenarioValidation,
   ScenarioStatus,
   ScenarioEventPayload,
@@ -50,12 +54,16 @@ export class ScenarioSegment {
     this.getScenarioRun = this.getScenarioRun.bind(this);
     this.deleteScenarioRun = this.deleteScenarioRun.bind(this);
     this.startScenario = this.startScenario.bind(this);
+    this.getStartChoices = this.getStartChoices.bind(this);
+    this.getRepeatableRun = this.getRepeatableRun.bind(this);
+    this.startRepeatableRun = this.startRepeatableRun.bind(this);
+    this.cancelRepeatableRun = this.cancelRepeatableRun.bind(this);
+    this.onRepeatableRun = this.onRepeatableRun.bind(this);
     this.pauseScenario = this.pauseScenario.bind(this);
     this.resumeScenario = this.resumeScenario.bind(this);
     this.stopScenario = this.stopScenario.bind(this);
     this.getScenarioStatus = this.getScenarioStatus.bind(this);
     this.onScenarioEvent = this.onScenarioEvent.bind(this);
-    this.offScenarioEvent = this.offScenarioEvent.bind(this);
   }
 
   async getScenarios(): Promise<ApiResponse<ScenarioFile[]>> {
@@ -118,8 +126,35 @@ export class ScenarioSegment {
     return this.deps.http.delete<void>(`/scenarios/runs/${encodeURIComponent(id)}`);
   }
 
-  async startScenario(): Promise<ApiResponse<ScenarioStatus>> {
-    return this.deps.http.post<undefined, ScenarioStatus>("/scenarios/start");
+  /** What a run can be started with. */
+  async getStartChoices(): Promise<ApiResponse<ScenarioStartChoices>> {
+    return this.deps.http.get<ScenarioStartChoices>("/scenarios/start-options");
+  }
+
+  /** Starts the loaded scenario in the live simulation. */
+  async startScenario(options?: ScenarioStartOptions): Promise<ApiResponse<ScenarioStatus>> {
+    const { http } = this.deps;
+    return options
+      ? http.post<ScenarioStartOptions, ScenarioStatus>("/scenarios/start", options)
+      : http.post<undefined, ScenarioStatus>("/scenarios/start");
+  }
+
+  async getRepeatableRun(): Promise<ApiResponse<RepeatableRunStatus>> {
+    return this.deps.http.get<RepeatableRunStatus>("/scenarios/repeatable-run");
+  }
+
+  /** Runs the loaded scenario from a seed, away from the live simulation. */
+  async startRepeatableRun(
+    options: RepeatableRunOptions
+  ): Promise<ApiResponse<RepeatableRunStatus>> {
+    return this.deps.http.post<RepeatableRunOptions, RepeatableRunStatus>(
+      "/scenarios/repeatable-run",
+      options
+    );
+  }
+
+  async cancelRepeatableRun(): Promise<ApiResponse<RepeatableRunStatus>> {
+    return this.deps.http.delete<RepeatableRunStatus>("/scenarios/repeatable-run");
   }
 
   async pauseScenario(): Promise<ApiResponse<ScenarioStatus>> {
@@ -142,14 +177,22 @@ export class ScenarioSegment {
   /**
    * Fans the scenario messages into one handler. A payload does not say which
    * message it came in, so the message type is added to it as `type`.
+   * Returns the way to stop listening, which leaves other listeners alone.
    */
-  onScenarioEvent(handler: (data: ScenarioEventPayload) => void): void {
-    for (const type of SCENARIO_EVENTS) {
-      this.deps.ws.on<ScenarioEventPayload>(type, (data) => handler({ ...data, type }));
-    }
+  onScenarioEvent(handler: (data: ScenarioEventPayload) => void): () => void {
+    const offs = SCENARIO_EVENTS.map((type) => {
+      const listener = (data: ScenarioEventPayload) => handler({ ...data, type });
+      this.deps.ws.on<ScenarioEventPayload>(type, listener);
+      return () => this.deps.ws.off(type, listener);
+    });
+    return () => {
+      for (const off of offs) off();
+    };
   }
 
-  offScenarioEvent(): void {
-    for (const type of SCENARIO_EVENTS) this.deps.ws.off(type);
+  /** Every change of the repeatable run. Returns the way to stop listening. */
+  onRepeatableRun(handler: (status: RepeatableRunStatus) => void): () => void {
+    this.deps.ws.on<RepeatableRunStatus>("scenario:repeatable", handler);
+    return () => this.deps.ws.off("scenario:repeatable", handler);
   }
 }

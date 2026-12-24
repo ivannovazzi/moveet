@@ -1,16 +1,21 @@
 import { useState, useEffect, useCallback } from "react";
 import client from "@/utils/client";
 import { toast } from "@/lib/toast";
+import { loadFailure } from "@/lib/scenarioRuns";
 import type { RecordingFile, RecordingMetadata } from "@/types";
+import { useReconnect } from "./useReconnect";
 
 export function useRecording() {
   const [isRecording, setIsRecording] = useState(false);
   const [recordings, setRecordings] = useState<RecordingFile[]>([]);
   const [error, setError] = useState<string | null>(null);
+  /** Why the list may be missing or out of date, in words for the user. */
+  const [listError, setListError] = useState<string | null>(null);
 
   const refreshRecordings = useCallback(async () => {
     try {
       const res = await client.getRecordings();
+      setListError(res.data ? null : loadFailure("recordings", res));
       if (res.error) {
         setError(res.error);
         console.warn("useRecording: refreshRecordings failed", res.error);
@@ -27,6 +32,7 @@ export function useRecording() {
   useEffect(() => {
     refreshRecordings();
   }, [refreshRecordings]);
+  useReconnect(refreshRecordings);
 
   const startRecording = useCallback(async () => {
     setError(null);
@@ -82,5 +88,6 @@ export function useRecording() {
     stopRecording,
     refreshRecordings,
     error,
+    listError,
   };
 }
