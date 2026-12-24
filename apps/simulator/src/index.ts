@@ -1,6 +1,5 @@
 import express from "express";
 import compression from "compression";
-import cors from "cors";
 import path from "path";
 import fs from "fs";
 import { RoadNetwork } from "./modules/RoadNetwork";
@@ -17,6 +16,7 @@ import { StateStore } from "./modules/StateStore";
 import { PersistenceManager } from "./modules/PersistenceManager";
 import { config, verifyConfig, logConfig } from "./utils/config";
 import { correlationIdMiddleware } from "./middleware/correlationId";
+import { accessControl } from "./middleware/accessControl";
 import { errorHandler } from "./middleware/errorHandler";
 import logger from "./utils/logger";
 import {
@@ -61,7 +61,7 @@ verifyConfig();
 logConfig();
 
 const app = express();
-app.use(cors({ origin: true }));
+app.use(accessControl(config));
 app.use(compression());
 // The speed-profile import takes a whole profile file; every other route (and
 // that one too when speed profiles are disabled) keeps express's default limit.
@@ -327,8 +327,12 @@ async function main() {
 
   simulationController.markReady();
 
-  const server = app.listen(config.port, () => {
-    logger.info(`Server started on port ${config.port}`);
+  const server = app.listen(config.port, config.host, (err?: Error) => {
+    if (err) {
+      logger.error(`Failed to listen on ${config.host}:${config.port}: ${err.message}`);
+      process.exit(1);
+    }
+    logger.info(`Server started on ${config.host}:${config.port}`);
   });
 
   const { wss, broadcaster } = setupWebSocket(server, {

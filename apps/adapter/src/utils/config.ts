@@ -1,6 +1,8 @@
 import dotenv from "dotenv";
 import { z } from "zod";
+import { apiTokenError, bindHost, parseAllowedOrigins } from "@moveet/server-kit";
 import { createLogger } from "./logger";
+import { describeJsonError } from "./secrets";
 import { loadPluginConfigFile, type FileReader, type PluginConfigFile } from "./configFile";
 import type { CircuitBreakerOptions } from "../plugins/circuit-breaker";
 import type { OutboxOptions } from "../plugins/outbox";
@@ -29,12 +31,35 @@ function intFromEnv(fallback: number, min: number) {
   );
 }
 
+/** Optional API token: blank turns it off, anything unusable in a header is an error. */
+const apiTokenFromEnv = z
+  .string()
+  .default("")
+  .transform((value, ctx) => {
+    const token = value.trim();
+    const message = apiTokenError(token);
+    if (message) ctx.addIssue({ code: "custom", message });
+    return token;
+  });
+
 /**
  * Zod schema for all adapter environment variables.
  */
 export const envSchema = z.object({
   /** HTTP server port */
   PORT: z.coerce.number().int().min(1).max(65535).default(5011),
+
+  /**
+   * Interface the server binds to. Loopback by default, so the API is reachable
+   * from this machine only; containers set 0.0.0.0. Blank means the default.
+   */
+  HOST: z.string().optional().transform(bindHost),
+
+  /** Token required on every request except `GET /health` (empty = off). */
+  API_TOKEN: apiTokenFromEnv,
+
+  /** Token sent to the simulator; set it to its API_TOKEN (empty = none). */
+  SIMULATOR_API_TOKEN: apiTokenFromEnv,
 
   /** Source plugin type (e.g. "static", "graphql", "rest", "mysql", "postgres") */
   SOURCE_TYPE: z.string().default("static"),
@@ -45,7 +70,10 @@ export const envSchema = z.object({
   /** Comma-separated sink types (e.g. "console", "graphql,redpanda") */
   SINK_TYPES: z.string().default(""),
 
-  /** Comma-separated CORS origins, or "*" for all */
+  /**
+   * Comma-separated browser origins that may read responses and send
+   * state-changing requests, or "*" for all. Clients without an Origin pass.
+   */
   CORS_ORIGINS: z.string().default("http://localhost:5010,http://localhost:5012"),
 
   /** JSON config for the realism engine (off by default). */
@@ -120,19 +148,8 @@ function parseJSON(value: string | undefined, envVar: string): Record<string, un
   try {
     return JSON.parse(value);
   } catch (err) {
-    throw new Error(
-      `Invalid JSON in environment variable ${envVar}: ${err instanceof Error ? err.message : String(err)}`,
-      { cause: err }
-    );
+    throw new Error(`Invalid JSON in environment variable ${envVar}: ${describeJsonError(err)}`);
   }
-}
-
-function parseCorsOrigins(raw: string): string[] | "*" {
-  if (raw.trim() === "*") return "*";
-  return raw
-    .split(",")
-    .map((o) => o.trim())
-    .filter(Boolean);
 }
 
 /** Where a resolved piece of plugin configuration came from. */
@@ -170,7 +187,12 @@ export interface DeliveryConfig {
 
 export interface StartupConfig {
   port: number;
+  host: string;
   corsOrigins: string[] | "*";
+  /** Token callers must present; empty = no check. */
+  apiToken: string;
+  /** Token presented to the simulator; empty = none. */
+  simulatorApiToken: string;
   source: { type: string; config: Record<string, unknown> };
   sinks: Array<{ type: string; config: Record<string, unknown> }>;
   realism: Record<string, unknown>;
@@ -269,7 +291,10 @@ export function loadConfig(
 
   return {
     port: parsed.PORT,
-    corsOrigins: parseCorsOrigins(parsed.CORS_ORIGINS),
+    host: parsed.HOST,
+    corsOrigins: parseAllowedOrigins(parsed.CORS_ORIGINS),
+    apiToken: parsed.API_TOKEN,
+    simulatorApiToken: parsed.SIMULATOR_API_TOKEN,
     source: { type: sourceType, config: sourceConfig },
     sinks,
     realism,
@@ -306,6 +331,9 @@ export function logConfig(cfg: StartupConfig): void {
   }));
   const redacted = {
     port: cfg.port,
+    host: cfg.host,
+    corsOrigins: cfg.corsOrigins,
+    apiToken: cfg.apiToken ? "required" : "disabled",
     source: { type: cfg.source.type, config: "••••••" },
     sinks: redactedSinks,
     configFile: cfg.origins.configFile,

@@ -146,8 +146,13 @@ Each app reads its own `.env`. The settings you are most likely to change:
 | `MAPS_DIR` | `./data/maps` | Map library root; the active map is picked at runtime (`GET /maps`, `POST /maps/:id/activate`) |
 | `VEHICLE_COUNT` | `70` | Vehicles to spawn |
 | `UPDATE_INTERVAL` | `500` | Position broadcast interval (ms) |
+| `HOST` | `127.0.0.1` | Interface the simulator and the adapter bind to |
+| `CORS_ORIGINS` | local UI | Browser origins allowed to call the APIs and open WebSockets |
+| `API_TOKEN` | _(empty)_ | Require this bearer token on REST and WebSocket |
 | `ADAPTER_URL` | _(empty)_ | Set it to enable adapter sync |
 | `WS_TRANSPORT` | `inprocess` | `redis` moves fan-out to a standalone gateway |
+
+Both servers accept connections from your own machine only, and from browsers only when the page is the local UI. Before exposing them, set `API_TOKEN` and `CORS_ORIGINS`; see [Access control](apps/simulator/README.md#access-control). The compose files publish their ports on `127.0.0.1`; `MOVEET_BIND_ADDRESS` changes that.
 
 Speed, acceleration, turn thresholds, heat-zone penalties, and the adapter's source and sink plugin config are documented in full in [`apps/simulator/README.md`](apps/simulator/README.md) and [`apps/adapter/README.md`](apps/adapter/README.md).
 
