@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -123,5 +124,51 @@ describe("the Inspect section", () => {
     await user.click(screen.getByRole("button", { name: "Close Van 12" }));
 
     expect(screen.queryByRole("region", { name: "Van 12" })).not.toBeInTheDocument();
+  });
+});
+
+describe("keyboard focus between the vehicle list and Inspect", () => {
+  const vehicles = [
+    createVehicle({ id: "v1", name: "Van 1", visible: true }),
+    createVehicle({ id: "v2", name: "Van 2", visible: true }),
+  ];
+
+  function Shell() {
+    const navigation = useDockNavigation();
+    const [selected, select] = useState<string>();
+    const props = createDockProps({
+      vehicles,
+      onSelectVehicle: (id) => {
+        select(id);
+        navigation.open("inspect");
+      },
+      inspector: { vehicle: vehicles.find((v) => v.id === selected) },
+    });
+    return <DockShell props={props} navigation={navigation} />;
+  }
+
+  async function openList() {
+    window.localStorage.clear();
+    const user = userEvent.setup();
+    render(<Shell />);
+    await user.click(screen.getByRole("button", { name: /^Fleet/ }));
+    return user;
+  }
+
+  it("goes to the title on Enter, and back to the row on close", async () => {
+    const user = await openList();
+    screen.getByRole("button", { name: /^Van 2/ }).focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("heading", { name: "Van 2" })).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "Close Van 2" }));
+    expect(screen.getByRole("button", { name: /^Van 2/ })).toHaveFocus();
+  });
+
+  it("just closes when the row was clicked", async () => {
+    const user = await openList();
+    await user.click(screen.getByRole("button", { name: /^Van 2/ }));
+    await user.click(screen.getByRole("button", { name: "Close Van 2" }));
+    expect(screen.queryByRole("button", { name: /^Van 2/ })).not.toBeInTheDocument();
   });
 });

@@ -220,7 +220,7 @@ function describeGeofence(ctx: ModeContext["geofence"]): ModeDescriptor {
   const canConfirm = ctx.vertexCount >= MIN_GEOFENCE_VERTICES;
   return {
     kind: "draw-geofence",
-    label: "Draw zone",
+    label: "Draw geofence",
     icon: <GeofenceIcon />,
     tone: "accent",
     status: `${ctx.vertexCount} point${ctx.vertexCount === 1 ? "" : "s"}`,
@@ -300,6 +300,7 @@ const PICK_LABEL: Record<MapPickPurpose["kind"], string> = {
   "start-point": "Add start point",
   "start-point-move": "Move start point",
   "start-destination": "Set destination",
+  incident: "Place incident",
   "scenario-point": "Pick scenario point",
 };
 
@@ -308,7 +309,12 @@ function describePick(ctx: ModeContext["pick"]): ModeDescriptor {
   const relocating = purpose?.kind === "relocate";
   return {
     kind: "pick-point",
-    label: purpose ? PICK_LABEL[purpose.kind] : "Pick a point",
+    label:
+      purpose?.kind === "incident"
+        ? `Place ${purpose.incidentType}`
+        : purpose
+          ? PICK_LABEL[purpose.kind]
+          : "Pick a point",
     icon: relocating ? <InspectIcon /> : <FlagIcon />,
     // A refused click is worth a different colour: the operator has to
     // choose again, and the readout says why.

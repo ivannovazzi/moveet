@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import type { CreateJobRequest, JobAssignmentStrategy, JobDTO, Position } from "@/types";
+import type { JobStopRequest } from "@moveet/shared-types";
 import { toLatLng } from "@/utils/coordinates";
 
 /**
@@ -12,6 +13,40 @@ export type JobDraftStage = "idle" | "pickup" | "dropoff";
 
 const DEFAULT_SLA_MINUTES = 15;
 
+/** When a stop can be served and how long that takes, in minutes. Unset: the default. */
+export interface StopDetails {
+  /** Counted from the moment the job is created. */
+  opensAfter?: number;
+  closesAfter?: number;
+  serviceMinutes?: number;
+}
+
+/** What a job can say beyond where it goes and how fast. */
+export interface JobDetails {
+  /** Vehicle capacity the job takes up. */
+  demand: number;
+  pickup: StopDetails;
+  dropoff: StopDetails;
+}
+
+export const NO_JOB_DETAILS: JobDetails = { demand: 1, pickup: {}, dropoff: {} };
+
+const toSeconds = (minutes: number) => Math.round(minutes * 60);
+
+function toStop([lat, lng]: Position, details: StopDetails): JobStopRequest {
+  const { opensAfter, closesAfter, serviceMinutes } = details;
+  const window = {
+    ...(opensAfter !== undefined ? { startSeconds: toSeconds(opensAfter) } : {}),
+    ...(closesAfter !== undefined ? { endSeconds: toSeconds(closesAfter) } : {}),
+  };
+  return {
+    lat,
+    lng,
+    ...(Object.keys(window).length > 0 ? { window } : {}),
+    ...(serviceMinutes !== undefined ? { serviceSeconds: toSeconds(serviceMinutes) } : {}),
+  };
+}
+
 export interface JobDraft {
   stage: JobDraftStage;
   /** True while a job is being placed — the map is in a modal picking mode. */
@@ -19,9 +54,12 @@ export interface JobDraft {
   pickup: Position | null;
   strategy: JobAssignmentStrategy;
   slaMinutes: number;
+  /** Kept from one job to the next, like the strategy and the SLA. */
+  details: JobDetails;
   submitting: boolean;
   setStrategy: (strategy: JobAssignmentStrategy) => void;
   setSlaMinutes: (minutes: number) => void;
+  setDetails: (details: JobDetails) => void;
   /** Enters placement mode at the pickup step. */
   start: () => void;
   /** Leaves placement mode, discarding a half-placed job. */
@@ -55,6 +93,7 @@ export function useJobDraft(
   const [pickup, setPickup] = useState<Position | null>(null);
   const [strategy, setStrategy] = useState<JobAssignmentStrategy>("nearest");
   const [slaMinutes, setSlaMinutes] = useState(DEFAULT_SLA_MINUTES);
+  const [details, setDetails] = useState(NO_JOB_DETAILS);
   const [submitting, setSubmitting] = useState(false);
 
   // Read inside handleMapClick so the callback stays stable across renders —
@@ -68,6 +107,8 @@ export function useJobDraft(
   strategyRef.current = strategy;
   const slaRef = useRef(slaMinutes);
   slaRef.current = slaMinutes;
+  const detailsRef = useRef(details);
+  detailsRef.current = details;
   const createRef = useRef(createJob);
   createRef.current = createJob;
 
@@ -120,8 +161,9 @@ export function useJobDraft(
     // marker was drawn in the wrong hemisphere on the way there.
     void createRef
       .current({
-        pickup: { lat: from[0], lng: from[1] },
-        dropoff: { lat: stop[0], lng: stop[1] },
+        pickup: toStop(from, detailsRef.current.pickup),
+        dropoff: toStop(stop, detailsRef.current.dropoff),
+        ...(detailsRef.current.demand > 1 ? { demand: detailsRef.current.demand } : {}),
         strategy: strategyRef.current,
         slaSeconds: Math.max(1, Math.round(slaRef.current * 60)),
       })
@@ -136,9 +178,11 @@ export function useJobDraft(
     pickup,
     strategy,
     slaMinutes,
+    details,
     submitting,
     setStrategy,
     setSlaMinutes,
+    setDetails,
     start,
     cancel,
     back,

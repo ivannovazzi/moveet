@@ -43,6 +43,11 @@ export class GeoFenceManager extends EventEmitter {
    */
   private readonly membership: Map<string, Set<string>> = new Map();
 
+  /** `now`: what crossings are stamped with. The server passes the simulated timeline. */
+  constructor(private readonly now: () => number = Date.now) {
+    super();
+  }
+
   // ─── Zone CRUD ────────────────────────────────────────────────────
 
   addZone(fence: GeoFence): void {
@@ -131,7 +136,7 @@ export class GeoFenceManager extends EventEmitter {
             vehicleId: vehicle.id,
             vehicleName: vehicle.name,
             event: "enter",
-            timestamp: new Date().toISOString(),
+            timestamp: new Date(this.now()).toISOString(),
           };
           this.emit("geofence:event", event);
         } else if (!isInside && wasInside) {
@@ -144,7 +149,7 @@ export class GeoFenceManager extends EventEmitter {
             vehicleId: vehicle.id,
             vehicleName: vehicle.name,
             event: "exit",
-            timestamp: new Date().toISOString(),
+            timestamp: new Date(this.now()).toISOString(),
           };
           this.emit("geofence:event", event);
         }

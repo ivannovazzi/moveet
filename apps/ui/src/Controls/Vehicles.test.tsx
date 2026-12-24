@@ -1,9 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import VehicleList from "./Vehicles";
 import { createVehicle } from "@/test/mocks/types";
 import { DirectionContext } from "@/data/context";
+import { DispatchState } from "@/hooks/useDispatchState";
 import type { Route } from "@/types";
 
 describe("VehicleList", () => {
@@ -62,6 +63,57 @@ describe("VehicleList", () => {
     expect(onUnhoverVehicle).not.toHaveBeenCalled();
     unmount();
     expect(onUnhoverVehicle).toHaveBeenCalledOnce();
+  });
+
+  it("is one checkbox per vehicle while choosing vehicles to dispatch", async () => {
+    const onToggle = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <VehicleList
+        {...defaultProps}
+        dispatchState={DispatchState.SELECT}
+        selectedForDispatch={["v2"]}
+        onToggleVehicleForDispatch={onToggle}
+      />
+    );
+    const rows = within(screen.getByRole("list")).getAllByRole("checkbox");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).not.toBeChecked();
+    expect(rows[1]).toBeChecked();
+    // Nothing else in the row to land on or announce.
+    expect(within(screen.getByRole("list")).queryAllByRole("button")).toHaveLength(0);
+    rows[0].focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard(" ");
+    expect(onToggle.mock.calls).toEqual([["v1"], ["v1"]]);
+  });
+
+  it("puts the unit next to the speed when the columns do not fit", () => {
+    // 200% text: one rem is 32 px, in a list 396 px wide.
+    const observe = vi.spyOn(ResizeObserver.prototype, "observe");
+    const widths = vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private report: ResizeObserverCallback) {}
+        observe(el: Element) {
+          const rem = el.hasAttribute("data-rem");
+          const contentRect = { width: rem ? 32 : 396, height: rem ? 32 : 600 };
+          this.report([{ contentRect } as ResizeObserverEntry], this as unknown as ResizeObserver);
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    render(<VehicleList {...defaultProps} />);
+    widths.unstubAllGlobals();
+    observe.mockRestore();
+
+    const row = screen.getByRole("button", { name: /^Truck Alpha/ });
+    expect(row).toHaveTextContent("50 km/h");
+    // The column titles have no columns to title.
+    expect(screen.queryByText("Unit")).not.toBeInTheDocument();
+    // Two lines of text need more than one line of height.
+    expect(parseFloat(screen.getAllByRole("listitem")[0].style.height)).toBeGreaterThan(80);
   });
 
   it("filters out non-visible vehicles", () => {

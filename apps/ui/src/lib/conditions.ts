@@ -6,6 +6,8 @@ import type {
   VehicleType,
 } from "@moveet/shared-types";
 
+import { FAULT_PRESETS } from "./faultPresets";
+
 /**
  * Pure helpers for conditions: what a condition is doing right now, how to say
  * it in a row, and which vehicles it holds.
@@ -69,14 +71,28 @@ export const FAULT_GROUP_LABEL: Record<keyof DeviceFaultProfile, string> = {
   reporting: "cadence",
 };
 
-/** The effect chips of a row: one per fault group, plus parked. */
-export function conditionEffects(condition: Pick<ConditionSpec, "faults" | "park">): string[] {
+/**
+ * Names what a profile does: by the preset it was chosen from where its values
+ * still are that preset's, by the fault group otherwise.
+ */
+export function profileEffects(profile: DeviceFaultProfile): string[] {
+  const left = new Map(Object.entries(profile).map(([key, value]) => [key, JSON.stringify(value)]));
   const effects: string[] = [];
-  if (condition.park) effects.push("parked");
-  for (const key of Object.keys(condition.faults ?? {}) as (keyof DeviceFaultProfile)[]) {
-    effects.push(FAULT_GROUP_LABEL[key] ?? key);
+  for (const preset of FAULT_PRESETS) {
+    const groups = Object.entries(preset.profile);
+    if (!groups.every(([key, value]) => left.get(key) === JSON.stringify(value))) continue;
+    effects.push(preset.label);
+    for (const [key] of groups) left.delete(key);
+  }
+  for (const key of left.keys()) {
+    effects.push(FAULT_GROUP_LABEL[key as keyof DeviceFaultProfile] ?? key);
   }
   return effects;
+}
+
+/** The effect chips of a row, parked first. */
+export function conditionEffects(condition: Pick<ConditionSpec, "faults" | "park">): string[] {
+  return [...(condition.park ? ["parked"] : []), ...profileEffects(condition.faults ?? {})];
 }
 
 export interface TargetNames {

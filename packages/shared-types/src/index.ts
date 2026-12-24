@@ -520,7 +520,8 @@ export interface DirectionResult {
   /** Index of the waypoint no route was found to. */
   failedWaypoint?: number;
   waypointCount?: number;
-  legs?: { start: Position; end: Position; distance: number }[];
+  /** One per waypoint; `seconds` is the driving time the leg is priced at. */
+  legs?: { start: Position; end: Position; distance: number; seconds: number }[];
 }
 
 // ─── POI ────────────────────────────────────────────────────────────
@@ -744,9 +745,12 @@ export interface JobDTO {
   /** Epoch ms the vehicle reached the pickup. */
   pickedUpAt?: number;
   completedAt?: number;
-  /** Seconds of driving from the assigned vehicle's position to the pickup. */
+  /**
+   * Seconds from assignment to the arrival at the pickup: the driving time the
+   * route is priced at, plus the service and waiting at the stops before it.
+   */
   etaToPickupSeconds?: number;
-  /** Seconds of driving for the whole job (to pickup, then to dropoff). */
+  /** The same to the arrival at the dropoff, the service at the pickup included. */
   etaToDropoffSeconds?: number;
   /** Budget, in seconds from creation to completion, before the job is late. */
   slaSeconds: number;

@@ -1,5 +1,6 @@
 import { createContext, useContext, type HTMLAttributes, type ReactNode } from "react";
 import { Button } from "@/components/Inputs";
+import { plainError } from "@/lib/plainError";
 import { cn } from "@/lib/utils";
 
 /**
@@ -213,7 +214,7 @@ export function PanelErrorState({ children, onRetry, className, ...props }: Pane
         className
       )}
     >
-      {children}
+      {typeof children === "string" ? plainError(children) : children}
       {onRetry && (
         <Button size="sm" className="text-foreground" onClick={onRetry}>
           Try again

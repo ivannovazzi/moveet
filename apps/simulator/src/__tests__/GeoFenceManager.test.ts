@@ -127,6 +127,20 @@ describe("GeoFenceManager", () => {
 
   // ── Ray-casting ───────────────────────────────────────────────────
 
+  it("stamps crossings with the clock it is given", () => {
+    const simulated = Date.parse("2024-01-01T07:00:00.000Z");
+    const onSimulatedTime = new GeoFenceManager(() => simulated);
+    const listener = vi.fn();
+    onSimulatedTime.on("geofence:event", listener);
+    onSimulatedTime.addZone(makeFence());
+    onSimulatedTime.checkVehicles([makeVehicle("v1", [0.5, 0.5])]);
+    onSimulatedTime.checkVehicles([makeVehicle("v1", [2, 2])]);
+    expect(listener.mock.calls.map(([e]) => [e.event, e.timestamp])).toEqual([
+      ["enter", "2024-01-01T07:00:00.000Z"],
+      ["exit", "2024-01-01T07:00:00.000Z"],
+    ]);
+  });
+
   describe("checkVehicles — ray-casting", () => {
     /*
      * SQUARE_POLYGON spans lng 0..1, lat 0..1.

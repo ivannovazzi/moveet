@@ -328,8 +328,8 @@ describe("device faults — job assignment", () => {
         status: "ok",
         route: { start: [0, 0], end: [1, 1], distance: 12 },
         legs: [
-          { start: [0, 0], end: [0.5, 0.5], distance: 4 },
-          { start: [0.5, 0.5], end: [1, 1], distance: 8 },
+          { start: [0, 0], end: [0.5, 0.5], distance: 4, seconds: 360 },
+          { start: [0.5, 0.5], end: [1, 1], distance: 8, seconds: 720 },
         ],
       })
     );

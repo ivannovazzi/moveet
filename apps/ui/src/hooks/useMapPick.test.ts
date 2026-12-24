@@ -48,6 +48,15 @@ describe("useMapPick", () => {
     expect(toast.success).toHaveBeenCalledWith("Truck-6 relocated");
   });
 
+  it("hands the place of an incident to whoever asked", () => {
+    const { result } = setup();
+    const onPick = vi.fn();
+    act(() => result.current.start({ kind: "incident", incidentType: "closure", onPick }));
+    act(() => void result.current.handleMapClick([36.8, -1.3]));
+    expect(onPick).toHaveBeenCalledExactlyOnceWith([-1.3, 36.8]);
+    expect(result.current.active).toBe(false);
+  });
+
   it("hands a scenario point to the field that asked, once", () => {
     const { result, handlers } = setup();
     const onPick = vi.fn();

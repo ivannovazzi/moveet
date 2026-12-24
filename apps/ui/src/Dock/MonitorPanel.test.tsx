@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import MonitorPanel, { type MonitorPanelProps } from "./MonitorPanel";
 import type { UseFaults } from "@/hooks/useFaults";
 import type { DeviceFaultStatus } from "@/types";
@@ -65,9 +66,21 @@ function props(faults: UseFaults): MonitorPanelProps {
 }
 
 describe("MonitorPanel", () => {
-  it("renders the faults leaf for the Faults view", () => {
-    render(<MonitorPanel {...props(faultsApi())} tab="faults" />);
+  it("keeps the always-on faults under Conditions, open while they are armed", () => {
+    render(<MonitorPanel {...props(faultsApi())} tab="conditions" />);
 
+    expect(screen.getByRole("button", { name: /Always-on faults/ })).toHaveTextContent("Armed");
+    expect(screen.getByRole("switch", { name: /enable device fault injection/i })).toBeVisible();
+  });
+
+  it("folds the always-on faults away while they are off", async () => {
+    const off = faultsApi({ config: { enabled: false, vehicles: {} } });
+    render(<MonitorPanel {...props(off)} tab="conditions" />);
+
+    const toggle = screen.getByRole("button", { name: /Always-on faults/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    await userEvent.click(toggle);
     expect(screen.getByRole("switch", { name: /enable device fault injection/i })).toBeVisible();
   });
 

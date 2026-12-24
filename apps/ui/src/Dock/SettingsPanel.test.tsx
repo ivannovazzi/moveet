@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ConfigResponse, HealthResponse } from "@/Controls/Adapter/adapterClient";
 import type { useAdapterConfig } from "@/Controls/Adapter/useAdapterConfig";
@@ -73,6 +74,18 @@ describe("SettingsPanel", () => {
 
     expect(screen.getByLabelText("Source Type")).toBeInTheDocument();
     expect(screen.getByText("simulator")).toBeInTheDocument();
+  });
+
+  it("says plainly, and without alarm, that there is no adapter", async () => {
+    const retry = vi.fn();
+    const missing = adapter({ health: null, config: null, missing: true, retry });
+    render(<SettingsPanel {...props({ feeds: { adapter: missing } })} />);
+
+    expect(screen.getByText("No adapter configured")).toBeInTheDocument();
+    expect(screen.getByText("Not configured")).toBeInTheDocument();
+    expect(screen.queryByText(/failed|unreachable/i)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(retry).toHaveBeenCalledOnce();
   });
 
   it("renders the Sinks body, with the active count in its heading", () => {

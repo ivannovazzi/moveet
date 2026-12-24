@@ -45,7 +45,7 @@ export default function VehicleTelemetry({ vehicleId }: VehicleTelemetryProps) {
       <Hairline />
       <div className="flex items-baseline justify-between gap-3 px-[15px] pb-[4px] pt-[10px]">
         <Eyebrow>Telemetry</Eyebrow>
-        <span className={cn(mono, "text-micro text-muted-foreground/70")}>
+        <span className={cn(mono, "text-micro text-muted-foreground")}>
           {WINDOW_SECONDS}s · {SAMPLE_HZ} Hz
         </span>
       </div>

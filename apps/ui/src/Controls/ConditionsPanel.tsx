@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import { simulatedNow } from "@/lib/simulatedTime";
 import { Button, SquaredButton } from "@/components/Inputs";
 import { Input } from "@/components/ui/input";
-import { Eyebrow, LList, LRow, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
+import { Chip, Eyebrow, LList, LRow, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
 import { PanelEmptyState, PanelErrorState, PanelLoadingState } from "./PanelPrimitives";
 import { TimerIcon } from "@/components/Icons";
 import { FAULT_PRESETS } from "@/lib/faultPresets";
@@ -41,7 +41,7 @@ const TARGET_MODES: { value: TargetMode; label: string }[] = [
   { value: "types", label: "Types" },
 ];
 
-/** Presets offered as effects. "Worst case" is a fault-panel stress test, not a situation. */
+/** Presets offered as effects. "Worst case" is a stress test for the always-on faults. */
 const EFFECT_PRESETS = FAULT_PRESETS.filter((p) => p.id !== "worst-case");
 
 export interface ConditionsPanelProps {
@@ -51,42 +51,6 @@ export interface ConditionsPanelProps {
   fleets: Fleet[];
   /** Pre-filled when targeting vehicles. */
   selectedVehicleId?: string;
-}
-
-/** A quiet toggle chip, the same one the faults panel uses for presets. */
-function Chip({
-  pressed,
-  onClick,
-  title,
-  children,
-  tone = "neutral",
-}: {
-  pressed: boolean;
-  onClick: () => void;
-  title?: string;
-  children: React.ReactNode;
-  tone?: "neutral" | "warn";
-}) {
-  return (
-    <button
-      type="button"
-      title={title}
-      aria-pressed={pressed}
-      onClick={onClick}
-      className={cn(
-        "rounded-md px-2 py-[3px] text-micro font-medium",
-        "transition-[color,background-color] duration-fast ease-standard",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        pressed
-          ? tone === "warn"
-            ? "bg-status-warn/12 text-status-warn shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--color-status-warn)_35%,transparent)]"
-            : "bg-foreground/[0.06] text-foreground shadow-[inset_0_0_0_1px_var(--color-border-soft)]"
-          : "text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground"
-      )}
-    >
-      {children}
-    </button>
-  );
 }
 
 function toggle<T>(list: T[], item: T): T[] {
@@ -113,7 +77,7 @@ const selectClass = cn(
  * A condition is a situation, not a device setting: "weak signal on the north
  * fleet for ten minutes", "unit 7 parked until resumed". So the form asks the
  * three questions a situation has (who, what, when) and borrows its "what"
- * from the same presets the faults panel arms, plus parking. Arbitrary fault
+ * from the same presets the always-on faults arm, plus parking. Arbitrary fault
  * tuning stays on the REST API.
  */
 export default function ConditionsPanel({
@@ -242,11 +206,10 @@ export default function ConditionsPanel({
               <LRow
                 key={condition.id}
                 tone={PHASE_TONE[phase]}
-                className={phase === "expired" ? "opacity-50" : undefined}
                 primary={
                   <span className="inline-flex min-w-0 items-center gap-1.5">
                     <span className="truncate">{condition.label ?? effects.join(" · ")}</span>
-                    <span className={cn(mono, "shrink-0 text-micro text-muted-foreground/60")}>
+                    <span className={cn(mono, "shrink-0 text-micro text-muted-foreground")}>
                       {condition.id}
                     </span>
                   </span>
@@ -291,7 +254,7 @@ export default function ConditionsPanel({
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-micro text-muted-foreground">Target</span>
-            <div className="flex gap-0.5" role="group" aria-label="Target">
+            <div className="flex gap-1" role="group" aria-label="Target">
               {TARGET_MODES.map((mode) => (
                 <Chip
                   key={mode.value}
@@ -343,7 +306,7 @@ export default function ConditionsPanel({
 
           {targetMode === "fleets" &&
             (fleets.length === 0 ? (
-              <p className="text-micro text-muted-foreground/70">
+              <p className="text-micro text-muted-foreground">
                 No fleets yet. Create one under Fleet › Groups.
               </p>
             ) : (
@@ -393,7 +356,6 @@ export default function ConditionsPanel({
           <div className="flex flex-wrap gap-1" role="group" aria-label="Effects">
             <Chip
               pressed={park}
-              tone="warn"
               title="Hold the vehicle where it is: speed 0, its route kept for later"
               onClick={() => setPark((p) => !p)}
             >
@@ -461,7 +423,7 @@ export default function ConditionsPanel({
             {submitting ? "Creating…" : "Put in force"}
           </Button>
         </div>
-        <p className={cn(mono, "text-micro text-muted-foreground/60")} aria-live="polite">
+        <p className={cn(mono, "text-micro text-muted-foreground")} aria-live="polite">
           {invalid ??
             (!("error" in spec) &&
               `${describeTarget(spec.target, names)} · ${conditionEffects(spec).join(", ")}`)}

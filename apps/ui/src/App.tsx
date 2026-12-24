@@ -258,11 +258,11 @@ export default function App() {
   );
 
   // ─── Device faults ──────────────────────────────────────────────
-  // Status counters are polled only while the Faults view is open; the
+  // Status counters are polled only while the Conditions view is open; the
   // configuration itself arrives on `faults:config` either way, so the dock
   // badge stays honest with the panel closed.
   const faults = useFaults(
-    dockNavigation.expanded === "monitor" && dockNavigation.tab === "faults"
+    dockNavigation.expanded === "monitor" && dockNavigation.tab === "conditions"
   );
   const faultsEnabled = faults.config?.enabled ?? false;
   const toggleFaults = useCallback(
@@ -1021,8 +1021,8 @@ export default function App() {
                           // diagonals collapse into a scribble, and its arcs
                           // read as a second wifi lamp next to the socket one.
                           icon: Rss,
-                          tone: FEED_HEALTH_TONE[feedHealth(adapter.health)],
-                          title: `Adapter feeds: ${feedHealth(adapter.health).toLowerCase()}`,
+                          tone: FEED_HEALTH_TONE[feedHealth(adapter)],
+                          title: `Adapter: ${feedHealth(adapter).toLowerCase()}`,
                         },
                         {
                           key: "wx",
@@ -1174,7 +1174,14 @@ export default function App() {
                 incidents: incidents.incidents,
                 createRandom: incidents.createRandom,
                 remove: incidents.remove,
+                onPlace: (incidentType) =>
+                  startPick({
+                    kind: "incident",
+                    incidentType,
+                    onPick: ([lat, lng]) => void incidents.createAtPosition(lat, lng, incidentType),
+                  }),
                 error: incidents.error,
+                onRetry: incidents.retry,
               }}
               faults={{
                 faults,

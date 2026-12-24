@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { FAULT_PRESETS } from "./faultPresets";
 import type { ConditionDTO } from "@moveet/shared-types";
 import {
   MARK_CONDITION,
@@ -79,6 +80,16 @@ describe("describing a condition", () => {
         },
       })
     ).toEqual(["parked", "weak signal", "GPS drift"]);
+  });
+
+  it("calls an effect what the form called it when it was chosen", () => {
+    const profile = (id: string) => FAULT_PRESETS.find((p) => p.id === id)?.profile ?? {};
+    expect(
+      conditionEffects({
+        park: {},
+        faults: { ...profile("low-battery"), ...profile("chatty"), ...profile("frozen-gps") },
+      })
+    ).toEqual(["parked", "Chatty", "Frozen GPS", "Low battery"]);
   });
 
   it("names targets, counts long lists and shows the share", () => {

@@ -128,6 +128,27 @@ describe("Multi-stop waypoint routing", () => {
       expect(result.route!.distance).toBe(result.legs![0].distance + result.legs![1].distance);
     });
 
+    it("prices every leg like the whole trip", async () => {
+      const vehicleId = manager.getVehicles()[0].id;
+      placeOnRoutableEdge(vehicleId);
+
+      const [{ legs, eta }] = await controller.setDirections([
+        {
+          id: vehicleId,
+          lat: 0,
+          lng: 0,
+          waypoints: [
+            { lat: 45.5026, lng: -73.5676 },
+            { lat: 45.5032, lng: -73.5682 },
+          ],
+        },
+      ]);
+
+      expect(legs![0].seconds).toBeGreaterThan(0);
+      expect(legs![1].seconds).toBeGreaterThan(0);
+      expect(legs![0].seconds + legs![1].seconds).toBeCloseTo(eta!, 6);
+    });
+
     it("should set waypoint state on the vehicle", async () => {
       const vehicles = manager.getVehicles();
       const vehicleId = vehicles[0].id;

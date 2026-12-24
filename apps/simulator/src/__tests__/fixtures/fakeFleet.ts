@@ -8,6 +8,8 @@ export class FakeFleet extends EventEmitter implements JobVehicleGateway {
   trips = new Map<string, { waypoints: Waypoint[]; next: number }>();
   /** Length of every leg of the routes it finds. */
   legKm = 1;
+  /** Driving time of every leg of the routes it finds. */
+  legSeconds = 90;
   calls: { vehicleId: string; labels: string[]; waypoints: Waypoint[] }[] = [];
   /** Decides the outcome of the next route searches; ok when it returns nothing. */
   answer: (
@@ -40,7 +42,8 @@ export class FakeFleet extends EventEmitter implements JobVehicleGateway {
     this.trips.set(vehicleId, { waypoints, next: 0 });
     this.emit("direction", { vehicleId, waypoints, reason: "waypoints" });
     const distance = this.legKm;
-    const legs = waypoints.map(() => ({ start: [0, 0], end: [0, 0], distance }));
+    const seconds = this.legSeconds;
+    const legs = waypoints.map(() => ({ start: [0, 0], end: [0, 0], distance, seconds }));
     return {
       vehicleId,
       status: "ok" as const,
