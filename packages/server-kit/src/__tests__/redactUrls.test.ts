@@ -24,11 +24,28 @@ describe("redactUrlSecrets", () => {
     }
   });
 
-  it("handles long input quickly", () => {
-    const text = `://${"a".repeat(200_000)}?${"key".repeat(50_000)}`;
-    const start = performance.now();
-    redactUrlSecrets(text);
-    expect(performance.now() - start).toBeLessThan(1000);
+  it("takes time proportional to the input, without backtracking blow-ups", () => {
+    const input = (n: number) => `://${"a".repeat(n)}?${"key".repeat(n)}=`;
+    const small = input(1_000);
+    const large = input(10_000);
+    // CPU time, and the best of several tries, so a busy machine does not count.
+    const cost = (run: () => void): number => {
+      let best = Infinity;
+      for (let i = 0; i < 7; i++) {
+        const start = process.cpuUsage();
+        run();
+        const { user, system } = process.cpuUsage(start);
+        best = Math.min(best, user + system);
+      }
+      return best;
+    };
+    const tenSmall = cost(() => {
+      for (let i = 0; i < 10; i++) redactUrlSecrets(small);
+    });
+    const oneLarge = cost(() => redactUrlSecrets(large));
+    // The same number of characters: about equal when the scan is linear, about
+    // ten times the cost when it is quadratic.
+    expect(oneLarge / Math.max(tenSmall, 1)).toBeLessThan(4);
   });
 });
 
