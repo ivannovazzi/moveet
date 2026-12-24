@@ -1,8 +1,3 @@
-// Register luma.gl WebGL2 adapter before any deck.gl code loads
-import { luma } from "@luma.gl/core";
-import { webgl2Adapter } from "@luma.gl/webgl";
-luma.registerAdapters([webgl2Adapter]);
-
 // Non-fatal luma.gl race: a ResizeObserver callback can fire before the WebGL
 // device's `limits` object is populated during initial mount, throwing while
 // reading `maxTextureDimension2D`. luma recovers on the next resize, so the

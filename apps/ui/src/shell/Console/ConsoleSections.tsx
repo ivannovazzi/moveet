@@ -1,13 +1,9 @@
-import { useCallback, type ComponentProps } from "react";
+import { Suspense, useCallback, useEffect, type ComponentProps } from "react";
 import type { DockNavigation } from "@/hooks/useDockNavigation";
 import { useInspectFocus } from "@/hooks/useInspectFocus";
 import type { Fleet, ReplayStatus, Vehicle } from "@/types";
 import type { DispatchFlow } from "@/hooks/useDispatchFlow";
 import SectionTabs from "@/Dock/SectionTabs";
-import FleetPanel from "@/Dock/FleetPanel";
-import MonitorPanel from "@/Dock/MonitorPanel";
-import SessionPanel from "@/Dock/SessionPanel";
-import SettingsPanel from "@/Dock/SettingsPanel";
 import type AdvancedTuningTab from "@/Dock/AdvancedTuningTab";
 import {
   dockSection,
@@ -23,9 +19,34 @@ import type GeofencePanel from "@/Controls/GeofencePanel";
 import type AnalyticsPanel from "@/Controls/AnalyticsPanel";
 import type RecordReplay from "@/Controls/RecordReplay";
 import type { useAdapterConfig } from "@/Controls/Adapter/useAdapterConfig";
-import Inspector, { inspectorTitle } from "@/Inspector/Inspector";
+import { inspectorTitle } from "@/Inspector/inspectorTitle";
+import { preloadable } from "@/utils/preloadable";
+import { whenIdle } from "@/utils/whenIdle";
 import type { Fleet as FleetType, JobDTO, POI, Road } from "@/types";
 import Console from "./Console";
+
+// Loaded after the map, before anybody asks for them: see the effect below.
+const FleetPanel = preloadable(() => import("@/Dock/FleetPanel"));
+const MonitorPanel = preloadable(() => import("@/Dock/MonitorPanel"));
+const SessionPanel = preloadable(() => import("@/Dock/SessionPanel"));
+const SettingsPanel = preloadable(() => import("@/Dock/SettingsPanel"));
+const Inspector = preloadable(() => import("@/Inspector/Inspector"));
+const PANELS = [FleetPanel, Inspector, MonitorPanel, SessionPanel, SettingsPanel];
+
+/** Fetches every panel, so that opening one shows it at once. */
+export async function preloadPanels(): Promise<void> {
+  await Promise.all(PANELS.map((panel) => panel.preload()));
+}
+
+/** Only seen when a panel is opened before it has loaded, on a slow network. */
+const PANEL_LOADING = (
+  <p
+    role="status"
+    className="animate-fade-in-fast p-4 text-sm text-muted-foreground [animation-delay:300ms]"
+  >
+    Loading…
+  </p>
+);
 
 /**
  * What the console is showing: one of the four sections, on the tab the
@@ -129,6 +150,12 @@ export default function ConsoleSections({
   adapter,
   inspector,
 }: ConsoleSectionsProps) {
+  useEffect(
+    // A panel that fails to load here is asked for again when it is opened.
+    () => whenIdle(() => void preloadPanels().catch(() => {})),
+    []
+  );
+
   const { expanded, tab, close } = navigation;
   const rowFocus = useInspectFocus(navigation);
   const section = expanded ? dockSection(expanded) : null;
@@ -244,7 +271,7 @@ export default function ConsoleSections({
       }
       onClose={close}
     >
-      {body()}
+      <Suspense fallback={PANEL_LOADING}>{body()}</Suspense>
     </Console>
   );
 }

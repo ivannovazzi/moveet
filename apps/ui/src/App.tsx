@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import client from "./utils/client";
 import DockView from "./Dock/Dock";
 import useTracking from "./Controls/useTracking";
-import MapTree from "./Map/Map";
+import LazyMap from "./Map/LazyMap";
 import { useAutoDensity } from "./Map/Vehicle/densityGate";
 import VisibilityRailView from "./Map/VisibilityRail";
 import SearchBarView from "./SearchBar";
@@ -88,7 +88,7 @@ import { memoProps } from "./utils/memoProps";
 // App holds nearly all of the state, so it renders at least once a second while
 // vehicles move. What it renders does so only when its own props changed.
 const Dock = memoProps(DockView);
-const MapView = memoProps(MapTree);
+const MapView = memoProps(LazyMap);
 const VisibilityRail = memoProps(VisibilityRailView);
 const SearchBar = memoProps(SearchBarView);
 const ConsoleSections = memoProps(ConsoleSectionsView);

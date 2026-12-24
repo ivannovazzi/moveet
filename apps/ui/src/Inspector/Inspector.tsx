@@ -11,6 +11,7 @@ import VehicleEventTimeline from "./VehicleEventTimeline";
 import { useVehicleEventCapture } from "./useVehicleEventCapture";
 import { FAULT_KIND_LABEL } from "@/lib/faultPresets";
 import type { DeviceFaultInfo } from "@/types";
+export { inspectorTitle } from "./inspectorTitle";
 import VehicleConditions, { type VehicleConditionsProps } from "./VehicleConditions";
 
 /**
@@ -127,14 +128,6 @@ function DeviceFaults({ faults, timestamp }: { faults?: DeviceFaultInfo; timesta
       )}
     </div>
   );
-}
-
-/** The title the console's header shows for whatever is selected. */
-export function inspectorTitle(vehicle?: Vehicle, poi?: POI, road?: Road): string {
-  if (vehicle) return vehicle.name;
-  if (poi) return poi.name ?? "Point of interest";
-  if (road) return road.name || "Unnamed road";
-  return "Inspect";
 }
 
 /** Length of a road: metres under 1 km, one-decimal km above. */

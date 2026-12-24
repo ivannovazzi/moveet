@@ -1,7 +1,10 @@
 import { vi } from "vitest";
 import { render } from "@testing-library/react";
 import Dock, { type DockProps } from "@/Dock/Dock";
-import ConsoleSections, { type ConsoleSectionsProps } from "@/shell/Console/ConsoleSections";
+import ConsoleSections, {
+  preloadPanels,
+  type ConsoleSectionsProps,
+} from "@/shell/Console/ConsoleSections";
 import { buildDockBadges } from "@/Dock/dockBadges";
 import { useDockNavigation, type DockNavigation } from "@/hooks/useDockNavigation";
 import type { DockTabId } from "@/Dock/dockSections";
@@ -12,6 +15,9 @@ import { DispatchState } from "@/hooks/useDispatchState";
 import type { ModeGuard } from "@/hooks/useModeGuard";
 import type { useAdapterConfig } from "@/Controls/Adapter/useAdapterConfig";
 import { createModifiers, createStartOptions, createStatus } from "./mocks/types";
+
+// In the app the panels are loaded long before anybody opens one.
+await preloadPanels();
 
 /** Adapter state as the dock sees it: lifted to App, one poller for two readers. */
 export function createAdapterState(
