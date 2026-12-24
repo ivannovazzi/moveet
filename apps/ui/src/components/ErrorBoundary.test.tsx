@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import ErrorBoundary, { SectionErrorFallback } from "./ErrorBoundary";
 import {
   persistErrorSnapshot,
@@ -167,6 +168,72 @@ describe("error persistence", () => {
     const log = readLog();
     expect(log).toHaveLength(1);
     expect(log[0].message).toBe("after corruption");
+  });
+});
+
+describe("recovering from an error", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  function Flaky({ broken }: { broken: { current: boolean } }) {
+    if (broken.current) throw new Error("bad row");
+    return <div>Panel is back</div>;
+  }
+
+  it("retries in place once the cause is gone", async () => {
+    const broken = { current: true };
+    render(
+      <ErrorBoundary
+        fallback={({ error, reset }) => (
+          <SectionErrorFallback section="Fleet" error={error} onRetry={reset} />
+        )}
+      >
+        <Flaky broken={broken} />
+      </ErrorBoundary>
+    );
+    expect(screen.getByText("bad row")).toBeInTheDocument();
+
+    broken.current = false;
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(screen.getByText("Panel is back")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the fallback again when a retry fails the same way", async () => {
+    render(
+      <ErrorBoundary
+        fallback={({ reset }) => <SectionErrorFallback section="Fleet" onRetry={reset} />}
+      >
+        <Flaky broken={{ current: true }} />
+      </ErrorBoundary>
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.getByText("Fleet failed to load")).toBeInTheDocument();
+  });
+
+  it("offers a way out when the caller has one", async () => {
+    const onClose = vi.fn();
+    render(<SectionErrorFallback section="Fleet" onRetry={vi.fn()} onClose={onClose} />);
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("drops the error when it starts showing something else", () => {
+    const ui = (resetKey: string, broken: boolean) => (
+      <ErrorBoundary resetKey={resetKey} fallback={<div>broken</div>}>
+        <Flaky broken={{ current: broken }} />
+      </ErrorBoundary>
+    );
+    const { rerender } = render(ui("van-1", true));
+    expect(screen.getByText("broken")).toBeInTheDocument();
+
+    rerender(ui("van-1", false));
+    expect(screen.getByText("broken")).toBeInTheDocument();
+
+    rerender(ui("van-2", false));
+    expect(screen.getByText("Panel is back")).toBeInTheDocument();
   });
 });
 

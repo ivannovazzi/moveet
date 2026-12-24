@@ -904,21 +904,28 @@ export default function App() {
           className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
           data-ready={dataReady ? "" : undefined}
         >
-          <ErrorBoundary fallback={<SectionErrorFallback section="Map" />}>
-            {/* `map-backdrop` paints the map's ground: deck.gl clears its
+          {/* The boundaries sit inside the map's box, not around it: the map and
+              the controls over it fail separately, so a broken layer leaves the
+              dock and the console, and a broken panel leaves the map. */}
+          {/* `map-backdrop` paints the map's ground: deck.gl clears its
                 canvas transparent, so this element is what shows between the
                 roads and vehicles. */}
-            {/* `data-mode` paints the modal-mode vignette (see index.css): an
+          {/* `data-mode` paints the modal-mode vignette (see index.css): an
                 inset frame in the mode's own tone, so the map itself says a
                 tool has the next click - not just the dock. Browse is excluded
                 by the CSS selector. */}
-            <div
-              className="map-backdrop relative flex min-h-0 min-w-0 flex-1"
-              data-mode={interaction.mode.kind}
-              data-mode-tone={modeDescriptor?.tone}
+          <div
+            className="map-backdrop relative flex min-h-0 min-w-0 flex-1"
+            data-mode={interaction.mode.kind}
+            data-mode-tone={modeDescriptor?.tone}
+          >
+            <ConnectionStatus connectionInfo={connectionInfo} onRetry={client.retryConnection} />
+            <LoadingOverlay visible={mapLoading} />
+            <ErrorBoundary
+              fallback={({ error, reset }) => (
+                <SectionErrorFallback section="Map" error={error} onRetry={reset} />
+              )}
             >
-              <ConnectionStatus connectionInfo={connectionInfo} onRetry={client.retryConnection} />
-              <LoadingOverlay visible={mapLoading} />
               <MapView
                 network={network}
                 modeKind={interaction.mode.kind}
@@ -959,6 +966,12 @@ export default function App() {
                 conditionMarks={conditionMarks}
                 startPoints={mapStartPoints}
               />
+            </ErrorBoundary>
+            <ErrorBoundary
+              fallback={({ error, reset }) => (
+                <SectionErrorFallback section="Map controls" error={error} onRetry={reset} />
+              )}
+            >
               <ShellGrid
                 /* The search bar and the mode banner share the top-centre
                    track: while a mode is active the banner replaces the search
@@ -1101,19 +1114,31 @@ export default function App() {
                   />
                 }
               />
-              <CreateZoneDialog
-                polygon={geofences.pendingPolygon}
-                onSubmit={geofences.onCreateZone}
-                onClose={geofences.closePendingPolygon}
-              />
-            </div>
-          </ErrorBoundary>
+            </ErrorBoundary>
+            <CreateZoneDialog
+              polygon={geofences.pendingPolygon}
+              onSubmit={geofences.onCreateZone}
+              onClose={geofences.closePendingPolygon}
+            />
+          </div>
 
           {/* Everything that is read or configured rather than pointed at. It
             takes layout space beside the map instead of floating over it, which
             is what makes an overlap with anything else structurally impossible
             (see `shell/Console`). */}
-          <ErrorBoundary fallback={<SectionErrorFallback section="Console" />}>
+          <ErrorBoundary
+            fallback={({ error, reset }) => (
+              <SectionErrorFallback
+                section="Console"
+                error={error}
+                onRetry={reset}
+                onClose={() => {
+                  dockNavigation.close();
+                  reset();
+                }}
+              />
+            )}
+          >
             <ConsoleSections
               navigation={dockNavigation}
               badges={badges}
