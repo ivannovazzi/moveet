@@ -2,6 +2,7 @@ import type { IncidentManager } from "../modules/IncidentManager";
 import type { RoadNetwork } from "../modules/RoadNetwork";
 import type { VehicleManager } from "../modules/VehicleManager";
 import type { JobManager } from "../modules/JobManager";
+import { averageKmh } from "../modules/Odometer";
 import type { RoutingStats } from "../modules/RouteManager";
 import type { PathfindingWorkerFactory } from "../modules/PathfindingPool";
 import { evaluateAssertions } from "../modules/scenario/assertions";
@@ -366,8 +367,9 @@ export class ScenarioRunner {
       const vs = stats.get(vehicle.id);
       // A vehicle with no stats never ticked; it counts as 0 km/h rather than
       // being dropped, so a fleet that never moved cannot average away to a pass.
-      speedSum += vs?.avgSpeed ?? 0;
-      distanceSum += vs?.distanceTraveled ?? 0;
+      if (!vs) continue;
+      speedSum += averageKmh(vs.distanceTraveled, vs.activeTime);
+      distanceSum += vs.distanceTraveled;
     }
 
     return {

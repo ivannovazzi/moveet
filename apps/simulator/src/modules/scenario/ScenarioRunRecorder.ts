@@ -10,6 +10,7 @@ import type {
   VehicleStats,
 } from "@moveet/shared-types";
 import { wallTimers, type TimerHandle, type Timers } from "../../utils/timers";
+import { averageKmh } from "../Odometer";
 import { evaluateAssertions, type ScenarioMetrics } from "./assertions";
 import type { FleetUse } from "../dispatch";
 import { noUse } from "../dispatch/DispatchMetrics";
@@ -304,7 +305,7 @@ export class ScenarioRunRecorder {
       const track = run.tracks.get(id);
       if (!track) continue;
       distanceSum += track.distanceKm;
-      if (track.activeSeconds > 0) speedSum += (track.distanceKm / track.activeSeconds) * 3600;
+      speedSum += averageKmh(track.distanceKm, track.activeSeconds);
     }
 
     return {

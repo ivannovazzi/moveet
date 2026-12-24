@@ -1,6 +1,6 @@
-import type { Edge, Vehicle } from "../../types";
-import { calculateDistance } from "../../utils/helpers";
+import type { Vehicle } from "../../types";
 import { cruiseKmh } from "../JobManager";
+import { Odometer } from "../Odometer";
 
 /** How a fleet's time and distance were used. Everything adds up from the start of the run. */
 export interface FleetUse {
@@ -24,11 +24,6 @@ export interface FleetJobs {
   planOf(vehicleId: string): { serviceEndsAt?: number } | undefined;
 }
 
-interface Place {
-  edge: Edge;
-  progress: number;
-}
-
 /**
  * What the pace is taken to be before anything was driven, and how many seconds
  * of driving that guess counts for. Half the cruise speed is what turns,
@@ -36,9 +31,6 @@ interface Place {
  */
 const EXPECTED_PACE = 0.5;
 const EXPECTED_PACE_SECONDS = 600;
-
-/** No vehicle drives this fast; a longer step is a relocation, not a trip. */
-const MAX_PLAUSIBLE_KMH = 250;
 
 /**
  * Measures what dispatching costs: distance driven empty, loaded and for
@@ -50,7 +42,7 @@ const MAX_PLAUSIBLE_KMH = 250;
  */
 export class DispatchMetrics {
   private use: FleetUse = noUse();
-  private places = new Map<string, Place>();
+  private readonly odometer = new Odometer();
   /** Seconds on the road for jobs, and what the same distance takes at cruise speed. */
   private road = { seconds: 0, cruiseSeconds: 0 };
 
@@ -59,15 +51,11 @@ export class DispatchMetrics {
   step(vehicles: Iterable<Vehicle>, stepMs: number): void {
     const seconds = stepMs / 1000;
     for (const vehicle of vehicles) {
-      const before = this.places.get(vehicle.id);
-      const { currentEdge: edge, progress } = vehicle;
-      this.places.set(vehicle.id, { edge, progress });
+      const km = this.odometer.read(vehicle, stepMs);
       this.use.vehicleSeconds += seconds;
       const busy = this.jobs.isVehicleBusy(vehicle.id);
       if (busy) this.use.busySeconds += seconds;
-      if (!before) continue;
-      const km = drivenKm(before, { edge, progress });
-      if ((km / seconds) * 3600 > MAX_PLAUSIBLE_KMH) continue;
+      if (km === null) continue;
       if (busy && this.jobs.planOf(vehicle.id)?.serviceEndsAt === undefined) {
         this.road.seconds += seconds;
         this.road.cruiseSeconds += (km / cruiseKmh(vehicle)) * 3600;
@@ -99,22 +87,10 @@ export class DispatchMetrics {
   reset(): void {
     this.use = noUse();
     this.road = { seconds: 0, cruiseSeconds: 0 };
-    this.places.clear();
+    this.odometer.reset();
   }
 }
 
 export function noUse(): FleetUse {
   return { loadedKm: 0, emptyKm: 0, otherKm: 0, busySeconds: 0, vehicleSeconds: 0 };
-}
-
-/** Distance along the road between two places a vehicle was at one step apart. */
-function drivenKm(from: Place, to: Place): number {
-  if (from.edge === to.edge) return Math.max(0, to.progress - from.progress) * to.edge.distance;
-  const onward = to.progress * to.edge.distance;
-  // It stood at a junction and left by another road than the one it was on.
-  if (from.progress === 0 && from.edge.start.id === to.edge.start.id) return onward;
-  const rest = (1 - from.progress) * from.edge.distance;
-  // Usually 0: the edges join. Short ones can be driven whole in between.
-  const between = calculateDistance(from.edge.end.coordinates, to.edge.start.coordinates);
-  return rest + between + onward;
 }

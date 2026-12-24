@@ -62,6 +62,11 @@ describe("a day of shared vans", () => {
         dispatch: { idleVehicles: "hold" },
       }).run();
       expect(live.jobs).toEqual(headless.jobs);
+      for (const { fleetUse, vehicles } of [live, headless]) {
+        const { loadedKm, emptyKm, otherKm } = fleetUse!;
+        expect(vehicles.totalDistanceKm).toBeCloseTo(loadedKm + emptyKm + otherKm, 6);
+      }
+      expect(live.vehicles.avgSpeedKph).toBeCloseTo(headless.vehicles.avgSpeedKph, 6);
       for (const key of ["loadedKm", "emptyKm", "otherKm", "utilisation"] as const) {
         expect(live.fleetUse![key]).toBeCloseTo(headless.fleetUse![key], 6);
       }
