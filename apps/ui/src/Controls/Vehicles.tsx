@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback, useEffect, useMemo } from "react";
 import { List, type RowComponentProps } from "react-window";
 import type {
   Fleet,
@@ -424,6 +424,9 @@ export default function VehicleList({
 }: VehicleListProps) {
   const { directions } = useDirectionContext();
   const visibleVehicles = useMemo(() => vehicles.filter((v) => v.visible), [vehicles]);
+
+  // A row removed under the pointer gets no mouseleave.
+  useEffect(() => onUnhoverVehicle, [onUnhoverVehicle]);
 
   // O(1) membership test per row instead of array.includes() per row.
   const selectedForDispatchSet = useMemo(

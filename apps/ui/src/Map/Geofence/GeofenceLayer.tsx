@@ -4,6 +4,7 @@ import type { Layer } from "@deck.gl/core";
 import type { GeoFence, GeoFenceType } from "@moveet/shared-types";
 import { useMapContext } from "@/components/Map/hooks";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
+import { isPlainClick } from "@/components/Map/pointerPress";
 import { useSettledZoom } from "../hooks/useSettledZoom";
 import { resolveMapColor } from "@/lib/mapColor";
 import { LABEL_PRIORITY, mapLabelProps, useVisibleLabels, type LabelItem } from "@/lib/mapLabels";
@@ -149,8 +150,8 @@ export default function GeofenceLayer({
         // clicks, a fence pick would return true and swallow the map-level
         // click. When pickable, DeckGL's getCursor shows a pointer on hover.
         pickable: selectable,
-        onClick: (info: { object?: GeoFence }) => {
-          if (!selectable || !info.object) return false;
+        onClick: (info: { object?: GeoFence }, event?: { srcEvent?: object }) => {
+          if (!selectable || !info.object || !isPlainClick(event)) return false;
           onSelectFence?.(info.object.id);
           // Mark handled so DeckGL.onClick (map-empty-click clear) doesn't fire.
           return true;

@@ -1,7 +1,8 @@
 import { formatTimeOfDay } from "@/lib/simulatedTime";
 import { cn } from "@/lib/utils";
-import type { Fleet, JobDTO, POI, Position, Vehicle } from "@/types";
-import { invertLatLng } from "@/utils/coordinates";
+import type { Fleet, JobDTO, POI, Position, Road, Vehicle } from "@/types";
+import { invertLatLng, toMapPosition } from "@/utils/coordinates";
+import { roadLengthKm } from "@/utils/roadLength";
 import { Eyebrow, StatusDot, Tag, mono } from "@/Dock/DockPanelKit";
 import VehicleDirections from "./VehicleDirections";
 import VehicleEta from "./VehicleEta";
@@ -45,6 +46,8 @@ export interface InspectorProps {
   vehicle?: Vehicle;
   /** The selected POI, if any. Ignored when a vehicle is set. */
   poi?: POI;
+  /** The selected road, if any. Ignored when a vehicle or a POI is set. */
+  road?: Road;
   /** Resolved fleet for the selected vehicle (App resolves it from `fleetId`). */
   fleet?: Fleet;
   /** The live job this vehicle is carrying, if any (App resolves it from the board). */
@@ -127,13 +130,43 @@ function DeviceFaults({ faults, timestamp }: { faults?: DeviceFaultInfo; timesta
 }
 
 /** The title the console's header shows for whatever is selected. */
-export function inspectorTitle(vehicle?: Vehicle, poi?: POI): string {
+export function inspectorTitle(vehicle?: Vehicle, poi?: POI, road?: Road): string {
   if (vehicle) return vehicle.name;
   if (poi) return poi.name ?? "Point of interest";
+  if (road) return road.name || "Unnamed road";
   return "Inspect";
 }
 
-export default function Inspector({ vehicle, poi, fleet, job, conditions }: InspectorProps) {
+/** Length of a road: metres under 1 km, one-decimal km above. */
+function formatLength(km: number): string {
+  return km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`;
+}
+
+/** What the network knows about a road: how long it is, in how many pieces, and where. */
+function RoadSummary({ road }: { road: Road }) {
+  const points = road.streets.flat();
+  const middle = points[Math.floor(points.length / 2)];
+  return (
+    <div className="flex flex-col pb-1">
+      <Field label="Type">
+        <Tag tone="accent">Road</Tag>
+      </Field>
+      <Field label="Length">
+        <span className={mono}>{formatLength(roadLengthKm(road))}</span>
+      </Field>
+      <Field label="Segments">
+        <span className={mono}>{road.streets.length}</span>
+      </Field>
+      {middle && (
+        <Field label="Midpoint">
+          <span className={mono}>{formatCoords(middle)}</span>
+        </Field>
+      )}
+    </div>
+  );
+}
+
+export default function Inspector({ vehicle, poi, road, fleet, job, conditions }: InspectorProps) {
   // Mounted for as long as the console's Inspect view is, so this is the
   // app-lifetime home for per-vehicle event capture — history exists for a
   // vehicle selected long after the events happened.
@@ -211,10 +244,12 @@ export default function Inspector({ vehicle, poi, fleet, job, conditions }: Insp
             <Tag tone="accent">{poi.type}</Tag>
           </Field>
           <Field label="Coordinates">
-            <span className={mono}>{formatCoords(poi.coordinates)}</span>
+            <span className={mono}>{formatCoords(toMapPosition(poi.coordinates))}</span>
           </Field>
         </div>
       )}
+
+      {road && !vehicle && !poi && <RoadSummary road={road} />}
     </div>
   );
 }

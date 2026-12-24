@@ -194,6 +194,9 @@ describe("keyActionFor", () => {
       expect(keyActionFor("=", ctx({ modeKind }))).toBe("zoom-in");
       expect(keyActionFor("-", ctx({ modeKind }))).toBe("zoom-out");
       expect(keyActionFor("0", ctx({ modeKind }))).toBe("fit-network");
+      expect(keyActionFor("_", ctx({ modeKind }))).toBe("zoom-out");
+      expect(keyActionFor("t", ctx({ modeKind }))).toBe("toggle-tilt");
+      expect(keyActionFor("T", ctx({ modeKind }))).toBe("toggle-tilt");
     }
     // Still nothing while an overlay owns the keyboard.
     expect(keyActionFor("0", ctx({ overlayOpen: true }))).toBe("none");
@@ -290,6 +293,16 @@ describe("useInteractionKeyboard", () => {
     expect(controls.zoomOut).toHaveBeenCalledOnce();
     expect(fit).toHaveBeenCalledOnce();
     setFitNetwork(null);
+  });
+
+  it("tilts the map wherever the focus is", () => {
+    const controls = { ...controlsRef, toggleTilt: vi.fn() };
+    setMapControlsRef(controls);
+    renderHook(() => useInteractionKeyboard(baseCtx, makeHandlers()));
+
+    fireEvent.keyDown(window, { key: "t" });
+
+    expect(controls.toggleTilt).toHaveBeenCalledOnce();
   });
 
   it("leaves the camera keys alone while typing in an input", () => {
