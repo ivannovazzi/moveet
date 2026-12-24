@@ -57,6 +57,8 @@ const lengthOf = (edge: Edge): number => edge.distance * 1000;
  */
 export class KerbPlaces {
   private readonly ground = new Ground();
+  /** By vehicle: the ground it takes up. */
+  private readonly boxes = new Map<string, Box>();
   private readonly searches = new Map<string, Search>();
 
   constructor(private readonly network: KerbNetwork) {}
@@ -64,21 +66,25 @@ export class KerbPlaces {
   /** Starts over, with only `standing` in the way. */
   reset(standing: Iterable<Vehicle> = []): void {
     this.ground.clear();
+    this.boxes.clear();
     this.searches.clear();
-    for (const { currentEdge, progress, type } of standing) {
-      this.ground.occupy(this.boxAt(currentEdge, progress * lengthOf(currentEdge), type));
+    for (const { id, currentEdge, progress, type } of standing) {
+      this.occupy(id, this.boxAt(currentEdge, progress * lengthOf(currentEdge), type));
     }
   }
 
   /**
    * The start of `from` as long as nobody stands there, or else the free place
    * nearest to it, on that road if it has one. With a `heading`, on a road that
-   * leads more or less that way.
+   * leads more or less that way. A place the vehicle had before is given up.
    */
-  take(from: Edge, type: VehicleType, heading?: number): KerbPlace {
+  take(id: string, from: Edge, type: VehicleType, heading?: number): KerbPlace {
+    const before = this.boxes.get(id);
+    if (before) this.ground.release(before);
+    this.boxes.delete(id);
     const atStart = this.boxAt(from, 0, type);
     if (this.ground.isFree(atStart)) {
-      this.ground.occupy(atStart);
+      this.occupy(id, atStart);
       return { edge: from, progress: 0 };
     }
     const key = `${from.id}|${heading ?? ""}|${type}`;
@@ -96,10 +102,15 @@ export class KerbPlaces {
       insert(search.open, { ...stretch, front: front + STEP_M });
       const box = this.boxAt(edge, front, type);
       if (!this.ground.isFree(box)) continue;
-      this.ground.occupy(box);
+      this.occupy(id, box);
       return { edge, progress: front / lengthOf(edge) };
     }
     return { edge: from, progress: 0 };
+  }
+
+  private occupy(id: string, box: Box): void {
+    this.ground.occupy(box);
+    this.boxes.set(id, box);
   }
 
   // ─── Roads ────────────────────────────────────────────────────────

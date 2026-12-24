@@ -1,5 +1,5 @@
 import { VEHICLE_LENGTH_M } from "@moveet/shared-types";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { StartPoint, Vehicle, VehicleType } from "../../types";
 import { TrafficWorld, type WorldMap } from "../fixtures/trafficWorld";
 
@@ -80,5 +80,27 @@ describe("vehicles that start at one point", () => {
     world.vehicles.relocate("3", { position: [0, 200 * M] });
     world.vehicles.spawnVehicle("late", "late", "truck");
     expect(closest(world)).toBeGreaterThan(2);
+  });
+  it("are placed in one search outward, however many there are", () => {
+    const world = start(0);
+    const roadsFrom = vi.spyOn(world.network, "getRoadsToStartOn");
+    for (let i = 0; i < 60; i++) world.vehicles.spawnVehicle(`${i}`, `${i}`, "car");
+    // One look per vehicle at the point it is to start from, and a few for the search.
+    expect(roadsFrom.mock.calls.length).toBeLessThan(60 + 20);
+
+    roadsFrom.mockClear();
+    for (let i = 0; i < 60; i++) world.vehicles.relocate(`${i}`, { position: [0, 200 * M] });
+    expect(roadsFrom.mock.calls.length).toBeLessThan(60 + 20);
+    expect(closest(world)).toBeGreaterThan(2);
+  });
+
+  it("get the places of those that have driven off", () => {
+    const world = start(3);
+    const [first] = all(world);
+    const place = [...first.position];
+    world.run(60);
+    expect(first.position).not.toEqual(place);
+    world.vehicles.spawnVehicle("late", "late", "car");
+    expect(world.vehicles.registry.get("late")?.position).toEqual(place);
   });
 });

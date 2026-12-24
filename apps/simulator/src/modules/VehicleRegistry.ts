@@ -8,7 +8,7 @@ import type { FleetManager } from "./FleetManager";
 import { distributeByWeight } from "../utils/vehicleProfiles";
 import type { Rng } from "../utils/rng";
 import type { EtaProvider } from "./GameLoop";
-import { KerbPlaces } from "./traffic/KerbPlaces";
+import { KerbPlaces, type KerbPlace } from "./traffic/KerbPlaces";
 import { interpolatePosition } from "../utils/helpers";
 
 /**
@@ -29,6 +29,7 @@ export class VehicleRegistry {
 
   /** Where at the kerb vehicles enter the map. */
   private readonly kerb: KerbPlaces;
+  private isKerbOutdated = false;
 
   constructor(
     private network: RoadNetwork,
@@ -64,7 +65,8 @@ export class VehicleRegistry {
     metadata?: Record<string, unknown>,
     heading?: number
   ): void {
-    const { edge: startEdge, progress } = this.kerb.take(
+    const { edge: startEdge, progress } = this.takeKerbPlace(
+      id,
       this.pickStartEdge(seedPosition, heading),
       vehicleType,
       heading
@@ -117,26 +119,32 @@ export class VehicleRegistry {
   }
 
   /**
-   * Takes the vehicles that stand now as what is in the way of those placed next,
-   * but for `except`. Without this it is the ones placed since the last reset.
+   * Vehicles have moved, so what stands at the kerb has to be looked up again
+   * before the next one is placed. Not before: many may be placed at once, and
+   * the way outward from their start is searched only once for all of them.
    */
-  refreshKerb(except?: string): void {
-    this.kerb.reset(
-      [...this.vehicles.values()].filter(({ id, speed }) => speed === 0 && id !== except)
-    );
+  vehiclesMoved(): void {
+    this.isKerbOutdated = true;
+  }
+
+  private takeKerbPlace(id: string, from: Edge, type: VehicleType, heading?: number): KerbPlace {
+    if (this.isKerbOutdated) {
+      this.kerb.reset([...this.vehicles.values()].filter(({ speed }) => speed === 0));
+      this.isKerbOutdated = false;
+    }
+    return this.kerb.take(id, from, type, heading);
   }
 
   /**
    * Moves an existing vehicle to the first free place at the kerb from the start
-   * of `from` on, resetting its edge history. Returns the edge it left, for the caller's traffic
-   * bookkeeping. Route state is the caller's to clear.
+   * of `from` on, resetting its edge history. Returns the edge it left, for the
+   * caller's traffic bookkeeping. Route state is the caller's to clear.
    */
   relocate(vehicleId: string, from: Edge, heading?: number): Edge | undefined {
     const vehicle = this.vehicles.get(vehicleId);
     if (!vehicle) return undefined;
     const previous = vehicle.currentEdge;
-    this.refreshKerb(vehicleId);
-    const { edge, progress } = this.kerb.take(from, vehicle.type, heading);
+    const { edge, progress } = this.takeKerbPlace(vehicleId, from, vehicle.type, heading);
     this.moveInEdgeIndex(vehicleId, previous.id, edge.id);
     vehicle.currentEdge = edge;
     vehicle.position = positionOn(edge, progress);
@@ -287,6 +295,7 @@ export class VehicleRegistry {
     this.visitedEdges = new Map();
     this.vehiclesByEdge = new Map();
     this.kerb.reset();
+    this.isKerbOutdated = false;
   }
 }
 

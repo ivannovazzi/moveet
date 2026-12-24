@@ -418,7 +418,6 @@ export class VehicleManager extends EventEmitter {
   ): void {
     const placement = this.placementFor(id, vehicleType);
     this.conditions.vehiclesChanged();
-    this.registry.refreshKerb();
     if (!placement) {
       this.registry.addVehicle(id, name, undefined, vehicleType, (vehicleId) => {
         const vehicle = this.registry.get(vehicleId);
@@ -928,6 +927,7 @@ export class VehicleManager extends EventEmitter {
   }
 
   private updateVehicle(vehicle: Vehicle, deltaMs: number): void {
+    this.registry.vehiclesMoved();
     // Parked: hold position at speed 0 and leave the route untouched, so the
     // vehicle carries on from where it stopped once the condition ends.
     if (this.conditions.hasAny() && this.isParked(vehicle.id)) {
