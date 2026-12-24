@@ -3,6 +3,7 @@ import { render, screen, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Incidents from "./Incidents";
 import type { IncidentDTO } from "@/types";
+import { controlsRef, setMapControlsRef } from "@/components/Map/providers/controls";
 
 const mockIncident = (overrides?: Partial<IncidentDTO>): IncidentDTO => ({
   id: "inc-1",
@@ -22,12 +23,12 @@ const noop = vi.fn(() => Promise.resolve());
 
 describe("Incidents", () => {
   it("renders header with title", () => {
-    render(<Incidents incidents={[]} createRandom={noop} remove={noop} />);
+    render(<Incidents incidents={[]} createRandom={noop} remove={noop} onPlace={noop} />);
     expect(screen.getByRole("heading", { name: "Incidents" })).toBeInTheDocument();
   });
 
   it("shows empty state when no incidents", () => {
-    render(<Incidents incidents={[]} createRandom={noop} remove={noop} />);
+    render(<Incidents incidents={[]} createRandom={noop} remove={noop} onPlace={noop} />);
     expect(
       screen.getByText("No active incidents. Press + to create one, or turn on Auto.")
     ).toBeInTheDocument();
@@ -39,7 +40,7 @@ describe("Incidents", () => {
       mockIncident({ id: "inc-2", type: "closure" }),
       mockIncident({ id: "inc-3", type: "construction" }),
     ];
-    render(<Incidents incidents={incidents} createRandom={noop} remove={noop} />);
+    render(<Incidents incidents={incidents} createRandom={noop} remove={noop} onPlace={noop} />);
     expect(screen.getByText("accident")).toBeInTheDocument();
     expect(screen.getByText("closure")).toBeInTheDocument();
     expect(screen.getByText("construction")).toBeInTheDocument();
@@ -47,52 +48,133 @@ describe("Incidents", () => {
 
   it("surfaces severity as a percentage", () => {
     render(
-      <Incidents incidents={[mockIncident({ severity: 0.7 })]} createRandom={noop} remove={noop} />
+      <Incidents
+        incidents={[mockIncident({ severity: 0.7 })]}
+        createRandom={noop}
+        remove={noop}
+        onPlace={noop}
+      />
     );
     expect(screen.getByText("70%")).toBeInTheDocument();
   });
 
   it("tones the severity tag by threshold", () => {
     const { rerender } = render(
-      <Incidents incidents={[mockIncident({ severity: 0.5 })]} createRandom={noop} remove={noop} />
+      <Incidents
+        incidents={[mockIncident({ severity: 0.5 })]}
+        createRandom={noop}
+        remove={noop}
+        onPlace={noop}
+      />
     );
     // 0.33–0.66 → amber (warn).
     expect(screen.getByText("50%").className).toContain("status-warn");
 
     // ≥ 0.66 → red (error).
     rerender(
-      <Incidents incidents={[mockIncident({ severity: 0.8 })]} createRandom={noop} remove={noop} />
+      <Incidents
+        incidents={[mockIncident({ severity: 0.8 })]}
+        createRandom={noop}
+        remove={noop}
+        onPlace={noop}
+      />
     );
     expect(screen.getByText("80%").className).toContain("status-error");
 
     // < 0.33 → minor (idle grey, no status colour).
     rerender(
-      <Incidents incidents={[mockIncident({ severity: 0.1 })]} createRandom={noop} remove={noop} />
+      <Incidents
+        incidents={[mockIncident({ severity: 0.1 })]}
+        createRandom={noop}
+        remove={noop}
+        onPlace={noop}
+      />
     );
     expect(screen.getByText("10%").className).not.toContain("status-");
   });
 
-  it("calls createRandom when create button clicked", async () => {
+  it("asks what to create, and creates nothing until told", async () => {
+    const createRandom = vi.fn(() => Promise.resolve());
+    const onPlace = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Incidents incidents={[]} createRandom={createRandom} remove={noop} onPlace={onPlace} />
+    );
+    await user.click(screen.getByRole("button", { name: "Create incident" }));
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Accident",
+      "Closure",
+      "Construction",
+      "Random type and place",
+    ]);
+    expect(createRandom).not.toHaveBeenCalled();
+    expect(onPlace).not.toHaveBeenCalled();
+  });
+
+  it("places the chosen type on the map", async () => {
+    const onPlace = vi.fn();
+    const user = userEvent.setup();
+    render(<Incidents incidents={[]} createRandom={noop} remove={noop} onPlace={onPlace} />);
+    await user.click(screen.getByRole("button", { name: "Create incident" }));
+    await user.click(screen.getByRole("menuitem", { name: "Construction" }));
+    expect(onPlace).toHaveBeenCalledWith("construction");
+  });
+
+  it("keeps the random incident, by name", async () => {
     const createRandom = vi.fn(() => Promise.resolve());
     const user = userEvent.setup();
-    render(<Incidents incidents={[]} createRandom={createRandom} remove={noop} />);
+    render(<Incidents incidents={[]} createRandom={createRandom} remove={noop} onPlace={noop} />);
     await user.click(screen.getByRole("button", { name: "Create incident" }));
+    await user.click(screen.getByRole("menuitem", { name: "Random type and place" }));
     expect(createRandom).toHaveBeenCalledOnce();
+  });
+
+  it("shows an incident on the map when its row is clicked", async () => {
+    const original = controlsRef;
+    const focusOn = vi.fn();
+    setMapControlsRef({ ...original, focusOn });
+    const user = userEvent.setup();
+    render(
+      <Incidents incidents={[mockIncident()]} createRandom={noop} remove={noop} onPlace={noop} />
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Show accident at -1.2860, 36.8170 on the map" })
+    );
+    expect(focusOn).toHaveBeenCalledWith(36.817, -1.286, 15, expect.anything());
+    setMapControlsRef(original);
+  });
+
+  it("says in plain words that the simulator does not answer, and tries again", async () => {
+    const onRetry = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Incidents
+        incidents={[]}
+        createRandom={noop}
+        remove={noop}
+        onPlace={noop}
+        error="Failed to fetch"
+        onRetry={onRetry}
+      />
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("The simulator does not answer.");
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it("calls remove when remove button clicked", async () => {
     const remove = vi.fn(() => Promise.resolve());
     const user = userEvent.setup();
     const incident = mockIncident({ id: "inc-42" });
-    render(<Incidents incidents={[incident]} createRandom={noop} remove={remove} />);
-    await user.click(screen.getByTitle("Remove incident"));
+    render(<Incidents incidents={[incident]} createRandom={noop} remove={remove} onPlace={noop} />);
+    await user.click(screen.getByRole("button", { name: "Remove accident at -1.2860, 36.8170" }));
     expect(remove).toHaveBeenCalledOnce();
     expect(remove).toHaveBeenCalledWith("inc-42");
   });
 
   it("shows time remaining", () => {
     const incident = mockIncident({ expiresAt: Date.now() + 60000 });
-    render(<Incidents incidents={[incident]} createRandom={noop} remove={noop} />);
+    render(<Incidents incidents={[incident]} createRandom={noop} remove={noop} onPlace={noop} />);
     // 60 seconds from now should display as "1m 0s" or "59s" depending on timing
     const timeEl = screen.getByText(/^(1m 0s|59s)$/);
     expect(timeEl).toBeInTheDocument();
@@ -123,7 +205,7 @@ describe("Incidents — auto-generate interval cleanup", () => {
   it("calls createRandom immediately when auto-generate is enabled", async () => {
     const createRandom = vi.fn(() => Promise.resolve());
 
-    render(<Incidents incidents={[]} createRandom={createRandom} remove={noop} />);
+    render(<Incidents incidents={[]} createRandom={createRandom} remove={noop} onPlace={noop} />);
 
     await toggleAutoGenerate();
 
@@ -134,7 +216,7 @@ describe("Incidents — auto-generate interval cleanup", () => {
   it("calls createRandom on interval ticks when auto-generate is enabled", async () => {
     const createRandom = vi.fn(() => Promise.resolve());
 
-    render(<Incidents incidents={[]} createRandom={createRandom} remove={noop} />);
+    render(<Incidents incidents={[]} createRandom={createRandom} remove={noop} onPlace={noop} />);
 
     await toggleAutoGenerate();
     expect(createRandom).toHaveBeenCalledTimes(1);
@@ -156,7 +238,7 @@ describe("Incidents — auto-generate interval cleanup", () => {
   it("clears interval when auto-generate is toggled off", async () => {
     const createRandom = vi.fn(() => Promise.resolve());
 
-    render(<Incidents incidents={[]} createRandom={createRandom} remove={noop} />);
+    render(<Incidents incidents={[]} createRandom={createRandom} remove={noop} onPlace={noop} />);
 
     await toggleAutoGenerate(); // on
     expect(createRandom).toHaveBeenCalledTimes(1);
@@ -175,7 +257,7 @@ describe("Incidents — auto-generate interval cleanup", () => {
     const createRandom = vi.fn(() => Promise.resolve());
 
     const { unmount } = render(
-      <Incidents incidents={[]} createRandom={createRandom} remove={noop} />
+      <Incidents incidents={[]} createRandom={createRandom} remove={noop} onPlace={noop} />
     );
 
     await toggleAutoGenerate();
@@ -193,7 +275,7 @@ describe("Incidents — auto-generate interval cleanup", () => {
   it("does not stack intervals on rapid toggling", async () => {
     const createRandom = vi.fn(() => Promise.resolve());
 
-    render(<Incidents incidents={[]} createRandom={createRandom} remove={noop} />);
+    render(<Incidents incidents={[]} createRandom={createRandom} remove={noop} onPlace={noop} />);
 
     await toggleAutoGenerate(); // on
     await toggleAutoGenerate(); // off
@@ -215,7 +297,7 @@ describe("Incidents — auto-generate interval cleanup", () => {
     const createRandom2 = vi.fn(() => Promise.resolve());
 
     const { rerender } = render(
-      <Incidents incidents={[]} createRandom={createRandom1} remove={noop} />
+      <Incidents incidents={[]} createRandom={createRandom1} remove={noop} onPlace={noop} />
     );
 
     await toggleAutoGenerate();
@@ -223,7 +305,9 @@ describe("Incidents — auto-generate interval cleanup", () => {
     expect(createRandom2).not.toHaveBeenCalled();
 
     // Swap the createRandom prop — the ref should update without restarting interval
-    rerender(<Incidents incidents={[]} createRandom={createRandom2} remove={noop} />);
+    rerender(
+      <Incidents incidents={[]} createRandom={createRandom2} remove={noop} onPlace={noop} />
+    );
 
     act(() => {
       vi.advanceTimersByTime(22500);

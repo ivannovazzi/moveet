@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { IncidentDTO } from "@/types";
+import type { IncidentDTO, IncidentType } from "@/types";
 import { Switch, SquaredButton } from "@/components/Inputs";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { usePlaceName } from "@/hooks/usePlaceName";
+import { showOnMap } from "@/lib/mapFocus";
+import { count } from "@/lib/plural";
 import { cn } from "@/lib/utils";
 import { simulatedNow } from "@/lib/simulatedTime";
 import { AlertIcon } from "@/components/Icons";
@@ -17,8 +27,18 @@ interface IncidentsProps {
   incidents: IncidentDTO[];
   createRandom: () => Promise<void>;
   remove: (id: string) => Promise<void>;
+  /** Asks where on the map an incident of this type goes. */
+  onPlace: (type: IncidentType) => void;
   error?: string | null;
+  /** Reads the list again after an error. */
+  onRetry?: () => void;
 }
+
+const TYPES: { value: IncidentType; label: string }[] = [
+  { value: "accident", label: "Accident" },
+  { value: "closure", label: "Closure" },
+  { value: "construction", label: "Construction" },
+];
 
 /**
  * Bucket the 0–1 severity float into a three-tier stripe/tag tone so the row
@@ -49,7 +69,15 @@ function formatTimeRemaining(expiresAt: number): string {
   return `${seconds}s`;
 }
 
-export default function Incidents({ incidents, createRandom, remove, error }: IncidentsProps) {
+export default function Incidents({
+  incidents,
+  createRandom,
+  remove,
+  onPlace,
+  error,
+  onRetry,
+}: IncidentsProps) {
+  const place = usePlaceName();
   const [, setTick] = useState(0);
   const [autoGenerate, setAutoGenerate] = useState(false);
   const createRandomRef = useRef(createRandom);
@@ -87,14 +115,17 @@ export default function Incidents({ incidents, createRandom, remove, error }: In
         subtitle={
           incidents.length === 0
             ? "Monitor closures, accidents, and construction events."
-            : `${incidents.length} active disruptions on the network`
+            : `${count(incidents.length, "active disruption")} on the network`
         }
         badge={<PanelBadge>{incidents.length}</PanelBadge>}
       />
 
       <PanelBody className="gap-3">
         <div className="flex items-center justify-between">
-          <label className="inline-flex cursor-pointer items-center gap-2">
+          <label
+            className="inline-flex cursor-pointer items-center gap-2"
+            title="A random incident every 15 to 30 seconds, while this panel is open"
+          >
             <Switch
               isSelected={autoGenerate}
               onChange={toggleAutoGenerate}
@@ -102,17 +133,31 @@ export default function Incidents({ incidents, createRandom, remove, error }: In
             />
             <span className="text-meta text-muted-foreground">Auto</span>
           </label>
-          <SquaredButton
-            icon={<span aria-hidden="true">+</span>}
-            variant="ghost"
-            tone="active"
-            active
-            aria-label="Create incident"
-            title="Create incident"
-            onClick={createRandom}
-          />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <SquaredButton
+                icon={<span aria-hidden="true">+</span>}
+                variant="ghost"
+                tone="active"
+                active
+                aria-label="Create incident"
+                title="Create incident"
+              />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {TYPES.map((type) => (
+                <DropdownMenuItem key={type.value} onSelect={() => onPlace(type.value)}>
+                  {type.label}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => void createRandom()}>
+                Random type and place
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-        {error ? <PanelErrorState>{error}</PanelErrorState> : null}
+        {error ? <PanelErrorState onRetry={onRetry}>{error}</PanelErrorState> : null}
         {incidents.length === 0 && !error ? (
           <PanelEmptyState icon={<AlertIcon />}>
             No active incidents. Press + to create one, or turn on Auto.
@@ -122,12 +167,15 @@ export default function Incidents({ incidents, createRandom, remove, error }: In
         <LList className="px-0 pb-0 pt-0">
           {incidents.map((incident) => {
             const tone = severityTone(incident.severity);
+            const where = place(incident.position);
             return (
               <LRow
                 key={incident.id}
                 tone={tone}
                 primary={<span className="capitalize">{incident.type}</span>}
-                secondary={`${incident.position[0].toFixed(4)}, ${incident.position[1].toFixed(4)}`}
+                secondary={where}
+                onSelect={() => showOnMap(incident.position)}
+                selectLabel={`Show ${incident.type} at ${where} on the map`}
                 meta={
                   <>
                     <Tag tone={tone}>{formatSeverity(incident.severity)}</Tag>
@@ -139,7 +187,7 @@ export default function Incidents({ incidents, createRandom, remove, error }: In
                       icon={<span aria-hidden="true">×</span>}
                       variant="ghost"
                       tone="danger"
-                      aria-label="Remove incident"
+                      aria-label={`Remove ${incident.type} at ${where}`}
                       title="Remove incident"
                       onClick={() => remove(incident.id)}
                     />

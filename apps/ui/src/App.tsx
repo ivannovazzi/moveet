@@ -1159,7 +1159,14 @@ export default function App() {
                 incidents: incidents.incidents,
                 createRandom: incidents.createRandom,
                 remove: incidents.remove,
+                onPlace: (incidentType) =>
+                  startPick({
+                    kind: "incident",
+                    incidentType,
+                    onPick: ([lat, lng]) => void incidents.createAtPosition(lat, lng, incidentType),
+                  }),
                 error: incidents.error,
+                onRetry: incidents.retry,
               }}
               faults={{
                 faults,

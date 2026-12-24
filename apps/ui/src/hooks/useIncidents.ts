@@ -8,6 +8,8 @@ export interface UseIncidents {
   remove: (id: string) => Promise<void>;
   createAtPosition: (lat: number, lng: number, type: IncidentType) => Promise<void>;
   error: string | null;
+  /** Reads the list again, and drops the error when that works. */
+  retry: () => Promise<void>;
 }
 
 export function useIncidents(): UseIncidents {
@@ -93,5 +95,19 @@ export function useIncidents(): UseIncidents {
     }
   }, []);
 
-  return { incidents, createRandom, remove, createAtPosition, error };
+  const retry = useCallback(async () => {
+    const res = await client.getIncidents();
+    setError(res.error ?? null);
+    if (res.data) setIncidents(res.data);
+  }, []);
+
+  // An error stays until something works again, and a new connection is the
+  // moment to find out.
+  useEffect(() => {
+    if (error === null) return;
+    client.onConnect(retry);
+    return () => client.offConnect(retry);
+  }, [error, retry]);
+
+  return { incidents, createRandom, remove, createAtPosition, error, retry };
 }

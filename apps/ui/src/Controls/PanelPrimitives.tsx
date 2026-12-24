@@ -1,4 +1,6 @@
 import { createContext, useContext, type HTMLAttributes, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { plainError } from "@/lib/plainError";
 import { cn } from "@/lib/utils";
 
 /**
@@ -196,10 +198,12 @@ export function PanelLoadingState({ children, className, ...props }: PanelLoadin
 
 interface PanelErrorStateProps extends HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
+  /** Offers to try again. */
+  onRetry?: () => void;
 }
 
 // Error variant of the panel placeholder — destructive-toned dashed surface.
-export function PanelErrorState({ children, className, ...props }: PanelErrorStateProps) {
+export function PanelErrorState({ children, className, onRetry, ...props }: PanelErrorStateProps) {
   return (
     <div
       {...props}
@@ -209,7 +213,12 @@ export function PanelErrorState({ children, className, ...props }: PanelErrorSta
         className
       )}
     >
-      {children}
+      {typeof children === "string" ? plainError(children) : children}
+      {onRetry ? (
+        <Button variant="outline" size="xs" className="ml-2 text-foreground" onClick={onRetry}>
+          Retry
+        </Button>
+      ) : null}
     </div>
   );
 }
