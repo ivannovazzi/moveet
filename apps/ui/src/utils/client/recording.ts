@@ -13,6 +13,7 @@ import type {
   GenerateProgressPayload,
   GenerateCompletePayload,
   GenerateErrorPayload,
+  RecordingErrorPayload,
 } from "../wsTypes";
 
 /**
@@ -49,6 +50,8 @@ export class RecordingSegment {
     this.offGenerateComplete = this.offGenerateComplete.bind(this);
     this.onGenerateError = this.onGenerateError.bind(this);
     this.offGenerateError = this.offGenerateError.bind(this);
+    this.onRecordingError = this.onRecordingError.bind(this);
+    this.offRecordingError = this.offRecordingError.bind(this);
   }
 
   async startRecording(): Promise<ApiResponse<{ status: string; filePath: string }>> {
@@ -139,5 +142,13 @@ export class RecordingSegment {
 
   offGenerateError(handler?: (data: GenerateErrorPayload) => void): void {
     this.deps.ws.off("generate:error", handler);
+  }
+
+  onRecordingError(handler: (data: RecordingErrorPayload) => void): void {
+    this.deps.ws.on("recording:error", handler);
+  }
+
+  offRecordingError(handler?: (data: RecordingErrorPayload) => void): void {
+    this.deps.ws.off("recording:error", handler);
   }
 }

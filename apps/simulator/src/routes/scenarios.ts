@@ -367,10 +367,9 @@ export function createScenarioRoutes(
         return;
       }
 
-      const raw = fs.readFileSync(filePath, "utf-8");
       let converted: Scenario;
       try {
-        const { header, events } = parseRecording(raw);
+        const { header, events } = await parseRecording(filePath);
         converted = convertRecordingToScenario(header, events, { name, description });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);

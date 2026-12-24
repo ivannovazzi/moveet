@@ -115,7 +115,7 @@ describe("RecordingManager", () => {
       // Verify header
       const header = JSON.parse(lines[0]) as RecordingHeader;
       expect(header.format).toBe("moveet-recording");
-      expect(header.version).toBe(1);
+      expect(header.version).toBe(2);
       expect(header.vehicleCount).toBe(2);
 
       // Verify events have correct structure
@@ -200,7 +200,7 @@ describe("RecordingManager", () => {
         fs.readFileSync(filePath, "utf-8").trim().split("\n")[0]
       ) as RecordingHeader;
       expect(header.format).toBe("moveet-recording");
-      expect(header.version).toBe(1);
+      expect(header.version).toBe(2);
       expect(header.startTime).toBe("2026-05-25T00:00:00.000Z");
       expect(header.generated).toBe(true);
       expect(header.stepMs).toBe(1000);

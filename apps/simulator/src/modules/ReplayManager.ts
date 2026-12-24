@@ -1,47 +1,84 @@
-import * as fs from "fs";
-import * as readline from "readline";
+import fs from "fs";
 import { EventEmitter } from "events";
 import type { RecordingHeader, RecordingEvent, ReplayStatus, VehicleSnapshot } from "../types";
 import {
   KeyframeStateAccumulator,
   type KeyframeState,
-  type RecordingKeyframe,
+  type DirectionReference,
 } from "./RecordingManager";
+import { readLineHead, readLines, ROADS_LINE, RoadTable } from "./recordingFile";
+import logger from "../utils/logger";
 
-/** What a recording has said so far about each vehicle, by vehicle id. */
-type Roster = Map<string, Pick<VehicleSnapshot, "name" | "type">>;
+/**
+ * Recordings up to this size are held in memory. One line of a larger one is
+ * read at a time: ten minutes of 10,000 vehicles take over a gigabyte, which
+ * does not fit next to the simulation.
+ */
+const IN_MEMORY_BYTES = 64_000_000;
+
+/** Longest that events which are due keep the rest of the simulator waiting. */
+const SLICE_MS = 20;
+
+/** What a recording says about a vehicle from one of its events on. */
+interface Description extends Pick<VehicleSnapshot, "name" | "type"> {
+  from: number;
+}
 
 /**
  * A recording names a vehicle on its first snapshot only. This puts the name
  * and type on the later ones as well, so that playback can start anywhere.
  * Snapshots from recordings without names stay as they are.
  */
-function describeVehicles(roster: Roster, vehicles: unknown): void {
-  if (!Array.isArray(vehicles)) return;
-  for (const v of vehicles as (VehicleSnapshot | null)[]) {
-    if (!v) continue;
-    const known = roster.get(v.id);
-    const name = v.name ?? known?.name;
-    const type = v.type ?? known?.type;
-    if (name !== undefined) v.name = name;
-    if (type !== undefined) v.type = type;
-    if (name !== known?.name || type !== known?.type) roster.set(v.id, { name, type });
+class Roster {
+  private readonly vehicles = new Map<string, Description[]>();
+
+  /** Takes in the names an event gives. Events come in the order of the file. */
+  learn(vehicles: unknown, event: number): void {
+    if (!Array.isArray(vehicles)) return;
+    for (const v of vehicles as (VehicleSnapshot | null)[]) {
+      if (!v || (v.name === undefined && v.type === undefined)) continue;
+      const history = this.vehicles.get(v.id) ?? [];
+      const known = history.at(-1);
+      const name = v.name ?? known?.name;
+      const type = v.type ?? known?.type;
+      if (name === known?.name && type === known?.type) continue;
+      history.push({ from: event, name, type });
+      this.vehicles.set(v.id, history);
+    }
+  }
+
+  /** Puts names on the vehicles as they were known at an event. */
+  describe(vehicles: unknown, event: number): void {
+    if (!Array.isArray(vehicles)) return;
+    for (const v of vehicles as (VehicleSnapshot | null)[]) {
+      const known = v && this.vehicles.get(v.id)?.findLast(({ from }) => from <= event);
+      if (!known) continue;
+      if (known.name !== undefined) v.name ??= known.name;
+      if (known.type !== undefined) v.type ??= known.type;
+    }
   }
 }
+
+/** Where a line is in the file, and what it holds if that is kept in memory. */
+interface IndexedLine<T> {
+  timestamp: number;
+  offset: number;
+  length: number;
+  content?: T;
+}
+
+type IndexedEvent = IndexedLine<RecordingEvent["data"]> & Pick<RecordingEvent, "type">;
 
 type ReplayState = "idle" | "playing" | "paused";
 
 /** A keyframe as indexed at load time. */
-interface LoadedKeyframe {
-  /** Recording timestamp the keyframe was written at. */
-  timestamp: number;
+interface LoadedKeyframe extends IndexedLine<KeyframeState> {
   /**
-   * Index into `events` of the first event NOT yet folded into `state`.
+   * Index into `events` of the first event NOT yet folded into the state.
    * Keyframes are written immediately after the event they include, so this is
    * `events.length` at the moment the line was read.
    */
   eventIndex: number;
-  state: KeyframeState;
 }
 
 /**
@@ -83,7 +120,11 @@ type ReplayEventMap = {
 };
 
 export class ReplayManager extends EventEmitter<ReplayEventMap> {
-  private events: RecordingEvent[] = [];
+  private events: IndexedEvent[] = [];
+  private roads = new RoadTable();
+  private roster = new Roster();
+  /** The recording, open for as long as it may be played. */
+  private fd: number | null = null;
   private header: RecordingHeader | null = null;
   private filePath: string | null = null;
 
@@ -112,13 +153,15 @@ export class ReplayManager extends EventEmitter<ReplayEventMap> {
   /** Recording timestamp corresponding to playbackStartWall */
   private playbackStartRecTs: number = 0;
 
-  constructor() {
+  /** @param inMemoryBytes - Size up to which a recording is held in memory. */
+  constructor(private readonly inMemoryBytes = IN_MEMORY_BYTES) {
     super();
   }
 
   /**
    * Loads and validates an NDJSON recording file. Reads the header (first line)
-   * and pre-loads all events into memory.
+   * and finds all events. A small recording is held in memory; the events of a
+   * large one are read when they are due.
    *
    * @param filePath - Path to the NDJSON recording file
    * @returns The recording header metadata
@@ -130,47 +173,76 @@ export class ReplayManager extends EventEmitter<ReplayEventMap> {
     this.events = [];
     this.keyframes = [];
     this.header = null;
+    this.roads = new RoadTable();
+    this.roster = new Roster();
 
-    const stream = fs.createReadStream(filePath, { encoding: "utf-8" });
-    const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+    this.fd = fs.openSync(filePath, "r");
+    let header: RecordingHeader;
+    try {
+      header = await this.indexFile(this.fd);
+    } catch (error) {
+      this.cleanup();
+      throw error;
+    }
 
-    let isFirstLine = true;
-    const roster: Roster = new Map();
+    this.state = "idle";
+    this.currentIndex = 0;
+    this.emitStatus();
 
-    for await (const line of rl) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
+    return header;
+  }
 
-      const parsed = JSON.parse(trimmed);
+  private async indexFile(fd: number): Promise<RecordingHeader> {
+    const inMemory = fs.fstatSync(fd).size <= this.inMemoryBytes;
 
-      if (isFirstLine) {
-        isFirstLine = false;
-        if (parsed.format !== "moveet-recording" || parsed.version !== 1) {
+    for await (const { offset, bytes, ended } of readLines(fd)) {
+      if (!this.header) {
+        const parsed = JSON.parse(bytes.toString());
+        if (parsed.format !== "moveet-recording" || ![1, 2].includes(parsed.version)) {
           throw new Error(
-            `Invalid recording format: expected moveet-recording v1, got ${parsed.format} v${parsed.version}`
+            `Invalid recording format: expected moveet-recording v1 or v2, got ${parsed.format} v${parsed.version}`
           );
         }
         this.header = parsed as RecordingHeader;
         continue;
       }
 
+      let head = readLineHead(bytes);
+      let parsed: { data?: RecordingEvent["data"]; state?: KeyframeState } | undefined;
+      const names = head?.type === "vehicle" && bytes.includes('"name":');
+      if (inMemory || !ended || !head || names || head.type === ROADS_LINE) {
+        try {
+          const line = JSON.parse(bytes.toString());
+          head = { timestamp: line.timestamp, type: line.type };
+          parsed = line;
+        } catch (error) {
+          // The simulator was stopped while it wrote this line.
+          if (!ended) break;
+          throw error;
+        }
+      }
+      if (!head) continue;
+      const line = { timestamp: head.timestamp, offset, length: bytes.length };
+      const eventIndex = this.events.length;
+
       // Keyframe lines are an index, not playback content: they never reach
       // `events` and are never emitted during normal forward playback (which
       // must stay byte-identical to pre-keyframe behaviour). Recordings written
       // before this feature simply contain none.
-      if (parsed?.type === "keyframe") {
-        const kf = parsed as RecordingKeyframe;
-        describeVehicles(roster, kf.state?.vehicles);
-        this.keyframes.push({
-          timestamp: kf.timestamp,
-          eventIndex: this.events.length,
-          state: kf.state,
-        });
+      if (head.type === "keyframe") {
+        const content = inMemory ? this.completeKeyframe(parsed?.state, eventIndex) : undefined;
+        this.keyframes.push({ ...line, eventIndex, content });
+        continue;
+      }
+      if (head.type === ROADS_LINE) {
+        this.roads.add(parsed?.data ?? {});
         continue;
       }
 
-      if (parsed?.type === "vehicle") describeVehicles(roster, parsed.data?.vehicles);
-      this.events.push(parsed as RecordingEvent);
+      const type = head.type as RecordingEvent["type"];
+      if (type === "vehicle") this.roster.learn(parsed?.data?.vehicles, eventIndex);
+      const content = inMemory ? this.completeEvent(type, parsed?.data, eventIndex) : undefined;
+      this.events.push({ ...line, type, content });
     }
 
     if (!this.header) {
@@ -181,11 +253,52 @@ export class ReplayManager extends EventEmitter<ReplayEventMap> {
       throw new Error("Recording contains no events");
     }
 
-    this.state = "idle";
-    this.currentIndex = 0;
-    this.emitStatus();
-
     return this.header;
+  }
+
+  /** Spells out what a line of the recording leaves to earlier lines. */
+  private completeEvent(
+    type: RecordingEvent["type"],
+    data: RecordingEvent["data"] | undefined,
+    index: number
+  ): RecordingEvent["data"] {
+    if (type === "vehicle") this.roster.describe(data?.vehicles, index);
+    return this.roads.unpack(type, data as RecordingEvent["data"]);
+  }
+
+  private completeKeyframe(state: KeyframeState | undefined, eventIndex: number): KeyframeState {
+    this.roster.describe(state?.vehicles, eventIndex - 1);
+    return (state ?? {}) as KeyframeState;
+  }
+
+  private readLine({ offset, length }: { offset: number; length: number }): unknown {
+    if (this.fd === null) throw new Error("No recording loaded");
+    const bytes = Buffer.alloc(length);
+    fs.readSync(this.fd, bytes, 0, length, offset);
+    return JSON.parse(bytes.toString());
+  }
+
+  /** The payload of an event, from memory or from the file. */
+  private eventData(index: number): RecordingEvent["data"] {
+    const event = this.events[index];
+    if (event.content) return event.content;
+    const { data } = this.readLine(event) as Partial<RecordingEvent>;
+    return this.completeEvent(event.type, data, index);
+  }
+
+  /** The state in a keyframe, with every route in it. */
+  private keyframeState(keyframe: LoadedKeyframe): KeyframeState {
+    const state =
+      keyframe.content ??
+      this.completeKeyframe(
+        (this.readLine(keyframe) as { state?: KeyframeState }).state,
+        keyframe.eventIndex
+      );
+    const directions = (state.directions ?? []).map((direction) => {
+      const { event } = direction as unknown as DirectionReference;
+      return typeof event === "number" ? this.eventData(event) : direction;
+    });
+    return { ...state, directions };
   }
 
   /**
@@ -381,14 +494,13 @@ export class ReplayManager extends EventEmitter<ReplayEventMap> {
 
     let startIndex = 0;
     if (keyframeIndex >= 0) {
-      accumulator.loadFrom(this.keyframes[keyframeIndex].state);
+      accumulator.loadFrom(this.keyframeState(this.keyframes[keyframeIndex]));
       startIndex = this.keyframes[keyframeIndex].eventIndex;
     }
 
     let rolledForward = 0;
     for (let i = startIndex; i < targetIndex; i++) {
-      const event = this.events[i];
-      accumulator.apply(event.type, event.data);
+      accumulator.apply(this.events[i].type, this.eventData(i));
       rolledForward++;
     }
 
@@ -463,20 +575,48 @@ export class ReplayManager extends EventEmitter<ReplayEventMap> {
       return;
     }
 
+    this.playbackTimer = setTimeout(
+      () => {
+        // A large fleet sets off with thousands of events at once, and a timer
+        // each would hold them up by a millisecond each.
+        const sliceEnd = Date.now() + SLICE_MS;
+        do {
+          if (!this.playEvent()) return;
+        } while (this.untilNextEvent() <= 0 && Date.now() < sliceEnd);
+        this.scheduleNextEvent();
+      },
+      Math.max(0, this.untilNextEvent())
+    );
+  }
+
+  /** Milliseconds until the next event is due; Infinity after the last one. */
+  private untilNextEvent(): number {
     const event = this.events[this.currentIndex];
-    const delayMs =
+    if (!event) return Infinity;
+    return (
       (event.timestamp - this.playbackStartRecTs) / this.speed -
-      (Date.now() - this.playbackStartWall);
+      (Date.now() - this.playbackStartWall)
+    );
+  }
 
-    const actualDelay = Math.max(0, delayMs);
-
-    this.playbackTimer = setTimeout(() => {
-      if (this.state !== "playing") return;
-
-      this.emitRecordingEvent(event);
-      this.currentIndex++;
-      this.scheduleNextEvent();
-    }, actualDelay);
+  /** Emits the next event. False when playback is not to go on. */
+  private playEvent(): boolean {
+    if (this.state !== "playing") return false;
+    const index = this.currentIndex;
+    const { timestamp, type } = this.events[index];
+    let data: RecordingEvent["data"];
+    try {
+      data = this.eventData(index);
+    } catch (error) {
+      logger.error(`Replay stopped, ${this.filePath} cannot be read further: ${error}`);
+      this.state = "idle";
+      this.emitStatus();
+      this.emit("replayEnd");
+      return false;
+    }
+    this.emitRecordingEvent({ timestamp, type, data });
+    this.currentIndex++;
+    return true;
   }
 
   /**
@@ -538,9 +678,13 @@ export class ReplayManager extends EventEmitter<ReplayEventMap> {
   }
 
   /**
-   * Cleans up timers and resets playback state.
+   * Cleans up timers, closes the file and resets playback state.
    */
   private cleanup(): void {
+    if (this.fd !== null) {
+      fs.closeSync(this.fd);
+      this.fd = null;
+    }
     if (this.playbackTimer) {
       clearTimeout(this.playbackTimer);
       this.playbackTimer = null;

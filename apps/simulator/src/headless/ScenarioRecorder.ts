@@ -4,13 +4,6 @@ import { wireRecordingEvents } from "../setup/eventWiring";
 import type { VehicleDTO } from "../types";
 import type { ScenarioRunModules, ScenarioRunObserver } from "./ScenarioRunner";
 
-/**
- * Keyframes repeat every vehicle's whole route (over 1 MB for 30 vehicles) and
- * dominate the file at the live 30 s cadence. This one is uploaded from CI, so
- * it trades a slightly longer seek for a much smaller file.
- */
-const KEYFRAME_INTERVAL_MS = 300_000;
-
 export interface ScenarioRecorderOptions {
   /** Where the finished recording goes. */
   path: string;
@@ -25,7 +18,7 @@ export interface ScenarioRecorderOptions {
  * leaves nothing behind.
  */
 export class ScenarioRecorder implements ScenarioRunObserver {
-  private readonly recording = new RecordingManager({ keyframeIntervalMs: KEYFRAME_INTERVAL_MS });
+  private readonly recording = new RecordingManager();
   private readonly partialPath: string;
   private vehicleManager: ScenarioRunModules["vehicleManager"] | undefined;
   private last = new Map<string, VehicleDTO>();
@@ -59,8 +52,9 @@ export class ScenarioRecorder implements ScenarioRunObserver {
 
   /** Closes the file. Returns its path when kept, undefined when discarded or never started. */
   finish(keep: boolean): string | undefined {
-    if (!this.recording.isRecording()) return undefined;
-    this.recording.stopRecording();
+    // One that failed on the way has said so, and is worth keeping up to there.
+    if (this.recording.isRecording()) this.recording.stopRecording();
+    else if (!this.recording.getFailure()) return undefined;
     if (!keep) {
       fs.rmSync(this.partialPath, { force: true });
       return undefined;

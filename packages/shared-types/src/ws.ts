@@ -269,6 +269,12 @@ export interface GenerateCompletePayload {
   recording: GeneratedRecording;
 }
 
+/** A recording had to end. What was written before is kept and can be played. */
+export interface RecordingErrorPayload {
+  error: string;
+  filePath: string;
+}
+
 export interface GenerateErrorPayload {
   jobId: string;
   error: string;
@@ -336,6 +342,7 @@ export interface WsMessageMap {
   "generate:progress": GenerateProgressPayload;
   "generate:complete": GenerateCompletePayload;
   "generate:error": GenerateErrorPayload;
+  "recording:error": RecordingErrorPayload;
   clock: ClockState;
   traffic: TrafficChanges;
   analytics: AnalyticsSnapshot;
@@ -422,6 +429,7 @@ const DATA_MESSAGE_TYPES: ReadonlySet<string> = new Set<WsDataMessageType>([
   "generate:progress",
   "generate:complete",
   "generate:error",
+  "recording:error",
   "clock",
   "traffic",
   "analytics",

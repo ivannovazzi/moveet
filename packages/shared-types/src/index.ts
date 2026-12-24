@@ -393,6 +393,8 @@ export interface SimulationStatus {
 export interface RecordingStatus {
   /** Whether a recording is being written. */
   recording: boolean;
+  /** Why the last recording had to end. Absent once the next one starts. */
+  error?: string;
 }
 
 export interface StartOptions {

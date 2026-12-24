@@ -54,6 +54,7 @@ function createMockContext(withStateStore = false): RouteContext {
     incidentManager: {} as RouteContext["incidentManager"],
     recordingManager: {
       isRecording: vi.fn().mockReturnValue(false),
+      getFailure: vi.fn(),
       startRecording: vi.fn().mockReturnValue("recordings/test.ndjson"),
       stopRecording: vi.fn().mockReturnValue({
         filePath: "recordings/test.ndjson",
@@ -147,6 +148,16 @@ describe("Recording routes", () => {
       expect(res.status).toBe(409);
       expect(res.body.error).toContain("already in progress");
     });
+
+    it("says why a recording could not start", async () => {
+      vi.mocked(ctx.recordingManager.startRecording).mockImplementation(() => {
+        throw new Error("ENOSPC: no space left on device, write");
+      });
+      const res = await request(app).post("/recording/start").expect(500);
+      expect(res.body.error).toBe(
+        "Recording could not start: ENOSPC: no space left on device, write"
+      );
+    });
   });
 
   describe("POST /recording/stop", () => {
@@ -162,6 +173,15 @@ describe("Recording routes", () => {
       expect(res.status).toBe(409);
       expect(res.body.error).toContain("No recording");
     });
+
+    it("says that the last lines could not be written", async () => {
+      vi.mocked(ctx.recordingManager.isRecording).mockReturnValue(true);
+      vi.mocked(ctx.recordingManager.stopRecording).mockImplementation(() => {
+        throw new Error("Recording stopped: disk full");
+      });
+      const res = await request(app).post("/recording/stop").expect(500);
+      expect(res.body).toEqual({ error: "Recording stopped: disk full" });
+    });
   });
 
   describe("GET /recording/status", () => {
@@ -169,6 +189,12 @@ describe("Recording routes", () => {
       vi.mocked(ctx.recordingManager.isRecording).mockReturnValue(recording);
       const res = await request(app).get("/recording/status").expect(200);
       expect(res.body).toEqual({ recording });
+    });
+
+    it("says why the last recording had to end", async () => {
+      vi.mocked(ctx.recordingManager.getFailure).mockReturnValue("Recording stopped: disk full");
+      const res = await request(app).get("/recording/status").expect(200);
+      expect(res.body).toEqual({ recording: false, error: "Recording stopped: disk full" });
     });
   });
 
