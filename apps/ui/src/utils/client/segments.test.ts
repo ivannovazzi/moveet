@@ -434,6 +434,37 @@ describe("RecordingSegment", () => {
   });
 });
 
+describe("RecordingSegment.getRecordings", () => {
+  // The panel takes file names apart. A row without one used to take the whole
+  // console down.
+  it("names files a simulator listed by path only, and drops rows that name none", async () => {
+    const h = makeDeps();
+    h.http.get.mockResolvedValue({
+      data: [
+        { fileName: "a.ndjson", fileSize: 1, modifiedAt: "2026-01-01T00:00:00Z" },
+        { id: 2, filePath: "recordings/b.ndjson", fileSize: 2, createdAt: "2026-01-02T00:00:00Z" },
+        { id: 3, fileSize: 3 },
+      ],
+    });
+
+    const { data } = await new RecordingSegment(h.deps).getRecordings();
+
+    expect(data).toEqual([
+      expect.objectContaining({ fileName: "a.ndjson", modifiedAt: "2026-01-01T00:00:00Z" }),
+      expect.objectContaining({ fileName: "b.ndjson", modifiedAt: "2026-01-02T00:00:00Z" }),
+    ]);
+  });
+
+  it("passes a failure on", async () => {
+    const h = makeDeps();
+    h.http.get.mockResolvedValue({ data: undefined, error: "down" });
+    expect(await new RecordingSegment(h.deps).getRecordings()).toEqual({
+      data: undefined,
+      error: "down",
+    });
+  });
+});
+
 describe("TelemetrySegment", () => {
   let h: ReturnType<typeof makeDeps>;
   let seg: TelemetrySegment;

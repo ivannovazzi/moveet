@@ -4944,14 +4944,37 @@ components:
 
     RecordingFile:
       type: object
-      required: [fileName, fileSize, modifiedAt]
+      description: >
+        A saved recording. The fields that are not required come from the
+        database, so they are absent when persistence is off.
+      required: [fileName, filePath, fileSize, modifiedAt, generated]
       properties:
         fileName:
+          type: string
+        filePath:
           type: string
         fileSize:
           type: integer
           description: File size in bytes
         modifiedAt:
+          type: string
+          format: date-time
+        generated:
+          type: boolean
+          description: Written by the historical generator, not captured live
+        id:
+          type: integer
+        duration:
+          type: number
+          description: Duration in milliseconds
+        eventCount:
+          type: integer
+        vehicleCount:
+          type: integer
+        startTime:
+          type: string
+          format: date-time
+        createdAt:
           type: string
           format: date-time
 

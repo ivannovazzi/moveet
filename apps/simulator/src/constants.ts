@@ -117,3 +117,6 @@ export const FLEET_COLORS = [
  */
 export const OSM_SERVICES_USER_AGENT =
   "Moveet-Simulator/1 (+https://github.com/ivannovazzi/moveet)";
+
+/** How the file names of recordings written by the historical generator start. */
+export const GENERATED_RECORDING_PREFIX = "moveet-generated-";

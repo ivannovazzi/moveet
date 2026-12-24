@@ -147,15 +147,22 @@ export interface TrafficEdge {
  * A recording row as surfaced to the UI by the `/recordings` listing.
  */
 export interface RecordingFile {
-  /** Numeric id assigned by the simulator stateStore (present for generated/persisted recordings). */
+  /** Id in the simulator's database. Absent when persistence is off. */
   id?: number;
   fileName: string;
+  /** Path as the simulator stores it, e.g. `recordings/<fileName>`. */
+  filePath: string;
   fileSize: number;
   modifiedAt: string;
-  /** Number of vehicles captured (populated for generated recordings). */
+  /** Recorded time in ms. This and the fields below come from the database, like `id`. */
+  duration?: number;
+  eventCount?: number;
+  startTime?: string;
+  createdAt?: string;
+  /** Number of vehicles captured. */
   vehicleCount?: number;
   /** True when produced by the headless historical generator. */
-  generated?: boolean;
+  generated: boolean;
 }
 
 /**
