@@ -266,3 +266,41 @@ describe("SimulationController listener lifecycle", () => {
     expect(clock.listenerCount("hour:changed")).toBe(0);
   });
 });
+
+describe("SimulationController routing state", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  const setup = () => {
+    const vehicleManager = createMockVehicleManager();
+    const network = vehicleManager.getNetwork() as { routingError: Error | null };
+    const controller = new SimulationController(vehicleManager);
+    const heard: (string | undefined)[] = [];
+    controller.on("updateStatus", (status) => heard.push(status.routingError));
+    return { controller, network, heard };
+  };
+
+  it("is part of the status only while no route can be planned", () => {
+    const { controller, network } = setup();
+    expect(controller.getStatus()).not.toHaveProperty("routingError");
+    network.routingError = new Error("no worker bundle");
+    expect(controller.getStatus().routingError).toBe("no worker bundle");
+  });
+
+  it("is announced when it changes in the middle of a run, and only then", async () => {
+    const { controller, network, heard } = setup();
+    await controller.start({} as never);
+    expect(heard).toEqual([undefined]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(heard).toHaveLength(1);
+
+    network.routingError = new Error("workers keep failing");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(heard).toEqual([undefined, "workers keep failing"]);
+
+    network.routingError = null;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(heard).toEqual([undefined, "workers keep failing", undefined]);
+    controller.stop();
+  });
+});

@@ -116,7 +116,12 @@ export default function StatusLeds({ leds, className }: StatusLedsProps) {
               than letting it sit flush against them — Radix's arrow rides the
               content edge, so the offset moves bubble and arrow together.
             */}
-            <TooltipContent side="bottom" sideOffset={8} collisionPadding={12}>
+            <TooltipContent
+              side="bottom"
+              sideOffset={8}
+              collisionPadding={12}
+              className="max-w-80 whitespace-normal wrap-anywhere"
+            >
               {title}
             </TooltipContent>
           </Tooltip>

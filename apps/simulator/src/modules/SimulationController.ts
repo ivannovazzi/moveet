@@ -115,12 +115,14 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
    */
   getStatus(): SimulationStatus {
     const clockState = this.vehicleManager.clock.getState();
+    const routingError = this.vehicleManager.getNetwork().routingError;
     return {
       interval: this.vehicleManager.getOptions().updateInterval,
       running: this.vehicleManager.isRunning(),
       ready: this._ready,
       instanceId: this.instanceId,
       resets: this.resets,
+      ...(routingError && { routingError: routingError.message }),
       clock: {
         currentTime: clockState.currentTime.toISOString(),
         speedMultiplier: clockState.speedMultiplier,
@@ -216,10 +218,15 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
     // clock payload over the wire.
     this._onClockHourChanged = (_hour: number, _timeOfDay: string) => this.announceClock();
     this.vehicleManager.clock.on("hour:changed", this._onClockHourChanged);
-    this.clockBroadcast = wallTimers.setInterval(
-      () => this.announceClock(),
-      CLOCK_BROADCAST_INTERVAL_MS
-    );
+    let { routingError } = this.getStatus();
+    this.clockBroadcast = wallTimers.setInterval(() => {
+      this.announceClock();
+      // Workers can also give up, or be built, in the middle of a run.
+      const status = this.getStatus();
+      if (status.routingError === routingError) return;
+      routingError = status.routingError;
+      this.emit("updateStatus", status);
+    }, CLOCK_BROADCAST_INTERVAL_MS);
 
     this.emit("updateStatus", this.getStatus());
   }

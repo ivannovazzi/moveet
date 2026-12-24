@@ -8,6 +8,7 @@ import type { CacheStats } from "../utils/LRUCache";
 import { HeatZoneManager } from "./HeatZoneManager";
 import {
   PathfindingPool,
+  missingWorkerBundle,
   type PathfindingWorkerFactory,
   type RouteRequestOptions,
 } from "./PathfindingPool";
@@ -668,6 +669,15 @@ export class RoadNetwork extends EventEmitter {
       if (this.weatherFactor !== 1) this.pathfindingPool.setWeatherFactor(this.weatherFactor);
     }
     return this.pathfindingPool;
+  }
+
+  /**
+   * Why no route can be planned, or null while routing works. Before the first
+   * request there are no workers to ask, only whether they can be started.
+   */
+  public get routingError(): Error | null {
+    if (this.pathfindingPool) return this.pathfindingPool.unavailable;
+    return this.createWorker ? null : missingWorkerBundle();
   }
 
   /**

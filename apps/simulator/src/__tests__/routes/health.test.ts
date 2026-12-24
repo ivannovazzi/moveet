@@ -12,13 +12,18 @@ vi.mock("../../utils/logger", () => ({
   },
 }));
 
-async function health({ ready = true, enabled = false, connected = false } = {}) {
+async function health({
+  ready = true,
+  enabled = false,
+  connected = false,
+  routingError = undefined as string | undefined,
+} = {}) {
   const app = express();
   app.use(
     createHealthRoutes({
       network: {},
       simulationController: {
-        getStatus: () => ({ ready }),
+        getStatus: () => ({ ready, routingError }),
       } as HealthContext["simulationController"],
       adapterSync: { isEnabled: () => enabled, isConnected: () => connected },
     })
@@ -44,7 +49,15 @@ describe("GET /health", () => {
     expect(res.body.subsystems).toEqual({
       roadNetwork: true,
       simulation: true,
+      pathfinding: true,
     });
+  });
+
+  it("says that no route can be planned, but not where the bundle was looked for", async () => {
+    const res = await health({ routingError: "worker bundle not found at /srv/app/worker.cjs" });
+    expect(res.status).toBe(200);
+    expect(res.body.subsystems).toMatchObject({ simulation: true, pathfinding: false });
+    expect(res.text).not.toContain("/srv/app");
   });
 
   it("should report simulation not ready when controller says so", async () => {

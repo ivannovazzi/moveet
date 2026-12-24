@@ -4123,6 +4123,11 @@ components:
         resets:
           type: integer
           description: Resets since the simulator started
+        routingError:
+          type: string
+          description: >-
+            Why no route can be planned, for example because the pathfinding worker was never
+            built. Vehicles then wander without a destination. Absent while routing works.
         clock:
           $ref: "#/components/schemas/ClockState"
 
