@@ -2,6 +2,7 @@ import type { Pool, PoolOptions } from "mysql2/promise";
 import mysql from "mysql2/promise";
 import type { ConfigField, DataSource, HealthCheckResult, PluginConfig } from "../types";
 import type { ExportVehicle } from "../../types";
+import { coerceJsonObject } from "../coerce";
 import { validateSqlQuery } from "./sql-validation";
 import { createLogger } from "../../utils/logger";
 
@@ -65,7 +66,10 @@ export class MySQLSource implements DataSource {
     this.query = rawQuery;
 
     if (cfg.fieldMap) {
-      this.fieldMap = { ...this.fieldMap, ...cfg.fieldMap };
+      this.fieldMap = {
+        ...this.fieldMap,
+        ...coerceJsonObject<MySQLFieldMap>(cfg.fieldMap, "MySQLSource: fieldMap"),
+      };
     }
 
     const poolOptions: PoolOptions = {
@@ -114,7 +118,9 @@ export class MySQLSource implements DataSource {
       const latVal = row[this.fieldMap.lat];
       const lngVal = row[this.fieldMap.lng];
 
-      if (idVal === undefined || latVal === undefined || lngVal === undefined) {
+      // NULL columns count as missing too: Number(null) is 0, which would place
+      // the vehicle at 0,0.
+      if (idVal == null || latVal == null || lngVal == null) {
         logger.warn(
           { rowIndex: index, id: idVal, lat: latVal, lng: lngVal },
           `Skipping row ${index}: missing critical field(s)`

@@ -1,6 +1,9 @@
 import Redis, { type RedisOptions } from "ioredis";
 import type { ConfigField, DataSink, HealthCheckResult, PluginConfig } from "../types";
 import type { VehicleUpdate } from "../../types";
+import { createLogger } from "../../utils/logger";
+
+const logger = createLogger("RedisSink");
 
 /** Default connection timeout (ms). Overridable via `connectTimeoutMs` config. */
 const DEFAULT_CONNECT_TIMEOUT_MS = 5000;
@@ -66,6 +69,11 @@ export class RedisPubSubSink implements DataSink {
       ? new Redis(url, { ...resilience, lazyConnect: true })
       : new Redis({ host, port, password, lazyConnect: true, ...resilience });
 
+    // Without a listener ioredis dumps every connection error to the console.
+    this.client.on("error", (err: Error & { code?: string }) => {
+      logger.warn({ err: err.message || err.code }, "Redis connection error");
+    });
+
     try {
       await this.client.connect();
     } catch (err) {
@@ -79,9 +87,17 @@ export class RedisPubSubSink implements DataSink {
   }
 
   async disconnect(): Promise<void> {
-    if (this.client) {
-      await this.client.quit();
-      this.client = null;
+    const client = this.client;
+    if (!client) return;
+    this.client = null;
+    try {
+      await client.quit();
+    } catch (err) {
+      // quit() rejects once the connection has ended (retryStrategy gives up
+      // after a few attempts). There is nothing left to flush, and throwing here
+      // would stop the manager from swapping in a reconnected sink.
+      logger.debug({ err: err instanceof Error ? err.message : err }, "Redis quit failed");
+      client.disconnect();
     }
   }
 

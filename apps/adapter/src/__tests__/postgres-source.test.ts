@@ -3,10 +3,15 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mockQuery = vi.fn();
 const mockPoolConnect = vi.fn();
 const mockPoolEnd = vi.fn().mockResolvedValue(undefined);
+const mockPoolOn = vi.fn();
+const mockPoolArgs = vi.fn();
 
 vi.mock("pg", () => ({
   Pool: class MockPool {
-    constructor() {}
+    constructor(options: unknown) {
+      mockPoolArgs(options);
+    }
+    on = mockPoolOn;
     query = mockQuery;
     connect = mockPoolConnect;
     end = mockPoolEnd;
@@ -299,5 +304,56 @@ describe("PostgresSource", () => {
 
       expect(vehicles).toEqual([]);
     });
+  });
+});
+
+describe("PostgresSource resilience", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("listens for idle-client errors so a database restart cannot crash the process", async () => {
+    const source = new PostgresSource();
+    await source.connect({ connectionString: "postgresql://localhost/fleet" });
+
+    const call = mockPoolOn.mock.calls.find(([event]) => event === "error");
+    expect(call).toBeDefined();
+    expect(() => call![1](new Error("terminating connection"))).not.toThrow();
+  });
+
+  it.each([
+    [{ connectionString: "postgresql://localhost/fleet" }],
+    [{ host: "localhost", database: "fleet" }],
+  ])("bounds how long a connection attempt may take (%o)", async (config) => {
+    const source = new PostgresSource();
+    await source.connect(config);
+    expect(mockPoolArgs).toHaveBeenCalledWith(
+      expect.objectContaining({ connectionTimeoutMillis: 10_000 })
+    );
+  });
+
+  it("skips rows with NULL coordinates or id instead of placing them at 0,0", async () => {
+    mockQuery.mockResolvedValue({
+      rows: [
+        { id: "v1", name: "No fix", latitude: null, longitude: null },
+        { id: null, name: "No id", latitude: -1.3, longitude: 36.8 },
+        { id: "v2", name: "Good", latitude: "-1.3", longitude: "36.8" },
+      ],
+    });
+    const source = new PostgresSource();
+    await source.connect({ connectionString: "postgresql://localhost/fleet" });
+    expect(await source.getVehicles()).toEqual([
+      { id: "v2", name: "Good", position: [-1.3, 36.8] },
+    ]);
+  });
+
+  it("accepts fieldMap as a JSON string", async () => {
+    mockQuery.mockResolvedValue({ rows: [{ vid: "p1", name: "Car", latitude: 1, longitude: 2 }] });
+    const source = new PostgresSource();
+    await source.connect({
+      connectionString: "postgresql://localhost/fleet",
+      fieldMap: '{"id":"vid"}',
+    });
+    expect((await source.getVehicles())[0].id).toBe("p1");
   });
 });

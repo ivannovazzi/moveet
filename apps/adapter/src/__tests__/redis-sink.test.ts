@@ -4,6 +4,8 @@ const mockPublish = vi.fn().mockResolvedValue(1);
 const mockConnect = vi.fn().mockResolvedValue(undefined);
 const mockQuit = vi.fn().mockResolvedValue("OK");
 const mockPing = vi.fn().mockResolvedValue("PONG");
+const mockDisconnect = vi.fn();
+const mockOn = vi.fn();
 
 vi.mock("ioredis", () => ({
   default: class MockRedis {
@@ -11,6 +13,8 @@ vi.mock("ioredis", () => ({
     quit = mockQuit;
     publish = mockPublish;
     ping = mockPing;
+    disconnect = mockDisconnect;
+    on = mockOn;
     constructor() {}
   },
 }));
@@ -59,5 +63,29 @@ describe("RedisPubSubSink", () => {
     expect(sink.configSchema.length).toBeGreaterThan(0);
     expect(sink.configSchema.find((f) => f.name === "host")).toBeDefined();
     expect(sink.configSchema.find((f) => f.name === "channel")).toBeDefined();
+  });
+});
+
+describe("RedisPubSubSink after broker loss", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("disconnects without throwing when the connection has already ended", async () => {
+    // ioredis rejects quit() with this once retryStrategy has given up.
+    mockQuit.mockRejectedValueOnce(new Error("Connection is closed."));
+    const sink = new RedisPubSubSink();
+    await sink.connect({ host: "localhost" });
+
+    await expect(sink.disconnect()).resolves.toBeUndefined();
+
+    expect(mockDisconnect).toHaveBeenCalled();
+    expect(await sink.healthCheck()).toEqual({ healthy: false, message: "not connected" });
+  });
+
+  it("handles client error events", async () => {
+    const sink = new RedisPubSubSink();
+    await sink.connect({ host: "localhost" });
+    expect(mockOn).toHaveBeenCalledWith("error", expect.any(Function));
   });
 });

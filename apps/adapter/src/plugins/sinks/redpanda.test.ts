@@ -1138,3 +1138,42 @@ describe("RedpandaSink", () => {
     });
   });
 });
+
+describe("RedpandaSink config coercion", () => {
+  const updates = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ id: `v${i}`, latitude: 1, longitude: 2 }));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("chunks correctly when batchSize is a numeric string", async () => {
+    const sink = new RedpandaSink();
+    await sink.connect({ brokers: "localhost:9092", batchSize: "2" });
+    await sink.publishUpdates(updates(6));
+    expect(mockSend.mock.calls.map(([arg]) => arg.messages.length)).toEqual([2, 2, 2]);
+  });
+
+  it("trims whitespace and drops empty entries in the broker list", async () => {
+    await new RedpandaSink().connect({ brokers: "a:9092, b:9092," });
+    expect(lastKafkaConfig!.brokers).toEqual(["a:9092", "b:9092"]);
+  });
+
+  it('honours tlsRejectUnauthorized "false" as a string', async () => {
+    await new RedpandaSink().connect({ brokers: "a:9093", tlsRejectUnauthorized: "false" });
+    expect(lastKafkaConfig!.ssl).toEqual({ rejectUnauthorized: false });
+  });
+
+  it("accepts the format case-insensitively, as the validator does", async () => {
+    const sink = new RedpandaSink();
+    await sink.connect({ brokers: "a:9092", format: "Trajectory" });
+    await sink.publishUpdates(updates(1));
+    expect(JSON.parse(mockSend.mock.calls[0][0].messages[0].value).deviceId).toBe("v0");
+  });
+
+  it("does not echo key material when a TLS value is neither PEM nor a readable path", async () => {
+    const connecting = new RedpandaSink().connect({ brokers: "a:9093", tlsKey: "MIIEsecret" });
+    await expect(connecting).rejects.toThrow(/tlsKey/);
+    await expect(connecting).rejects.not.toThrow(/MIIEsecret/);
+  });
+});
