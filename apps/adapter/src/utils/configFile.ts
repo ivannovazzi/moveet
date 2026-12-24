@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import { z } from "zod";
+import { describeJsonError } from "./secrets";
 
 /**
  * File-based plugin configuration.
@@ -76,12 +77,7 @@ export function loadPluginConfigFile(
   try {
     parsed = JSON.parse(raw);
   } catch (err) {
-    throw new Error(
-      `Invalid JSON in adapter config file ${absolute}: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
-      { cause: err }
-    );
+    throw new Error(`Invalid JSON in adapter config file ${absolute}: ${describeJsonError(err)}`);
   }
 
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
