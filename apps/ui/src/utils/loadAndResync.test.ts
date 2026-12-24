@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { announceWorldChange } from "@/data/worldChange";
 import client from "./client";
 import { loadAndResync } from "./loadAndResync";
 
@@ -37,9 +38,20 @@ describe("loadAndResync", () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it("stops listening on cleanup", () => {
-    const stop = loadAndResync(() => Promise.resolve(true));
+  it.each(["map", "replay-ended"] as const)("loads again after: %s", (change) => {
+    const load = vi.fn().mockResolvedValue(true);
+    const stop = loadAndResync(load);
+    announceWorldChange(change);
+    expect(load).toHaveBeenCalledTimes(2);
     stop();
+  });
+
+  it("stops listening on cleanup", () => {
+    const load = vi.fn().mockResolvedValue(true);
+    const stop = loadAndResync(load);
+    stop();
+    announceWorldChange("map");
+    expect(load).toHaveBeenCalledTimes(1);
     expect(client.offConnect).toHaveBeenCalledWith(vi.mocked(client.onConnect).mock.calls[0][0]);
   });
 });

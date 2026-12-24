@@ -104,6 +104,8 @@ channels:
         $ref: "#/components/messages/analytics"
       geofenceEvent:
         $ref: "#/components/messages/geofenceEvent"
+      geofences:
+        $ref: "#/components/messages/geofences"
       scenarioStarted:
         $ref: "#/components/messages/scenarioStarted"
       scenarioEvent:
@@ -174,6 +176,7 @@ operations:
       - $ref: "#/components/messages/signals"
       - $ref: "#/components/messages/analytics"
       - $ref: "#/components/messages/geofenceEvent"
+      - $ref: "#/components/messages/geofences"
       - $ref: "#/components/messages/scenarioStarted"
       - $ref: "#/components/messages/scenarioEvent"
       - $ref: "#/components/messages/scenarioEventError"
@@ -678,6 +681,23 @@ components:
             const: geofence:event
           data:
             $ref: "#/components/schemas/GeoFenceEvent"
+    geofences:
+      name: geofences
+      title: Geofences
+      summary: The set of geofences changed (created, edited, removed, or cleared by a map switch). Carries the whole list.
+      payload:
+        type: object
+        required:
+          - type
+          - data
+        properties:
+          type:
+            type: string
+            const: geofences
+          data:
+            type: array
+            items:
+              $ref: ./openapi.yaml#/components/schemas/GeoFence
     scenarioStarted:
       name: scenario:started
       title: Scenario started

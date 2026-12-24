@@ -31,7 +31,7 @@ export default function GuardPrompt({ pending, onConfirm, onDismiss }: GuardProm
         <WarningTriangle />
         <RailLabel>{pending.label ?? "Discard"}</RailLabel>
       </span>
-      <span className="min-w-0 max-w-[280px] shrink truncate text-meta text-foreground">
+      <span className="line-clamp-2 min-w-0 max-w-[280px] shrink text-meta leading-snug text-foreground">
         Discard {pending.loses}?
       </span>
       <RailButton variant="quiet" onClick={onDismiss} autoFocus>

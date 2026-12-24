@@ -31,7 +31,8 @@ function pointInPolygon(point: [number, number], polygon: [number, number][]): b
  * Manages geofence zones and emits enter/exit events as vehicles cross zone
  * boundaries. Uses ray-casting for point-in-polygon checks.
  *
- * Emits: 'geofence:event' (GeoFenceEvent) on each enter/exit transition.
+ * Emits: 'geofence:event' (GeoFenceEvent) on each enter/exit transition, and
+ * 'geofences' (GeoFence[], the whole list) when the set of zones changes.
  */
 export class GeoFenceManager extends EventEmitter {
   /** Active and inactive zones keyed by fence id. */
@@ -52,6 +53,7 @@ export class GeoFenceManager extends EventEmitter {
 
   addZone(fence: GeoFence): void {
     this.zones.set(fence.id, fence);
+    this.emitZones();
   }
 
   updateZone(id: string, patch: Partial<GeoFence>): GeoFence | null {
@@ -59,6 +61,7 @@ export class GeoFenceManager extends EventEmitter {
     if (!existing) return null;
     const updated: GeoFence = { ...existing, ...patch, id };
     this.zones.set(id, updated);
+    this.emitZones();
     return updated;
   }
 
@@ -70,14 +73,21 @@ export class GeoFenceManager extends EventEmitter {
       for (const [, fences] of this.membership) {
         fences.delete(id);
       }
+      this.emitZones();
     }
     return existed;
   }
 
   /** Removes every zone and all membership tracking (e.g. on a map switch). */
   clear(): void {
+    const hadZones = this.zones.size > 0;
     this.zones.clear();
     this.membership.clear();
+    if (hadZones) this.emitZones();
+  }
+
+  private emitZones(): void {
+    this.emit("geofences", this.getAllZones());
   }
 
   getZone(id: string): GeoFence | undefined {
@@ -97,6 +107,7 @@ export class GeoFenceManager extends EventEmitter {
     if (!existing) return null;
     const updated: GeoFence = { ...existing, active: !existing.active };
     this.zones.set(id, updated);
+    this.emitZones();
     return updated;
   }
 

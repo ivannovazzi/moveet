@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useReplay } from "./useReplay";
 import client from "@/utils/client";
+import { onWorldChange } from "@/data/worldChange";
 import type { ReplayStatus } from "@/types";
 
 vi.mock("@/utils/client", () => ({
@@ -64,6 +65,21 @@ describe("useReplay", () => {
     });
 
     expect(result.current.replayStatus).toEqual(wsStatus);
+  });
+
+  it("announces that the live simulation is back, once, when a replay ends", () => {
+    const seen = vi.fn();
+    const stop = onWorldChange(seen);
+    renderHook(() => useReplay());
+    const handler = vi.mocked(client.onReplayStatus).mock.calls[0][0];
+
+    act(() => handler({ mode: "live" }));
+    act(() => handler({ mode: "replay" }));
+    expect(seen).not.toHaveBeenCalled();
+    act(() => handler({ mode: "live" }));
+    act(() => handler({ mode: "live" }));
+    expect(seen).toHaveBeenCalledExactlyOnceWith("replay-ended");
+    stop();
   });
 
   it("startReplay calls client.startReplay with file and speed", async () => {
