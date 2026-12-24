@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { setStaleSince } from "@/hooks/staleData";
 import Console from "./Console";
 import {
   clampConsoleWidth,
@@ -82,6 +83,17 @@ describe("the console's width", () => {
     // 500px of an 800px window would leave the map a sliver.
     expect(Number.parseInt(surface().style.width, 10)).toBe(maxConsoleWidth(800));
     window.innerWidth = originalWidth;
+  });
+});
+
+describe("the console without a connection", () => {
+  it("dates what it is showing", () => {
+    renderConsole();
+    expect(surface()).not.toHaveTextContent("Not live");
+    act(() => setStaleSince(new Date(2026, 0, 5, 14, 3, 9).getTime()));
+    expect(surface()).toHaveTextContent("Not live. Last update 14:03:09");
+    act(() => setStaleSince(null));
+    expect(surface()).not.toHaveTextContent("Not live");
   });
 });
 

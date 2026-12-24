@@ -263,6 +263,11 @@
     --mode-frame-color 200ms ease-out;
 }
 
+/* The simulator is gone: the vehicles on the map are where they last were, not
+   where they are. Losing their colour says so without hiding them. */
+.map-backdrop[data-stale] canvas {
+  filter: grayscale(0.85) brightness(0.8);
+}
 .map-backdrop[data-mode]:not([data-mode="browse"])::after {
   opacity: 1;
 }

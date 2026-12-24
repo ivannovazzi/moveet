@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { cn } from "@/lib/utils";
 import type { DispatchFlow } from "@/hooks/useDispatchFlow";
 import type { Fleet, Vehicle } from "@/types";
+import { useStaleSince } from "@/hooks/staleData";
 import Vehicles from "@/Controls/Vehicles";
 import Fleets from "@/Controls/Fleets";
 import JobsPanel, { type JobsPanelProps } from "@/Controls/JobsPanel";
@@ -50,19 +51,29 @@ function FleetSummary({
   jobs: number;
   breached: number;
 }) {
+  const stale = useStaleSince() !== null;
   return (
     <div className="flex items-center gap-2.5 whitespace-nowrap px-[15px] py-2 text-meta text-muted-foreground">
       <span>
         <span className={cn(mono, "font-semibold text-foreground")}>{total}</span> vehicles
       </span>
-      <span className="flex items-center gap-1 text-status-ok">
-        <StatusDot tone="ok" />
-        <span className={cn(mono, "font-semibold")}>{enroute}</span> moving
-      </span>
-      <span className="flex items-center gap-1">
-        <StatusDot tone="idle" />
-        <span className={cn(mono, "font-semibold text-foreground")}>{idle}</span> idle
-      </span>
+      {stale ? (
+        <span className="flex items-center gap-1">
+          <StatusDot tone="idle" />
+          status unknown
+        </span>
+      ) : (
+        <>
+          <span className="flex items-center gap-1 text-status-ok">
+            <StatusDot tone="ok" />
+            <span className={cn(mono, "font-semibold")}>{enroute}</span> moving
+          </span>
+          <span className="flex items-center gap-1">
+            <StatusDot tone="idle" />
+            <span className={cn(mono, "font-semibold text-foreground")}>{idle}</span> idle
+          </span>
+        </>
+      )}
       {alert > 0 && (
         <span className="flex items-center gap-1 text-status-warn">
           <StatusDot tone="warn" />

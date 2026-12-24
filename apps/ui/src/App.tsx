@@ -57,6 +57,9 @@ import ContextMenu from "./components/ContextMenu";
 import MapContextMenu from "./components/MapContextMenu";
 import ConnectionStatus from "./components/ConnectionStatus";
 import { useConnectionState } from "./hooks/useConnectionState";
+import { useLoadProblem } from "./hooks/useLoadProblem";
+import { useStaleSince, useTrackStaleData } from "./hooks/staleData";
+import { useAppRestart } from "./data/AppRestart";
 import ErrorBoundary, { SectionErrorFallback } from "./components/ErrorBoundary";
 import { useAnalytics } from "./hooks/useAnalytics";
 import { useNetwork } from "./hooks/useNetwork";
@@ -64,7 +67,7 @@ import { useMapsSync } from "./Maps/mapsStore";
 import { useRoads } from "./hooks/useRoads";
 import { useDataReady, useOptionsContext, usePOIContext } from "./data/useData";
 import CommandPalette, { buildCommands } from "./components/CommandPalette";
-import { Pause, Play, Rss, Wifi, WifiOff } from "lucide-react";
+import { CircleQuestionMark, Pause, Play, Rss, Wifi, WifiOff } from "lucide-react";
 import StatusLeds from "./Dock/StatusLeds";
 import { useAdapterConfig } from "./Controls/Adapter/useAdapterConfig";
 import { FEED_HEALTH_TONE, feedHealth } from "./Dock/FeedsSection";
@@ -237,6 +240,12 @@ export default function App() {
   // road network + roads have loaded. Drives both the loading overlay and the
   // SearchBar's visibility.
   const mapLoading = networkLoading || roadsLoading;
+  const loadProblem = useLoadProblem(mapLoading, useAppRestart());
+  useTrackStaleData(
+    !mapLoading &&
+      (connectionInfo.state === "reconnecting" || connectionInfo.state === "disconnected")
+  );
+  const staleSince = useStaleSince();
   const dataReady = useDataReady();
   const incidents = useIncidents();
 
@@ -900,6 +909,14 @@ export default function App() {
     // point the dock's launcher and the keyboard shortcuts use.
     <ModeEntryProvider value={modeEntry}>
       <div className="flex h-screen max-h-screen flex-col overflow-hidden bg-background">
+        {/* While the map has not loaded, the overlay does the explaining. */}
+        {!mapLoading && (
+          <ConnectionStatus
+            connectionInfo={connectionInfo}
+            onRetry={client.retryConnection}
+            staleSince={staleSince}
+          />
+        )}
         <div
           className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
           data-ready={dataReady ? "" : undefined}
@@ -916,11 +933,15 @@ export default function App() {
                 by the CSS selector. */}
           <div
             className="map-backdrop relative flex min-h-0 min-w-0 flex-1"
+            data-stale={staleSince !== null ? "" : undefined}
             data-mode={interaction.mode.kind}
             data-mode-tone={modeDescriptor?.tone}
           >
-            <ConnectionStatus connectionInfo={connectionInfo} onRetry={client.retryConnection} />
-            <LoadingOverlay visible={mapLoading} />
+            <LoadingOverlay
+              visible={mapLoading}
+              problem={loadProblem.problem}
+              onRetry={loadProblem.retry}
+            />
             <ErrorBoundary
               fallback={({ error, reset }) => (
                 <SectionErrorFallback section="Map" error={error} onRetry={reset} />
@@ -1007,9 +1028,15 @@ export default function App() {
                         },
                         {
                           key: "sim",
-                          icon: status.running ? Play : Pause,
-                          tone: status.running ? "ok" : "idle",
-                          title: status.running ? "Simulation running" : "Simulation paused",
+                          // Without a connection the last status is a memory,
+                          // not a reading.
+                          icon: !connected ? CircleQuestionMark : status.running ? Play : Pause,
+                          tone: connected && status.running ? "ok" : "idle",
+                          title: !connected
+                            ? "Simulation state unknown"
+                            : status.running
+                              ? "Simulation running"
+                              : "Simulation paused",
                         },
                         {
                           key: "feed",

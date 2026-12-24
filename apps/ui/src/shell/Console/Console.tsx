@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils";
 import { PanelHeaderRow } from "@/Dock/DockPanelKit";
+import { formatStaleSince, useStaleSince } from "@/hooks/staleData";
 import { presenceClass, usePresence } from "../usePresence";
 import { useConsoleSize } from "./useConsoleSize";
 
@@ -60,6 +61,7 @@ export default function Console({
   // frame of the close, which is the one thing an 8000-vehicle map cannot
   // afford to do for free.
   const state = usePresence(open);
+  const staleSince = useStaleSince();
 
   if (state === "closed") return null;
 
@@ -111,6 +113,14 @@ export default function Console({
         {tabs}
       </PanelHeaderRow>
 
+      {/* Grey rather than faded: the numbers stay readable, and they are worth
+          reading, but nothing in them looks live any more. */}
+      {staleSince !== null && (
+        <p className="shrink-0 border-b border-border-soft bg-status-warn/10 px-[15px] py-1 text-meta text-status-warn">
+          Not live. Last update {formatStaleSince(staleSince)}
+        </p>
+      )}
+
       <div
         key={bodyKey}
         data-console-body=""
@@ -118,7 +128,10 @@ export default function Console({
         // on: each one owns its own scrolling (the vehicle list virtualizes,
         // the inspector pins an identity block above a scroller), and an outer
         // scroller would give several of them a second scrollbar.
-        className="flex min-h-0 flex-1 animate-fade-in-fast flex-col overflow-hidden"
+        className={cn(
+          "flex min-h-0 flex-1 animate-fade-in-fast flex-col overflow-hidden",
+          staleSince !== null && "grayscale"
+        )}
       >
         {children}
       </div>

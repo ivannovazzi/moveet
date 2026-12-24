@@ -17,6 +17,7 @@ import { StatusDot, mono } from "@/Dock/DockPanelKit";
 import { Search } from "@/components/Icons";
 import { FAULT_KIND_LABEL } from "@/lib/faultPresets";
 import { Input } from "@/components/ui/input";
+import { useStaleSince } from "@/hooks/staleData";
 
 // Row height (px) for the virtualized list — must match the rendered row's
 // real height since List positions rows by index * ROW_HEIGHT. The
@@ -187,6 +188,7 @@ const VehicleRow = memo(function VehicleRow({
   const isSelected = !showCheckbox && !isResults && isRowSelected;
   const isDispatchSelected = showCheckbox && isChecked;
   const moving = speed > 0;
+  const stale = useStaleSince() !== null;
   const faultSummary = summarizeFaults(faults);
 
   const handleClick = () => {
@@ -289,8 +291,8 @@ const VehicleRow = memo(function VehicleRow({
           </span>
         ) : (
           <span className="flex items-center gap-1.5 text-meta text-muted-foreground">
-            <StatusDot tone={moving ? "ok" : "idle"} />
-            {moving ? "Moving" : "Idle"}
+            <StatusDot tone={moving && !stale ? "ok" : "idle"} />
+            {stale ? "Unknown" : moving ? "Moving" : "Idle"}
           </span>
         )}
 
