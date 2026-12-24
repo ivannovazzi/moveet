@@ -89,7 +89,9 @@ describe("the section wing's place on the row", () => {
     expect(row.className).not.toContain("bottom-3");
     // The three-column template is the part that is still the row's own: it is
     // what holds the deck on the viewport's centre line.
-    expect(row.className).toContain("grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]");
+    // The wing's track never goes below its four keys, so on a narrow map the
+    // deck leaves the centre line before the two can touch.
+    expect(row.className).toContain("grid-cols-[minmax(0,1fr)_auto_minmax(auto,1fr)]");
   });
 
   it("keeps the same four keys in the same order whatever the deck is doing", () => {

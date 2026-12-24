@@ -105,7 +105,7 @@ export default function VehicleTypeKey({ hiddenVehicleTypes, onToggle }: Vehicle
         title={filtering ? `Vehicle types — ${hiddenCount} hidden` : "Vehicle types — all shown"}
         onClick={() => setOpen((wasOpen) => !wasOpen)}
         className={cn(
-          "relative flex size-[34px] shrink-0 cursor-pointer items-center justify-center rounded-md",
+          "relative flex size-[2.125rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
           "transition-[background-color,color] duration-fast ease-standard",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           "[&_svg]:relative [&_svg]:size-4",
@@ -153,7 +153,7 @@ export default function VehicleTypeKey({ hiddenVehicleTypes, onToggle }: Vehicle
                   onClick={() => onToggle(type)}
                   style={hidden ? undefined : { color }}
                   className={cn(
-                    "flex size-[30px] shrink-0 cursor-pointer items-center justify-center rounded-md",
+                    "flex size-[1.875rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
                     "transition-[background-color,color,opacity] duration-fast ease-standard",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     "[&_svg]:size-4",

@@ -58,11 +58,11 @@ export default function TempoInline({
           : `Tempo ${clock.speedMultiplier}× — open tempo controls`
       }
       className={cn(
-        "group relative flex h-[42px] shrink-0 items-center gap-2 self-center rounded-[10px] px-2.5",
+        "group relative flex h-[2.625rem] shrink-0 items-center gap-2 self-center rounded-[10px] px-2.5",
         "transition-[background-color,color,opacity] duration-fast ease-standard",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent",
         "disabled:pointer-events-none disabled:opacity-40",
-        "[&_svg]:size-[17px]",
+        "[&_svg]:size-[1.0625rem]",
         detailsOpen
           ? "bg-accent/[0.10] text-accent"
           : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"

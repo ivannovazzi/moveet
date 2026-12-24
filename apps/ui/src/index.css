@@ -8,6 +8,21 @@
    on <html> in index.html. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* The open map is too low for one column of keys (`map-short`), or for two
+   (`map-squat`). Container queries on the shell's middle row, in rem, so an
+   open console, a two-line dock and enlarged text all count, not only the
+   window (see `shell/ShellGrid`). */
+@custom-variant map-short {
+  @container shellmid (height < 44rem) {
+    @slot;
+  }
+}
+@custom-variant map-squat {
+  @container shellmid (height < 28rem) {
+    @slot;
+  }
+}
+
 @theme {
   --radius: 0.375rem;
 
@@ -215,6 +230,33 @@
 }
 @utility glass-frost-strong {
   backdrop-filter: blur(40px) saturate(1.7) brightness(1.35);
+}
+/* The console on a window too narrow to stand it beside the map: a sheet over
+   the map's lower part, above the dock. The two offsets are the shell's own
+   measured bands (see `shell/ShellGrid`). It stays under the shell grid, so
+   the search results and the tempo panel still open on top of it. */
+@utility console-sheet {
+  /* `!important` where the docked form sets the same property. */
+  @media (width < 640px) {
+    position: absolute !important;
+    inset-inline: 0;
+    top: max(28%, var(--shell-top, 0px));
+    bottom: var(--shell-bottom, 0px);
+    z-index: 10;
+    width: auto !important;
+    height: auto !important;
+    border: 1px solid var(--color-border) !important;
+    border-inline: 0 !important;
+    border-start-start-radius: 14px;
+    border-start-end-radius: 14px;
+    overflow: hidden;
+  }
+}
+/* What the sheet covers is out of reach, not just out of sight. */
+@media (width < 640px) {
+  :has(> [data-console]) [data-shell-row="middle"] {
+    visibility: hidden;
+  }
 }
 @utility surface-raised {
   background-image: linear-gradient(180deg, oklch(0.264 0.011 255), oklch(0.238 0.011 255));

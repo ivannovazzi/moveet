@@ -18,7 +18,7 @@ export default function GuardPrompt({ pending, onConfirm, onDismiss }: GuardProm
     <div
       role="alertdialog"
       aria-label="Confirm discard"
-      className="flex h-[42px] min-w-0 items-center gap-2.5 pl-2.5 pr-0.5"
+      className="flex min-h-[2.625rem] min-w-0 flex-wrap items-center gap-2.5 pl-2.5 pr-0.5"
     >
       <span className="flex shrink-0 items-center gap-1.5 text-status-warn [&_svg]:size-[15px]">
         <WarningTriangle />

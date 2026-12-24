@@ -185,7 +185,7 @@ export default function LegendStack({ children, ref }: LegendStackProps) {
         // this had to subtract by hand, and the visibility rail it shares the
         // column with takes its own half. `min-h-0` is what lets the inner
         // scroller shrink inside that half.
-        "flex min-h-0 w-[164px] flex-col",
+        "flex min-h-0 w-[10.25rem] flex-col",
         // Click-through, always: this box covers a tall strip of the map even
         // when it holds one short legend, and the map underneath has to stay
         // draggable.

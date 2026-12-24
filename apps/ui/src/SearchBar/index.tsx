@@ -208,7 +208,7 @@ export default function SearchBar({
         // health lamps off it on a narrow window. Width is its own: 640px is
         // the most a single-line query wants, and the track shrinks it below
         // that before the lamps give up their corner.
-        "pointer-events-auto flex w-[640px] max-w-full",
+        "pointer-events-auto mx-auto flex w-[640px] max-w-full",
         "flex-col overflow-hidden border border-border surface-glass glass-frost shadow-floating",
         "rounded-lg"
       )}
@@ -238,7 +238,7 @@ export default function SearchBar({
             </svg>
             <input
               ref={inputRef}
-              className="h-full w-full bg-transparent pl-11 pr-7 text-sm text-foreground caret-accent outline-none placeholder:text-muted-foreground"
+              className="h-full w-full text-ellipsis bg-transparent pl-11 pr-14 text-sm text-foreground caret-accent outline-none placeholder:text-muted-foreground"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);

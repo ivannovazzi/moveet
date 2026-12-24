@@ -33,7 +33,7 @@ export default function ModeRail({ descriptor }: ModeRailProps) {
     <div
       role="status"
       aria-live="polite"
-      className="flex h-[42px] min-w-0 items-center gap-2.5 pl-2.5 pr-0.5"
+      className="flex min-h-[2.625rem] min-w-0 flex-wrap items-center gap-2.5 pl-2.5 pr-0.5"
     >
       <span className={cn("flex shrink-0 items-center gap-1.5", toneText)}>
         {busy ? <RailSpinner /> : <StatusDot tone={tone} />}

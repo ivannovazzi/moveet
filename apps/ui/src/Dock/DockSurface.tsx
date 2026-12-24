@@ -33,7 +33,7 @@ const DockSurface = forwardRef<HTMLDivElement, DockSurfaceProps>(function DockSu
         "border border-border",
         variant === "bar" &&
           cn(
-            "flex h-[54px] shrink-0 items-stretch rounded-[14px] p-1.5",
+            "flex min-h-[3.375rem] shrink-0 items-stretch rounded-[14px] p-[0.3125rem]",
             // Glass, and made to look like it: a wide blur plus a lift in
             // brightness and saturation, so whatever is under the bar frosts
             // through it instead of disappearing into a near-black map.

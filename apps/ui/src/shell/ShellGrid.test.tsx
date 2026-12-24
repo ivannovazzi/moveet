@@ -64,6 +64,68 @@ describe("ShellGrid", () => {
   });
 });
 
+describe("the shell on a small map", () => {
+  const full = (
+    <ShellGrid
+      topCenter={<Region>search</Region>}
+      topRight={<Region>lamps</Region>}
+      left={<Region>rail</Region>}
+      center={<Region>hint</Region>}
+      right={<Region>credit</Region>}
+      bottom={<div>dock</div>}
+    />
+  );
+
+  it("measures itself, not the window", () => {
+    // The console can take half the window away, so a viewport breakpoint
+    // answers the wrong question. Everything in the shell that changes with
+    // room asks the grid (width) or the open map (height) instead.
+    render(full);
+    const grid = document.querySelector("[data-shell-grid]") as HTMLElement;
+    expect(grid.className).toContain("@container/shell");
+    expect(row("middle").className).toContain("[container:shellmid/size]");
+  });
+
+  it("gives the lamps a line of their own when the search bar would be squeezed", () => {
+    render(full);
+    expect(row("top").className).toContain("@max-[30rem]/shell:grid-cols-[minmax(0,1fr)]");
+  });
+
+  it("never lets the search bar's track eat into the lamps", () => {
+    render(full);
+    // `minmax(auto, 1fr)` alone does not hold: a region may shrink to nothing
+    // (`min-w-0`), and then so may its track, and the two overlapped.
+    expect(row("top").className).toContain("[&>*:last-child]:min-w-max");
+  });
+
+  it("keeps the lamps in their corner while a mode has the search bar away", () => {
+    render(
+      <ShellGrid
+        topCenter={<Region open={false}>search</Region>}
+        topRight={<Region>lamps</Region>}
+      />
+    );
+    // Two children in three tracks: the last one is placed, not flowed.
+    expect(row("top").children).toHaveLength(2);
+    expect(row("top").className).toContain("[&>*:last-child]:col-start-3");
+  });
+
+  it("lets the start hint use the credit's track above the credit", () => {
+    render(full);
+    expect(row("middle").className).toContain("[&>*:nth-child(2)]:col-[2/4]");
+  });
+
+  it("reaches the dock by keyboard right after the search band", () => {
+    render(full);
+    // Reading order, not screen order: the transport used to be about the 25th
+    // stop, behind every layer toggle.
+    const order = screen.getByText("dock").compareDocumentPosition(screen.getByText("rail"));
+    expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(row("middle").className).toContain("row-start-2");
+    expect(row("bottom").className).toContain("row-start-3");
+  });
+});
+
 describe("Region", () => {
   it("takes the pointer for its own box and nothing more", () => {
     render(<Region>surface</Region>);

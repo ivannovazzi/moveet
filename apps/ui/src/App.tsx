@@ -999,7 +999,10 @@ export default function App() {
                    bar (mode clicks and search-driven selection would
                    conflict). */
                 topCenter={
-                  <Region open={!mapLoading && interaction.mode.kind === "browse"} justify="center">
+                  <Region
+                    open={!mapLoading && interaction.mode.kind === "browse"}
+                    justify="stretch"
+                  >
                     <SearchBar
                       selectedItem={selectedItem}
                       onDestinationClick={onDestinationClick}
@@ -1085,7 +1088,7 @@ export default function App() {
                     className="flex flex-col justify-between gap-3"
                   >
                     <LegendStack />
-                    <div className="pointer-events-auto flex shrink-0 flex-col items-start gap-2">
+                    <div className="pointer-events-auto flex shrink-0 flex-col items-start gap-2 map-squat:flex-row map-squat:items-end">
                       {/* Layer visibility and the vehicle-type filters — see
                           VisibilityRail. Between them they replaced the
                           Settings › Visibility tab and the bottom-left type

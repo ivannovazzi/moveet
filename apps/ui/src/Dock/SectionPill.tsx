@@ -41,10 +41,10 @@ const SectionPill = forwardRef<HTMLButtonElement, SectionPillProps>(function Sec
       }
       onClick={onClick}
       className={cn(
-        "group relative flex size-[42px] shrink-0 items-center justify-center self-center rounded-[10px]",
+        "group relative flex size-[2.625rem] shrink-0 items-center justify-center self-center rounded-[10px]",
         "transition-[background-color,color,box-shadow] duration-fast ease-standard",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent",
-        "[&_svg]:relative [&_svg]:size-[17px]",
+        "[&_svg]:relative [&_svg]:size-[1.0625rem]",
         active
           ? "bg-accent/[0.10] text-accent"
           : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
@@ -71,7 +71,7 @@ const SectionPill = forwardRef<HTMLButtonElement, SectionPillProps>(function Sec
       {badge && badge.count > 0 && (
         <span
           className={cn(
-            "absolute -right-0.5 top-0 flex h-[15px] min-w-[15px] items-center justify-center rounded-full",
+            "absolute -right-0.5 top-0 flex h-[0.9375rem] min-w-[0.9375rem] items-center justify-center rounded-full",
             "border-[1.5px] border-glass-bot px-[3px] font-mono text-micro font-bold leading-none tabular-nums text-white",
             badge.tone === "error" ? "bg-error-solid" : "bg-accent-solid"
           )}

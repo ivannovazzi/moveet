@@ -10,28 +10,35 @@ import DockSurface from "./DockSurface";
 import DockDeck, { dockActivity } from "./DockDeck";
 import TempoPanel from "./TempoPanel";
 import SectionRail from "./SectionRail";
+import { useStackedRow } from "./useStackedRow";
 import { PanelHeaderRow } from "./DockPanelKit";
 import type { DockBadges } from "./dockSections";
 import type { ModeDescriptor } from "./modeDescriptors";
 
 /**
- * The dock row: three columns pinned across the viewport, bottom aligned.
+ * The dock row: three columns across the map, bottom aligned.
  *
- * `1fr auto 1fr` puts the deck's centre exactly on the viewport's centre line —
- * permanently, whatever else is on the row — and gives the sections wing its own
- * half, in which it sits hard against the viewport's right edge. The wing can
- * never push the deck, the deck can never move the wing, and neither can grow
- * past its half: the deck's surface clips its contents instead of running off
- * screen. The grid itself is
- * click-through; only the surfaces take pointer events (see `DockSurface`), so
- * the empty map either side of the docks still pans.
+ * Equal side tracks put the deck's centre on the map's centre line, and the
+ * sections wing sits hard against the right edge of its own half. The wing's
+ * track never goes below its four keys, so as the map narrows (a wide deck, an
+ * open console, a zoomed browser) the row gives way in this order, and the two
+ * never overlap:
+ *
+ *   1. the deck leaves the centre line and moves left;
+ *   2. the row takes two lines, the deck above and the section keys below it,
+ *      still at the right edge (see `useStackedRow`);
+ *   3. the deck wraps its own keys.
+ *
+ * The grid itself is click-through; only the surfaces take pointer events (see
+ * `DockSurface`), so the empty map either side of the docks still pans.
  */
 const ROW_CLASS = cn(
   // The shell grid's bottom row (see `ShellGrid`) gives it the 12px outer
   // margin and, more to the point, reserves its height — so everything in the
   // row above clears the dock without being told how tall it is.
   "pointer-events-none relative grid items-end gap-2",
-  "grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]",
+  "grid-cols-[minmax(0,1fr)_auto_minmax(auto,1fr)]",
+  "data-[stacked=true]:grid-cols-[minmax(0,1fr)] data-[stacked=true]:justify-items-center",
   "translate-y-3.5 opacity-0 transition-[opacity,translate] duration-700 ease-emphasized",
   "[[data-ready]_&]:translate-y-0 [[data-ready]_&]:opacity-100"
 );
@@ -129,16 +136,25 @@ export default function Dock({
     inMode: modeDescriptor !== null,
   });
 
+  const rowRef = useRef<HTMLDivElement>(null);
+  const wingRef = useRef<HTMLDivElement>(null);
+  const stacked = useStackedRow(
+    rowRef,
+    mainRef,
+    wingRef,
+    `${deckActivity}:${modeDescriptor?.kind ?? ""}`
+  );
+
   return (
-    <div className={cn(ROW_CLASS, className)}>
+    <div ref={rowRef} data-stacked={stacked} className={cn(ROW_CLASS, className)}>
       {/* The left column is deliberately empty: it is what keeps the deck's
           centre on the viewport's centre line while the right wing grows. */}
-      <div aria-hidden />
+      {!stacked && <div aria-hidden />}
 
       {/* The tempo panel is a sibling of the bar rather than a child: a blurred
           ancestor is a backdrop root, and a panel inside one has nothing to
           frost (see `AnchoredPanel`). */}
-      <div className="relative flex min-w-0">
+      <div className="relative flex min-w-0 max-w-full">
         <DockSurface
           ref={mainRef}
           data-dock="deck"
@@ -147,7 +163,7 @@ export default function Dock({
           // exactly as wide as the work at hand: two keys while drawing a heat
           // zone, the run's five while watching it. What stays put is the dock's
           // centre — the eye finds it in the same place in every activity.
-          className="relative items-center overflow-hidden"
+          className="relative min-w-0 max-w-full shrink items-center overflow-hidden"
         >
           <DockDeck
             connected={connected}
@@ -197,8 +213,10 @@ export default function Dock({
           section keys are exactly the targets that must never move. The deck
           keeps the centre line; the wing keeps the right edge; neither can
           push the other. */}
-      <div data-dock-wing="sections" className="flex min-w-0 justify-end">
-        <SectionRail navigation={navigation} badges={badges} />
+      <div data-dock-wing="sections" className="flex w-full justify-end">
+        <div ref={wingRef} className="flex">
+          <SectionRail navigation={navigation} badges={badges} />
+        </div>
       </div>
     </div>
   );

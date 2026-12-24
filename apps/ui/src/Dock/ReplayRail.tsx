@@ -90,13 +90,13 @@ export default function ReplayRail({
   const speed = replayStatus.speed ?? 1;
 
   return (
-    <div className="flex h-[42px] min-w-0 items-center gap-2 pl-2.5 pr-0.5">
+    <div className="flex min-h-[2.625rem] min-w-0 flex-wrap items-center gap-2 pl-2.5 pr-0.5">
       <span className="flex shrink-0 items-center gap-1.5 text-accent">
         <RailLabel>Replay</RailLabel>
       </span>
 
       <span
-        className="hidden max-w-[110px] shrink truncate text-meta text-muted-foreground xl:block"
+        className="hidden max-w-[110px] shrink truncate text-meta text-muted-foreground @min-[64rem]/shell:block"
         title={fileName}
       >
         {fileName}
@@ -121,7 +121,7 @@ export default function ReplayRail({
         aria-label="Replay position"
         // The rail sizes to its content now, so the track carries its own width
         // instead of stretching into a slot.
-        className="w-[150px] shrink xl:w-[210px]"
+        className="w-[150px] shrink @min-[64rem]/shell:w-[210px]"
       />
 
       <span className="shrink-0 whitespace-nowrap font-mono text-meta tabular-nums text-muted-foreground">

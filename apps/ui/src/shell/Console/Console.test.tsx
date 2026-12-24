@@ -1,12 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { getInsets, resetInsets } from "@/components/Map/mapInsets";
 import { setStaleSince } from "@/hooks/staleData";
 import Console from "./Console";
 import {
   clampConsoleWidth,
   CONSOLE_DEFAULT_WIDTH,
   CONSOLE_MIN_WIDTH,
+  MAP_MIN_WIDTH,
   maxConsoleWidth,
+  SHEET_BELOW,
 } from "./useConsoleSize";
 
 function renderConsole(props: Partial<React.ComponentProps<typeof Console>> = {}) {
@@ -17,7 +21,7 @@ function renderConsole(props: Partial<React.ComponentProps<typeof Console>> = {}
   );
 }
 
-const handle = () => screen.getByRole("button", { name: "Resize console" });
+const handle = () => screen.getByRole("separator", { name: "Resize console" });
 const surface = () => screen.getByRole("region", { name: "Monitor" });
 
 /** jsdom fires no pointer events of its own; drive the listeners directly. */
@@ -83,6 +87,82 @@ describe("the console's width", () => {
     // 500px of an 800px window would leave the map a sliver.
     expect(Number.parseInt(surface().style.width, 10)).toBe(maxConsoleWidth(800));
     window.innerWidth = originalWidth;
+  });
+});
+
+describe("the console on a narrow window", () => {
+  const originalWidth = window.innerWidth;
+  const resizeTo = (width: number) =>
+    act(() => {
+      window.innerWidth = width;
+      window.dispatchEvent(new Event("resize"));
+    });
+  afterEach(() => {
+    window.innerWidth = originalWidth;
+    resetInsets();
+  });
+
+  it("leaves the map enough room for the search bar and the dock", () => {
+    // The dock's live keys are 304px and the shell's margins 24px. A share of
+    // the window alone does not know that.
+    expect(maxConsoleWidth(768)).toBe(768 - MAP_MIN_WIDTH);
+    // On a wide window the share is still what limits it.
+    expect(maxConsoleWidth(1600)).toBe(880);
+  });
+
+  it("gets its width back when the window does", () => {
+    renderConsole();
+    drag(window.innerWidth - 500);
+    resizeTo(800);
+    expect(surface().style.width).toBe(`${maxConsoleWidth(800)}px`);
+    resizeTo(originalWidth);
+    expect(surface().style.width).toBe("500px");
+    expect(window.localStorage.getItem("moveet.console.width")).toBe("500");
+  });
+
+  it("becomes a sheet over the map, and tells the camera", () => {
+    window.innerWidth = 390;
+    window.innerHeight = 844;
+    renderConsole();
+    expect(surface()).toHaveAttribute("data-layout", "sheet");
+    expect(surface().className).toContain("console-sheet");
+    // Nothing to resize on a full-width surface.
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+    expect(getInsets().bottom).toBeGreaterThan(400);
+  });
+
+  it("stays beside the map from 640px up", () => {
+    window.innerWidth = SHEET_BELOW;
+    renderConsole();
+    expect(surface()).toHaveAttribute("data-layout", "docked");
+    expect(getInsets().bottom).toBe(0);
+  });
+});
+
+describe("resizing the console by keyboard", () => {
+  it("reports its width as the separator's value", () => {
+    renderConsole();
+    expect(handle()).toHaveAttribute("aria-orientation", "vertical");
+    expect(handle()).toHaveAttribute("aria-controls", "console-panel");
+    expect(handle()).toHaveAttribute("aria-valuemin", String(CONSOLE_MIN_WIDTH));
+    expect(handle()).toHaveAttribute("aria-valuemax", String(maxConsoleWidth(window.innerWidth)));
+    expect(handle()).toHaveAttribute("aria-valuenow", String(CONSOLE_DEFAULT_WIDTH));
+  });
+
+  it("moves with the arrow keys, and to its limits with Home and End", async () => {
+    const user = userEvent.setup();
+    renderConsole();
+    act(() => handle().focus());
+    // The handle is the console's left edge, so left makes it wider.
+    await user.keyboard("{ArrowLeft}");
+    const wider = Number.parseInt(surface().style.width, 10);
+    expect(wider).toBeGreaterThan(CONSOLE_DEFAULT_WIDTH);
+    await user.keyboard("{ArrowRight}");
+    expect(surface().style.width).toBe(`${CONSOLE_DEFAULT_WIDTH}px`);
+    await user.keyboard("{Home}");
+    expect(surface().style.width).toBe(`${CONSOLE_MIN_WIDTH}px`);
+    await user.keyboard("{End}");
+    expect(surface().style.width).toBe(`${maxConsoleWidth(window.innerWidth)}px`);
   });
 });
 

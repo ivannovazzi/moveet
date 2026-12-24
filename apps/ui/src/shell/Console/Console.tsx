@@ -1,8 +1,10 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { useReportInset } from "@/components/Map/mapInsets";
 import { cn } from "@/lib/utils";
 import { PanelHeaderRow } from "@/Dock/DockPanelKit";
 import { formatStaleSince, useStaleSince } from "@/hooks/staleData";
 import { presenceClass, usePresence } from "../usePresence";
-import { useConsoleSize } from "./useConsoleSize";
+import { CONSOLE_MIN_WIDTH, useConsoleSize } from "./useConsoleSize";
 
 /**
  * The console: everything that is read or configured rather than pointed at.
@@ -54,7 +56,7 @@ export default function Console({
   onClose,
   children,
 }: ConsoleProps) {
-  const { width, dragging, startDrag, resetWidth } = useConsoleSize();
+  const { width, maxWidth, sheet, dragging, startDrag, resizeByKey, resetWidth } = useConsoleSize();
   // Held on screen while it fades, like every other shell surface (see
   // `usePresence`). It keeps its width for those 150ms rather than animating it
   // away: a width transition would resize the deck.gl drawing buffer on every
@@ -62,12 +64,32 @@ export default function Console({
   // afford to do for free.
   const state = usePresence(open);
   const staleSince = useStaleSince();
+  // Docked, it takes space beside the canvas and covers nothing. As a sheet it
+  // covers the map's lower part, and a camera aiming at a vehicle has to know.
+  const sheetRef = useRef<HTMLElement>(null);
+  const [covered, setCovered] = useState(0);
+  const sheetUp = sheet && state !== "closed";
+  useLayoutEffect(() => {
+    if (!sheetUp) return;
+    const measure = () => {
+      const top = sheetRef.current?.getBoundingClientRect().top;
+      // No layout yet: the sheet's own rule, 28% from the top.
+      setCovered(Math.round(window.innerHeight - (top || window.innerHeight * 0.28)));
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    if (sheetRef.current) observer?.observe(sheetRef.current);
+    return () => observer?.disconnect();
+  }, [sheetUp]);
+  useReportInset("console-sheet", sheetUp ? { bottom: covered } : null);
 
   if (state === "closed") return null;
 
   return (
     <aside
+      ref={sheetRef}
       data-console=""
+      data-layout={sheet ? "sheet" : "docked"}
       // The section keys own `aria-controls` against this id.
       id="console-panel"
       // Named for what it is showing, not for the furniture: "Monitor" is what
@@ -79,27 +101,38 @@ export default function Console({
       data-state={state}
       style={{ width }}
       className={cn(
-        "relative flex h-full shrink-0 flex-col border-l border-border bg-card",
+        "relative flex h-full shrink-0 flex-col border-l border-border bg-card console-sheet",
         presenceClass(state, "right")
       )}
     >
-      <button
-        type="button"
-        aria-label="Resize console"
-        aria-orientation="vertical"
-        onPointerDown={startDrag}
-        onDoubleClick={resetWidth}
-        // The handle is 8px of grab area hanging over the map, with a 1px line
-        // drawn inside it: a border you can actually hit without a border that
-        // looks 8px thick.
-        className={cn(
-          "absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none",
-          "before:absolute before:inset-y-0 before:left-1 before:w-px before:bg-transparent",
-          "before:transition-colors before:duration-fast before:ease-standard",
-          "hover:before:bg-accent focus-visible:outline-none focus-visible:before:bg-accent",
-          dragging && "before:bg-accent"
-        )}
-      />
+      {/* A window splitter: a separator that is focusable and has a value, so
+          the arrow keys resize it as the pointer does. */}
+      {!sheet && (
+        <div
+          role="separator"
+          tabIndex={0}
+          aria-label="Resize console"
+          aria-orientation="vertical"
+          aria-controls="console-panel"
+          aria-valuenow={width}
+          aria-valuemin={CONSOLE_MIN_WIDTH}
+          aria-valuemax={maxWidth}
+          aria-valuetext={`${width} pixels wide`}
+          onKeyDown={resizeByKey}
+          onPointerDown={startDrag}
+          onDoubleClick={resetWidth}
+          // The handle is 8px of grab area hanging over the map, with a 1px line
+          // drawn inside it: a border you can actually hit without a border that
+          // looks 8px thick.
+          className={cn(
+            "absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none",
+            "before:absolute before:inset-y-0 before:left-1 before:w-px before:bg-transparent",
+            "before:transition-colors before:duration-fast before:ease-standard",
+            "hover:before:bg-accent focus-visible:outline-none focus-visible:before:bg-accent",
+            dragging && "before:bg-accent"
+          )}
+        />
+      )}
 
       <PanelHeaderRow
         icon={icon}

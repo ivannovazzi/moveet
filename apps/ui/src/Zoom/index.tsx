@@ -8,7 +8,7 @@ import { setFitNetwork } from "./fitNetwork";
 
 /** Rail-key styling, shared by the three cluster keys. */
 const KEY_CLASS = cn(
-  "flex size-[34px] shrink-0 cursor-pointer items-center justify-center rounded-md",
+  "flex size-[2.125rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
   "text-muted-foreground transition-[background-color,color] duration-fast ease-standard",
   "hover:bg-foreground/[0.05] hover:text-foreground",
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -62,7 +62,7 @@ export default function Zoom() {
     <div
       role="group"
       aria-label="Map controls"
-      className="flex animate-fade-up flex-col gap-0.5 rounded-lg border border-border surface-glass glass-frost p-1 shadow-elevated"
+      className="flex animate-fade-up flex-col gap-0.5 map-short:grid map-short:grid-cols-2 rounded-lg border border-border surface-glass glass-frost p-1 shadow-elevated"
     >
       <button
         type="button"

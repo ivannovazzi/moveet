@@ -96,7 +96,7 @@ export default function VisibilityRail({
     <div
       role="group"
       aria-label="Layer visibility"
-      className="flex animate-fade-up flex-col gap-0.5 rounded-lg border border-border surface-glass glass-frost p-1 shadow-elevated"
+      className="flex animate-fade-up flex-col gap-0.5 map-short:grid map-short:grid-cols-2 map-squat:grid-cols-4 rounded-lg border border-border surface-glass glass-frost p-1 shadow-elevated"
     >
       {VISIBILITY_LAYERS.map(({ key, label, icon }) => {
         // Density and Jobs are optional modifiers (absent = off), so coerce.
@@ -146,7 +146,7 @@ export default function VisibilityRail({
                 title={title}
                 onClick={() => onChangeModifiers(key)(!on)}
                 className={cn(
-                  "relative flex size-[34px] shrink-0 cursor-pointer items-center justify-center rounded-md",
+                  "relative flex size-[2.125rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
                   "transition-[background-color,color] duration-fast ease-standard",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   "[&_svg]:relative [&_svg]:size-4",

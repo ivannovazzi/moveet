@@ -39,7 +39,7 @@ export default function ModeLauncher({
             disabled={disabled}
             aria-label="New map action"
             className={cn(
-              "flex h-[42px] items-center gap-1.5 rounded-[10px] pl-2.5 pr-3",
+              "flex h-[2.625rem] items-center gap-1.5 rounded-[10px] pl-2.5 pr-3",
               "text-label font-semibold",
               "transition-[background-color,color,box-shadow] duration-fast ease-standard",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent",
