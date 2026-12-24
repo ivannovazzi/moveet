@@ -1004,8 +1004,8 @@ export default function App() {
                           // diagonals collapse into a scribble, and its arcs
                           // read as a second wifi lamp next to the socket one.
                           icon: Rss,
-                          tone: FEED_HEALTH_TONE[feedHealth(adapter.health)],
-                          title: `Adapter feeds: ${feedHealth(adapter.health).toLowerCase()}`,
+                          tone: FEED_HEALTH_TONE[feedHealth(adapter)],
+                          title: `Adapter: ${feedHealth(adapter).toLowerCase()}`,
                         },
                         {
                           key: "wx",

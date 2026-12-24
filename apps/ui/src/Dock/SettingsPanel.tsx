@@ -1,11 +1,15 @@
 import type { ComponentProps } from "react";
+import { RadioTower } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { config as appConfig } from "@/utils/config";
 import RealismTab from "@/Controls/Adapter/RealismTab";
 import SinksTab from "@/Controls/Adapter/SinksTab";
 import SourceTab from "@/Controls/Adapter/SourceTab";
 import type { useAdapterConfig } from "@/Controls/Adapter/useAdapterConfig";
-import { SuppressPanelHeader } from "@/Controls/PanelPrimitives";
+import { PanelEmptyState, SuppressPanelHeader } from "@/Controls/PanelPrimitives";
 import AdvancedTuningTab from "./AdvancedTuningTab";
-import { HealthChip, PanelScroll } from "./DockPanelKit";
+import { HealthChip, PanelScroll, mono } from "./DockPanelKit";
 import { FEED_HEALTH_TONE, feedHealth } from "./FeedsSection";
 import type { SettingsTabId } from "./dockSections";
 
@@ -58,8 +62,9 @@ function AdapterTab({
   tab: "source" | "sinks" | "realism";
   adapter: ReturnType<typeof useAdapterConfig>;
 }) {
-  const { health, config, loading, error, setSource, addSink, removeSink, setRealism } = adapter;
-  const status = feedHealth(health);
+  const { health, config, loading, error, retry, setSource, addSink, removeSink, setRealism } =
+    adapter;
+  const status = feedHealth(adapter);
 
   return (
     <div aria-busy={loading}>
@@ -87,15 +92,28 @@ function AdapterTab({
 
       <PanelScroll>
         <SuppressPanelHeader>
-          {loading && !config ? (
+          {adapter.missing ? (
+            <PanelEmptyState className="m-3" icon={<RadioTower />}>
+              <span className="mb-1 block font-medium text-foreground">No adapter configured</span>
+              The simulator runs on its own. An adapter brings in vehicles from another system and
+              publishes their positions. Start one at{" "}
+              <span className={cn(mono, "break-all")}>{appConfig.adapterUrl}</span>, then check
+              again.
+              <Button variant="outline" size="sm" className="mt-3" onClick={() => void retry()}>
+                Check again
+              </Button>
+            </PanelEmptyState>
+          ) : (loading && !config) || (!health && !error) ? (
             <div className="flex flex-col gap-2 p-3">
               <div className="h-14 animate-pulse rounded-md bg-muted" />
               <div className="h-14 animate-pulse rounded-md bg-muted" />
               <div className="h-14 animate-pulse rounded-md bg-muted" />
             </div>
           ) : !health ? (
-            <div className="m-3 rounded-md border border-dashed border-border bg-muted/40 p-4 text-center text-meta text-muted-foreground">
-              Adapter service is unreachable. Check the connection settings and try again.
+            <div className="flex justify-center p-3">
+              <Button variant="outline" size="sm" onClick={() => void retry()}>
+                Retry
+              </Button>
             </div>
           ) : tab === "source" ? (
             <SourceTab health={health} config={config} loading={loading} onConnect={setSource} />
