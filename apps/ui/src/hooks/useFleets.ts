@@ -29,6 +29,7 @@ export function useFleets(): UseFleets {
             console.warn("useFleets: failed to fetch fleets", res.error);
             return false;
           }
+          setError(null);
           if (res.data) setFleets(res.data);
           return true;
         })

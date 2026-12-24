@@ -352,4 +352,15 @@ describe("useFleets after a simulator restart", () => {
     await act(async () => connect());
     expect(result.current.fleets).toEqual([]);
   });
+
+  it("drops the error of a request the simulator did not answer", async () => {
+    vi.mocked(client.getFleets).mockResolvedValueOnce({ error: "The simulator does not answer." });
+    const { result } = renderHook(() => useFleets());
+    await vi.waitFor(() => expect(result.current.error).toBe("The simulator does not answer."));
+
+    vi.mocked(client.getFleets).mockResolvedValue({ data: [createFleet()] });
+    await act(async () => vi.mocked(client.onConnect).mock.calls[0][0]());
+    expect(result.current.fleets).toHaveLength(1);
+    expect(result.current.error).toBeNull();
+  });
 });

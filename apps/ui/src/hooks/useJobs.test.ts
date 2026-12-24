@@ -309,4 +309,15 @@ describe("useJobs after a simulator restart", () => {
     await act(async () => connect());
     expect(result.current.jobs).toEqual([]);
   });
+
+  it("drops the error of a request the simulator did not answer", async () => {
+    vi.mocked(client.getJobs).mockResolvedValueOnce({ error: "The simulator does not answer." });
+    const { result } = renderHook(() => useJobs());
+    await vi.waitFor(() => expect(result.current.error).toBe("The simulator does not answer."));
+
+    vi.mocked(client.getJobs).mockResolvedValue({ data: [createJob()] });
+    await act(async () => vi.mocked(client.onConnect).mock.calls[0][0]());
+    expect(result.current.jobs).toHaveLength(1);
+    expect(result.current.error).toBeNull();
+  });
 });

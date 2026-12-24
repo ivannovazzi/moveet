@@ -67,6 +67,7 @@ export function useJobs(): UseJobs {
             console.warn("useJobs: failed to fetch jobs", res.error);
             return false;
           }
+          setError(null);
           if (res.data) setJobs(res.data);
           return true;
         })
