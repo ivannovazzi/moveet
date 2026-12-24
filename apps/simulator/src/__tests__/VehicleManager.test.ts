@@ -204,7 +204,7 @@ describe("VehicleManager", () => {
       const originalProgress = vehicle.progress;
 
       // Set dwell far in the future
-      vehicle.dwellUntil = Date.now() + 60_000;
+      vehicle.dwellUntil = manager.clock.timeline() + 60_000;
 
       manager.routeManager.updateVehicle(vehicle, 500, manager.getOptions());
 
@@ -217,7 +217,7 @@ describe("VehicleManager", () => {
       const vehicle = firstVehicle();
 
       // Set dwell in the past
-      vehicle.dwellUntil = Date.now() - 1000;
+      vehicle.dwellUntil = manager.clock.timeline() - 1000;
 
       // Stub setRandomDestination to prevent crashes on tiny network
       manager.routeManager.setRandomDestination = () => {};

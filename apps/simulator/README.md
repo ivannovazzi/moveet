@@ -101,7 +101,7 @@ All config is parsed and validated through a single zod schema in `src/utils/con
 | `ADAPTER_API_TOKEN`           | Token sent to the adapter; set it to the adapter's `API_TOKEN`                           | (empty)                |
 | `ADAPTER_SYNC_INTERVAL`       | How often (ms) vehicle positions are pushed to the adapter. 0 = follow `UPDATE_INTERVAL` | 0                      |
 | `SYNC_ADAPTER_TIMEOUT`        | Timeout (ms) for each adapter sync request                                               | 5000                   |
-| `PATHFIND_COOLDOWN_MS`        | Minimum time (ms) between pathfinding retries for an unrouted vehicle                    | 3000                   |
+| `PATHFIND_COOLDOWN_MS`        | Minimum time (ms) between pathfinding retries for an unrouted vehicle; grows up to 64 times on a road cut off from the main part of the map | 3000 |
 | `MAX_SYNC_BACKOFF_MS`         | Maximum backoff delay (ms) between adapter sync attempts after consecutive failures      | 60000                  |
 | `SECTORS_N`                   | Size (N x N) of the coarse sector grid for geographically-uniform spawn/POI selection    | 10                     |
 | `HEAT_ZONE_REGEN_INTERVAL_MS` | How often (ms) heat zones auto-regenerate                                                | 300000                 |
@@ -689,6 +689,14 @@ searches does not pass, whatever its assertions say.
 
 Running the CLI with `node` directly skips the step that builds the pathfinding worker. If it
 is missing, the run stops at once and names the command to run (`npm run build:worker`).
+
+When more than a tenth of the fleet had no route at the end, `routing.warning` says so. The
+usual cause is the map: exports are clipped at the edge of the area, which leaves one-way roads
+that can be entered and never left. Vehicles therefore spawn in, wander in and pick
+destinations from the main part of the map only, the largest area where every place can be
+reached from every other. A vehicle you place outside it stays where you put it and keeps
+driving there. It joins the main part if a road leads back, and otherwise asks for a route less
+and less often.
 
 ### Simulated time
 
