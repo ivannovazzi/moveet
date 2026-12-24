@@ -171,7 +171,7 @@ export default function VehicleConditions({
       )}
 
       {conditions.length === 0 ? (
-        <p className={cn(mono, "px-[15px] pb-2 text-micro text-muted-foreground/60")}>
+        <p className={cn(mono, "px-[15px] pb-2 text-micro text-muted-foreground")}>
           No conditions on this vehicle
         </p>
       ) : (
@@ -193,7 +193,7 @@ export default function VehicleConditions({
                     ))}
                     {!sole && <Tag tone="idle">shared</Tag>}
                   </div>
-                  <div className={cn(mono, "mt-0.5 truncate text-micro text-muted-foreground/60")}>
+                  <div className={cn(mono, "mt-0.5 truncate text-micro text-muted-foreground")}>
                     {condition.label ? `${condition.label} · ` : ""}
                     {condition.id} · {conditionTiming(condition, now)}
                   </div>

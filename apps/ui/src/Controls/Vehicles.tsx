@@ -210,7 +210,7 @@ const VehicleRow = memo(function VehicleRow({
         className={cn(
           mono,
           "text-meta",
-          routeDistance !== undefined ? "text-muted-foreground/70" : "text-muted-foreground/40"
+          routeDistance !== undefined ? "text-muted-foreground" : "text-muted-foreground"
         )}
       >
         {routeDistance !== undefined ? formatRouteDistance(routeDistance) : "—"}
@@ -299,7 +299,7 @@ const VehicleRow = memo(function VehicleRow({
           className={cn(
             mono,
             "justify-self-end text-meta",
-            moving ? "text-foreground" : "text-muted-foreground/50"
+            moving ? "text-foreground" : "text-muted-foreground"
           )}
         >
           {Math.round(speed)}
@@ -546,7 +546,7 @@ export default function VehicleList({
               <div
                 className={cn(
                   ROW_GRID,
-                  "h-6 px-2 text-micro font-bold uppercase tracking-[0.12em] text-muted-foreground/75"
+                  "h-6 px-2 text-micro font-bold uppercase tracking-[0.12em] text-muted-foreground"
                 )}
               >
                 <span>Unit</span>

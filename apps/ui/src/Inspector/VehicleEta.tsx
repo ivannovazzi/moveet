@@ -146,10 +146,10 @@ export default function VehicleEta({ vehicleId, etaSeconds }: VehicleEtaProps) {
 
           <dl className="px-[15px] pb-[10px]">
             <div className="flex items-baseline justify-between gap-3 pb-[3px]">
-              <dt className="text-micro uppercase tracking-[0.14em] text-muted-foreground/70">
+              <dt className="text-micro uppercase tracking-[0.14em] text-muted-foreground">
                 Whole route
               </dt>
-              <dd className={cn(mono, "text-micro text-muted-foreground/70")}>
+              <dd className={cn(mono, "text-micro text-muted-foreground")}>
                 {formatDuration(direction.eta)}
               </dd>
             </div>

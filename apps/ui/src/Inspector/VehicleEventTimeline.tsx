@@ -43,7 +43,7 @@ export default function VehicleEventTimeline({ vehicleId }: VehicleEventTimeline
       <div className="flex items-baseline justify-between gap-3 px-[15px] pb-[6px] pt-[10px]">
         <Eyebrow>Events</Eyebrow>
         {ordered.length > 0 && (
-          <span className={cn(mono, "text-micro text-muted-foreground/70")}>
+          <span className={cn(mono, "text-micro text-muted-foreground")}>
             {ordered.length} recent
           </span>
         )}
@@ -80,10 +80,7 @@ export default function VehicleEventTimeline({ vehicleId }: VehicleEventTimeline
                   </span>
                   {event.detail && (
                     <span
-                      className={cn(
-                        mono,
-                        "mt-0.5 block truncate text-micro text-muted-foreground/70"
-                      )}
+                      className={cn(mono, "mt-0.5 block truncate text-micro text-muted-foreground")}
                     >
                       {event.detail}
                     </span>
@@ -91,7 +88,7 @@ export default function VehicleEventTimeline({ vehicleId }: VehicleEventTimeline
                 </span>
                 <time
                   dateTime={new Date(toCalendar(event.at)).toISOString()}
-                  className={cn(mono, "shrink-0 pt-px text-micro text-muted-foreground/70")}
+                  className={cn(mono, "shrink-0 pt-px text-micro text-muted-foreground")}
                 >
                   {formatSimulatedTime(event.at, { seconds: true })}
                 </time>
