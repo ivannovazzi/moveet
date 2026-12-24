@@ -1,5 +1,6 @@
 import type { ConfigField, DataSink, HealthCheckResult, PluginConfig } from "../types";
 import type { VehicleUpdate } from "../../types";
+import { coerceBoolean } from "../coerce";
 
 export class ConsoleSink implements DataSink {
   readonly type = "console";
@@ -10,7 +11,7 @@ export class ConsoleSink implements DataSink {
   private verbose = false;
 
   async connect(config: PluginConfig): Promise<void> {
-    this.verbose = (config.verbose as boolean) || false;
+    this.verbose = coerceBoolean(config.verbose, false);
   }
 
   async disconnect(): Promise<void> {}

@@ -1,6 +1,8 @@
 import type { ConfigField, DataSink, HealthCheckResult, PluginConfig } from "../types";
 import type { VehicleUpdate } from "../../types";
 import { httpFetch } from "../../utils/httpClient";
+import { coerceJsonObject } from "../coerce";
+import { probeHttp } from "../httpHealth";
 
 export class WebhookSink implements DataSink {
   readonly type = "webhook";
@@ -16,7 +18,7 @@ export class WebhookSink implements DataSink {
     const url = config.url as string;
     if (!url) throw new Error("Webhook sink requires url");
     this.url = url;
-    this.headers = (config.headers as Record<string, string>) || {};
+    this.headers = coerceJsonObject(config.headers, "Webhook sink: headers");
   }
 
   async disconnect(): Promise<void> {
@@ -39,12 +41,6 @@ export class WebhookSink implements DataSink {
 
   async healthCheck(): Promise<HealthCheckResult> {
     if (!this.url) return { healthy: false, message: "not connected" };
-    try {
-      await httpFetch(this.url, { method: "HEAD" }, { timeoutMs: 3000, maxRetries: 1 });
-      return { healthy: true };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return { healthy: false, message };
-    }
+    return probeHttp(this.url);
   }
 }

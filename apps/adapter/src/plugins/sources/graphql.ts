@@ -5,6 +5,7 @@ import { MedicalType } from "../../types";
 import { createLogger } from "../../utils/logger";
 import { getNestedValue, isSafePath } from "../utils";
 import { createResilientGraphQLClient } from "../graphqlClient";
+import { coerceJsonObject } from "../coerce";
 
 const logger = createLogger("GraphQLSource");
 
@@ -73,10 +74,7 @@ export class GraphQLSource implements DataSource {
     const url = (config.url as string) || (config.apiUrl as string);
     if (!url) throw new Error("GraphQL source requires url");
 
-    const headers: Record<string, string> = {};
-    if (config.headers && typeof config.headers === "object") {
-      Object.assign(headers, config.headers);
-    }
+    const headers = { ...coerceJsonObject(config.headers, "GraphQL source: headers") };
     if (config.token) {
       headers["Authorization"] = `Bearer ${config.token as string}`;
     }
@@ -101,8 +99,11 @@ export class GraphQLSource implements DataSource {
     if (config.vehiclePath) this.vehiclePath = config.vehiclePath as string;
     if (config.maxVehicles) this.maxVehicles = config.maxVehicles as number;
 
-    if (config.fieldMap && typeof config.fieldMap === "object") {
-      const fm = config.fieldMap as Partial<typeof DEFAULT_FIELD_MAP>;
+    if (config.fieldMap) {
+      const fm = coerceJsonObject<Partial<typeof DEFAULT_FIELD_MAP>>(
+        config.fieldMap,
+        "GraphQL source: fieldMap"
+      );
       const unsafePaths = Object.entries(fm).filter(
         ([, v]) => typeof v === "string" && !isSafePath(v)
       );
@@ -117,7 +118,7 @@ export class GraphQLSource implements DataSource {
       };
     }
 
-    if (config.filter === "medical") {
+    if (typeof config.filter === "string" && config.filter.toLowerCase() === "medical") {
       this.filterFn = (v) => isMedical(v as unknown as Vehicle);
     } else if (typeof config.filter === "function") {
       this.filterFn = config.filter as (vehicle: Record<string, unknown>) => boolean;
@@ -151,20 +152,16 @@ export class GraphQLSource implements DataSource {
         vehicles = vehicles.slice(0, this.maxVehicles);
       }
 
-      return vehicles
-        .filter((v) => {
-          const lat = Number(getNestedValue(v, this.fieldMap.lat));
-          const lng = Number(getNestedValue(v, this.fieldMap.lng));
-          return Number.isFinite(lat) && Number.isFinite(lng);
-        })
-        .map((v) => ({
-          id: getNestedValue(v, this.fieldMap.id) as string,
-          name: getNestedValue(v, this.fieldMap.name) as string,
-          position: [
-            getNestedValue(v, this.fieldMap.lat) as number,
-            getNestedValue(v, this.fieldMap.lng) as number,
-          ] as [number, number],
-        }));
+      return vehicles.flatMap((v) => {
+        // `?? NaN` because Number(null) is 0: a vehicle without a fix would
+        // otherwise pass as being at 0,0.
+        const lat = Number(getNestedValue(v, this.fieldMap.lat) ?? Number.NaN);
+        const lng = Number(getNestedValue(v, this.fieldMap.lng) ?? Number.NaN);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return [];
+        const id = String(getNestedValue(v, this.fieldMap.id) ?? "");
+        const name = String(getNestedValue(v, this.fieldMap.name) ?? id);
+        return [{ id, name, position: [lat, lng] as [number, number] }];
+      });
     } catch (error) {
       logger.error({ err: error }, "GraphQL source error");
       throw error;

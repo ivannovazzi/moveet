@@ -43,3 +43,14 @@ describe("ConsoleSink", () => {
     expect(sink.configSchema.find((f) => f.name === "verbose")).toBeDefined();
   });
 });
+
+describe("ConsoleSink string config", () => {
+  it('treats verbose "false" as false', async () => {
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const sink = new ConsoleSink();
+    await sink.connect({ verbose: "false" });
+    await sink.publishUpdates([{ id: "v1", latitude: 1, longitude: 2 }]);
+    expect(spy).toHaveBeenCalledWith("[ConsoleSink] 1 vehicle updates published");
+    spy.mockRestore();
+  });
+});

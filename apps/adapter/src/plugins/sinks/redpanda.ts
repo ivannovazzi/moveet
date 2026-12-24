@@ -17,6 +17,8 @@ import type {
 } from "../types";
 import type { VehicleUpdate } from "../../types";
 import { createLogger } from "../../utils/logger";
+import { coerceBoolean } from "../coerce";
+import { readCertMaterial } from "../tls";
 import { parsePayloadTemplate, resolveTemplate, type PayloadTemplate } from "../format/template";
 import {
   expandContexts,
@@ -108,16 +110,6 @@ type ResolvedSsl =
 
 /** SASL mechanisms supported by the sink (kafkajs username/password mechanisms). */
 const SASL_MECHANISMS = ["plain", "scram-sha-256", "scram-sha-512"] as const;
-
-/**
- * Resolve TLS cert material from config: inline PEM (a string containing
- * `-----BEGIN`) is used verbatim, otherwise the value is treated as a filesystem
- * path and read. Lets docker wire cert paths while tests pass inline PEM.
- */
-function readCertMaterial(value: unknown): string {
-  const s = String(value);
-  return s.includes("-----BEGIN") ? s : readFileSync(s, "utf8");
-}
 
 export class RedpandaSink implements DataSink {
   readonly type = "redpanda";
@@ -296,12 +288,12 @@ export class RedpandaSink implements DataSink {
     const ca = config.tlsCa != null && config.tlsCa !== "" ? config.tlsCa : undefined;
     const cert = config.tlsCert != null && config.tlsCert !== "" ? config.tlsCert : undefined;
     const key = config.tlsKey != null && config.tlsKey !== "" ? config.tlsKey : undefined;
-    const explicitReject = config.tlsRejectUnauthorized === false;
+    const explicitReject = !coerceBoolean(config.tlsRejectUnauthorized, true);
     if (!ca && !cert && !key && !explicitReject) return undefined;
     return {
-      ...(ca ? { ca: [readCertMaterial(ca)] } : {}),
-      ...(cert ? { cert: readCertMaterial(cert) } : {}),
-      ...(key ? { key: readCertMaterial(key) } : {}),
+      ...(ca ? { ca: [readCertMaterial(ca, "RedpandaSink: tlsCa")] } : {}),
+      ...(cert ? { cert: readCertMaterial(cert, "RedpandaSink: tlsCert") } : {}),
+      ...(key ? { key: readCertMaterial(key, "RedpandaSink: tlsKey") } : {}),
       rejectUnauthorized: !explicitReject,
     };
   }
@@ -332,9 +324,14 @@ export class RedpandaSink implements DataSink {
   }
 
   async connect(config: PluginConfig): Promise<void> {
-    const brokers = ((config.brokers as string) || "localhost:19092").split(",");
+    const brokers = ((config.brokers as string) || "localhost:19092")
+      .split(",")
+      .map((broker) => broker.trim())
+      .filter(Boolean);
     this.topic = (config.topic as string) || "dispatch.vehicle.positions";
-    this.batchSize = (config.batchSize as number) || 500;
+    // Number(): a numeric string would turn the chunker's `i += size` into string
+    // concatenation, so every chunk after the first came out oversized.
+    this.batchSize = Number(config.batchSize) || 500;
 
     // acks must be one of kafkajs's accepted values. Coercing silently (e.g.
     // "all" → NaN, "2" → 2) produces a producer that throws on every send,
@@ -345,7 +342,7 @@ export class RedpandaSink implements DataSink {
     }
     this.acks = acks;
 
-    const format = (config.format as string) || "dispatch";
+    const format = String(config.format || "dispatch").toLowerCase();
     if (format !== "dispatch" && format !== "trajectory" && format !== "canonical-avro") {
       throw new Error(
         `RedpandaSink: invalid format "${format}" (must be "dispatch", "trajectory", or "canonical-avro")`

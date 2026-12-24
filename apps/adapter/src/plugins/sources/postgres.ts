@@ -2,6 +2,7 @@ import type { PoolConfig } from "pg";
 import { Pool } from "pg";
 import type { ConfigField, DataSource, HealthCheckResult, PluginConfig } from "../types";
 import type { ExportVehicle } from "../../types";
+import { coerceJsonObject } from "../coerce";
 import { validateSqlQuery } from "./sql-validation";
 import { createLogger } from "../../utils/logger";
 
@@ -26,6 +27,9 @@ interface PostgresConfig extends PluginConfig {
 }
 
 const DEFAULT_QUERY = "SELECT id, name, latitude, longitude FROM vehicles";
+
+/** Upper bound on opening a connection (ms). */
+const CONNECTION_TIMEOUT_MS = 10_000;
 
 export class PostgresSource implements DataSource {
   readonly type = "postgres";
@@ -72,21 +76,33 @@ export class PostgresSource implements DataSource {
     this.query = rawQuery;
 
     if (cfg.fieldMap) {
-      this.fieldMap = { ...this.fieldMap, ...cfg.fieldMap };
+      this.fieldMap = {
+        ...this.fieldMap,
+        ...coerceJsonObject<PostgresFieldMap>(cfg.fieldMap, "PostgresSource: fieldMap"),
+      };
     }
 
+    // pg waits forever for a connection by default, which would hang GET
+    // /vehicles and GET /health on an unreachable host.
+    const limits = { max: 10, connectionTimeoutMillis: CONNECTION_TIMEOUT_MS };
     const poolConfig: PoolConfig = cfg.connectionString
-      ? { connectionString: cfg.connectionString, max: 10 }
+      ? { connectionString: cfg.connectionString, ...limits }
       : {
           host: cfg.host,
           port: cfg.port || 5432,
           user: cfg.user,
           password: cfg.password,
           database: cfg.database,
-          max: 10,
+          ...limits,
         };
 
     this.pool = new Pool(poolConfig);
+    // The pool emits "error" when an idle client loses its connection (for
+    // example on a database restart). Unhandled, that would end the process; the
+    // pool has already discarded the client and opens a new one on demand.
+    this.pool.on("error", (err) => {
+      logger.warn({ err: err.message }, "Idle PostgreSQL client lost its connection");
+    });
   }
 
   async disconnect(): Promise<void> {
@@ -122,7 +138,9 @@ export class PostgresSource implements DataSource {
       const latVal = row[this.fieldMap.lat];
       const lngVal = row[this.fieldMap.lng];
 
-      if (idVal === undefined || latVal === undefined || lngVal === undefined) {
+      // NULL columns count as missing too: Number(null) is 0, which would place
+      // the vehicle at 0,0.
+      if (idVal == null || latVal == null || lngVal == null) {
         logger.warn(
           { rowIndex: index, id: idVal, lat: latVal, lng: lngVal },
           `Skipping row ${index}: missing critical field(s)`
