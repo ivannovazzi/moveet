@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+import { tipOf } from "@/test/tip";
 import type { VehicleType } from "@/types";
 import VehicleTypeKey from "./VehicleTypeKey";
 
@@ -134,18 +135,18 @@ describe("VehicleTypeKey", () => {
     expect(onToggle).toHaveBeenCalledWith("ambulance");
   });
 
-  it("reports the hidden count on the collapsed key", () => {
+  it("reports the hidden count on the collapsed key", async () => {
     renderKey(["truck", "bus", "motorcycle"]);
 
     expect(groupKey()).toHaveTextContent("3");
-    expect(groupKey()).toHaveAttribute("title", "Vehicle types — 3 hidden");
+    expect(await tipOf(groupKey())).toBe("Vehicle types — 3 hidden");
     expect(screen.getByText("3 vehicle types hidden")).toBeInTheDocument();
   });
 
-  it("carries no count while nothing is filtered", () => {
+  it("carries no count while nothing is filtered", async () => {
     renderKey();
 
     expect(groupKey()).toHaveTextContent("");
-    expect(groupKey()).toHaveAttribute("title", "Vehicle types — all shown");
+    expect(await tipOf(groupKey())).toBe("Vehicle types — all shown");
   });
 });

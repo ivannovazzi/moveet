@@ -26,7 +26,18 @@ export function useTraffic() {
     const handler = (data: TrafficEdge[]) => setEdges(data);
     client.onTraffic(handler);
 
+    // Nothing is broadcast for a road that lost its traffic to a reset, so the
+    // last run's colours stayed on the map until the next one painted over them.
+    const onReset = () => {
+      setEdges([]);
+      client.getTraffic().then((res) => {
+        if (res.data) setEdges(res.data);
+      });
+    };
+    client.onReset(onReset);
+
     return () => {
+      client.offReset(onReset);
       client.offTraffic(handler);
     };
   }, []);

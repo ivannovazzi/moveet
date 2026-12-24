@@ -67,4 +67,25 @@ describe("the dock's anchored popover", () => {
       .dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     expect(onClose).toHaveBeenCalled();
   });
+
+  it("stays while the operator works in the console beside the map", () => {
+    const onClose = vi.fn();
+    render(
+      <div>
+        <aside data-console="">
+          <button type="button">row</button>
+        </aside>
+        <div data-dock="sections">
+          <button type="button">Fleet</button>
+        </div>
+        <Harness open onClose={onClose} />
+      </div>
+    );
+    for (const name of ["row", "Fleet"]) {
+      screen
+        .getByRole("button", { name })
+        .dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    }
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

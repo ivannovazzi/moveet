@@ -33,7 +33,7 @@ export default function ModeRail({ descriptor }: ModeRailProps) {
     <div
       role="status"
       aria-live="polite"
-      className="flex h-[42px] min-w-0 items-center gap-2.5 pl-2.5 pr-0.5"
+      className="flex min-h-[2.625rem] min-w-0 flex-wrap items-center gap-2.5 pl-2.5 pr-0.5"
     >
       <span className={cn("flex shrink-0 items-center gap-1.5", toneText)}>
         {busy ? <RailSpinner /> : <StatusDot tone={tone} />}
@@ -61,7 +61,7 @@ export default function ModeRail({ descriptor }: ModeRailProps) {
       {/* Now the only thing in the rail that isn't a key or a count — and it
           earns it: with no hint text left, this is what says panning is off. */}
       {locksPan && (
-        <span className="flex shrink-0 items-center gap-1 text-micro uppercase tracking-wider text-muted-foreground/70">
+        <span className="flex shrink-0 items-center gap-1 text-micro uppercase tracking-wider text-muted-foreground">
           <LockGlyph />
           Pan off
         </span>

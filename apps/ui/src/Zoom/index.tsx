@@ -2,18 +2,19 @@ import { useCallback, useEffect, useMemo } from "react";
 import { FitIcon, TiltIcon, ZoomIn, ZoomOut } from "@/components/Icons";
 import { useMapControls } from "@/components/Map/hooks";
 import { useNetworkContext } from "@/data/useData";
+import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import { networkBounds } from "@/utils/coordinates";
 import { setFitNetwork } from "./fitNetwork";
 
 /** Rail-key styling, shared by the three cluster keys. */
 const KEY_CLASS = cn(
-  "flex size-[34px] shrink-0 cursor-pointer items-center justify-center rounded-md",
-  "text-muted-foreground/70 transition-[background-color,color] duration-fast ease-standard",
+  "flex size-[2.125rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
+  "text-muted-foreground transition-[background-color,color] duration-fast ease-standard",
   "hover:bg-foreground/[0.05] hover:text-foreground",
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
   "disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent",
-  "disabled:hover:text-muted-foreground/70",
+  "disabled:hover:text-muted-foreground",
   "[&_svg]:size-4"
 );
 
@@ -62,51 +63,40 @@ export default function Zoom() {
     <div
       role="group"
       aria-label="Map controls"
-      className="flex animate-fade-up flex-col gap-0.5 rounded-lg border border-border surface-glass glass-frost p-1 shadow-elevated"
+      className="flex animate-fade-up flex-col gap-0.5 map-short:grid map-short:grid-cols-2 rounded-lg border border-border surface-glass glass-frost p-1 shadow-elevated"
     >
-      <button
-        type="button"
-        onClick={fit}
-        disabled={!bounds}
-        aria-label="Fit network"
-        title="Fit network (0)"
-        className={KEY_CLASS}
-      >
-        <FitIcon />
-      </button>
+      <Tip label="Fit network" keys="0" side="right">
+        <button
+          type="button"
+          onClick={fit}
+          disabled={!bounds}
+          aria-label="Fit network"
+          className={KEY_CLASS}
+        >
+          <FitIcon />
+        </button>
+      </Tip>
       {/* A toggle, not a stepper: the tilt is a way of looking at the map, and
           one press always returns to flat — including from a pitch a drag
           left behind. It carries no pressed state because the drag can change
           the pitch without the cluster hearing about it; a key that sometimes
           lied about which way it was pointing would be worse than one that
           just toggles. */}
-      <button
-        type="button"
-        onClick={toggleTilt}
-        aria-label="Tilt map"
-        title="Tilt map (T)"
-        className={KEY_CLASS}
-      >
-        <TiltIcon />
-      </button>
-      <button
-        type="button"
-        onClick={zoomIn}
-        aria-label="Zoom in"
-        title="Zoom in (+)"
-        className={KEY_CLASS}
-      >
-        <ZoomIn />
-      </button>
-      <button
-        type="button"
-        onClick={zoomOut}
-        aria-label="Zoom out"
-        title="Zoom out (−)"
-        className={KEY_CLASS}
-      >
-        <ZoomOut />
-      </button>
+      <Tip label="Tilt map" keys="T" side="right">
+        <button type="button" onClick={toggleTilt} aria-label="Tilt map" className={KEY_CLASS}>
+          <TiltIcon />
+        </button>
+      </Tip>
+      <Tip label="Zoom in" keys="+" side="right">
+        <button type="button" onClick={zoomIn} aria-label="Zoom in" className={KEY_CLASS}>
+          <ZoomIn />
+        </button>
+      </Tip>
+      <Tip label="Zoom out" keys="−" side="right">
+        <button type="button" onClick={zoomOut} aria-label="Zoom out" className={KEY_CLASS}>
+          <ZoomOut />
+        </button>
+      </Tip>
     </div>
   );
 }

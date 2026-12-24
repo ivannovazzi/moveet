@@ -54,6 +54,7 @@ vi.mock("@/Controls/Adapter/adapterClient", () => ({
 import Dock from "@/Dock/Dock";
 import { DispatchState } from "@/hooks/useDispatchState";
 import { useDockNavigation } from "@/hooks/useDockNavigation";
+import { controlsRef, setMapControlsRef } from "@/components/Map/providers/controls";
 import { createDockProps, DockShell } from "@/test/dockProps";
 import { createModifiers, createStartOptions } from "@/test/mocks/types";
 import CommandPalette from "./CommandPalette";
@@ -85,8 +86,11 @@ function otherDeps(): Omit<CommandDeps, "dock"> {
     onCreateRandomIncident: vi.fn(),
     heatzones: { seed: vi.fn(), clearAll: vi.fn() },
     modifiers: createModifiers(),
+    hasBuildings: true,
     onChangeModifiers: () => vi.fn(),
     onClearSelection: vi.fn(),
+    onReset: vi.fn(),
+    onShowShortcuts: vi.fn(),
   };
 }
 
@@ -127,6 +131,21 @@ const sectionButton = (name: string) => cluster(name);
  */
 const openPanels = () => screen.queryAllByRole("region").map((r) => r.getAttribute("aria-label"));
 
+describe("layer entries", () => {
+  const labels = (hasBuildings: boolean) =>
+    buildCommands({
+      dock: { openPanel: vi.fn() } as unknown as CommandDeps["dock"],
+      ...otherDeps(),
+      hasBuildings,
+    }).map((action) => action.label);
+
+  it("offers buildings only on a map that has them", () => {
+    expect(labels(true).filter((l) => /Buildings/.test(l))).toHaveLength(1);
+    expect(labels(false).filter((l) => /Buildings/.test(l))).toEqual([]);
+    expect(labels(false).filter((l) => /Speed Limits/.test(l))).toHaveLength(1);
+  });
+});
+
 describe("command palette → dock panels", () => {
   it("lands on the target panel in one activation", async () => {
     render(<Harness />);
@@ -142,7 +161,6 @@ describe("command palette → dock panels", () => {
     render(<Harness />);
 
     for (const [label, panel] of [
-      ["Open Tempo panel", "Tempo"],
       ["Open Fleet › Groups", "Fleet"],
       ["Open Monitor › Conditions", "Monitor"],
       ["Open Session › Scenarios", "Session"],
@@ -153,6 +171,22 @@ describe("command palette → dock panels", () => {
       expect(await screen.findByRole("region", { name: panel })).toBeInTheDocument();
       expect(openPanels()).toEqual([panel]);
     }
+    // Tempo floats over the map and opens beside the section, not instead.
+    runPaletteAction("Open Tempo panel");
+    expect(await screen.findByRole("region", { name: "Tempo" })).toBeInTheDocument();
+    expect(openPanels()).toHaveLength(2);
+  });
+
+  it("offers Reset through the app's guarded handler, and the camera's tilt", () => {
+    const deps = otherDeps();
+    const actions = buildCommands({ dock: {} as never, ...deps });
+    actions.find((a) => a.label === "Reset simulation")?.run();
+    expect(deps.onReset).toHaveBeenCalledOnce();
+
+    const toggleTilt = vi.fn();
+    setMapControlsRef({ ...controlsRef, toggleTilt });
+    actions.find((a) => a.label === "Tilt map")?.run();
+    expect(toggleTilt).toHaveBeenCalledOnce();
   });
 
   it("lands on the requested tab, not just the section", async () => {

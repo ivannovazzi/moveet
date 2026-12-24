@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import client from "./utils/client";
 import DockView from "./Dock/Dock";
 import useTracking from "./Controls/useTracking";
@@ -60,14 +60,24 @@ import MapContextMenu from "./components/MapContextMenu";
 import SendAllDialog from "./components/SendAllDialog";
 import ConnectionStatus from "./components/ConnectionStatus";
 import { useConnectionState } from "./hooks/useConnectionState";
+import { useLoadProblem } from "./hooks/useLoadProblem";
+import { useStaleSince, useTrackStaleData } from "./hooks/staleData";
+import { useAppRestart } from "./data/AppRestart";
 import ErrorBoundary, { SectionErrorFallback } from "./components/ErrorBoundary";
 import { useAnalytics } from "./hooks/useAnalytics";
 import { useNetwork } from "./hooks/useNetwork";
 import { useMapsSync } from "./Maps/mapsStore";
+import { useBuildingsStatus } from "./Map/Buildings/buildingsStatus";
 import { useRoads } from "./hooks/useRoads";
 import { useDataReady, useOptionsContext, usePOIContext } from "./data/useData";
-import CommandPaletteView, { buildCommands } from "./components/CommandPalette";
-import { Pause, Play, Rss, Wifi, WifiOff } from "lucide-react";
+import CommandPaletteView, {
+  buildCommands,
+  loadScenarioActions,
+} from "./components/CommandPalette";
+import ShortcutsDialog from "./components/ShortcutsDialog";
+import { useResetRequest } from "./hooks/useResetRequest";
+import { pauseSimulation, startSimulation } from "./lib/transport";
+import { CircleQuestionMark, Pause, Play, Rss, Wifi, WifiOff } from "lucide-react";
 import StatusLedsView from "./Dock/StatusLeds";
 import { useAdapterConfig } from "./Controls/Adapter/useAdapterConfig";
 import { FEED_HEALTH_TONE, feedHealth } from "./Dock/FeedsSection";
@@ -248,6 +258,12 @@ export default function App() {
   // road network + roads have loaded. Drives both the loading overlay and the
   // SearchBar's visibility.
   const mapLoading = networkLoading || roadsLoading;
+  const loadProblem = useLoadProblem(mapLoading, useAppRestart());
+  useTrackStaleData(
+    !mapLoading &&
+      (connectionInfo.state === "reconnecting" || connectionInfo.state === "disconnected")
+  );
+  const staleSince = useStaleSince();
   const dataReady = useDataReady();
   const incidents = useIncidents();
 
@@ -405,6 +421,7 @@ export default function App() {
   // The palette offers what is on the map, so a density view that came on by
   // itself reads as on there. The rail's key also steps back to Auto.
   const autoDensity = useAutoDensity();
+  const hasBuildings = useBuildingsStatus() !== "unavailable";
   const shownModifiers = useMemo(
     () => ({ ...modifiers, showDensity: modifiers.showDensity ?? autoDensity }),
     [modifiers, autoDensity]
@@ -573,6 +590,11 @@ export default function App() {
   const guard = useModeGuard(modeDescriptor?.dirty ?? null);
   const { enterDispatch, enterDrawGeofence } = interaction;
   const { request: guardRequest } = guard;
+  const requestReset = useResetRequest(guard, {
+    running: status.running,
+    distance: analytics.summary?.totalDistanceTraveled ?? 0,
+    jobs: jobs.jobs.length,
+  });
   const startMode = useCallback(
     (kind: InteractionModeKind) => {
       guardRequest(() => {
@@ -735,6 +757,13 @@ export default function App() {
   // removed so one press unwinds exactly one thing.
   const exitActiveMode = useCallback(() => modeDescriptor?.exit(), [modeDescriptor]);
   const confirmActiveMode = useCallback(() => modeDescriptor?.primary?.run(), [modeDescriptor]);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const showShortcuts = useCallback(() => setShortcutsOpen(true), []);
+  const togglePlay = () => {
+    const { paused } = replay.replayStatus;
+    if (replayActive) void (paused ? replay.resumeReplay() : replay.pauseReplay());
+    else void (status.running ? pauseSimulation() : startSimulation(options));
+  };
   useInteractionKeyboard(
     {
       modeKind: interaction.mode.kind,
@@ -747,14 +776,24 @@ export default function App() {
         contextMenuXY !== null ||
         geofences.pendingPolygon !== null ||
         guard.pending !== null ||
-        sendAllCount !== null,
+        sendAllCount !== null ||
+        shortcutsOpen,
+      replaying: replayActive,
     },
     {
       onExitMode: exitActiveMode,
       onConfirmMode: confirmActiveMode,
       onClearSelection: resetSelection,
-      onClosePanel: dockNavigation.close,
+      onClosePanel: dockNavigation.dismissTop,
       onStartMode: startMode,
+      // The dock's keys are off while there is no connection, and so are these.
+      onPlayPause: connected ? togglePlay : undefined,
+      onReset: connected ? requestReset : undefined,
+      onRecord: connected
+        ? () =>
+            void (recording.isRecording ? recording.stopRecording() : recording.startRecording())
+        : undefined,
+      onShortcuts: showShortcuts,
     }
   );
 
@@ -769,6 +808,7 @@ export default function App() {
         dock: dockNavigation,
         running: status.running,
         options,
+        onReset: requestReset,
         isRecording: recording.isRecording,
         onStartRecording: recording.startRecording,
         onStopRecording: recording.stopRecording,
@@ -790,13 +830,17 @@ export default function App() {
         onCreateRandomIncident: incidents.createRandom,
         heatzones: heatzoneEditor,
         modifiers: shownModifiers,
+        hasBuildings,
         onChangeModifiers,
         onClearSelection: resetSelection,
+        onShowShortcuts: showShortcuts,
       }),
     [
       dockNavigation,
       status.running,
       options,
+      requestReset,
+      showShortcuts,
       recording.isRecording,
       recording.startRecording,
       recording.stopRecording,
@@ -818,9 +862,16 @@ export default function App() {
       incidents.createRandom,
       heatzoneEditor,
       shownModifiers,
+      hasBuildings,
       onChangeModifiers,
       resetSelection,
     ]
+  );
+
+  const { open: openDockSection } = dockNavigation;
+  const loadScenarios = useCallback(
+    () => loadScenarioActions(() => openDockSection("session", "scenarios")),
+    [openDockSection]
   );
 
   // ─── Section badges and tab selection ───────────────────────────
@@ -917,25 +968,45 @@ export default function App() {
     // point the dock's launcher and the keyboard shortcuts use.
     <ModeEntryProvider value={modeEntry}>
       <div className="flex h-screen max-h-screen flex-col overflow-hidden bg-background">
+        {/* While the map has not loaded, the overlay does the explaining. */}
+        {!mapLoading && (
+          <ConnectionStatus
+            connectionInfo={connectionInfo}
+            onRetry={client.retryConnection}
+            staleSince={staleSince}
+          />
+        )}
         <div
           className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
           data-ready={dataReady ? "" : undefined}
         >
-          <ErrorBoundary fallback={<SectionErrorFallback section="Map" />}>
-            {/* `map-backdrop` paints the map's ground: deck.gl clears its
+          {/* The boundaries sit inside the map's box, not around it: the map and
+              the controls over it fail separately, so a broken layer leaves the
+              dock and the console, and a broken panel leaves the map. */}
+          {/* `map-backdrop` paints the map's ground: deck.gl clears its
                 canvas transparent, so this element is what shows between the
                 roads and vehicles. */}
-            {/* `data-mode` paints the modal-mode vignette (see index.css): an
+          {/* `data-mode` paints the modal-mode vignette (see index.css): an
                 inset frame in the mode's own tone, so the map itself says a
                 tool has the next click - not just the dock. Browse is excluded
                 by the CSS selector. */}
-            <div
-              className="map-backdrop relative flex min-h-0 min-w-0 flex-1"
-              data-mode={interaction.mode.kind}
-              data-mode-tone={modeDescriptor?.tone}
+          <main
+            className="map-backdrop relative flex min-h-0 min-w-0 flex-1"
+            data-stale={staleSince !== null ? "" : undefined}
+            data-mode={interaction.mode.kind}
+            data-mode-tone={modeDescriptor?.tone}
+          >
+            <h1 className="sr-only">Moveet fleet simulator</h1>
+            <LoadingOverlay
+              visible={mapLoading}
+              problem={loadProblem.problem}
+              onRetry={loadProblem.retry}
+            />
+            <ErrorBoundary
+              fallback={({ error, reset }) => (
+                <SectionErrorFallback section="Map" error={error} onRetry={reset} />
+              )}
             >
-              <ConnectionStatus connectionInfo={connectionInfo} onRetry={client.retryConnection} />
-              <LoadingOverlay visible={mapLoading} />
               <MapView
                 network={network}
                 modeKind={interaction.mode.kind}
@@ -976,13 +1047,22 @@ export default function App() {
                 conditionMarks={conditionMarks}
                 startPoints={mapStartPoints}
               />
+            </ErrorBoundary>
+            <ErrorBoundary
+              fallback={({ error, reset }) => (
+                <SectionErrorFallback section="Map controls" error={error} onRetry={reset} />
+              )}
+            >
               <ShellGrid
                 /* The search bar and the mode banner share the top-centre
                    track: while a mode is active the banner replaces the search
                    bar (mode clicks and search-driven selection would
                    conflict). */
                 topCenter={
-                  <Region open={!mapLoading && interaction.mode.kind === "browse"} justify="center">
+                  <Region
+                    open={!mapLoading && interaction.mode.kind === "browse"}
+                    justify="stretch"
+                  >
                     <SearchBar
                       selectedItem={selectedItem}
                       selectedVehicleName={selectedVehicle?.name}
@@ -1013,9 +1093,15 @@ export default function App() {
                         },
                         {
                           key: "sim",
-                          icon: status.running ? Play : Pause,
-                          tone: status.running ? "ok" : "idle",
-                          title: status.running ? "Simulation running" : "Simulation paused",
+                          // Without a connection the last status is a memory,
+                          // not a reading.
+                          icon: !connected ? CircleQuestionMark : status.running ? Play : Pause,
+                          tone: connected && status.running ? "ok" : "idle",
+                          title: !connected
+                            ? "Simulation state unknown"
+                            : status.running
+                              ? "Simulation running"
+                              : "Simulation paused",
                         },
                         {
                           key: "feed",
@@ -1059,9 +1145,11 @@ export default function App() {
                     justify="start"
                     align="stretch"
                     interactive={false}
-                    className="flex gap-2"
+                    // Too narrow for a column of legends and the hint side by
+                    // side, the legends go back above the keys.
+                    className="flex gap-2 map-narrow:flex-col map-narrow:justify-between"
                   >
-                    <div className="pointer-events-auto relative z-10 flex shrink-0 flex-col items-start gap-2 self-end [@media(max-height:840px)]:flex-row [@media(max-height:840px)]:items-end">
+                    <div className="pointer-events-auto relative z-10 flex shrink-0 flex-col items-start gap-2 self-end map-narrow:z-auto map-narrow:order-last map-narrow:self-start map-squat:flex-row map-squat:items-end">
                       {/* Layer visibility and the vehicle-type filters — see
                           VisibilityRail. Between them they replaced the
                           Settings › Visibility tab and the bottom-left type
@@ -1108,6 +1196,7 @@ export default function App() {
                     isRecording={recording.isRecording}
                     onStartRecording={recording.startRecording}
                     onStopRecording={recording.stopRecording}
+                    onReset={requestReset}
                     replayStatus={replay.replayStatus}
                     onPauseReplay={replay.pauseReplay}
                     onResumeReplay={replay.resumeReplay}
@@ -1118,19 +1207,31 @@ export default function App() {
                   />
                 }
               />
-              <CreateZoneDialog
-                polygon={geofences.pendingPolygon}
-                onSubmit={geofences.onCreateZone}
-                onClose={geofences.closePendingPolygon}
-              />
-            </div>
-          </ErrorBoundary>
+            </ErrorBoundary>
+            <CreateZoneDialog
+              polygon={geofences.pendingPolygon}
+              onSubmit={geofences.onCreateZone}
+              onClose={geofences.closePendingPolygon}
+            />
+          </main>
 
           {/* Everything that is read or configured rather than pointed at. It
             takes layout space beside the map instead of floating over it, which
             is what makes an overlap with anything else structurally impossible
             (see `shell/Console`). */}
-          <ErrorBoundary fallback={<SectionErrorFallback section="Console" />}>
+          <ErrorBoundary
+            fallback={({ error, reset }) => (
+              <SectionErrorFallback
+                section="Console"
+                error={error}
+                onRetry={reset}
+                onClose={() => {
+                  dockNavigation.close();
+                  reset();
+                }}
+              />
+            )}
+          >
             <ConsoleSections
               navigation={dockNavigation}
               badges={badges}
@@ -1242,6 +1343,7 @@ export default function App() {
           roads={roads}
           pois={pois}
           actions={paletteActions}
+          loadActions={loadScenarios}
           onSelectVehicle={onSelectVehicleFromList}
           onSelectItem={onSelectItemFromList}
         />
@@ -1264,6 +1366,7 @@ export default function App() {
           onConfirm={confirmSendAll}
           onClose={cancelSendAll}
         />
+        <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
         {/* Position lives in the component: one place decides where the app
             talks, so it can't drift per call site. */}
         <Toaster />

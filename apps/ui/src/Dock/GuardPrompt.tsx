@@ -17,12 +17,19 @@ export default function GuardPrompt({ pending, onConfirm, onDismiss }: GuardProm
   return (
     <div
       role="alertdialog"
-      aria-label="Confirm discard"
-      className="flex h-[42px] min-w-0 items-center gap-2.5 pl-2.5 pr-0.5"
+      aria-label={pending.label ? `Confirm ${pending.label.toLowerCase()}` : "Confirm discard"}
+      // The global shortcuts stand down while this is up, so it answers Escape
+      // itself: keep.
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.stopPropagation();
+        onDismiss();
+      }}
+      className="flex min-h-[2.625rem] min-w-0 flex-wrap items-center gap-2.5 pl-2.5 pr-0.5"
     >
       <span className="flex shrink-0 items-center gap-1.5 text-status-warn [&_svg]:size-[15px]">
         <WarningTriangle />
-        <RailLabel>Discard</RailLabel>
+        <RailLabel>{pending.label ?? "Discard"}</RailLabel>
       </span>
       <span className="min-w-0 max-w-[280px] shrink truncate text-meta text-foreground">
         Discard {pending.loses}?
@@ -31,7 +38,7 @@ export default function GuardPrompt({ pending, onConfirm, onDismiss }: GuardProm
         Keep
       </RailButton>
       <RailButton variant="danger" onClick={onConfirm}>
-        Discard
+        {pending.label ?? "Discard"}
       </RailButton>
     </div>
   );

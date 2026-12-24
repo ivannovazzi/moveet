@@ -1,5 +1,4 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
-import { Command, CommandItem, CommandList } from "cmdk";
 import type { POI, Road, Vehicle } from "@/types";
 import { Directions, POI as POIIcon, Road as RoadIcon } from "@/components/Icons";
 import { isMappablePoi } from "@/Map/POI/categories";
@@ -7,8 +6,10 @@ import { Button } from "@/components/Inputs";
 import { useRoadsContext } from "@/data/useData";
 import { usePois } from "@/hooks/usePois";
 import { isRoad } from "@/utils/typeGuards";
+import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import { Highlight, score } from "./fuzzy";
+import { MAP_SEARCH_ID } from "./searchId";
 
 /** Per-group result caps, and the overall cap across all groups. */
 const MAX_RESULTS = 12;
@@ -26,6 +27,21 @@ const GROUP_LABEL: Record<GroupId, string> = {
   roads: "Roads",
   places: "Places",
 };
+
+const LIST_ID = "map-search-results";
+const optionId = (index: number) => `map-search-option-${index}`;
+
+/**
+ * The results hang under the bar instead of growing it. In the bar's own box
+ * they made the top row 380px taller, which pushed the health lamps down and
+ * squeezed the legend off the map. Capped to the room between the two bands of
+ * controls, so the list never runs under the dock either.
+ */
+const RESULTS_CLASS = cn(
+  "absolute inset-x-0 top-full mt-2 origin-top animate-scale-in rounded-lg border border-border",
+  "surface-glass glass-frost shadow-floating text-popover-foreground",
+  "max-h-[min(380px,calc(100dvh-var(--shell-top,5rem)-var(--shell-bottom,6rem)))] overflow-y-auto"
+);
 
 /** A flattened, keyboard-navigable result row. */
 interface Row {
@@ -142,10 +158,15 @@ export default function SearchBar({
   );
   const q = query.trim();
   const showEmptyState = open && q.length > 0 && rows.length === 0;
-  const showResults = open && (rows.length > 0 || showEmptyState);
+  const showResults = open && rows.length > 0;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on every new result set, not just a length change.
   useEffect(() => setActiveIdx(0), [rows]);
+
+  useEffect(() => {
+    if (showResults)
+      document.getElementById(optionId(activeIdx))?.scrollIntoView?.({ block: "nearest" });
+  }, [showResults, activeIdx]);
 
   const commit = useCallback(
     (row: Row) => {
@@ -176,20 +197,15 @@ export default function SearchBar({
         if (!query) inputRef.current?.blur();
         return;
       }
-      if (!showResults || rows.length === 0) return;
+      if (!showResults) return;
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        // Stop cmdk's Command root from also moving its internal selection —
-        // navigation is driven solely by `activeIdx`.
-        e.stopPropagation();
         setActiveIdx((i) => (i + 1) % rows.length);
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        e.stopPropagation();
         setActiveIdx((i) => (i - 1 + rows.length) % rows.length);
       } else if (e.key === "Enter") {
         e.preventDefault();
-        e.stopPropagation();
         const r = rows[activeIdx];
         if (r) commit(r);
       }
@@ -224,194 +240,190 @@ export default function SearchBar({
         // health lamps off it on a narrow window. Width is its own: 640px is
         // the most a single-line query wants, and the track shrinks it below
         // that before the lamps give up their corner.
-        "pointer-events-auto flex w-[640px] max-w-full",
-        "flex-col overflow-hidden border border-border surface-glass glass-frost shadow-floating",
-        "rounded-lg"
+        "pointer-events-auto relative mx-auto w-[640px] max-w-full"
       )}
-      role="combobox"
-      aria-expanded={showResults}
-      aria-haspopup="listbox"
     >
-      <Command
-        shouldFilter={false}
-        className="flex flex-col bg-transparent text-popover-foreground"
+      {/* ── Input row ── */}
+      <div
+        className={cn(
+          "flex h-[50px] items-stretch overflow-hidden rounded-lg border border-border",
+          "surface-glass glass-frost shadow-floating text-popover-foreground"
+        )}
       >
-        {/* ── Input row ── */}
-        <div className={cn("flex h-12 items-stretch", showResults && "border-b border-border")}>
-          <div className="relative flex min-w-0 flex-1 items-center">
-            <svg
-              className="pointer-events-none absolute left-4 size-4 shrink-0 text-muted-foreground"
-              viewBox="0 0 16 16"
-              fill="none"
-            >
-              <circle cx="6.5" cy="6.5" r="4.5" stroke="currentColor" strokeWidth="1.5" />
-              <path
-                d="M10 10L14 14"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            </svg>
-            <input
-              ref={inputRef}
-              className="h-full w-full bg-transparent pl-11 pr-7 text-sm text-foreground caret-accent outline-none placeholder:text-muted-foreground"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setOpen(true);
-              }}
-              onFocus={() => {
-                setFocused(true);
-                if (query) setOpen(true);
-              }}
-              onBlur={() => setFocused(false)}
-              onKeyDown={handleKeyDown}
-              placeholder="Search vehicles, roads and places…"
-              aria-label="Search"
-              aria-autocomplete="list"
-              aria-controls="search-results"
-              aria-activedescendant={
-                showResults && rows[activeIdx] ? `result-${activeIdx}` : undefined
-              }
-              autoComplete="off"
-              spellCheck={false}
-            />
-            {query ? (
-              <button
-                className="absolute right-4 flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground/10 p-0 text-muted-foreground transition-colors hover:bg-foreground/20 hover:text-foreground"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  clear();
-                }}
-                tabIndex={-1}
-                aria-label="Clear"
-              >
-                <svg className="size-2 fill-none" viewBox="0 0 12 12">
-                  <path
-                    d="M2 2l8 8M10 2l-8 8"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </button>
-            ) : (
-              !focused && (
-                <span
-                  className={cn(
-                    "pointer-events-none absolute right-4 flex shrink-0 items-center rounded border border-border",
-                    "bg-foreground/[0.04] px-1 py-0.5 text-micro font-semibold text-muted-foreground"
-                  )}
-                  aria-hidden="true"
-                >
-                  ⌘K
-                </span>
-              )
-            )}
-          </div>
-
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={onDestinationClick}
-            isDisabled={!selectedItem || !selectedVehicleName || sending}
-            className="h-full w-14 disabled:pointer-events-auto disabled:cursor-not-allowed shrink-0 rounded-none border-0 border-l border-border text-muted-foreground hover:text-foreground [&_svg]:size-[18px]"
-            aria-label={sendLabel}
-            title={sendLabel}
+        <div className="relative flex min-w-0 flex-1 items-center">
+          <svg
+            className="pointer-events-none absolute left-4 size-4 shrink-0 text-muted-foreground"
+            viewBox="0 0 16 16"
+            fill="none"
           >
-            <Directions />
-          </Button>
+            <circle cx="6.5" cy="6.5" r="4.5" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M10 10L14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+          <input
+            ref={inputRef}
+            id={MAP_SEARCH_ID}
+            role="combobox"
+            className="h-full w-full text-ellipsis bg-transparent pl-11 pr-14 text-sm text-foreground caret-accent outline-none placeholder:text-muted-foreground"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setOpen(true);
+            }}
+            onFocus={() => {
+              setFocused(true);
+              if (query) setOpen(true);
+            }}
+            onBlur={() => setFocused(false)}
+            onKeyDown={handleKeyDown}
+            placeholder="Search vehicles, roads and places…"
+            aria-label="Search"
+            aria-autocomplete="list"
+            aria-haspopup="listbox"
+            aria-expanded={showResults}
+            aria-controls={showResults ? LIST_ID : undefined}
+            aria-activedescendant={showResults && rows[activeIdx] ? optionId(activeIdx) : undefined}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {query ? (
+            <button
+              className="absolute right-4 flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground/10 p-0 text-muted-foreground transition-colors hover:bg-foreground/20 hover:text-foreground"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                clear();
+              }}
+              tabIndex={-1}
+              aria-label="Clear"
+            >
+              <svg className="size-2 fill-none" viewBox="0 0 12 12">
+                <path
+                  d="M2 2l8 8M10 2l-8 8"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          ) : (
+            !focused && (
+              <span
+                className={cn(
+                  "pointer-events-none absolute right-4 flex shrink-0 items-center rounded border border-border",
+                  "bg-foreground/[0.04] px-1 py-0.5 text-micro font-semibold text-muted-foreground"
+                )}
+                aria-hidden="true"
+              >
+                ⌘K
+              </span>
+            )
+          )}
         </div>
 
-        {/* ── Results ── */}
-        {showResults && (
-          <CommandList
-            id="search-results"
-            className="max-h-[380px] origin-top animate-scale-in overflow-y-auto p-2"
-            aria-label="Search results"
-          >
-            {showEmptyState ? (
-              <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-                No matches for “{q}”
-              </p>
-            ) : (
-              GROUP_ORDER.map((group) => {
-                const groupRows = rows.filter((r) => r.group === group);
-                if (!groupRows.length) return null;
-                const headingId = `search-group-${group}`;
-                return (
-                  <div key={group} role="group" aria-labelledby={headingId}>
+        <Tip label={sendLabel} side="bottom">
+          {/* On a wrapper: a disabled button takes no pointer events, and this
+              one is disabled exactly when it has something to explain. */}
+          <span className="flex shrink-0">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={onDestinationClick}
+              isDisabled={!selectedItem || !selectedVehicleName || sending}
+              className="h-full w-14 shrink-0 rounded-none border-0 border-l border-border text-muted-foreground hover:text-foreground disabled:cursor-not-allowed [&_svg]:size-[18px]"
+              aria-label={sendLabel}
+            >
+              <Directions />
+            </Button>
+          </span>
+        </Tip>
+      </div>
+
+      {/* ── Results ── */}
+      {showResults && (
+        <div
+          id={LIST_ID}
+          role="listbox"
+          className={cn(RESULTS_CLASS, "p-2")}
+          aria-label="Search results"
+        >
+          {GROUP_ORDER.map((group) => {
+            const groupRows = rows.filter((r) => r.group === group);
+            if (!groupRows.length) return null;
+            const headingId = `search-group-${group}`;
+            return (
+              <div key={group} role="group" aria-labelledby={headingId}>
+                <div
+                  id={headingId}
+                  className="px-4 pb-1 pt-2 text-micro font-semibold uppercase tracking-wider text-muted-foreground"
+                >
+                  {GROUP_LABEL[group]}
+                </div>
+                {groupRows.map((r) => {
+                  rowIndex += 1;
+                  const i = rowIndex;
+                  const item = r.item;
+                  const vehicle = isVehicle(item) ? item : null;
+                  const road = !isVehicle(item) && isRoad(item);
+                  return (
+                    // The keyboard goes through the input, as the pattern has it.
                     <div
-                      id={headingId}
-                      className="px-4 pb-1 pt-2 text-micro font-semibold uppercase tracking-wider text-muted-foreground"
+                      key={r.key}
+                      id={optionId(i)}
+                      role="option"
+                      className={cn(
+                        "flex h-9 min-h-9 cursor-pointer select-none items-center gap-3 rounded-sm px-4 text-foreground transition-colors duration-fast ease-standard",
+                        i === activeIdx && "bg-accent/10"
+                      )}
+                      aria-selected={i === activeIdx}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        commit(r);
+                      }}
+                      onMouseEnter={() => setActiveIdx(i)}
                     >
-                      {GROUP_LABEL[group]}
-                    </div>
-                    {groupRows.map((r) => {
-                      rowIndex += 1;
-                      const i = rowIndex;
-                      const item = r.item;
-                      const vehicle = isVehicle(item) ? item : null;
-                      const road = !isVehicle(item) && isRoad(item);
-                      return (
-                        <CommandItem
-                          key={r.key}
-                          id={`result-${i}`}
-                          value={`${r.item.name ?? ""}-${i}`}
+                      {vehicle ? (
+                        <span
                           className={cn(
-                            "flex h-9 min-h-9 cursor-pointer select-none items-center gap-3 rounded-sm px-4 text-foreground transition-colors duration-fast ease-standard",
-                            i === activeIdx && "bg-accent/10"
+                            "size-1.5 shrink-0 rounded-full",
+                            vehicle.speed > 0 ? "bg-status-ok" : "bg-muted-foreground"
                           )}
-                          aria-selected={i === activeIdx}
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            commit(r);
-                          }}
-                          onMouseEnter={() => setActiveIdx(i)}
-                          onSelect={() => commit(r)}
+                        />
+                      ) : (
+                        <span
+                          className={cn(
+                            "flex size-3.5 shrink-0 items-center justify-center text-muted-foreground transition-colors duration-fast ease-standard [&_svg]:size-3.5",
+                            i === activeIdx && "text-accent"
+                          )}
                         >
-                          {vehicle ? (
-                            <span
-                              className={cn(
-                                "size-1.5 shrink-0 rounded-full",
-                                vehicle.speed > 0 ? "bg-status-ok" : "bg-muted-foreground"
-                              )}
-                            />
-                          ) : (
-                            <span
-                              className={cn(
-                                "flex size-3.5 shrink-0 items-center justify-center text-muted-foreground transition-colors duration-fast ease-standard [&_svg]:size-3.5",
-                                i === activeIdx && "text-accent"
-                              )}
-                            >
-                              {road ? <RoadIcon /> : <POIIcon />}
-                            </span>
-                          )}
-                          <span className="min-w-0 flex-1 truncate text-body leading-tight text-muted-foreground">
-                            <Highlight text={r.item.name ?? ""} positions={r.positions} />
-                          </span>
-                          <span
-                            className={cn(
-                              "shrink-0 text-micro font-semibold uppercase tracking-wider text-muted-foreground opacity-70",
-                              i === activeIdx && "text-accent opacity-100"
-                            )}
-                          >
-                            {vehicle
-                              ? `${Math.round(vehicle.speed)} km/h`
-                              : road
-                                ? "road"
-                                : "place"}
-                          </span>
-                        </CommandItem>
-                      );
-                    })}
-                  </div>
-                );
-              })
-            )}
-          </CommandList>
-        )}
-      </Command>
+                          {road ? <RoadIcon /> : <POIIcon />}
+                        </span>
+                      )}
+                      <span className="min-w-0 flex-1 truncate text-body leading-tight text-muted-foreground">
+                        <Highlight text={r.item.name ?? ""} positions={r.positions} />
+                      </span>
+                      <span
+                        className={cn(
+                          "shrink-0 text-micro font-semibold uppercase tracking-wider text-muted-foreground",
+                          i === activeIdx && "text-accent"
+                        )}
+                      >
+                        {vehicle ? `${Math.round(vehicle.speed)} km/h` : road ? "road" : "place"}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {showEmptyState && (
+        <p
+          role="status"
+          className={cn(RESULTS_CLASS, "px-4 py-6 text-center text-sm text-muted-foreground")}
+        >
+          No matches for “{q}”
+        </p>
+      )}
     </div>
   );
 }

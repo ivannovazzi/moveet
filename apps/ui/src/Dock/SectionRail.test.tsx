@@ -92,7 +92,9 @@ describe("the section wing's place on the row", () => {
     expect(row.className).not.toContain("bottom-3");
     // The three-column template is the part that is still the row's own: it is
     // what holds the deck on the viewport's centre line.
-    expect(row.className).toContain("grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]");
+    // The wing's track never goes below its four keys, so on a narrow map the
+    // deck leaves the centre line before the two can touch.
+    expect(row.className).toContain("grid-cols-[minmax(0,1fr)_auto_minmax(auto,1fr)]");
   });
 
   it("keeps the same four keys in the same order whatever the deck is doing", () => {
@@ -251,7 +253,7 @@ describe("dock section row", () => {
 
     expect(screen.getByRole("button", { name: "Pause simulation" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Tempo/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Start a map action" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New map action" })).toBeInTheDocument();
   });
 
   it("gives the panel one header: the section, its views, and the way out", async () => {
@@ -302,11 +304,11 @@ describe("dock section row", () => {
     }
   });
 
-  it("opens one floating surface at a time: launcher, tempo, or a section", async () => {
+  it("opens one floating surface at a time, beside whichever section is open", async () => {
     const user = userEvent.setup();
     renderDock();
 
-    const launcher = () => screen.getByRole("button", { name: "Start a map action" });
+    const launcher = () => screen.getByRole("button", { name: "New map action" });
     const tempo = () => screen.getByRole("button", { name: /^Tempo/ });
     const isOpen = (b: HTMLElement) => b.getAttribute("aria-expanded") === "true";
 
@@ -318,16 +320,18 @@ describe("dock section row", () => {
     expect(isOpen(tempo())).toBe(true);
     expect(isOpen(launcher())).toBe(false);
 
-    // …a section takes tempo away…
+    // …a section opens beside it, and tempo stays: changing the speed while
+    // reading a panel is what both are for…
     await user.click(pill("Fleet"));
     expect(expanded("Fleet")).toBe(true);
-    expect(isOpen(tempo())).toBe(false);
+    expect(isOpen(tempo())).toBe(true);
     expect(isOpen(launcher())).toBe(false);
 
-    // …and the launcher collapses the section.
+    // …and the launcher takes tempo away again, not the section.
     await user.click(launcher());
     expect(isOpen(launcher())).toBe(true);
-    expect(expanded("Fleet")).toBe(false);
+    expect(isOpen(tempo())).toBe(false);
+    expect(expanded("Fleet")).toBe(true);
   });
 
   it("badges the tab that owns the count, and rolls it up onto the collapsed pill", async () => {

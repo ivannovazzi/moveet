@@ -19,12 +19,12 @@ export function IconButton({
     <button
       type="button"
       className={cn(
-        "flex h-[42px] w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground",
+        "flex h-[2.625rem] w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground",
         "transition-[color,background-color,opacity] duration-fast ease-standard",
         "hover:bg-foreground/[0.035] hover:text-foreground",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent",
         "disabled:pointer-events-none disabled:opacity-35",
-        "[&_svg]:size-[17px]",
+        "[&_svg]:size-[1.0625rem]",
         className
       )}
       {...rest}
@@ -52,7 +52,7 @@ export function Kbd({ children, className }: { children: React.ReactNode; classN
 const RAIL_BUTTON_VARIANT = {
   /** The mode's Enter action. One per rail, filled, accent. */
   primary: cn(
-    "bg-accent text-primary-foreground shadow-raised",
+    "bg-accent-solid text-primary-foreground shadow-raised",
     "hover:brightness-110 disabled:pointer-events-none disabled:opacity-40"
   ),
   /** Leaving / cancelling. Quiet, bordered. */

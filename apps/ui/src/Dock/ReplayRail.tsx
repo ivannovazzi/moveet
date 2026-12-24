@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import type { ReplayStatus } from "@/types";
 import { Pause, Play, Stop } from "@/components/Icons";
@@ -90,26 +91,27 @@ export default function ReplayRail({
   const speed = replayStatus.speed ?? 1;
 
   return (
-    <div className="flex h-[42px] min-w-0 items-center gap-2 pl-2.5 pr-0.5">
+    <div className="flex min-h-[2.625rem] min-w-0 flex-wrap items-center gap-2 pl-2.5 pr-0.5">
       <span className="flex shrink-0 items-center gap-1.5 text-accent">
         <RailLabel>Replay</RailLabel>
       </span>
 
       <span
-        className="hidden max-w-[110px] shrink truncate text-meta text-muted-foreground xl:block"
+        className="hidden max-w-[110px] shrink truncate text-meta text-muted-foreground @min-[64rem]/shell:block"
         title={fileName}
       >
         {fileName}
       </span>
 
-      <IconButton
-        onClick={handlePlayPause}
-        className="w-7"
-        aria-label={replayStatus.paused ? "Resume replay" : "Pause replay"}
-        title={replayStatus.paused ? "Resume replay" : "Pause replay"}
-      >
-        {replayStatus.paused ? <Play /> : <Pause />}
-      </IconButton>
+      <Tip label={replayStatus.paused ? "Resume replay" : "Pause replay"} keys="Space">
+        <IconButton
+          onClick={handlePlayPause}
+          className="w-7"
+          aria-label={replayStatus.paused ? "Resume replay" : "Pause replay"}
+        >
+          {replayStatus.paused ? <Play /> : <Pause />}
+        </IconButton>
+      </Tip>
 
       <Slider
         min={0}
@@ -121,7 +123,7 @@ export default function ReplayRail({
         aria-label="Replay position"
         // The rail sizes to its content now, so the track carries its own width
         // instead of stretching into a slot.
-        className="w-[150px] shrink xl:w-[210px]"
+        className="w-[150px] shrink @min-[64rem]/shell:w-[210px]"
       />
 
       <span className="shrink-0 whitespace-nowrap font-mono text-meta tabular-nums text-muted-foreground">
@@ -149,14 +151,15 @@ export default function ReplayRail({
         ))}
       </div>
 
-      <IconButton
-        onClick={() => void onStopReplay()}
-        className="w-7 text-status-error hover:bg-status-error/10 hover:text-status-error"
-        aria-label="Stop replay"
-        title="Stop replay and return to the live simulation"
-      >
-        <Stop />
-      </IconButton>
+      <Tip label="Stop the replay and return to the live simulation">
+        <IconButton
+          onClick={() => void onStopReplay()}
+          className="w-7 text-status-error hover:bg-status-error/10 hover:text-status-error"
+          aria-label="Stop replay"
+        >
+          <Stop />
+        </IconButton>
+      </Tip>
     </div>
   );
 }

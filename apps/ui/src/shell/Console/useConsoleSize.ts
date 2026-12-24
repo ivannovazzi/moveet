@@ -23,6 +23,20 @@ export const CONSOLE_DEFAULT_WIDTH = 420;
  */
 export const CONSOLE_MAX_FRACTION = 0.55;
 
+/** The least the map keeps beside the console: room for the search bar and the dock. */
+export const MAP_MIN_WIDTH = 360;
+
+/**
+ * Below this window width the two no longer fit side by side at all, and the
+ * console is a sheet over the map (the `console-sheet` utility in `index.css`
+ * uses the same number).
+ */
+export const SHEET_BELOW = 640;
+
+/** One press of an arrow key on the handle, and one with Shift. */
+const KEY_STEP = 16;
+const KEY_STEP_LARGE = 64;
+
 const WIDTH_KEY = "moveet.console.width";
 
 /** Every storage read is a `try` — Safari's private mode throws on access. */
@@ -47,7 +61,10 @@ function writeStoredWidth(width: number): void {
 
 /** The widest the console may be right now, given the window it is in. */
 export function maxConsoleWidth(viewportWidth: number): number {
-  return Math.max(CONSOLE_MIN_WIDTH, Math.round(viewportWidth * CONSOLE_MAX_FRACTION));
+  return Math.max(
+    CONSOLE_MIN_WIDTH,
+    Math.min(Math.round(viewportWidth * CONSOLE_MAX_FRACTION), viewportWidth - MAP_MIN_WIDTH)
+  );
 }
 
 export function clampConsoleWidth(width: number, viewportWidth: number): number {
@@ -56,18 +73,26 @@ export function clampConsoleWidth(width: number, viewportWidth: number): number 
 
 export interface ConsoleSize {
   width: number;
+  /** The widest it may be in this window. */
+  maxWidth: number;
+  /** The window is too narrow for a console beside the map (see `SHEET_BELOW`). */
+  sheet: boolean;
   /** True while the edge is being dragged — the map suppresses its own cursor. */
   dragging: boolean;
   /** `onPointerDown` for the drag handle. */
   startDrag: (event: React.PointerEvent<HTMLElement>) => void;
+  /** `onKeyDown` for the drag handle: arrows, Home and End. */
+  resizeByKey: (event: React.KeyboardEvent<HTMLElement>) => void;
   /** Double-click the handle: back to the default width. */
   resetWidth: () => void;
 }
 
 export function useConsoleSize(): ConsoleSize {
-  const [width, setWidth] = useState<number>(() =>
-    clampConsoleWidth(readStoredWidth(), typeof window === "undefined" ? 1440 : window.innerWidth)
-  );
+  // What the operator asked for, and what the window allows of it. Kept apart so
+  // a window that is narrow for a minute does not overwrite the preference.
+  const [preferred, setPreferred] = useState<number>(readStoredWidth);
+  const [viewport, setViewport] = useState(() => window.innerWidth);
+  const width = clampConsoleWidth(preferred, viewport);
   const [dragging, setDragging] = useState(false);
 
   // The pending width of the frame in flight. A pointermove can fire several
@@ -80,7 +105,7 @@ export function useConsoleSize(): ConsoleSize {
     frameRef.current = null;
     const next = pendingRef.current;
     pendingRef.current = null;
-    if (next !== null) setWidth(next);
+    if (next !== null) setPreferred(next);
   }, []);
 
   const startDrag = useCallback(
@@ -123,22 +148,36 @@ export function useConsoleSize(): ConsoleSize {
   // be a few hundred synchronous storage writes.
   useEffect(() => {
     if (dragging) return;
-    writeStoredWidth(width);
-  }, [dragging, width]);
+    writeStoredWidth(preferred);
+  }, [dragging, preferred]);
 
   // A window narrowed past the console's share takes the width down with it.
   // Without this the console keeps a width the window no longer has and the map
   // is squeezed to nothing.
   useEffect(() => {
-    const onResize = () => setWidth((w) => clampConsoleWidth(w, window.innerWidth));
+    const onResize = () => setViewport(window.innerWidth);
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  const resetWidth = useCallback(
-    () => setWidth(clampConsoleWidth(CONSOLE_DEFAULT_WIDTH, window.innerWidth)),
-    []
+  const resizeByKey = useCallback(
+    (event: React.KeyboardEvent<HTMLElement>) => {
+      const step = event.shiftKey ? KEY_STEP_LARGE : KEY_STEP;
+      const target = {
+        // The handle is the console's left edge, so left is wider.
+        ArrowLeft: width + step,
+        ArrowRight: width - step,
+        Home: CONSOLE_MIN_WIDTH,
+        End: maxConsoleWidth(viewport),
+      }[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      setPreferred(clampConsoleWidth(target, viewport));
+    },
+    [width, viewport]
   );
+
+  const resetWidth = useCallback(() => setPreferred(CONSOLE_DEFAULT_WIDTH), []);
 
   useEffect(
     () => () => {
@@ -147,5 +186,13 @@ export function useConsoleSize(): ConsoleSize {
     []
   );
 
-  return { width, dragging, startDrag, resetWidth };
+  return {
+    width,
+    maxWidth: maxConsoleWidth(viewport),
+    sheet: viewport < SHEET_BELOW,
+    dragging,
+    startDrag,
+    resizeByKey,
+    resetWidth,
+  };
 }

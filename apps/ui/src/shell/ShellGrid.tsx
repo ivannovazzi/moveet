@@ -97,10 +97,18 @@ function useReportBandInsets(
       const bottomRect = bottom.getBoundingClientRect();
       // Each band runs from the viewport edge to the far side of its row, plus
       // the gap below (or above) it — the air the row is already holding open.
-      setInset("shell-bands", {
+      const bands = {
         top: Math.max(0, Math.round(topRect.bottom - gridRect.top + SHELL_GAP)),
         bottom: Math.max(0, Math.round(gridRect.bottom - bottomRect.top + SHELL_GAP)),
-      });
+      };
+      setInset("shell-bands", bands);
+      // The same two numbers for CSS: the console's sheet fits between them, and
+      // the toasts start below the first, over the middle of the map.
+      const root = document.documentElement.style;
+      root.setProperty("--shell-top", `${bands.top}px`);
+      root.setProperty("--shell-bottom", `${bands.bottom}px`);
+      root.setProperty("--shell-y", `${Math.round(gridRect.top)}px`);
+      root.setProperty("--shell-center", `${Math.round(gridRect.left + gridRect.width / 2)}px`);
     };
 
     measure();
@@ -136,7 +144,7 @@ export default function ShellGrid({
       ref={gridRef}
       data-shell-grid=""
       className={cn(
-        "pointer-events-none absolute inset-0 z-20 grid",
+        "pointer-events-none absolute inset-0 z-20 grid @container/shell",
         "grid-rows-[auto_minmax(0,1fr)_auto]",
         SHELL_GUTTER,
         className
@@ -145,24 +153,51 @@ export default function ShellGrid({
       <div
         ref={topRef}
         data-shell-row="top"
-        className="grid grid-cols-[minmax(auto,1fr)_minmax(0,auto)_minmax(auto,1fr)] items-start gap-3"
+        className={cn(
+          // Above the open map: the search results hang down over it.
+          "relative z-10 row-start-1 grid items-start gap-3",
+          "grid-cols-[minmax(auto,1fr)_minmax(0,auto)_minmax(auto,1fr)]",
+          // A region may shrink below its contents and take its track with it;
+          // the lamps' may not, or the search bar runs underneath them.
+          "[&>*:last-child]:min-w-max",
+          // The search bar's region leaves the row while a mode is active; the
+          // lamps keep the corner regardless.
+          "[&>*:last-child]:col-start-3",
+          // Too narrow for both on one line: the search bar takes the width and
+          // the lamps go under it.
+          "@max-[30rem]/shell:grid-cols-[minmax(0,1fr)] @max-[30rem]/shell:gap-2",
+          "@max-[30rem]/shell:[&>*:last-child]:col-start-1 @max-[30rem]/shell:[&>[aria-hidden]]:hidden"
+        )}
       >
         {topLeft ?? <div aria-hidden />}
         {topCenter ?? <div aria-hidden />}
         {topRight ?? <div aria-hidden />}
       </div>
 
+      {/* The dock comes before the open map in the document, so the keyboard
+          reaches the transport before the map's layer keys. And above it: with
+          enlarged text on a small map the two can meet, and the transport is
+          the one that has to stay in reach. */}
+      <div ref={bottomRef} data-shell-row="bottom" className="relative z-10 row-start-3 min-w-0">
+        {bottom}
+      </div>
+
       <div
         data-shell-row="middle"
-        className="grid min-h-0 grid-cols-[auto_minmax(0,1fr)_auto] gap-3"
+        className={cn(
+          "row-start-2 grid min-h-0 grid-cols-[auto_minmax(0,1fr)_auto] gap-3",
+          // A size container, so the left column can fold when the map is low.
+          // Its own size comes from the tracks, never from its contents.
+          "[container:shellmid/size]",
+          // The centre may use the right track too: the hint sits at the top of
+          // it and the credit at the bottom.
+          "[&>*]:row-start-1 [&>*:nth-child(2)]:col-[2/4] [&>*:nth-child(3)]:col-start-3",
+          "map-tiny:[&>*:nth-child(2)]:hidden [&>*:first-child]:min-w-max"
+        )}
       >
         {left ?? <div aria-hidden />}
         {center ?? <div aria-hidden />}
         {right ?? <div aria-hidden />}
-      </div>
-
-      <div ref={bottomRef} data-shell-row="bottom" className="min-w-0">
-        {bottom}
       </div>
     </div>
   );

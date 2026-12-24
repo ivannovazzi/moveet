@@ -24,8 +24,13 @@ import { cn } from "@/lib/utils";
  * wash — never as a saturated block of colour.
  */
 
-/** Clears the search field (bottom edge ~65px) with room to breathe. */
-const TOP_OFFSET = 78;
+/**
+ * Below the search band, and below the "Simulation is paused" hint while that is
+ * up. Both are measured where they are drawn (`ShellGrid`, `StartHint`), so a
+ * band that takes a second line, or a connection notice above it, moves the
+ * toasts too.
+ */
+const TOP_OFFSET = "calc(var(--shell-y, 0px) + var(--shell-top, 78px) + var(--shell-hint, 0px))";
 
 const CARD = cn(
   "group pointer-events-auto relative flex w-full items-start gap-2.5 overflow-hidden",
@@ -55,7 +60,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
       theme="dark"
       position="top-center"
       offset={{ top: TOP_OFFSET }}
-      mobileOffset={{ top: 12, left: 12, right: 12 }}
+      mobileOffset={{ top: TOP_OFFSET, left: 12, right: 12 }}
+      // Over the middle of the open map, not of the window: with the console
+      // open the window's middle is its edge. Sonner lays phones out itself.
+      className="min-[601px]:left-[max(var(--shell-center,50%),204px)]!"
       gap={8}
       // Laid out as a column rather than sonner's collapsed deck: the cards are
       // glass and each is as tall as its own message, so a stack of them peeked
@@ -101,7 +109,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
           // utility class, so it came through as a solid black chip on the glass.
           closeButton: cn(
             "relative order-last flex size-5 shrink-0 items-center justify-center self-center rounded-md",
-            "border-0! bg-transparent! text-muted-foreground/50!",
+            "border-0! bg-transparent! text-muted-foreground!",
             "transition-colors duration-fast ease-standard",
             "hover:bg-foreground/[0.08]! hover:text-foreground!",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",

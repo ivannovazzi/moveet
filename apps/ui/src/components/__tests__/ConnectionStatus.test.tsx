@@ -87,6 +87,40 @@ describe("ConnectionStatus", () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
+  it("lets the operator skip the wait between two attempts", async () => {
+    const onRetry = vi.fn();
+    render(
+      <ConnectionStatus
+        connectionInfo={{ state: "reconnecting", attempt: 6, maxAttempts: 10 }}
+        onRetry={onRetry}
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Retry now" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("says how old the data on screen is", () => {
+    const since = new Date(2026, 0, 5, 14, 3, 9).getTime();
+    render(
+      <ConnectionStatus
+        connectionInfo={{ state: "reconnecting", attempt: 0, maxAttempts: 10 }}
+        staleSince={since}
+      />
+    );
+    expect(screen.getByTestId("connection-status")).toHaveTextContent("Last update 14:03:09");
+  });
+
+  it("takes a row of its own instead of covering the controls", () => {
+    render(
+      <ConnectionStatus connectionInfo={{ state: "reconnecting", attempt: 0, maxAttempts: 10 }} />
+    );
+    // jsdom has no layout, so this pins the rule: in flow, never positioned.
+    const { classList } = screen.getByTestId("connection-status");
+    expect(classList).not.toContain("absolute");
+    expect(classList).not.toContain("fixed");
+    expect(classList).toContain("shrink-0");
+  });
+
   it("does not show Retry while still reconnecting", () => {
     const info: ConnectionStateInfo = {
       state: "reconnecting",
