@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import client from "@/utils/client";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { formatClock, humanize, slugify } from "@/lib/scenarioRuns";
+import { countOf, formatClock, humanize, slugify } from "@/lib/scenarioRuns";
 import {
   initialValue,
   labelOf,
@@ -52,15 +52,10 @@ export default function ScenarioEditor(props: ScenarioEditorProps) {
   if (error) {
     return (
       <>
-        <PanelErrorState>{error}</PanelErrorState>
-        <div className="flex gap-2">
-          <Button size="sm" onClick={hideDraft}>
-            Back
-          </Button>
-          <Button size="sm" onClick={retry}>
-            Try again
-          </Button>
-        </div>
+        <PanelErrorState onRetry={retry}>{error}</PanelErrorState>
+        <Button size="sm" className="self-start" onClick={hideDraft}>
+          Back
+        </Button>
       </>
     );
   }
@@ -434,21 +429,47 @@ function VariantFields({
   );
 }
 
-/** The simple values of an action or assertion, on one line. */
+const degrees = (n: number) => String(Math.round(n * 1e4) / 1e4);
+
+/** The name of a place, or its coordinates. `null` for anything else. */
+function placeOf(value: unknown): string | null {
+  const { lat, lng, label } = Array.isArray(value)
+    ? { lat: value.length === 2 ? value[0] : undefined, lng: value[1], label: undefined }
+    : ((value ?? {}) as Record<string, unknown>);
+  if (typeof lat !== "number" || typeof lng !== "number") return null;
+  return typeof label === "string" && label ? label : `${degrees(lat)}, ${degrees(lng)}`;
+}
+
+/** The places in an action or assertion, from the first to the last. */
+function describePlaces(values: unknown[]): string[] {
+  const places = values.flatMap((value) => {
+    const place = placeOf(value);
+    if (place) return [place];
+    return Array.isArray(value) ? value.flatMap((item) => placeOf(item) ?? []) : [];
+  });
+  if (places.length < 2) return places;
+  const between = places.length - 2;
+  return [
+    `${places[0]} to ${places[places.length - 1]}`,
+    ...(between > 0 ? [`${countOf(between, "stop")} between`] : []),
+  ];
+}
+
+/** Where an action or assertion takes place and its simple values, on one line. */
 function describe({ type: _type, label, ...rest }: Typed): string {
   if (typeof label === "string" && label) return label;
-  return Object.entries(rest)
-    .flatMap(([key, value]) => {
-      if (typeof value === "string" || typeof value === "number") {
-        return [`${labelOf(key).toLowerCase()} ${value}`];
-      }
-      if (Array.isArray(value) && typeof value[0] === "object") {
-        return [`${value.length} ${labelOf(key).toLowerCase()}`];
-      }
-      return [];
-    })
-    .slice(0, 3)
-    .join(", ");
+  const places = describePlaces(Object.values(rest));
+  const values = Object.entries(rest).flatMap(([key, value]) => {
+    if (Array.isArray(value) && value.some(placeOf)) return [];
+    if (typeof value === "string" || typeof value === "number") {
+      return [`${labelOf(key).toLowerCase()} ${value}`];
+    }
+    if (Array.isArray(value) && typeof value[0] === "object") {
+      return [`${value.length} ${labelOf(key).toLowerCase()}`];
+    }
+    return [];
+  });
+  return [...places, ...values].slice(0, 3).join(", ");
 }
 
 function ItemRow({
