@@ -378,28 +378,17 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
   // edit-heatzone arrow doesn't kill hover feedback.
   const getCursor = useCallback((state: DeckCursorState) => resolveCursor(cursor, state), [cursor]);
 
-  // Keyboard shortcuts, active while the map container has focus (click it
-  // first, or Tab to it): +/- mirror the on-screen zoom buttons. Escape is NOT
-  // handled here — it belongs to the app's single keyboard dispatcher
-  // (useInteractionKeyboard), which knows whether a mode, a selection or the
-  // dock panel should absorb the press.
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
+  // Deck makes its event root focusable, for panning with the arrow keys, but
+  // gives it no name and takes no props for it. It is the map's one tab stop.
+  const handleLoad = useCallback(() => {
+    const root = deckContainerRef.current?.querySelector(".deck-events-root");
+    root?.setAttribute("role", "region");
+    root?.setAttribute("aria-label", "Map");
+  }, []);
 
-    const onKeyDown = (evt: KeyboardEvent) => {
-      if (evt.key === "+" || evt.key === "=") {
-        controls.zoomIn();
-      } else if (evt.key === "-" || evt.key === "_") {
-        controls.zoomOut();
-      } else if (evt.key === "t" || evt.key === "T") {
-        controls.toggleTilt();
-      }
-    };
-
-    container.addEventListener("keydown", onKeyDown);
-    return () => container.removeEventListener("keydown", onKeyDown);
-  }, [containerRef, controls]);
+  // No key handler here: zoom, fit, tilt and Escape all belong to the app's
+  // single keyboard dispatcher (useInteractionKeyboard), so they work wherever
+  // the focus is and one press is answered once.
 
   // Controller config lives on the view (single source of truth — do not also
   // pass `controller` to <DeckGL>). Rotation is on: a modifier-drag (or a
@@ -453,10 +442,9 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
                 position: "relative",
                 outline: "none",
               }}
-              className="focus-visible:ring-inset focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="has-[.deck-events-root:focus-visible]:ring-inset has-[.deck-events-root:focus-visible]:ring-[3px] has-[.deck-events-root:focus-visible]:ring-ring/50"
               onPointerDownCapture={notePress}
               onContextMenu={handleContextMenu}
-              tabIndex={0}
             >
               {/* Hidden until the camera has been fitted to the network's
                   bounds: the placeholder view state points at null island, and
@@ -484,6 +472,7 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
                     layers={allLayers}
                     effects={effects}
                     onClick={handleClick}
+                    onLoad={handleLoad}
                     onError={handleDeckError}
                     pickingRadius={5}
                     style={{ position: "relative" }}

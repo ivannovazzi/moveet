@@ -89,3 +89,12 @@ describe("DeckGLMap clicks", () => {
     expect(onClick).toHaveBeenCalledOnce();
   });
 });
+
+describe("DeckGLMap keyboard access", () => {
+  it("is one tab stop, and it has a name", () => {
+    const { container, getByRole } = render(<DeckGLMap data={NETWORK} />);
+    const stops = container.querySelectorAll('[tabindex="0"]');
+    expect(stops).toHaveLength(1);
+    expect(getByRole("region", { name: "Map" })).toBe(stops[0]);
+  });
+});
