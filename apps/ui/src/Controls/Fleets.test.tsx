@@ -216,7 +216,7 @@ describe("Fleets", () => {
           mockVehicle({ id: `x${i}`, name: `X ${i}` })
         ),
       });
-      expect(screen.getAllByRole("checkbox", { name: /^X / })).toHaveLength(200);
+      expect(screen.getAllByText(/^X \d+$/)).toHaveLength(200);
       expect(screen.getByText("Showing 200 of 250. Filter to see the rest.")).toBeInTheDocument();
     });
   });
