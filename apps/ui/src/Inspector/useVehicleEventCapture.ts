@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import client from "@/utils/client";
+import { onWorldChange } from "@/data/worldChange";
 import { simulatedNow } from "@/lib/simulatedTime";
 import type { VehicleDirection } from "@/types";
 import type {
@@ -25,6 +26,9 @@ import { vehicleEventStore } from "./vehicleEventStore";
  * `vehicle:rerouted` frame, which carries the `incidentId`.
  */
 export function useVehicleEventCapture(): void {
+  // Another run, another map or a recording: the same vehicle id, another history.
+  useEffect(() => onWorldChange(() => vehicleEventStore.clear()), []);
+
   useEffect(() => {
     const onRerouted = (data: VehicleReroutedPayload) => {
       vehicleEventStore.record({

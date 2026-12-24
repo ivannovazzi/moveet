@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import client from "@/utils/client";
+import { onWorldChange } from "@/data/worldChange";
 import { vehicleStore } from "@/hooks/vehicleStore";
 import { simulatedNow } from "@/lib/simulatedTime";
 import type { DirectionResult, IncidentDTO, ReplayStatus } from "@/types";
@@ -78,6 +79,15 @@ export function useSessionEventCapture({
   useEffect(() => {
     sessionEventStore.setTimeline(timelineKey);
   }, [timelineKey]);
+
+  // A new run starts its clock over: what the last one did has no place on it.
+  useEffect(
+    () =>
+      onWorldChange((change) => {
+        if (change === "new-run") sessionEventStore.clear();
+      }),
+    []
+  );
 
   useEffect(() => {
     /** Playback offset right now, or `undefined` when nothing is playing back. */

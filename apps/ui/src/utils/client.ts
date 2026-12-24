@@ -142,6 +142,7 @@ class SimulationService {
   // ─── Recording / replay / historical generation ────────────────
   startRecording: RecordingSegment["startRecording"];
   stopRecording: RecordingSegment["stopRecording"];
+  getRecordingStatus: RecordingSegment["getRecordingStatus"];
   getRecordings: RecordingSegment["getRecordings"];
   startReplay: RecordingSegment["startReplay"];
   pauseReplay: RecordingSegment["pauseReplay"];
@@ -349,6 +350,7 @@ class SimulationService {
 
     this.startRecording = recording.startRecording;
     this.stopRecording = recording.stopRecording;
+    this.getRecordingStatus = recording.getRecordingStatus;
     this.getRecordings = recording.getRecordings;
     this.startReplay = recording.startReplay;
     this.pauseReplay = recording.pauseReplay;

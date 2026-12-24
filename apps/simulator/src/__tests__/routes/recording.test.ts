@@ -164,6 +164,14 @@ describe("Recording routes", () => {
     });
   });
 
+  describe("GET /recording/status", () => {
+    it.each([true, false])("says whether a recording is being written: %s", async (recording) => {
+      vi.mocked(ctx.recordingManager.isRecording).mockReturnValue(recording);
+      const res = await request(app).get("/recording/status").expect(200);
+      expect(res.body).toEqual({ recording });
+    });
+  });
+
   describe("GET /recordings", () => {
     it("should list recordings from filesystem when no stateStore", async () => {
       const res = await request(app).get("/recordings");

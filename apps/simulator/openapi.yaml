@@ -939,6 +939,23 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /recording/status:
+    get:
+      operationId: getRecordingStatus
+      summary: Whether a recording is being written
+      tags: [Recording]
+      responses:
+        "200":
+          description: Recording status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recording]
+                properties:
+                  recording:
+                    type: boolean
+
   /recordings:
     get:
       operationId: listRecordings
@@ -4078,6 +4095,13 @@ components:
           type: boolean
         ready:
           type: boolean
+        instanceId:
+          type: string
+          format: uuid
+          description: Differs after every start of the simulator, so a client that reconnects can tell a restart from a dropped connection
+        resets:
+          type: integer
+          description: Resets since the simulator started
         clock:
           $ref: "#/components/schemas/ClockState"
 

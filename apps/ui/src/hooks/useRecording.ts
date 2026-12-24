@@ -29,10 +29,17 @@ export function useRecording() {
     }
   }, []);
 
-  useEffect(() => {
-    refreshRecordings();
+  // A recording ends with the simulator that writes it, and may have been
+  // started before this page was opened.
+  const refresh = useCallback(() => {
+    void refreshRecordings();
+    void client.getRecordingStatus().then(({ data }) => {
+      if (data) setIsRecording(data.recording);
+    });
   }, [refreshRecordings]);
-  useReconnect(refreshRecordings);
+
+  useEffect(refresh, [refresh]);
+  useReconnect(refresh);
 
   const startRecording = useCallback(async () => {
     setError(null);

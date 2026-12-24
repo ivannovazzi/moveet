@@ -349,7 +349,16 @@ export interface SimulationStatus {
   interval: number;
   running: boolean;
   ready: boolean;
+  /** Differs after every start of the simulator, so a client that reconnects can tell a restart from a dropped connection. */
+  instanceId?: string;
+  /** Resets since the simulator started, for a client that was disconnected during one. */
+  resets?: number;
   clock?: ClockState;
+}
+
+export interface RecordingStatus {
+  /** Whether a recording is being written. */
+  recording: boolean;
 }
 
 export interface StartOptions {

@@ -3,6 +3,7 @@ import type {
   ApiResponse,
   RecordingFile,
   RecordingMetadata,
+  RecordingStatus,
   ReplayStatus,
   GenerateRecordingRequest,
   GenerateAcceptedResponse,
@@ -29,6 +30,7 @@ export class RecordingSegment {
   constructor(private deps: ClientDeps) {
     this.startRecording = this.startRecording.bind(this);
     this.stopRecording = this.stopRecording.bind(this);
+    this.getRecordingStatus = this.getRecordingStatus.bind(this);
     this.getRecordings = this.getRecordings.bind(this);
     this.startReplay = this.startReplay.bind(this);
     this.pauseReplay = this.pauseReplay.bind(this);
@@ -55,6 +57,10 @@ export class RecordingSegment {
 
   async stopRecording(): Promise<ApiResponse<RecordingMetadata>> {
     return this.deps.http.post("/recording/stop");
+  }
+
+  async getRecordingStatus(): Promise<ApiResponse<RecordingStatus>> {
+    return this.deps.http.get<RecordingStatus>("/recording/status");
   }
 
   async getRecordings(): Promise<ApiResponse<RecordingFile[]>> {

@@ -3,6 +3,7 @@ import { renderHook } from "@testing-library/react";
 import type { DirectionResult, ReplayStatus } from "@/types";
 import { useSessionEventCapture } from "./useSessionEventCapture";
 import { sessionEventStore } from "./sessionEventStore";
+import { announceWorldChange } from "@/data/worldChange";
 import { vehicleStore } from "@/hooks/vehicleStore";
 import { anchorSimulatedTime, resetSimulatedTime } from "@/lib/simulatedTime";
 
@@ -55,6 +56,13 @@ describe("useSessionEventCapture", () => {
     expect(event.position).toEqual([-1.29, 36.82]);
     expect(event.detail).toBeUndefined();
     expect(event.replayTime).toBeUndefined();
+  });
+
+  it("starts an empty log with a new run", () => {
+    mount();
+    fire("incident", { id: "inc-1", type: "accident", position: [-1.29, 36.82] });
+    announceWorldChange("new-run");
+    expect(sessionEventStore.all()).toEqual([]);
   });
 
   it("records geofence entries and exits, attributed to the vehicle", () => {

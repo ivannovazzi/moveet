@@ -17,6 +17,7 @@ import type {
 } from "../types";
 import { config, type AppConfig } from "../utils/config";
 import { wallTimers, type TimerHandle } from "../utils/timers";
+import { randomUUID } from "crypto";
 import EventEmitter from "events";
 
 type EventEmitterMap = {
@@ -55,7 +56,14 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
   private incidentManager?: IncidentManager;
   private _mode: "live" | "replay" = "live";
   private replayManager?: ReplayManager;
-  private _isStartingReplay = false;
+  /** The replay whose recording is being read. Until it is, nothing live changes. */
+  private loadingReplay?: ReplayManager;
+  /** The replay stopped a running simulation, and nobody stopped or reset it since. */
+  private resumeAfterReplay = false;
+  /** Tells a restarted simulator from the one a client was connected to before. */
+  private readonly instanceId = randomUUID();
+  /** Resets so far, for a client that was not connected to hear one. */
+  private resets = 0;
   /** The routes the replay has announced and not completed, by vehicle. */
   private replayDirections = new Map<string, VehicleDirection>();
 
@@ -111,6 +119,8 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
       interval: this.vehicleManager.getOptions().updateInterval,
       running: this.vehicleManager.isRunning(),
       ready: this._ready,
+      instanceId: this.instanceId,
+      resets: this.resets,
       clock: {
         currentTime: clockState.currentTime.toISOString(),
         speedMultiplier: clockState.speedMultiplier,
@@ -152,6 +162,7 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
     }
     await this.vehicleManager.reset(fleetSize);
     this._ready = true;
+    this.resets += 1;
     this.emit("reset", {
       vehicles: this.vehicleManager.getVehicles(),
       directions: this.vehicleManager.getDirections(),
@@ -342,6 +353,8 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
    * console.log('Simulation stopped');
    */
   public stop(): void {
+    this.resumeAfterReplay = false;
+
     // Remove event listeners registered by start() to prevent accumulation
     this.disconnectIncidents();
 
@@ -409,54 +422,51 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
   // ─── Replay Mode ────────────────────────────────────────────────────
 
   /**
-   * Starts replay mode: stops the live simulation if running, loads the
-   * recording file, and begins playback. ReplayManager events are forwarded
-   * as SimulationController events so the WS broadcaster picks them up.
+   * Starts replay mode: loads the recording file, stops the live simulation if
+   * running, and begins playback. A recording that cannot be read leaves the
+   * live simulation (or the replay in progress) as it was. ReplayManager events
+   * are forwarded as SimulationController events so the WS broadcaster picks
+   * them up.
    *
    * @param filePath - Path to the NDJSON recording file
    * @param speed - Playback speed multiplier (default: 1.0)
    * @returns The recording header metadata
    */
   async startReplay(filePath: string, speed?: number): Promise<RecordingHeader> {
-    if (this._isStartingReplay) {
+    if (this.loadingReplay) {
       throw new Error("Replay start already in progress");
     }
-    this._isStartingReplay = true;
+    const replay = new ReplayManager();
+    this.loadingReplay = replay;
+    let header: RecordingHeader;
     try {
-      // Stop any existing replay first
-      if (this.replayManager) {
-        this.replayManager.stopReplay();
-      }
-
-      // Stop live simulation if running
-      if (this.vehicleManager.isRunning()) {
-        this.stop();
-      }
-
-      this._mode = "replay";
-      this.replayDirections.clear();
-
-      // Create a fresh ReplayManager and wire up event forwarding.
-      // Hold a local ref so a concurrent call can't swap it out from under us.
-      const replay = new ReplayManager();
-      this.replayManager = replay;
-      this.wireReplayEvents(replay);
-
-      const header = await replay.loadRecording(filePath);
-
-      // Guard: if another startReplay() replaced our manager while we were
-      // loading, this call is stale — bail out instead of crashing.
-      if (this.replayManager !== replay) {
-        replay.stopReplay();
-        throw new Error("Replay superseded by a newer request");
-      }
-
-      replay.startReplay(speed);
-
-      return header;
+      header = await replay.loadRecording(filePath);
+      // stopReplay() while the file was being read.
+      if (this.loadingReplay !== replay) throw new Error("Replay stopped before it started");
     } finally {
-      this._isStartingReplay = false;
+      if (this.loadingReplay === replay) this.loadingReplay = undefined;
     }
+
+    this.dropReplay();
+    const resume = this.resumeAfterReplay || this.vehicleManager.isRunning();
+    if (this.vehicleManager.isRunning()) this.stop();
+    this.resumeAfterReplay = resume;
+
+    this._mode = "replay";
+    this.replayDirections.clear();
+    this.replayManager = replay;
+    this.wireReplayEvents(replay);
+    replay.startReplay(speed);
+
+    return header;
+  }
+
+  /** Ends the replay in progress without saying so. */
+  private dropReplay(): void {
+    if (!this.replayManager) return;
+    this.replayManager.removeAllListeners();
+    this.replayManager.stopReplay();
+    this.replayManager = undefined;
   }
 
   /**
@@ -476,16 +486,17 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
   }
 
   /**
-   * Stops replay mode and returns to live mode.
-   * Cleans up the ReplayManager instance.
+   * Stops replay mode and returns to live mode. A simulation that ran until the
+   * replay stopped it runs again, unless it was stopped or reset meanwhile.
    */
   stopReplay(): void {
-    if (this.replayManager) {
-      this.replayManager.stopReplay();
-      this.replayManager.removeAllListeners();
-      this.replayManager = undefined;
-    }
+    this.loadingReplay = undefined;
+    this.dropReplay();
     this._mode = "live";
+    if (this.resumeAfterReplay) {
+      this.resumeAfterReplay = false;
+      void this.start({});
+    }
     this.emit("replay:status", { mode: "live" });
   }
 

@@ -226,6 +226,22 @@ describe("POST /maps/:id/activate", () => {
     expect(h.vehicleManager.isRunning()).toBe(true);
   });
 
+  it("resumes a simulation that a replay had stopped", async () => {
+    const recording = path.join(h.root, "recording.ndjson");
+    const vehicles = { type: "vehicle", data: { vehicles: [] } };
+    const lines = [
+      { format: "moveet-recording", version: 1 },
+      { timestamp: 0, ...vehicles },
+      { timestamp: 60_000, ...vehicles },
+    ];
+    fs.writeFileSync(recording, lines.map((line) => JSON.stringify(line)).join("\n"));
+    await h.simulationController.start({});
+    await h.simulationController.startReplay(recording);
+    await request(h.app).post("/maps/grid/activate").expect(200);
+    expect(h.simulationController.mode).toBe("live");
+    expect(h.vehicleManager.isRunning()).toBe(true);
+  });
+
   it("is a no-op for the already active map", async () => {
     const res = await request(h.app).post("/maps/small/activate");
     expect(res.status).toBe(200);
