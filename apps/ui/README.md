@@ -154,7 +154,7 @@ To measure a change here, run `npm run bench:map` from the monorepo root: the bu
 ### Communication
 
 - `src/utils/httpClient.ts` — typed fetch wrapper returning `ApiResponse<T>` (never throws; returns `{ error }`)
-- `src/utils/wsClient.ts` — WebSocket with exponential-backoff reconnection; text frames are JSON, binary frames are vehicle batches
+- `src/utils/wsClient.ts`: WebSocket with exponential-backoff reconnection; text frames are JSON, binary frames are vehicle batches
 - `src/utils/wsTypes.ts` — discriminated union of WS message types + runtime type guard
 - `src/utils/client.ts` — `SimulationService` singleton that composes per-domain segment classes from `src/utils/client/` (`connection`, `simulation`, `fleets`, `geofences`, `incidents`, `recording`, `scenarios`, `telemetry`, `types`) and re-exposes their bound methods, so the public API is unchanged
 
