@@ -39,6 +39,7 @@ vi.mock("worker_threads", async (importOriginal) => {
 
 import { PathfindingPool } from "../../modules/PathfindingPool";
 import { DEFAULT_LANDMARK_COUNT } from "../../modules/pathfinding/landmarks";
+import logger from "../../utils/logger";
 import type { PathfindingWorkerData } from "../../workers/pathfinding-worker";
 
 const geojsonPath = path.join(__dirname, "..", "fixtures", "test-network.geojson");
@@ -71,6 +72,27 @@ describe("PathfindingPool → worker bootstrap (workerData)", () => {
 
     expect(spawnedWorkerData()[0].landmarkCount).toBe(0);
 
+    await pool.shutdown();
+  });
+
+  it("passes the requested kernel through", async () => {
+    for (const kernel of ["blood", "typescript"] as const) {
+      workerSpawns.length = 0;
+      const pool = new PathfindingPool(geojsonPath, { poolSize: 1, kernel });
+      expect(spawnedWorkerData()[0].kernel).toBe(kernel);
+      await pool.shutdown();
+    }
+  });
+
+  it("logs a kernel fallback once, however many workers report it", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const pool = new PathfindingPool(geojsonPath, { poolSize: 3 });
+    // @ts-expect-error: private, to speak as the workers would.
+    for (const worker of pool.workers) {
+      worker.emit("message", { type: "kernelFallback", reason: "no such file" });
+    }
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("no such file"));
+    warn.mockRestore();
     await pool.shutdown();
   });
 

@@ -2,8 +2,10 @@
  * Worker thread for A* pathfinding on the road network.
  *
  * Receives its bootstrap settings via `workerData` (see
- * {@link PathfindingWorkerData}), builds a lightweight adjacency graph (no
- * circular references), and processes route requests from the main thread.
+ * {@link PathfindingWorkerData}), parses the network into an adjacency graph,
+ * packs that into flat arrays and processes route requests from the main thread
+ * with one of two A* kernels, Blood (WebAssembly) or TypeScript (see
+ * `../modules/pathfinding/routeKernel`).
  *
  * Protocol:
  *   Request:  { type: 'findRoute', id: number, startId: string, endId: string, incidentEdges?: Record<string, number>, restrictedHighways?: string[], arrival?: { edgeId: string, startId: string } }
@@ -12,6 +14,8 @@
  *             replaces the learned-speed table used by every later request, see applySpeedOverrides)
  *   Weather:  { type: 'weather', factor: number }  (no response; replaces the global weather speed
  *             factor used by every later request, see applyWeatherFactor — fleetsim-all-1ajn.5)
+ *   Fallback: { type: 'kernelFallback', reason: string }  (sent once, when the Blood kernel was
+ *             asked for and could not be used; routes keep coming from the TypeScript one)
  *
  * This worker no longer hand-duplicates the A* cost function, the binary heap or
  * the OSM-tag parsers: it imports them from the same canonical modules the
@@ -24,14 +28,13 @@
  * this module in-process (vitest transforms the TS + its relative imports), so
  * the same shared code is exercised both ways. The turn model (penalties, OSM
  * restriction parsing and resolution to edge bans) is shared the same way via
- * `../modules/pathfinding/turns`. The only logic still local to the
- * worker is the GeoJSON-to-adjacency parse and the A* loop itself: the parse
- * builds a flat, non-circular node/edge shape that differs from GraphBuilder's
- * circular `Edge` objects, so sharing it is not worth the entanglement (see the
- * deferred note in apps/simulator/CLAUDE.md).
+ * `../modules/pathfinding/turns`. The only logic still local to the worker is the
+ * GeoJSON-to-adjacency parse: it builds a flat, non-circular node/edge shape that
+ * differs from GraphBuilder's circular `Edge` objects, so sharing it is not worth
+ * the entanglement (see the deferred note in apps/simulator/CLAUDE.md).
  *
- * The A* heuristic is ALT (landmarks + triangle inequality) with the original
- * haversine bound as a floor; the preprocessing itself is shared with the main
+ * The A* heuristic is ALT (landmarks + triangle inequality) with the
+ * straight-line bound as a floor; the preprocessing itself is shared with the main
  * thread via `../modules/pathfinding/landmarks`. The landmark COUNT arrives in
  * `workerData` (parsed from `PATHFINDING_LANDMARKS` by the zod schema on the
  * main thread — the bundle must not import that module), but the tables
@@ -42,11 +45,11 @@
 
 import { parentPort, workerData } from "worker_threads";
 import fs from "fs";
+import path from "path";
 import type { FeatureCollection, LineString } from "geojson";
 import {
   computeBaseTravelTime,
   applyDynamicCost,
-  clampLearnedSpeed,
   clampWeatherFactor,
   landmarkLowerBoundCost,
   mergeNodeControl,
@@ -54,18 +57,20 @@ import {
   TRAFFIC_CALMING_MAX_SPEED_KMH,
   type NodeControl,
 } from "../modules/pathfinding/cost";
-import { EdgeSearchScratch } from "../modules/pathfinding/search";
+import {
+  DEFAULT_PATHFINDING_KERNEL,
+  type PathfindingKernel,
+  type RouteArrival as WorkerArrival,
+  RouteKernel,
+} from "../modules/pathfinding/routeKernel";
 import { SnapGrid } from "../modules/pathfinding/snapGrid";
 import {
   DEFAULT_DRIVE_SIDE,
   bearingDegrees,
-  isUTurnAllowed,
   parseTurnRestriction,
   resolveTurnBans,
-  turnCostHours,
   type DriveSide,
   type TurnGraphEdge,
-  type TurnNodeContext,
   type TurnRestriction,
 } from "../modules/pathfinding/turns";
 import {
@@ -120,6 +125,14 @@ export interface PathfindingWorkerData {
    * thread; the tables themselves arrive later as `speedProfile` messages.
    */
   speedProfileRatio?: number | null;
+  /** `PATHFINDING_KERNEL`: which A* kernel to run. */
+  kernel?: PathfindingKernel;
+}
+
+/** A learned-speed table: clamped-on-arrival speeds (km/h) by dense edge index. */
+interface SpeedTable {
+  indices: ArrayLike<number>;
+  speeds: ArrayLike<number>;
 }
 
 // ---------------------------------------------------------------------------
@@ -131,9 +144,8 @@ interface WorkerEdge {
   streetId: string;
   startNodeId: string;
   endNodeId: string;
-  /** The end node itself, so the hot loop needs no id lookup. */
   endNode: WorkerNode;
-  /** Dense index into the search scratch (insertion order, as on the main thread). */
+  /** Dense search index (insertion order, as on the main thread). */
   index: number;
   distance: number;
   /** Bearing in degrees, computed exactly as GraphBuilder does (reverse = forward + 180). */
@@ -147,11 +159,7 @@ interface WorkerEdge {
   lanes: number;
   capacity: number;
   smoothnessFactor: number;
-  /**
-   * Base travel time (hours) the search charges: the precomputed static cost,
-   * or the learned-speed cost while the edge is in the active speed table (see
-   * {@link applySpeedOverrides}).
-   */
+  /** Precomputed static travel time (hours); learned speeds are applied on the packed graph. */
   baseTravelTime: number;
   /** Precomputed node-control delay (hours) for arriving via this edge; 0 when none. */
   nodeDelayH: number;
@@ -165,7 +173,7 @@ interface WorkerNode {
   trafficSignal?: boolean;
   /** Distinct neighbouring nodes (in or out); mirrors `Node.degree`. */
   degree: number;
-  /** Dense index into the search scratch's per-node heuristic cache. */
+  /** Dense search index (insertion order). */
   index: number;
   /**
    * Index into the ALT landmark distance tables, assigned in sorted-node-id
@@ -179,35 +187,23 @@ interface WorkerNode {
 // Graph building
 // ---------------------------------------------------------------------------
 
-// Module-level max network speed for admissible heuristic (set by buildGraph)
-let _maxNetworkSpeed = 110;
-
 /**
- * Module-level ALT heuristic (set by buildGraph), following the same pattern as
- * `_maxNetworkSpeed`: a worker builds exactly one graph for its lifetime. Null
- * when landmarks are disabled, in which case the A* below uses the previous
- * pure-haversine bound.
+ * Landmark tables of the last graph built, kept for {@link landmarkHeuristic}
+ * only: the kernels carry their own packed copy.
  *
  * The worker computes its OWN landmark tables rather than receiving them from
- * the main thread: `PathfindingPool` passes workers nothing but `{ geojsonPath }`.
- * Selection is deterministic (sorted node ids + lowest-index tie-breaks), so
- * every worker and the main thread independently pick the same landmarks and
- * therefore run the identical search.
+ * the main thread. Selection is deterministic (sorted node ids + lowest-index
+ * tie-breaks), so every worker and the main thread independently pick the same
+ * landmarks and therefore run the identical search.
  */
-let _alt: AltHeuristic | null = null;
+let _landmarks: LandmarkIndex | null = null;
 /** Nodes expanded by the most recent `findRoute` call (non-stale heap pops). */
 let _lastExpandedNodes = 0;
-/** Turn bans resolved by buildGraph: arriving edge id -> banned next edge ids. */
-let _turnBans = new Map<string, Set<string>>();
-/** Drive side for turn penalties (set by buildGraph from workerData). */
-let _driveSide: DriveSide = DEFAULT_DRIVE_SIDE;
-/** Learned speed profile ratio, or null when profiles are disabled (set by buildGraph). */
-let _speedProfileRatio: number | null = null;
 /**
- * Global weather speed factor (fleetsim-all-1ajn.5), `(0, 1]`, 1 = no effect —
- * mirrors `PathfindingEngine.weatherFactor`. Set by a `weather` message
- * ({@link applyWeatherFactor}), persists across requests like the learned-speed
- * table (unlike incidents, which arrive per request).
+ * Global weather speed factor (fleetsim-all-1ajn.5) for in-process graphs,
+ * `(0, 1]`, 1 = no effect (mirrors `PathfindingEngine.weatherFactor`). It
+ * persists across requests like the learned-speed table (unlike incidents, which
+ * arrive per request).
  */
 let _weatherFactor = 1;
 
@@ -241,8 +237,6 @@ function buildGraph(
   driveSide: DriveSide = DEFAULT_DRIVE_SIDE,
   speedProfileRatio: number | null = null
 ): Map<string, WorkerNode> {
-  _driveSide = driveSide;
-  _speedProfileRatio = speedProfileRatio;
   const data: FeatureCollection = JSON.parse(fs.readFileSync(geojsonPath, "utf8"));
   const nodes = new Map<string, WorkerNode>();
 
@@ -378,7 +372,7 @@ function buildGraph(
     }
   }
   // Scaled like GraphBuilder's: a learned speed may reach freeFlowSpeed × ratio.
-  _maxNetworkSpeed = (maxSpeed > 0 ? maxSpeed : 110) * (speedProfileRatio ?? 1);
+  const maxNetworkSpeed = (maxSpeed > 0 ? maxSpeed : 110) * (speedProfileRatio ?? 1);
 
   // Second pass: mark traffic signal nodes and collect node controls (stop,
   // give-way, crossings, level crossings, point traffic-calming) — mirrors
@@ -428,11 +422,13 @@ function buildGraph(
     const parsed = parseTurnRestriction(feature.properties ?? {}, feature.geometry, makeNodeKey);
     if (parsed) restrictions.push(parsed);
   }
-  _turnBans = buildWorkerTurnBans(nodes, restrictions);
+  const turnBans = buildWorkerTurnBans(nodes, restrictions);
 
   // ALT landmark preprocessing over the static base costs (see
   // ../modules/pathfinding/landmarks.ts for the admissibility argument).
-  _alt = buildWorkerLandmarks(nodes, landmarkCount, speedProfileRatio);
+  const landmarks = buildWorkerLandmarks(nodes, landmarkCount, speedProfileRatio);
+  _landmarks = landmarks;
+  _inputs.set(nodes, { turnBans, driveSide, maxNetworkSpeed, landmarks, speedProfileRatio });
 
   return nodes;
 }
@@ -520,7 +516,7 @@ function buildWorkerLandmarks(
   nodes: Map<string, WorkerNode>,
   requested: number,
   speedProfileRatio: number | null
-): AltHeuristic | null {
+): LandmarkIndex | null {
   const nodeCount = nodes.size;
   if (requested <= 0 || nodeCount === 0) return null;
 
@@ -559,54 +555,63 @@ function buildWorkerLandmarks(
   }
 
   const { forward, reverse } = buildCsrPair(nodeCount, from, to, weight, edgeCount);
-  const index: LandmarkIndex | null = buildLandmarkIndex(forward, reverse, requested);
-  return index ? new AltHeuristic(index) : null;
+  return buildLandmarkIndex(forward, reverse, requested);
 }
 
 // ---------------------------------------------------------------------------
-// A* implementation (mirrors RoadNetwork.findRoute)
+// Search (delegated to the packed-graph kernels)
 // ---------------------------------------------------------------------------
 
-/** Travel time with incident/node-control terms, or -1 when the edge is unusable. */
-function dynamicEdgeCost(
-  edge: WorkerEdge,
-  incidentEdges: Record<string, number> | undefined,
-  restrictedHighways: string[] | undefined
-): number {
-  // Skip edges on restricted road types for this vehicle
-  if (
-    restrictedHighways &&
-    restrictedHighways.length > 0 &&
-    restrictedHighways.includes(edge.highway)
-  ) {
-    return -1;
-  }
-
-  // Apply incident-based edge cost penalties
-  const incidentFactor = incidentEdges?.[edge.id];
-  if (incidentFactor !== undefined && incidentFactor === 0) return -1; // closure — skip edge
-
-  // Skip impassable roads (smoothnessFactor === 0)
-  if (edge.smoothnessFactor === 0) return -1;
-
-  // Static base cost and the node-control delay were both precomputed at
-  // graph-build time; only the dynamic incident/weather terms are derived
-  // here in the hot relaxation loop.
-  return applyDynamicCost(edge.baseTravelTime, incidentFactor, edge.nodeDelayH, _weatherFactor);
-}
-
-/** The edge a moving vehicle arrives at the start node on (see `findRoute`). */
-interface WorkerArrival {
-  edgeId: string;
-  /** The arrival edge's start node id, where it is found in O(degree). */
-  startId: string;
+/** What {@link buildGraph} derived besides the nodes, kept until they are packed. */
+interface GraphInputs {
+  turnBans: Map<string, Set<string>>;
+  driveSide: DriveSide;
+  maxNetworkSpeed: number;
+  landmarks: LandmarkIndex | null;
+  speedProfileRatio: number | null;
 }
 
 /**
- * Edge-based A* (state = arriving edge), mirroring `PathfindingEngine.findRoute`
- * step for step — same seeding, same turn costs/bans, same push order — so the
- * two return identical routes.
+ * Keyed by the node map rather than held module-level because tests build
+ * several graphs in one process.
  */
+const _inputs = new WeakMap<Map<string, WorkerNode>, GraphInputs>();
+const _kernels = new WeakMap<Map<string, WorkerNode>, RouteKernel>();
+
+/**
+ * The compiled Blood kernel: next to the bundle in `dist/workers` (put there by
+ * `build:worker`), or the committed one when this file runs from source.
+ */
+function kernelWasmPath(): string {
+  const bundled = path.join(__dirname, "pathfinding-kernel.wasm");
+  return fs.existsSync(bundled)
+    ? bundled
+    : path.join(__dirname, "..", "..", "kernel", "pathfinding.wasm");
+}
+
+/** Packs a graph from {@link buildGraph} and readies the requested kernel for it. */
+function createRouteKernel(
+  nodes: Map<string, WorkerNode>,
+  kernel: PathfindingKernel = DEFAULT_PATHFINDING_KERNEL,
+  onFallback?: (reason: string) => void,
+  wasmPath: string = kernelWasmPath()
+): RouteKernel {
+  const inputs = _inputs.get(nodes);
+  if (!inputs) throw new Error("createRouteKernel needs a graph from buildGraph");
+  return new RouteKernel([...nodes.values()], { ...inputs, kernel, wasmPath, onFallback });
+}
+
+/** The default kernel of an in-process graph, created on first use. */
+function kernelFor(nodes: Map<string, WorkerNode>): RouteKernel {
+  let kernel = _kernels.get(nodes);
+  if (!kernel) {
+    kernel = createRouteKernel(nodes);
+    _kernels.set(nodes, kernel);
+  }
+  return kernel;
+}
+
+/** {@link RouteKernel.findRoute} on an in-process graph. */
 function findRoute(
   nodes: Map<string, WorkerNode>,
   startId: string,
@@ -615,202 +620,22 @@ function findRoute(
   restrictedHighways?: string[],
   arrival?: WorkerArrival
 ): { edgeIds: string[]; distance: number } | null {
-  const startNode = nodes.get(startId);
-  const endNode = nodes.get(endId);
-  if (!startNode || !endNode) return null;
-  // The arriving edge is found among its start node's outgoing edges; one that
-  // does not exist or does not end at the start node leaves the search
-  // unconstrained (mirrors `PathfindingEngine.validArrival`).
-  const from = arrival?.edgeId
-    ? nodes
-        .get(arrival.startId)
-        ?.edges.find((e) => e.id === arrival.edgeId && e.endNodeId === startId)
-    : undefined;
+  const kernel = kernelFor(nodes);
+  kernel.graph.setWeatherFactor(_weatherFactor);
+  const route = kernel.findRoute(startId, endId, incidentEdges, restrictedHighways, arrival);
+  _lastExpandedNodes = kernel.expanded;
+  return route;
+}
 
-  _lastExpandedNodes = 0;
-  if (startId === endId) return { edgeIds: [], distance: 0 };
-
-  // Typed-array state indexed by edge/node `index` (see pathfinding/search.ts).
-  const { scratch, edges } = scratchFor(nodes);
-  const search = scratch.begin();
-  const { g, gStamp, closedStamp, prev, h, hStamp, heap } = scratch;
-
-  const maxNetworkSpeed = _maxNetworkSpeed;
-  const turnBans = _turnBans;
-  const driveSide = _driveSide;
-  // Pin the ALT heuristic to this target; falls back to pure haversine when
-  // landmarks are disabled or no landmark bounds the target.
-  const alt = _alt;
-  const altActive = alt ? alt.setTarget(endNode.altIndex) : false;
-  // Memoized per node for this search.
-  const heuristic = (n: WorkerNode): number => {
-    if (hStamp[n.index] === search) return h[n.index];
-    let bound = calculateDistance([n.lat, n.lon], [endNode.lat, endNode.lon]) / maxNetworkSpeed;
-    if (altActive) {
-      // max of two admissible+consistent bounds is admissible+consistent.
-      const landmark = alt!.bound(n.altIndex);
-      if (landmark > bound) bound = landmark;
-    }
-    hStamp[n.index] = search;
-    h[n.index] = bound;
-    return bound;
-  };
-
-  // Seed with every usable edge out of the start node: no turn charged unless
-  // an arrival edge is given, in which case its bans / U-turn rule / turn cost
-  // apply exactly as in the relaxation loop (mirrors PathfindingEngine).
-  const seedBans = from && turnBans.size > 0 ? turnBans.get(from.id) : undefined;
-  const startTurn: TurnNodeContext = {
-    degree: startNode.degree,
-    signalized: startNode.trafficSignal === true,
-  };
-  for (const edge of startNode.edges) {
-    const i = edge.index;
-    let turn = 0;
-    if (from) {
-      if (seedBans?.has(edge.id)) continue;
-      const isUTurn = edge.endNodeId === from.startNodeId;
-      if (isUTurn && !isUTurnAllowed(startTurn.degree, startNode.edges.length)) continue;
-      turn = turnCostHours(from.bearing, edge.bearing, isUTurn, !from.oneway, startTurn, driveSide);
-    }
-    const travelTime = dynamicEdgeCost(edge, incidentEdges, restrictedHighways);
-    if (travelTime < 0) continue;
-    const cost = travelTime + turn;
-    if (gStamp[i] === search && g[i] <= cost) continue;
-    gStamp[i] = search;
-    g[i] = cost;
-    prev[i] = -1;
-    heap.push(i, cost + heuristic(edge.endNode));
-  }
-
-  while (heap.size > 0) {
-    const current = heap.pop();
-
-    // Lazy deletion: skip stale duplicates of an already-expanded edge.
-    if (closedStamp[current] === search) continue;
-    _lastExpandedNodes++;
-
-    const arrival = edges[current];
-    if (arrival.endNodeId === endId) {
-      // Reconstruct path (push + reverse is O(n) vs unshift's O(n²))
-      const edgeIds: string[] = [];
-      let totalDistance = 0;
-      for (let i = current; i !== -1; i = prev[i]) {
-        edgeIds.push(edges[i].id);
-        totalDistance += edges[i].distance;
-      }
-      edgeIds.reverse();
-      return { edgeIds, distance: totalDistance };
-    }
-
-    closedStamp[current] = search;
-    const gCurrent = g[current];
-    const node = arrival.endNode;
-
-    const bans = turnBans.size > 0 ? turnBans.get(arrival.id) : undefined;
-    const turnNode: TurnNodeContext = {
-      degree: node.degree,
-      signalized: node.trafficSignal === true,
-    };
-    const inTwoWay = !arrival.oneway;
-
-    for (const edge of node.edges) {
-      const j = edge.index;
-      if (closedStamp[j] === search) continue;
-      // OSM turn restriction resolved to this exact (arrival, edge) pair.
-      if (bans !== undefined && bans.has(edge.id)) continue;
-      const isUTurn = edge.endNodeId === arrival.startNodeId;
-      if (isUTurn && !isUTurnAllowed(turnNode.degree, node.edges.length)) continue;
-
-      const travelTime = dynamicEdgeCost(edge, incidentEdges, restrictedHighways);
-      if (travelTime < 0) continue;
-
-      const tentativeCost =
-        gCurrent +
-        travelTime +
-        turnCostHours(arrival.bearing, edge.bearing, isUTurn, inTwoWay, turnNode, driveSide);
-
-      if (gStamp[j] !== search || tentativeCost < g[j]) {
-        gStamp[j] = search;
-        g[j] = tentativeCost;
-        prev[j] = current;
-        heap.push(j, tentativeCost + heuristic(edge.endNode));
-      }
-    }
-  }
-
-  return null;
+/** {@link FlatGraph.setSpeedOverrides} on an in-process graph. */
+function applySpeedOverrides(nodes: Map<string, WorkerNode>, table: SpeedTable): void {
+  kernelFor(nodes).graph.setSpeedOverrides(table);
 }
 
 /**
- * Per-graph search scratch, created on first use. Keyed by the node map rather
- * than held module-level because tests build several graphs in one process.
- */
-interface ScratchEntry {
-  scratch: EdgeSearchScratch;
-  edges: WorkerEdge[];
-  /** Edge indices priced at a learned speed by the active table. */
-  overridden: Int32Array;
-}
-
-const _scratches = new WeakMap<Map<string, WorkerNode>, ScratchEntry>();
-
-function scratchFor(nodes: Map<string, WorkerNode>): ScratchEntry {
-  let entry = _scratches.get(nodes);
-  if (!entry) {
-    const edges: WorkerEdge[] = [];
-    for (const node of nodes.values()) {
-      for (const edge of node.edges) edges[edge.index] = edge;
-    }
-    entry = {
-      scratch: new EdgeSearchScratch(edges.length, nodes.size),
-      edges,
-      overridden: new Int32Array(0),
-    };
-    _scratches.set(nodes, entry);
-  }
-  return entry;
-}
-
-/**
- * Replaces the active learned-speed table — mirrors
- * `PathfindingEngine.setSpeedOverrides`: listed edges are priced at their
- * clamped learned speed, edges of the previous table are restored to their
- * static cost (recomputed with the same shared function and flow proxy, so the
- * value is bit-identical to the build-time one). A no-op when profiles are
- * disabled for this graph.
- */
-function applySpeedOverrides(
-  nodes: Map<string, WorkerNode>,
-  table: { indices: ArrayLike<number>; speeds: ArrayLike<number> }
-): void {
-  const ratio = _speedProfileRatio;
-  if (ratio === null) return;
-  const entry = scratchFor(nodes);
-  const edges = entry.edges;
-  for (const i of entry.overridden) {
-    const edge = edges[i];
-    edge.baseTravelTime = computeBaseTravelTime(edge, nodes.get(edge.startNodeId)!.edges.length);
-  }
-  const applied: number[] = [];
-  for (let k = 0; k < table.indices.length; k++) {
-    const i = table.indices[k];
-    const edge = edges[i];
-    if (!edge || !(table.speeds[k] > 0)) continue;
-    edge.baseTravelTime =
-      edge.distance / clampLearnedSpeed(table.speeds[k], edge.freeFlowSpeed, ratio);
-    applied.push(i);
-  }
-  entry.overridden = Int32Array.from(applied);
-}
-
-/**
- * Replaces the global weather speed factor — mirrors
- * `PathfindingEngine.setWeatherFactor`: clamped to `(0, 1]` so it can only
- * ever slow the network down, never speed it up (see the admissibility note
- * in `pathfinding/cost.ts`). Unlike {@link applySpeedOverrides} this needs no
- * per-edge bookkeeping since it is a single global multiplier read directly by
- * {@link dynamicEdgeCost}.
+ * Sets the global weather speed factor for in-process graphs, clamped to
+ * `(0, 1]` like `PathfindingEngine.setWeatherFactor` (see the admissibility note
+ * in `pathfinding/cost.ts`).
  */
 function applyWeatherFactor(factor: number): void {
   _weatherFactor = clampWeatherFactor(factor);
@@ -821,17 +646,19 @@ function applyWeatherFactor(factor: number): void {
 // ---------------------------------------------------------------------------
 
 if (parentPort) {
-  const { geojsonPath, landmarkCount, freeFlowFactors, driveSide, speedProfileRatio } =
+  const port = parentPort;
+  const { geojsonPath, landmarkCount, freeFlowFactors, driveSide, speedProfileRatio, kernel } =
     workerData as PathfindingWorkerData;
-  const nodes = buildGraph(
-    geojsonPath,
-    landmarkCount,
-    freeFlowFactors,
-    driveSide,
-    speedProfileRatio ?? null
+  // The object graph is only a stepping stone: once packed it is unreachable, so
+  // the worker holds the packed graph and the node ids and nothing else.
+  const routes = createRouteKernel(
+    buildGraph(geojsonPath, landmarkCount, freeFlowFactors, driveSide, speedProfileRatio ?? null),
+    kernel,
+    (reason) => port.postMessage({ type: "kernelFallback", reason })
   );
+  _landmarks = null;
 
-  parentPort.on(
+  port.on(
     "message",
     (msg: {
       type: string;
@@ -846,34 +673,21 @@ if (parentPort) {
       arrival?: WorkerArrival;
     }) => {
       if (msg.type === "speedProfile") {
-        applySpeedOverrides(nodes, { indices: msg.indices!, speeds: msg.speeds! });
+        routes.graph.setSpeedOverrides({ indices: msg.indices!, speeds: msg.speeds! });
         return;
       }
       if (msg.type === "weather") {
-        applyWeatherFactor(msg.factor ?? 1);
+        routes.graph.setWeatherFactor(clampWeatherFactor(msg.factor ?? 1));
         return;
       }
       if (msg.type === "findRoute") {
-        let route = findRoute(
-          nodes,
-          msg.startId,
-          msg.endId,
-          msg.incidentEdges,
-          msg.restrictedHighways,
-          msg.arrival
-        );
+        const { startId, endId, incidentEdges, restrictedHighways, arrival } = msg;
+        let route = routes.findRoute(startId, endId, incidentEdges, restrictedHighways, arrival);
         // Fallback: if no route found with highway restrictions, retry without
-        if (!route && msg.restrictedHighways && msg.restrictedHighways.length > 0) {
-          route = findRoute(
-            nodes,
-            msg.startId,
-            msg.endId,
-            msg.incidentEdges,
-            undefined,
-            msg.arrival
-          );
+        if (!route && restrictedHighways && restrictedHighways.length > 0) {
+          route = routes.findRoute(startId, endId, incidentEdges, undefined, arrival);
         }
-        parentPort!.postMessage({ type: "result", id: msg.id, route });
+        port.postMessage({ type: "result", id: msg.id, route });
       }
     }
   );
@@ -885,6 +699,7 @@ if (parentPort) {
 // reference, not a hand-synced copy).
 export {
   buildGraph,
+  createRouteKernel,
   findRoute,
   applySpeedOverrides,
   applyWeatherFactor,
@@ -899,7 +714,7 @@ export function lastExpandedNodes(): number {
   return _lastExpandedNodes;
 }
 
-/** The ALT heuristic built by the last `buildGraph` call, if any. Test hook. */
+/** The ALT heuristic for the last `buildGraph` call, if any. Test hook. */
 export function landmarkHeuristic(): AltHeuristic | null {
-  return _alt;
+  return _landmarks ? new AltHeuristic(_landmarks) : null;
 }

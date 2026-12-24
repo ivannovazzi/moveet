@@ -70,7 +70,10 @@ export class PathNodeHeap {
  * Dijkstra per landmark over the whole graph — hundreds of thousands of pushes
  * where the per-entry object allocation of {@link PathNodeHeap} would dominate.
  * Entries are stale-checked by the caller (lazy deletion), so there is no
- * decrease-key operation.
+ * decrease-key operation. Equal keys come out in id order: the pop order is a
+ * property of the entries alone, so the worker kernels (`flatSearch.ts`,
+ * `kernel/search.blood`), whose heaps are shaped differently, expand the same
+ * edges in the same order and return the same one of several equal routes.
  */
 export class NumericHeap {
   private ids: Int32Array;
@@ -106,6 +109,12 @@ export class NumericHeap {
     this.keys = nextKeys;
   }
 
+  /** Whether the entry in slot `a` comes out before the one in slot `b`. */
+  private before(a: number, b: number): boolean {
+    const keys = this.keys;
+    return keys[a] < keys[b] || (keys[a] === keys[b] && this.ids[a] < this.ids[b]);
+  }
+
   push(id: number, key: number): void {
     if (this.n === this.ids.length) this.grow();
     const ids = this.ids;
@@ -115,7 +124,7 @@ export class NumericHeap {
     keys[i] = key;
     while (i > 0) {
       const parent = (i - 1) >> 1;
-      if (keys[parent] <= keys[i]) break;
+      if (keys[parent] < key || (keys[parent] === key && ids[parent] <= id)) break;
       const tmpId = ids[parent];
       ids[parent] = ids[i];
       ids[i] = tmpId;
@@ -139,8 +148,8 @@ export class NumericHeap {
       let smallest = i;
       const left = 2 * i + 1;
       const right = 2 * i + 2;
-      if (left < n && keys[left] < keys[smallest]) smallest = left;
-      if (right < n && keys[right] < keys[smallest]) smallest = right;
+      if (left < n && this.before(left, smallest)) smallest = left;
+      if (right < n && this.before(right, smallest)) smallest = right;
       if (smallest === i) break;
       const tmpId = ids[smallest];
       ids[smallest] = ids[i];

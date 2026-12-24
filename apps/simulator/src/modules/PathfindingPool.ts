@@ -15,6 +15,7 @@ import os from "os";
 import { DEFAULT_LANDMARK_COUNT } from "./pathfinding/landmarks";
 import type { PathfindingWorkerData } from "../workers/pathfinding-worker";
 import type { HighwayType } from "../types";
+import type { PathfindingKernel } from "./pathfinding/routeKernel";
 import type { DriveSide } from "./pathfinding/turns";
 import type { SpeedOverrideTable } from "./speedprofiles/SpeedProfileStore";
 import logger from "../utils/logger";
@@ -58,6 +59,8 @@ export interface PathfindingPoolOptions {
   driveSide?: DriveSide;
   /** Learned speed profile ratio (null/absent = disabled); must match the main-thread graph's. */
   speedProfileRatio?: number | null;
+  /** `PATHFINDING_KERNEL`: the A* implementation the workers run. */
+  kernel?: PathfindingKernel;
 }
 
 export class PathfindingPool {
@@ -66,6 +69,7 @@ export class PathfindingPool {
   private nextId = 0;
   private nextWorker = 0;
   private shutdownFlag = false;
+  private kernelFallbackLogged = false;
   private requestTimeoutMs: number;
   private maxPendingRequests: number;
 
@@ -100,6 +104,7 @@ export class PathfindingPool {
       freeFlowFactors,
       driveSide,
       speedProfileRatio,
+      kernel: typeof options === "number" ? undefined : options?.kernel,
     };
 
     for (let i = 0; i < size; i++) {
@@ -114,6 +119,9 @@ export class PathfindingPool {
             req.resolve(msg.route);
           }
         }
+      });
+      worker.on("message", (msg: { type: string; reason?: string }) => {
+        if (msg.type === "kernelFallback") this.logKernelFallback(msg.reason);
       });
 
       worker.on("error", (err: Error) => {
@@ -130,6 +138,13 @@ export class PathfindingPool {
 
       this.workers.push(worker);
     }
+  }
+
+  /** Logs a Blood kernel fallback once per pool: every worker reports the same one. */
+  private logKernelFallback(reason: string | undefined): void {
+    if (this.kernelFallbackLogged) return;
+    this.kernelFallbackLogged = true;
+    logger.warn(`Blood pathfinding kernel not used, routing with TypeScript instead: ${reason}`);
   }
 
   /**

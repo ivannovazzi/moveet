@@ -2,7 +2,8 @@
  * Bundles the worker threads into self-contained CommonJS files in dist/workers:
  * pathfinding-worker.cjs (the A* pool) and graph-build-worker.cjs (builds the
  * graph for a map switch off the main thread). Also bundles the map build child
- * process into dist/workers/map-build-child.mjs.
+ * process into dist/workers/map-build-child.mjs and puts the compiled Blood
+ * pathfinding kernel next to the worker that loads it.
  *
  * Why a separate bundle step: the worker imports the shared A* cost/heap modules
  * and the OSM-tag parsers (../modules/pathfinding/{cost,heap}, ../modules/
@@ -18,6 +19,7 @@
  */
 
 import { build } from "esbuild";
+import fs from "fs";
 import { fileURLToPath } from "url";
 import path from "path";
 
@@ -36,6 +38,14 @@ for (const name of ["pathfinding-worker", "graph-build-worker"]) {
   });
   console.log(`Bundled dist/workers/${name}.cjs`);
 }
+
+// The compiled Blood A* kernel, which the pathfinding worker loads from its own
+// directory. It is committed (see scripts/build-kernel.mjs), so this is a copy.
+fs.copyFileSync(
+  path.join(root, "kernel", "pathfinding.wasm"),
+  path.join(root, "dist", "workers", "pathfinding-kernel.wasm")
+);
+console.log("Copied dist/workers/pathfinding-kernel.wasm");
 
 // The map build child process (modules/maps/MapBuildRunner forks it). It runs
 // the apps/network pipeline, which is raw TypeScript in a workspace package,

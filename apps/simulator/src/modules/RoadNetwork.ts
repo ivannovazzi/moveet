@@ -12,6 +12,7 @@ import { buildGraphOffThread, type BuildOffThreadOptions } from "./roadnetwork/b
 import { SpatialIndex } from "./roadnetwork/SpatialIndex";
 import { PathfindingEngine } from "./roadnetwork/PathfindingEngine";
 import type { Road } from "./roadnetwork/types";
+import type { PathfindingKernel } from "./pathfinding/routeKernel";
 import type { DriveSide } from "./pathfinding/turns";
 import type { SpeedOverrideTable } from "./speedprofiles/SpeedProfileStore";
 import EventEmitter from "events";
@@ -44,6 +45,11 @@ export interface RoadNetworkOptions {
    * (`SPEED_PROFILES_ENABLED`); threaded to the pool workers too.
    */
   speedProfileRatio?: number | null;
+  /**
+   * A* implementation of the pool workers. Defaults to `config.pathfindingKernel`
+   * (the parsed `PATHFINDING_KERNEL`). The main-thread search has only one.
+   */
+  pathfindingKernel?: PathfindingKernel;
 }
 
 /** {@link RoadNetworkOptions} graph settings with the config defaults applied. */
@@ -58,6 +64,7 @@ function resolveGraphSettings(options?: RoadNetworkOptions) {
         : config.speedProfilesEnabled
           ? config.speedProfileMaxSpeedRatio
           : null,
+    pathfindingKernel: options?.pathfindingKernel ?? config.pathfindingKernel,
   };
 }
 
@@ -116,6 +123,7 @@ export class RoadNetwork extends EventEmitter {
   private freeFlowFactors: Record<HighwayType, number>;
   private driveSide: DriveSide;
   private speedProfileRatio: number | null;
+  private pathfindingKernel: PathfindingKernel;
   /** Last applied learned-speed table, replayed to the pool when it starts. */
   private speedOverrides: SpeedOverrideTable | null = null;
   /**
@@ -145,6 +153,7 @@ export class RoadNetwork extends EventEmitter {
     this.freeFlowFactors = settings.freeFlowFactors;
     this.driveSide = settings.driveSide;
     this.speedProfileRatio = settings.speedProfileRatio;
+    this.pathfindingKernel = settings.pathfindingKernel;
 
     // Parse the raw GeoJSON into a local — NOT a field — so the only reference
     // is dropped when the constructor returns and the blob can be GC'd.
@@ -483,6 +492,7 @@ export class RoadNetwork extends EventEmitter {
         freeFlowFactors: this.freeFlowFactors,
         driveSide: this.driveSide,
         speedProfileRatio: this.speedProfileRatio,
+        kernel: this.pathfindingKernel,
       });
       if (this.speedOverrides) this.pathfindingPool.setSpeedOverrides(this.speedOverrides);
       if (this.weatherFactor !== 1) this.pathfindingPool.setWeatherFactor(this.weatherFactor);

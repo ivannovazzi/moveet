@@ -53,6 +53,14 @@ describe("envSchema / parseEnv", () => {
     expect(() => parseEnv(validEnv({ FREE_FLOW_FACTORS: "residential=2" }))).toThrow();
   });
 
+  it("parses PATHFINDING_KERNEL, defaulting to blood", () => {
+    expect(parseEnv({}).PATHFINDING_KERNEL).toBe("blood");
+    expect(parseEnv(validEnv({ PATHFINDING_KERNEL: "typescript" })).PATHFINDING_KERNEL).toBe(
+      "typescript"
+    );
+    expect(() => parseEnv(validEnv({ PATHFINDING_KERNEL: "rust" }))).toThrow();
+  });
+
   it("parses DRIVE_SIDE, defaulting to right-hand traffic", () => {
     expect(parseEnv({}).DRIVE_SIDE).toBe("right");
     expect(parseEnv(validEnv({ DRIVE_SIDE: "left" })).DRIVE_SIDE).toBe("left");
