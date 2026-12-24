@@ -694,6 +694,11 @@ export class VehicleManager extends EventEmitter {
     this.routeManager.handleIncidentCleared(_incidentId);
   }
 
+  /** See {@link RouteManager.forgetIncidents}. */
+  public forgetIncidents(): void {
+    this.routeManager.forgetIncidents();
+  }
+
   // ─── Network & Traffic ────────────────────────────────────────────
 
   public getNetwork(): RoadNetwork {

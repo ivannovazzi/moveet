@@ -177,6 +177,45 @@ describe("route requests per vehicle", () => {
     expect(searches[1].priority).toBe("reroute");
   });
 
+  it("does not let a reroute that lands late replace the next leg of a trip", async () => {
+    const stop = { position: vehicle.currentEdge.end.coordinates };
+    const trip = routes.findAndSetWaypointRoutes(vehicle.id, [stop, stop]);
+    const first = path_(vehicle.currentEdge, 3);
+    const second = path_(first.edges[2], 2);
+    searches[0].land(first);
+    await flush();
+    searches[1].land(second);
+    expect((await trip).status).toBe("ok");
+
+    routes.handleIncidentCreated(incident(first.edges[2].id));
+    expect(searches[2].priority).toBe("reroute");
+    // It reaches the first stop before the answer comes back.
+    vehicle.currentEdge = first.edges[2];
+    vehicle.edgeIndex = 2;
+    routes.getNextEdgeForVehicle(vehicle, routes.getRoute(vehicle.id) as Route);
+    expect(vehicle.currentWaypointIndex).toBe(1);
+
+    expect(searches[2].cancelled).toBe(true);
+    searches[2].land(first);
+    await flush();
+    expect(routes.getRoute(vehicle.id)?.edges).toEqual(second.edges);
+  });
+
+  it("still reroutes around an incident after a dispatch that led nowhere", async () => {
+    routes.setRandomDestination(vehicle.id);
+    const found = path_(vehicle.currentEdge, 3);
+    searches[0].land(found);
+    await flush();
+
+    const dispatched = routes.findAndSetRoutes(vehicle.id, vehicle.currentEdge.end.coordinates);
+    routes.handleIncidentCreated(incident(found.edges[2].id));
+    expect(searches).toHaveLength(2);
+    searches[1].land(null);
+    expect((await dispatched).status).toBe("error");
+    expect(searches).toHaveLength(3);
+    expect(searches[2].priority).toBe("reroute");
+  });
+
   it("logs the real message of a failed search, rate limited", async () => {
     for (let i = 0; i < 5; i++) {
       routes.setRandomDestination(vehicle.id);

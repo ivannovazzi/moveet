@@ -35,6 +35,7 @@ function createMockVehicleManager() {
     getNetwork: vi.fn().mockReturnValue(networkMock),
     handleIncidentCreated: vi.fn(),
     handleIncidentCleared: vi.fn(),
+    forgetIncidents: vi.fn(),
     reset: vi.fn().mockResolvedValue(undefined),
     getTrafficProfile: vi.fn().mockReturnValue({ name: "default", timeRanges: [] }),
     setTrafficProfile: vi.fn(),

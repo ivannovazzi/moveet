@@ -548,6 +548,23 @@ export class RouteManager extends EventEmitter {
     if (this.tickets.get(ticket.vehicle.id) === ticket) this.tickets.delete(ticket.vehicle.id);
   }
 
+  /** Withdraws a reroute under way: the route it was meant to replace is over. */
+  private withdrawReroute(vehicleId: string): void {
+    const ticket = this.tickets.get(vehicleId);
+    if (ticket?.priority !== "reroute") return;
+    this.release(ticket);
+    ticket.abort.abort();
+  }
+
+  /**
+   * Ends a dispatch that produced no route. The vehicle keeps the one it had,
+   * so any reroute the dispatch pushed aside or held off is due after all.
+   */
+  private abandonDispatch(ticket: RouteTicket): void {
+    this.release(ticket);
+    this.avoidNewIncidents(ticket.vehicle.id, 0);
+  }
+
   /** Runs one request for a route and counts what came of it. */
   private async counted(search: () => Promise<Route | null>): Promise<Route | null> {
     this.stats.requested++;
@@ -744,6 +761,7 @@ export class RouteManager extends EventEmitter {
    * Handles when a vehicle completes its current route segment.
    */
   private handleRouteCompleted(vehicle: Vehicle): null {
+    this.withdrawReroute(vehicle.id);
     const multiRoute = this.waypointRoutes.get(vehicle.id);
 
     if (multiRoute && vehicle.waypoints && vehicle.currentWaypointIndex !== undefined) {
@@ -1194,12 +1212,13 @@ export class RouteManager extends EventEmitter {
       );
     } catch (error) {
       const failure = this.failedSearch(ticket, error);
-      this.release(ticket);
+      if (this.holds(ticket)) this.abandonDispatch(ticket);
       return failure;
     }
     if (!this.holds(ticket)) return this.failedSearch(ticket);
     this.release(ticket);
     if (!route || route.edges.length === 0) {
+      this.abandonDispatch(ticket);
       return {
         vehicleId,
         status: "error",
@@ -1300,12 +1319,12 @@ export class RouteManager extends EventEmitter {
         );
       } catch (error) {
         const failure = this.failedSearch(ticket, error);
-        this.release(ticket);
+        if (this.holds(ticket)) this.abandonDispatch(ticket);
         return failure;
       }
       if (!this.holds(ticket)) return this.failedSearch(ticket);
       if (!route || route.edges.length === 0) {
-        this.release(ticket);
+        this.abandonDispatch(ticket);
         return {
           vehicleId,
           status: "error",
@@ -1403,6 +1422,11 @@ export class RouteManager extends EventEmitter {
 
   handleIncidentCleared(incidentId: string): void {
     this.activeIncidents.delete(incidentId);
+  }
+
+  /** Drops every known incident, e.g. before the active ones are announced again. */
+  forgetIncidents(): void {
+    this.activeIncidents.clear();
   }
 
   /** Whether the vehicle's active route still has to cross one of these edges. */

@@ -19,6 +19,7 @@ import { getProfile } from "../utils/vehicleProfiles";
 import { config } from "../utils/config";
 import logger from "../utils/logger";
 import { wallTimers, type TimerHandle, type Timers } from "../utils/timers";
+import { SUPERSEDED_ROUTE_ERROR } from "./RouteManager";
 
 /**
  * The slice of `VehicleManager` this module needs. Declared structurally so
@@ -369,7 +370,14 @@ export class JobManager extends EventEmitter {
         { position: job.dropoff.position, label: `${job.reference} dropoff`, dwellTime: 0 },
       ]);
 
+      // Cancelled, taken back or reset while the route was searched.
+      const current = this.jobs.get(id);
+      if (current?.status !== "assigned" || current.vehicleId !== vehicle.id) return;
+
       if (result.status !== "ok") {
+        // Another dispatch got in between: that says nothing about whether this
+        // vehicle can reach the pickup, so it stays a candidate.
+        if (result.error === SUPERSEDED_ROUTE_ERROR) state.attempted.delete(vehicle.id);
         // Vehicle-specific failure: put the job back in the queue so the sweep
         // can try a different unit (bounded by MAX_ASSIGN_ATTEMPTS).
         this.releaseVehicle(job);

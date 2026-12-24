@@ -245,6 +245,7 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
 
     // Created (or cleared) while nothing was listening, or restored at startup.
     this.rebuildIncidentEdges();
+    this.vehicleManager.forgetIncidents();
     for (const incident of incidentManager.getActiveIncidents()) {
       this.vehicleManager.handleIncidentCreated(incident);
     }
