@@ -64,6 +64,31 @@ describe("VehicleList", () => {
     expect(onUnhoverVehicle).toHaveBeenCalledOnce();
   });
 
+  it("fills the panel also when the vehicles arrive after the panel is open", () => {
+    // A browser reports a size on observe; the stub in the test setup does not.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly report: ResizeObserverCallback) {}
+        observe() {
+          this.report(
+            [{ contentRect: { width: 400, height: 720 } } as ResizeObserverEntry],
+            this as unknown as ResizeObserver
+          );
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    try {
+      const { rerender } = render(<VehicleList {...defaultProps} vehicles={[]} />);
+      rerender(<VehicleList {...defaultProps} />);
+      expect(screen.getByRole("list")).toHaveStyle({ height: "720px" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("filters out non-visible vehicles", () => {
     const vehicles = [
       createVehicle({ id: "v1", name: "Visible", visible: true }),

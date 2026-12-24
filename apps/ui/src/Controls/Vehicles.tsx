@@ -407,6 +407,34 @@ function Row({
   );
 }
 
+/**
+ * The scrolling window of rows. A component of its own so that measuring starts
+ * when it appears: measured from the list, it never started when the vehicles
+ * arrived after the panel was open, and the window kept its fallback height.
+ */
+function VehicleRows({
+  data,
+  rowKey,
+}: {
+  data: RowData;
+  rowKey: (index: number, data: RowData) => string;
+}) {
+  const [ref, size] = useResizeObserver();
+  return (
+    <div ref={ref} className="min-h-0 flex-1">
+      <List
+        style={{ height: size.height > 0 ? size.height : FALLBACK_LIST_HEIGHT, width: "100%" }}
+        rowCount={data.vehicles.length}
+        rowHeight={ROW_HEIGHT}
+        rowKey={rowKey}
+        rowComponent={Row}
+        rowProps={data}
+        overscanCount={6}
+      />
+    </div>
+  );
+}
+
 export default function VehicleList({
   filter,
   vehicles,
@@ -442,9 +470,6 @@ export default function VehicleList({
   const isResults = dispatchState === DispatchState.RESULTS;
   const showCheckbox = isSelectOrRoute || isDispatch;
   const isRouteState = dispatchState === DispatchState.ROUTE;
-
-  const [listRef, listSize] = useResizeObserver();
-  const listHeight = listSize.height > 0 ? listSize.height : FALLBACK_LIST_HEIGHT;
 
   const itemKey = useCallback((index: number, data: RowData) => data.vehicles[index].id, []);
 
@@ -562,17 +587,7 @@ export default function VehicleList({
                 <span className="justify-self-end">Route</span>
               </div>
             </div>
-            <div ref={listRef} className="min-h-0 flex-1">
-              <List
-                style={{ height: listHeight, width: "100%" }}
-                rowCount={visibleVehicles.length}
-                rowHeight={ROW_HEIGHT}
-                rowKey={itemKey}
-                rowComponent={Row}
-                rowProps={itemData}
-                overscanCount={6}
-              />
-            </div>
+            <VehicleRows data={itemData} rowKey={itemKey} />
           </>
         )}
       </PanelBody>
