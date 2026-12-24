@@ -11,6 +11,7 @@ export let controlsRef: MapControlsContextValue = {
   setPitch: () => {},
   getPitch: () => 0,
   toggleTilt: () => {},
+  keepInView: () => {},
 };
 
 export function setMapControlsRef(ref: typeof controlsRef) {

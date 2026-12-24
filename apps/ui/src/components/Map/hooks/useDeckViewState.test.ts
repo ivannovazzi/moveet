@@ -1,10 +1,10 @@
-import { afterEach, describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { MapController, MapView, WebMercatorViewport } from "@deck.gl/core";
 import type { MapViewState } from "@deck.gl/core";
 import type { RoadNetwork } from "@/types";
 import { useDeckViewState, easeInOutCubic } from "./useDeckViewState";
-import { resetInsets, setInset } from "../mapInsets";
+import { resetInsets, setInset, subscribeMapTarget } from "../mapInsets";
 
 // Default zoom when no network data is supplied (see DEFAULT_VIEW_STATE).
 const DEFAULT_ZOOM = 12;
@@ -339,9 +339,51 @@ describe("flying to a target the chrome is covering", () => {
     expect(y).toBeCloseTo(300, 3);
   });
 
+  it("goes after a followed vehicle at the edge, until a hand moves the map", () => {
+    const { result } = setup();
+    const { controls } = result.current;
+    act(() => controls.focusOn(36.82, -1.29, 15, { duration: 0, follow: true }));
+    // Still well inside.
+    act(() => result.current.controls.keepInView(36.821, -1.29));
+    expect(result.current.viewState.longitude).toBeCloseTo(36.82, 6);
+    // Out on the right.
+    act(() => result.current.controls.keepInView(36.84, -1.29));
+    expect(result.current.viewState.longitude).toBeCloseTo(36.84, 6);
+
+    act(() =>
+      result.current.onViewStateChange({
+        viewState: { ...result.current.viewState, longitude: 36.9 },
+        interactionState: { isDragging: true, isPanning: true },
+      })
+    );
+    act(() => result.current.onInteractionStateChange({}));
+    act(() => result.current.controls.keepInView(36.84, -1.29));
+    expect(result.current.viewState.longitude).toBe(36.9);
+  });
+
+  it("does not leave another target for the followed vehicle", () => {
+    const { result } = setup();
+    act(() => result.current.controls.focusOn(36.82, -1.29, 15, { duration: 0, follow: true }));
+    act(() => result.current.controls.focusOn(36.9, -1.29, 15, { duration: 0 }));
+    act(() => result.current.controls.keepInView(36.82, -1.29));
+    expect(result.current.viewState.longitude).toBeCloseTo(36.9, 6);
+  });
+
+  it("says so before it goes to a target, for what stands in the way", () => {
+    const { result } = setup();
+    const makeWay = vi.fn();
+    const unsubscribe = subscribeMapTarget(makeWay);
+    act(() => result.current.controls.focusOn(36.82, -1.29, 15, { duration: 0 }));
+    expect(makeWay).toHaveBeenCalledOnce();
+    // Zooming is not going anywhere.
+    act(() => result.current.controls.zoomIn());
+    expect(makeWay).toHaveBeenCalledOnce();
+    unsubscribe();
+  });
+
   it("centres plainly when the chrome leaves too little map to aim into", () => {
     const { result } = setup();
-    setInset("everything", { right: 700 });
+    setInset("everything", { left: 350, right: 350 });
     act(() => result.current.controls.focusOn(36.82, -1.29, 15, { duration: 0 }));
 
     expect(result.current.viewState.longitude).toBeCloseTo(36.82, 6);

@@ -27,11 +27,14 @@ import { StatusDot, mono } from "@/Dock/DockPanelKit";
 import { CheckIcon, CloseIcon, Search } from "@/components/Icons";
 import { FAULT_KIND_LABEL } from "@/lib/faultPresets";
 import { Input } from "@/components/ui/input";
+import { usePhone } from "@/hooks/usePhone";
 
 // Row heights in rem, so a row grows with the text in it. The list places rows
 // by index, so these must match what is drawn.
 const ROW_REM = 1.875;
 const STACKED_ROW_REM = 3;
+/** The height of a finger (see the 40px rule in `index.css`). */
+const PHONE_ROW_REM = 2.5;
 /** Below this width the four columns leave no room for the unit's name. */
 const COLUMNS_MIN_REM = 20;
 
@@ -492,6 +495,9 @@ export default function VehicleList({
   const rem = remSize.width > 0 ? remSize.width : 16;
   const stacked = listSize.width > 0 && listSize.width < COLUMNS_MIN_REM * rem;
 
+  const phone = usePhone();
+  const rowRem = stacked ? STACKED_ROW_REM : phone ? PHONE_ROW_REM : ROW_REM;
+
   const listApi = useListRef(null);
   const focusRow = rowFocus?.row ?? null;
   const focusTaken = rowFocus?.taken;
@@ -620,7 +626,7 @@ export default function VehicleList({
               listRef={listApi}
               style={{ height: listHeight, width: "100%" }}
               rowCount={visibleVehicles.length}
-              rowHeight={(stacked ? STACKED_ROW_REM : ROW_REM) * rem}
+              rowHeight={rowRem * rem}
               rowKey={itemKey}
               rowComponent={Row}
               rowProps={itemData}

@@ -89,6 +89,24 @@ export function getInsets(): MapInsets {
   return merged;
 }
 
+const targetListeners = new Set<() => void>();
+
+/**
+ * The operator asked to be shown something on the map: a surface that can make
+ * way for it should (the console's sheet, when it is tall).
+ */
+export function announceMapTarget(): void {
+  for (const listener of targetListeners) listener();
+}
+
+/** Called for every `announceMapTarget`. Returns the unsubscribe. */
+export function subscribeMapTarget(listener: () => void): () => void {
+  targetListeners.add(listener);
+  return () => {
+    targetListeners.delete(listener);
+  };
+}
+
 /** Test seam: forget every claim. */
 export function resetInsets(): void {
   contributions.clear();
@@ -114,13 +132,21 @@ export function useReportInset(key: string, insets: Partial<MapInsets> | null): 
   }, [key, reporting, top, right, bottom, left]);
 }
 
+function hasRoom(width: number, height: number, insets: MapInsets): boolean {
+  return (
+    width - insets.left - insets.right >= MIN_VISIBLE &&
+    height - insets.top - insets.bottom >= MIN_VISIBLE
+  );
+}
+
 /**
  * Where a camera target should land on screen: the centre of the rectangle the
  * chrome leaves visible, in CSS pixels from the viewport's top-left.
  *
  * Returns `null` when the insets would leave less than `MIN_VISIBLE` in either
  * axis (or the viewport has no size yet), which is the caller's cue to fall
- * back to the plain viewport centre.
+ * back to the plain viewport centre. Unless that centre is itself covered: a
+ * vehicle in a thin strip can be seen, one under a panel cannot.
  */
 export function visibleCentre(
   width: number,
@@ -130,14 +156,18 @@ export function visibleCentre(
   if (!width || !height) return null;
   const visibleWidth = width - insets.left - insets.right;
   const visibleHeight = height - insets.top - insets.bottom;
-  if (visibleWidth < MIN_VISIBLE || visibleHeight < MIN_VISIBLE) return null;
+  if (visibleWidth <= 0 || visibleHeight <= 0) return null;
+  const covered =
+    Math.max(insets.left, insets.right) > width / 2 ||
+    Math.max(insets.top, insets.bottom) > height / 2;
+  if (!hasRoom(width, height, insets) && !covered) return null;
   return [insets.left + visibleWidth / 2, insets.top + visibleHeight / 2];
 }
 
 /**
  * Padding for a `fitBounds` call: the chrome's own bands plus `base` of air, or
  * `base` on every side when the chrome leaves too little room to be worth
- * avoiding (same guard as `visibleCentre`).
+ * avoiding.
  */
 export function fitPadding(
   width: number,
@@ -146,7 +176,7 @@ export function fitPadding(
   base: number
 ): { top: number; right: number; bottom: number; left: number } {
   const flat = { top: base, right: base, bottom: base, left: base };
-  if (visibleCentre(width, height, insets) === null) return flat;
+  if (!hasRoom(width, height, insets)) return flat;
   return {
     top: insets.top + base,
     right: insets.right + base,

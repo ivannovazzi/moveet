@@ -4,6 +4,7 @@ import { Range } from "@/components/Inputs";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import { useLayerNames } from "@/hooks/useLayerNames";
+import { usePhone } from "@/hooks/usePhone";
 import { TRAIL_LENGTH_RANGE, useTrailLength } from "@/hooks/useTrailLength";
 import { DENSITY_MIN_VEHICLES } from "./Vehicle/densityView";
 import type { Modifiers, VehicleType } from "@/types";
@@ -129,7 +130,9 @@ export default function VisibilityRail({
   const buildingsStatus = useBuildingsStatus();
   const signalsStatus = useSignalsStatus();
   const densityTooClose = useDensityTooClose();
-  const [named, toggleNames] = useLayerNames();
+  const [namesShown, toggleNames] = useLayerNames();
+  // On a phone the keys open in a panel of their own, which has the room.
+  const named = usePhone() || namesShown;
   const badge = named ? cn(BADGE_CLASS, BADGE_NAMED) : BADGE_CLASS;
   const [trailOpen, setTrailOpen] = useState(false);
   const trailsOn = modifiers.showBreadcrumbs;
@@ -148,7 +151,8 @@ export default function VisibilityRail({
         "flex animate-fade-up flex-col gap-0.5 rounded-surface border border-border surface-glass glass-frost p-1 shadow-elevated",
         named
           ? "w-40 map-low:w-auto map-low:map-short:grid map-low:map-short:grid-cols-2 map-low:map-squat:grid-cols-4"
-          : "map-short:grid map-short:grid-cols-2 map-squat:grid-cols-4"
+          : "map-short:grid map-short:grid-cols-2 map-squat:grid-cols-4",
+        "phone:grid phone:w-full phone:grid-cols-2"
       )}
     >
       <Tip label={named ? "Hide layer names" : "Show layer names"} side="right">
@@ -158,7 +162,7 @@ export default function VisibilityRail({
           onClick={toggleNames}
           className={cn(
             RAIL_KEY,
-            "text-muted-foreground map-low:hidden",
+            "text-muted-foreground map-low:hidden phone:hidden",
             named ? "h-7 w-full px-2" : "size-[2.125rem] justify-center map-short:hidden"
           )}
         >
@@ -222,12 +226,19 @@ export default function VisibilityRail({
               <div
                 aria-hidden
                 className={cn(
-                  "mx-1 my-0.5 h-px bg-border-soft",
+                  "mx-1 my-0.5 h-px bg-border-soft phone:col-span-2",
                   named ? "map-low:map-short:hidden" : "map-short:hidden"
                 )}
               />
             )}
-            <div className="group/key relative flex flex-col items-center">
+            <div
+              className="group/key relative flex flex-col items-center"
+              onKeyDown={(event) => {
+                if (!isTrails || !trailOpen || event.key !== "Escape") return;
+                event.stopPropagation();
+                setTrailOpen(false);
+              }}
+            >
               <Tip label={title} side="right">
                 <button
                   type="button"
@@ -323,6 +334,7 @@ export default function VisibilityRail({
                       onClick={() => setTrailOpen((open) => !open)}
                       className={cn(
                         badge,
+                        "min-h-0 phone:after:absolute phone:after:-inset-3",
                         "cursor-pointer transition-colors duration-fast ease-standard",
                         "focus-ring",
                         trailOpen
@@ -334,7 +346,7 @@ export default function VisibilityRail({
                     </button>
                   </Tip>
                   {trailOpen && (
-                    <div className="absolute left-full top-0 z-10 ml-2 w-[184px] animate-fade-in-fast rounded-surface border border-border surface-glass glass-frost p-3 shadow-elevated">
+                    <div className="absolute left-full top-0 z-10 ml-2 w-[184px] phone:left-0 phone:top-full phone:ml-0 phone:mt-1 phone:bg-card phone:bg-none animate-fade-in-fast rounded-surface border border-border surface-glass glass-frost p-3 shadow-elevated">
                       <Range
                         label="Trail length"
                         value={trail.value}

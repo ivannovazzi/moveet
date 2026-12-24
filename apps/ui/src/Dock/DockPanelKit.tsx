@@ -71,6 +71,37 @@ export function Hairline() {
   return <div className="h-px bg-border-soft" />;
 }
 
+/** A key in a panel's top right corner. */
+export function PanelHeaderKey({
+  label,
+  keys,
+  onClick,
+  children,
+}: {
+  label: string;
+  keys?: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Tip label={label} keys={keys} side="bottom">
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={label}
+        className={cn(
+          "flex size-7 shrink-0 items-center justify-center rounded-md",
+          "text-muted-foreground transition-colors duration-fast ease-standard",
+          "hover:bg-hover hover:text-foreground active:bg-press",
+          "focus-ring"
+        )}
+      >
+        {children}
+      </button>
+    </Tip>
+  );
+}
+
 /**
  * The header every dock panel wears: what you opened and the way out on the
  * first line, the panel's own switch on a line of its own below it.
@@ -112,21 +143,9 @@ export function PanelHeaderRow({
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {right}
-          <Tip label={closeLabel} keys="Esc" side="bottom">
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={closeLabel}
-              className={cn(
-                "flex size-7 shrink-0 items-center justify-center rounded-md",
-                "text-muted-foreground transition-colors duration-fast ease-standard",
-                "hover:bg-hover hover:text-foreground active:bg-press",
-                "focus-ring"
-              )}
-            >
-              <CloseIcon className="size-4" />
-            </button>
-          </Tip>
+          <PanelHeaderKey label={closeLabel} keys="Esc" onClick={onClose}>
+            <CloseIcon className="size-4" />
+          </PanelHeaderKey>
         </div>
       </div>
       {children}
@@ -367,7 +386,7 @@ export function LRow({
                 aria-label={selectLabel}
                 title={selectLabel}
                 className={cn(
-                  "max-w-full cursor-pointer truncate text-left align-bottom outline-none",
+                  "min-h-0 min-w-0 max-w-full cursor-pointer truncate text-left align-bottom outline-none",
                   "after:absolute after:inset-0",
                   "focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent-ink"
                 )}

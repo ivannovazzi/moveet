@@ -3,6 +3,8 @@ import type { Position } from "@/types";
 
 export interface PanToOptions {
   duration: number;
+  /** Something that moves: `keepInView` may bring the camera after it. */
+  follow?: boolean;
 }
 
 export interface DeckMapContextValue {
@@ -26,6 +28,12 @@ export interface MapControlsContextValue {
   getZoom: () => number;
   setBounds: (bounds: [Position, Position]) => void;
   focusOn: (lng: number, lat: number, zoom: number, options: PanToOptions) => void;
+  /**
+   * Bring the camera after what it last went to with `follow`, once that reaches
+   * the edge of the visible map. Does nothing after the operator has moved the
+   * map by hand, or sent it somewhere else.
+   */
+  keepInView: (lng: number, lat: number) => void;
   /** Lean the camera to an absolute pitch in degrees (clamped to the max pitch). */
   setPitch: (pitch: number) => void;
   /** Current pitch in degrees — 0 while the map is flat. */

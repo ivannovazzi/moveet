@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { cn } from "@/lib/utils";
 import type { Fleet } from "@/types";
+import { LEGEND_CARD, LegendTitle } from "./LegendCard";
 import { renderInSlot, useLegendSlot, type LegendSlot } from "./LegendStack";
 
 interface FleetLegendProps {
@@ -37,13 +38,11 @@ export default function FleetLegend({
     <div
       data-testid="fleet-legend"
       className={cn(
-        "pointer-events-auto flex max-h-[40vh] w-full flex-col gap-1 overflow-y-auto rounded-surface border border-border",
-        "surface-glass glass-frost p-2.5 shadow-elevated"
+        LEGEND_CARD,
+        "pointer-events-auto flex max-h-[40vh] flex-col gap-1 overflow-y-auto"
       )}
     >
-      <div className="flex items-center gap-1.5">
-        <span className="truncate text-meta font-semibold text-foreground/90">Fleets</span>
-      </div>
+      <LegendTitle>Fleets</LegendTitle>
       {fleets.map((fleet, i) => {
         const hidden = hiddenFleetIds.has(fleet.id);
         return (

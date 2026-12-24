@@ -309,7 +309,7 @@ export default function SearchBar({
           />
           {query ? (
             <button
-              className="absolute right-3 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-fast ease-standard hover:bg-hover hover:text-foreground active:bg-press"
+              className="absolute right-3 flex size-6 phone:right-0.5 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-fast ease-standard hover:bg-hover hover:text-foreground active:bg-press"
               onMouseDown={(e) => {
                 e.preventDefault();
                 clear();
@@ -321,7 +321,10 @@ export default function SearchBar({
             </button>
           ) : (
             !focused && (
-              <span className="pointer-events-none absolute right-3.5 flex" aria-hidden="true">
+              <span
+                className="pointer-events-none absolute right-3.5 flex phone:hidden"
+                aria-hidden="true"
+              >
                 <Kbd>⌘K</Kbd>
               </span>
             )
@@ -380,7 +383,7 @@ export default function SearchBar({
                       id={optionId(i)}
                       role="option"
                       className={cn(
-                        "flex h-8 min-h-8 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-foreground transition-colors duration-fast ease-standard",
+                        "flex h-8 min-h-8 phone:min-h-10 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-foreground transition-colors duration-fast ease-standard",
                         i === activeIdx && "bg-press"
                       )}
                       aria-selected={i === activeIdx}

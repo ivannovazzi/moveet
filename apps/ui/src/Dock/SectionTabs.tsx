@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { onTabListKeyDown, tabStop } from "@/lib/rovingTabs";
 import { cn } from "@/lib/utils";
 import type { DockBadges, DockSection, DockTabId } from "./dockSections";
@@ -30,6 +31,9 @@ export interface SectionTabsProps {
  * nothing to say they were there. Counts ride on fixed buttons rather than adding or removing them, so the
  * strip's shape never depends on live data either.
  *
+ * On a phone two lines of finger-sized tabs would take the room of the view under
+ * them. There the strip does scroll, and fades out on the right to say so.
+ *
  * Labels are sentence case, like all text in the interface.
  */
 export default function SectionTabs({
@@ -39,6 +43,13 @@ export default function SectionTabs({
   onSelectTab,
   className,
 }: SectionTabsProps) {
+  const stripRef = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs for a new tab
+  useEffect(() => {
+    const lit = stripRef.current?.querySelector('[aria-selected="true"]');
+    lit?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [activeTab]);
+
   // A section with one view has nothing to switch between, and a lone tab that
   // is always selected reads as a button that does nothing. Inspect is the only
   // one; it takes its name from the console's own header instead.
@@ -46,7 +57,13 @@ export default function SectionTabs({
 
   return (
     <div
-      className={cn("flex min-w-0 flex-wrap items-center gap-0.5 px-2.5 pb-2", className)}
+      ref={stripRef}
+      className={cn(
+        "flex min-w-0 flex-wrap items-center gap-0.5 px-2.5 pb-2",
+        "phone:flex-nowrap phone:scroll-px-8 phone:overflow-x-auto phone:pb-1 phone:pr-8 phone:[scrollbar-width:none]",
+        "phone:[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]",
+        className
+      )}
       role="tablist"
       aria-label={`${section.label} views`}
       onKeyDown={onTabListKeyDown}
@@ -66,10 +83,10 @@ export default function SectionTabs({
             onClick={() => onSelectTab(tab.id)}
             title={badge && badge.count > 0 ? `${tab.label}: ${badge.label}` : tab.label}
             className={cn(
-              "relative flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5",
+              "relative flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-1.5",
               "text-meta font-medium",
               "transition-[color,background-color,box-shadow] duration-fast ease-standard",
-              "focus-ring",
+              "focus-ring phone:focus-ring-inset",
               selected
                 ? "bg-press text-foreground"
                 : "text-muted-foreground hover:bg-hover hover:text-foreground active:bg-press"
