@@ -4,6 +4,7 @@ import path from "path";
 import os from "os";
 import express from "express";
 import request from "supertest";
+import type Database from "better-sqlite3";
 import { createAnalyticsRoutes } from "../routes/analytics";
 import {
   StateStore,
@@ -68,6 +69,18 @@ function createMockContext(stateStore?: StateStore): RouteContext {
   };
 }
 
+/**
+ * Runs `insert` for 0 to `count - 1` in one transaction. A commit each fills
+ * the write-ahead log to the size that makes SQLite flush the database to disk,
+ * and on a busy machine that wait outlasts the test.
+ */
+function insertMany(store: StateStore, count: number, insert: (index: number) => void): void {
+  const { db } = store as unknown as { db: Database.Database };
+  db.transaction(() => {
+    for (let i = 0; i < count; i++) insert(i);
+  })();
+}
+
 /** Envelope body shape returned by `?envelope=true`. */
 interface Envelope {
   meta: AnalyticsHistoryMeta;
@@ -111,7 +124,7 @@ describe("StateStore.getAnalyticsHistory — windowing", () => {
 
   /** Inserts `count` samples, `stepMs` apart, starting at BASE. */
   function seed(count: number, stepMs = 5_000): void {
-    for (let i = 0; i < count; i++) {
+    insertMany(store, count, (i) => {
       store.insertAnalytics({
         summary: makeSummary({
           totalVehicles: 10,
@@ -133,7 +146,7 @@ describe("StateStore.getAnalyticsHistory — windowing", () => {
         ],
         timestamp: BASE + i * stepMs,
       });
-    }
+    });
   }
 
   beforeEach(() => {
@@ -342,13 +355,13 @@ describe("StateStore.getAnalyticsHistory — bucketing", () => {
     // 12 h of 1-minute samples. Raw, this exceeds any sane wire budget; the
     // point of bucketing is that the caller still sees the whole window.
     const count = 720;
-    for (let i = 0; i < count; i++) {
+    insertMany(store, count, (i) => {
       store.insertAnalytics({
         summary: makeSummary({ activeVehicles: i }),
         fleets: [],
         timestamp: BASE + i * 60_000,
       });
-    }
+    });
 
     const rows = store.getAnalyticsHistory(undefined, undefined, 500, { bucket: "5m" });
 
@@ -364,13 +377,13 @@ describe("StateStore.getAnalyticsHistory — bucketing", () => {
   });
 
   it("truncates buckets from the old end and says so", () => {
-    for (let i = 0; i < 600; i++) {
+    insertMany(store, 600, (i) => {
       store.insertAnalytics({
         summary: makeSummary({ activeVehicles: i }),
         fleets: [],
         timestamp: BASE + i * 60_000, // 10 h of 1-minute samples
       });
-    }
+    });
 
     const rows = store.getAnalyticsHistory(undefined, undefined, 10, { bucket: "1m" });
 
@@ -385,13 +398,13 @@ describe("StateStore.getAnalyticsHistory — bucketing", () => {
   });
 
   it("bucket=auto picks a width that fits the limit", () => {
-    for (let i = 0; i < 720; i++) {
+    insertMany(store, 720, (i) => {
       store.insertAnalytics({
         summary: makeSummary(),
         fleets: [],
         timestamp: BASE + i * 60_000, // 12 h of 1-minute samples
       });
-    }
+    });
 
     const rows = store.getAnalyticsHistory(undefined, undefined, 100, { bucket: "auto" });
 
@@ -423,13 +436,13 @@ describe("GET /analytics/history — truncation contract", () => {
     app = express();
     app.use(createAnalyticsRoutes(createMockContext(store)));
 
-    for (let i = 0; i < 100; i++) {
+    insertMany(store, 100, (i) => {
       store.insertAnalytics({
         summary: makeSummary({ activeVehicles: i }),
         fleets: [],
         timestamp: BASE + i * 5_000,
       });
-    }
+    });
   });
 
   afterEach(() => {
