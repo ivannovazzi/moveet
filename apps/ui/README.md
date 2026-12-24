@@ -10,6 +10,8 @@ A React/TypeScript dashboard for the [Moveet](../simulator/) vehicle simulator. 
 - **Route visualization** with direction paths, multi-stop waypoints, and ETAs
 - **Traffic overlay** (Google-Maps-style congestion ramp), **heat zones**, and a vehicle **heatmap**
 - **Incidents, geofences (draw + alerts), POIs, speed-limit signs, breadcrumb trails**
+- **Jobs** with load, time windows and service time, assigned by a built-in strategy or, when the simulator has one configured, an external dispatcher
+- **One clock**: arrivals, alerts, events and live charts read in simulated time. Stored analytics history and device reports are in real time, and say so
 - **Dispatch flow** — multi-select vehicles, set waypoints on the map, batch-dispatch with per-vehicle results
 - **Record & replay** with scrubbing and speed control
 - **Test lab** (Session console): play a scenario and see each assertion pass or fail, save a recording as a scenario, compare two finished runs, and edit scenarios on a timeline with coordinates picked from the map
