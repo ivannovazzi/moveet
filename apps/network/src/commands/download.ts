@@ -170,12 +170,14 @@ export function fetchText(url: string, redirects = 0): Promise<string | null> {
   });
 }
 
-function getEtag(url: string, redirects = 0): Promise<string | null> {
+export function getEtag(url: string, redirects = 0): Promise<string | null> {
   if (redirects > 5) return Promise.resolve(null);
   return new Promise((resolve, reject) => {
     const parsedUrl = new URL(url);
     const mod = parsedUrl.protocol === "https:" ? https : http;
     const req = mod.request(url, { method: "HEAD" }, (res) => {
+      // An unread response keeps its socket, and with it the process, open.
+      res.resume();
       if (res.statusCode && [301, 302, 307, 308].includes(res.statusCode)) {
         const location = res.headers["location"];
         if (!location) {
@@ -192,7 +194,7 @@ function getEtag(url: string, redirects = 0): Promise<string | null> {
   });
 }
 
-function streamDownload(
+export function streamDownload(
   url: string,
   dest: string,
   redirects = 0,
@@ -226,6 +228,7 @@ function streamDownload(
         if (res.statusCode && [301, 302, 307, 308].includes(res.statusCode)) {
           file.close();
           if (fs.existsSync(partPath)) fs.unlinkSync(partPath);
+          res.resume();
           const location = res.headers["location"];
           if (!location) {
             reject(new Error(`Redirect with no Location header from ${url}`));
@@ -235,6 +238,7 @@ function streamDownload(
           return;
         }
         if (res.statusCode && res.statusCode >= 400) {
+          res.resume();
           fail(new Error(`HTTP ${res.statusCode} downloading ${url}`));
           return;
         }
