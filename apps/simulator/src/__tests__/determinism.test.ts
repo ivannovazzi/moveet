@@ -6,6 +6,7 @@ import { HeadlessRunner } from "../headless/HeadlessRunner";
 import { ScenarioRunner, type ScenarioRunObserver } from "../headless/ScenarioRunner";
 import type { PathfindingWorkerFactory } from "../modules/PathfindingPool";
 import { createPathfindingWorker } from "../modules/PathfindingPool";
+import { RoadNetwork } from "../modules/RoadNetwork";
 import { scenarioSchema } from "../modules/scenario/types";
 
 const FIXTURE_PATH = path.join(__dirname, "fixtures", "integration-network.geojson");
@@ -140,6 +141,32 @@ describe("seeded runs", () => {
     expect(paced).toBe(await run());
     expect(seen).toHaveLength(60);
     expect(seen[59]).toBe(60_000);
+  });
+
+  it("give roads and places without an id the same one on every load", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "moveet-ids-"));
+    const file = path.join(dir, "network.geojson");
+    const network = JSON.parse(fs.readFileSync(FIXTURE_PATH, "utf8"));
+    for (const feature of network.features) {
+      delete feature.id;
+      delete feature.properties?.id;
+      delete feature.properties?.["@id"];
+    }
+    network.features.push({
+      type: "Feature",
+      properties: { amenity: "hospital" },
+      geometry: { type: "Point", coordinates: network.features[0].geometry.coordinates[0] },
+    });
+    fs.writeFileSync(file, JSON.stringify(network));
+    const ids = () => {
+      const loaded = new RoadNetwork(file);
+      const streets = loaded.getFeatures().features.map((f) => f.properties?.streetId);
+      return { streets, pois: loaded.getAllPOIs().map((poi) => poi.id) };
+    };
+    const first = ids();
+    expect(ids()).toEqual(first);
+    expect(new Set(first.streets).size).toBe(first.streets.length);
+    fs.rmSync(dir, { recursive: true });
   });
 
   it("write a byte-identical recording when the workers are slow and reply out of order", async () => {
