@@ -4,6 +4,7 @@ import { vehicleStore } from "../../hooks/vehicleStore";
 import { useLayerPublisher } from "../../components/Map/hooks/useDeckLayers";
 import { useMapContext } from "../../components/Map/hooks";
 import type { VehicleMark } from "../../lib/conditions";
+import { measureCrowding, type Crowding } from "./crowding";
 import { densityGate } from "./densityGate";
 import {
   MIN_SIZE_PX,
@@ -47,7 +48,7 @@ interface VehiclesLayerProps {
   onHover?: (id: string | undefined) => void;
   /**
    * The user's "Density" visibility toggle: true or false once they pressed it,
-   * undefined to let the map decide by zoom and fleet size (see `densityGate`).
+   * undefined to let the map decide by zoom and crowding (see `densityGate`).
    */
   densityMode?: boolean;
   /**
@@ -71,6 +72,9 @@ interface VehiclesLayerProps {
  * settle at 60 and do not upload twice as often for the same motion.
  */
 const PUBLISH_INTERVAL_MS = 12;
+
+/** How often the crowding on screen is measured, for the density view's own decision. */
+const CROWDING_INTERVAL_MS = 500;
 
 /**
  * Draws the fleet: sprites, or lit 3D meshes close in.
@@ -167,6 +171,8 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
     let lastHovered: string | undefined;
     let lastInputs: StyleInputs | undefined;
     let lastAggregated = false;
+    let crowding: Crowding = { vehicles: 0, perSpot: 0 };
+    let lastCrowding = Number.NEGATIVE_INFINITY;
     let use3D = false;
 
     const render = () => {
@@ -207,7 +213,12 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
       // While the density plate stands in for the fleet this layer draws
       // nothing. Motion above is kept up, so coming back to sprites resumes
       // mid-motion and does not jump.
-      const aggregated = densityGate.update(densityMode, zoom, vehicleStore.size);
+      // Whether the sprites pile up only matters while nobody has decided.
+      if (densityMode === undefined && now - lastCrowding >= CROWDING_INTERVAL_MS) {
+        lastCrowding = now;
+        crowding = measureCrowding(vehicleStore, styles.hidden, { west, south, east, north }, zoom);
+      }
+      const aggregated = densityGate.update(densityMode, zoom, vehicleStore.size, crowding);
       // Sprites or meshes. Pitch alone can flip this (zoom unchanged), so a
       // change is its own dirty reason; otherwise pitching the camera never
       // triggers a publish.
@@ -307,7 +318,7 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
       const iconPx = iconSizeForZoom(zoom);
       const metersPerPixel = metersPerPixelAt(zoom, (south + north) / 2);
       // Base size the selection/hover rings scale from: the sprite size, or the
-      // mesh's on-screen length in 3D so a ring hugs a 7px model rather than
+      // mesh's on-screen length in 3D so a ring hugs a 14px model rather than
       // circling empty road sized for a 24px sprite.
       const ringSize = use3D ? Math.max(meshPxForZoom(metersPerPixel), MIN_SIZE_PX) : iconPx;
       // Resolved on the first publish, when the stylesheet is applied.
