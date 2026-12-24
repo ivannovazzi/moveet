@@ -66,6 +66,15 @@ describe("LegendStack", () => {
 });
 
 describe("renderInSlot", () => {
+  it("never squeezes a legend to make room: the column scrolls instead", () => {
+    render(
+      <LegendStack>{renderInSlot(undefined, "fleets", <button>Fleet A</button>)}</LegendStack>
+    );
+    // Shrunk to a 2px sliver its buttons were out of sight and still tab stops.
+    const wrapper = document.querySelector("[data-legend-slot='fleets']");
+    expect(wrapper?.className).toContain("shrink-0");
+  });
+
   it("keeps the portalled wrapper click-through", () => {
     const slot = document.createElement("div");
     document.body.appendChild(slot);

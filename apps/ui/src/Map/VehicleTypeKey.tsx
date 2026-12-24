@@ -111,7 +111,7 @@ export default function VehicleTypeKey({ hiddenVehicleTypes, onToggle }: Vehicle
           "[&_svg]:relative [&_svg]:size-4",
           filtering || open
             ? "bg-accent/[0.10] text-accent"
-            : "text-muted-foreground/70 hover:bg-foreground/[0.05] hover:text-foreground"
+            : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
         )}
       >
         {(filtering || open) && (
@@ -158,7 +158,7 @@ export default function VehicleTypeKey({ hiddenVehicleTypes, onToggle }: Vehicle
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     "[&_svg]:size-4",
                     hidden
-                      ? "text-muted-foreground/45 hover:bg-foreground/[0.05] hover:text-muted-foreground"
+                      ? "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
                       : "bg-foreground/[0.04] hover:bg-foreground/[0.08]"
                   )}
                 >
