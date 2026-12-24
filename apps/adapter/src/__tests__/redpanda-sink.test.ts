@@ -84,6 +84,29 @@ describe("RedpandaSink", () => {
     expect(mockProducerDisconnect).toHaveBeenCalled();
   });
 
+  it("fails a publish when not connected instead of dropping it silently", async () => {
+    const sink = new RedpandaSink();
+    const updates = [{ id: "v1", latitude: 1, longitude: 2 }];
+    await expect(sink.publishUpdates(updates)).rejects.toThrow("Redpanda sink not connected");
+
+    await sink.connect({});
+    await sink.disconnect();
+    await expect(sink.publishUpdates(updates)).rejects.toThrow("Redpanda sink not connected");
+  });
+
+  it.each([
+    [{ acks: 2 }, /acks/],
+    [{ format: "xml" }, /format/],
+    [{ keyField: " " }, /keyField/],
+    [{ payloadTemplate: "[]" }, /payloadTemplate/],
+    [{ saslUsername: "sim" }, /saslPassword/],
+  ])("reports %o as malformed without connecting", async (config, message) => {
+    const sink = new RedpandaSink();
+    expect(sink.validateConfig(config)).toEqual([expect.stringMatching(message)]);
+    await expect(sink.connect(config)).rejects.toThrow(message);
+    expect(sink.validateConfig({ acks: "1", format: "Trajectory" })).toEqual([]);
+  });
+
   describe("acks validation", () => {
     it.each([0, 1, -1])("accepts valid acks value %s", async (acks) => {
       const sink = new RedpandaSink();
@@ -128,10 +151,10 @@ describe("RedpandaSink", () => {
       // The half-connected producer must be torn down, not leaked.
       expect(mockProducerDisconnect).toHaveBeenCalled();
 
-      // A subsequent publish must be a no-op (producer was cleared), not a throw.
+      // The producer was cleared, so a publish reports that nothing was sent.
       await expect(
         sink.publishUpdates([{ id: "v1", latitude: -1.3, longitude: 36.8 }])
-      ).resolves.toBeUndefined();
+      ).rejects.toThrow("Redpanda sink not connected");
     });
   });
 

@@ -59,7 +59,7 @@ The images do not bundle a road network, so mount your own GeoJSON or edit the v
 
 **Sessions you can replay.** Record to NDJSON and replay with pause, seek, and 1×/2×/4× speed. Scenarios run headlessly with assertions and a pass/fail grade, which makes them usable as CI tests.
 
-**Somewhere to send it all.** The optional adapter pushes telemetry to an external system through hot-swappable sink plugins — GraphQL, REST, Kafka/Redpanda, Redis, webhook, or stdout — configured by env var or at runtime over its REST API.
+**Somewhere to send it all.** The optional adapter pushes telemetry to an external system through hot-swappable sink plugins — GraphQL, REST, Kafka/Redpanda, MQTT, Redis, webhook, or stdout — configured by env var or at runtime over its REST API.
 
 ## Architecture
 

@@ -18,6 +18,7 @@ import {
   type ConfigValidationReport,
 } from "./validation";
 import { HealthAggregator } from "./health-aggregator";
+import { NotConnectedSink, NotConnectedSource } from "./not-connected";
 import { Publisher, type DeliveryOptions } from "./publisher";
 import { RealismEngine } from "../realism/RealismEngine";
 import type { RealismConfig, RealismStatus } from "../realism/types";
@@ -61,6 +62,8 @@ export class PluginManager {
   private sinkReconnectTimer: ReturnType<typeof setInterval> | null = null;
   /** Guards against overlapping reconnect sweeps if one runs long. */
   private reconnecting = false;
+  /** The same guard for {@link reconnectSource}, which a slow sink must not hold up. */
+  private reconnectingSource = false;
 
   constructor(realismConfig: Record<string, unknown> = {}) {
     this.realism = new RealismEngine({
@@ -93,6 +96,18 @@ export class PluginManager {
   }
 
   async setSource(type: string, pluginConfig: PluginConfig = {}): Promise<void> {
+    await this.installSource(type, pluginConfig);
+  }
+
+  /**
+   * Connect a fresh source and swap it in for the active one. With `replaces`,
+   * only while that instance is still the active one; see {@link installSink}.
+   */
+  private async installSource(
+    type: string,
+    pluginConfig: PluginConfig,
+    replaces?: DataSource
+  ): Promise<boolean> {
     const factory = this.registry.getSourceFactory(type);
     if (!factory) {
       throw new Error(
@@ -109,20 +124,80 @@ export class PluginManager {
     );
     await source.connect(resolved);
 
-    if (this.activeSource) {
-      try {
-        await this.activeSource.disconnect();
-      } catch {
-        // Best-effort disconnect — new source is already connected
-      }
+    const previous = this.activeSource;
+    if (replaces && previous !== replaces) {
+      await this.disconnectSource(source);
+      return false;
     }
 
+    this.activateSource(type, source, resolved);
+
+    // Best-effort disconnect — new source is already connected
+    await this.disconnectSource(previous);
+    return true;
+  }
+
+  private activateSource(type: string, source: DataSource, pluginConfig: PluginConfig): void {
     this.activeSource = source;
     this.config.activeSource = type;
-    this.config.sourceConfig[type] = resolved;
+    this.config.sourceConfig[type] = pluginConfig;
+  }
+
+  /**
+   * Set the configured source at startup. Unlike {@link setSource}, a source that
+   * cannot connect still becomes the active one, so it is reported as unhealthy
+   * and reading vehicles fails instead of returning an empty roster, and the
+   * reconnect loop retries it. Returns the connect error, or null when the source
+   * is connected.
+   */
+  async startSource(type: string, pluginConfig: PluginConfig = {}): Promise<Error | null> {
+    try {
+      await this.setSource(type, pluginConfig);
+      return null;
+    } catch (err) {
+      if (!this.registry.getSourceFactory(type)) throw err;
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.activateSource(type, new NotConnectedSource(type, error.message), pluginConfig);
+      return error;
+    }
+  }
+
+  /**
+   * Add a configured sink at startup. Unlike {@link addSink}, a sink that cannot
+   * connect still becomes active: it is reported as unhealthy, its publishes fail
+   * (and are buffered when the outbox is on), and the reconnect sweep retries it,
+   * exactly as for a sink that dies later. Returns the connect error, or null when
+   * the sink is connected.
+   */
+  async startSink(type: string, pluginConfig: PluginConfig = {}): Promise<Error | null> {
+    try {
+      await this.installSink(type, pluginConfig);
+      return null;
+    } catch (err) {
+      if (!this.registry.getSinkFactory(type)) throw err;
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.activateSink(type, new NotConnectedSink(type, error.message), pluginConfig);
+      return error;
+    }
   }
 
   async addSink(type: string, pluginConfig: PluginConfig = {}): Promise<void> {
+    await this.installSink(type, pluginConfig);
+  }
+
+  /**
+   * Connect a fresh sink and swap it in for the active one of the same type.
+   *
+   * With `replaces`, the swap only happens while that instance is still the
+   * active one. The reconnect sweep needs this: connecting can take seconds, and
+   * a sink removed or reconfigured meanwhile must not be brought back with its
+   * old config. Returns whether the new sink was installed.
+   */
+  private async installSink(
+    type: string,
+    pluginConfig: PluginConfig,
+    replaces?: DataSink
+  ): Promise<boolean> {
     const factory = this.registry.getSinkFactory(type);
     if (!factory) {
       throw new Error(
@@ -139,17 +214,25 @@ export class PluginManager {
     );
     await sink.connect(resolved);
 
-    // Remove existing sink of same type (now safe because new one connected)
-    if (this.activeSinks.has(type)) {
-      await this.activeSinks.get(type)!.disconnect();
+    const previous = this.activeSinks.get(type);
+    if (replaces && previous !== replaces) {
+      await this.disconnectSink(type, sink);
+      return false;
     }
 
-    this.activeSinks.set(type, sink);
+    this.activateSink(type, sink, resolved);
 
+    // Remove existing sink of same type (now safe because new one connected)
+    if (previous) await this.disconnectSink(type, previous);
+    return true;
+  }
+
+  private activateSink(type: string, sink: DataSink, pluginConfig: PluginConfig): void {
+    this.activeSinks.set(type, sink);
     if (!this.config.activeSinks.includes(type)) {
       this.config.activeSinks.push(type);
     }
-    this.config.sinkConfig[type] = resolved;
+    this.config.sinkConfig[type] = pluginConfig;
   }
 
   /**
@@ -167,20 +250,47 @@ export class PluginManager {
     return resolved;
   }
 
+  /**
+   * Best-effort disconnect. A sink whose backend is gone may well fail to
+   * disconnect cleanly, and that must not block replacing or removing it.
+   */
+  private async disconnectSink(type: string, sink: DataSink): Promise<void> {
+    try {
+      await sink.disconnect();
+    } catch (err) {
+      logger.warn(
+        { sink: type, err: err instanceof Error ? err.message : err },
+        "Sink did not disconnect cleanly"
+      );
+    }
+  }
+
+  private async disconnectSource(source: DataSource | null): Promise<void> {
+    try {
+      await source?.disconnect();
+    } catch (err) {
+      logger.warn(
+        { err: err instanceof Error ? err.message : err },
+        "Source did not disconnect cleanly"
+      );
+    }
+  }
+
   async removeSink(type: string): Promise<void> {
     const sink = this.activeSinks.get(type);
     if (sink) {
-      await sink.disconnect();
       this.activeSinks.delete(type);
       this.config.activeSinks = this.config.activeSinks.filter((t) => t !== type);
+      await this.disconnectSink(type, sink);
     }
   }
 
   /**
-   * Start a periodic, health-driven reconnect loop for sinks.
+   * Start a periodic, health-driven reconnect loop for sinks. It also retries a
+   * source that could not connect at startup (see {@link reconnectSource}).
    *
-   * Startup already skips a sink whose backend is down, but a broker that dies
-   * AFTER startup would otherwise stay broken forever (publishes report
+   * A sink whose backend is down at startup (see {@link startSink}), or dies
+   * later, would otherwise stay broken forever (publishes report
    * partial/failure indefinitely) until a manual re-add via the API. This loop
    * health-checks each active sink and re-`addSink`s any unhealthy one with its
    * last-known config, recovering automatically once the backend returns.
@@ -192,6 +302,7 @@ export class PluginManager {
     if (this.sinkReconnectTimer) return;
     this.sinkReconnectTimer = setInterval(() => {
       void this.reconnectUnhealthySinks();
+      void this.reconnectSource();
     }, intervalMs);
     this.sinkReconnectTimer.unref?.();
   }
@@ -243,16 +354,22 @@ export class PluginManager {
           continue;
         }
 
+        // Removed or reconfigured while the health check ran.
+        if (this.activeSinks.get(type) !== sink) continue;
+
         const config = this.config.sinkConfig[type] ?? {};
         try {
-          // addSink connects a fresh instance and only swaps it in on success,
+          // installSink connects a fresh instance and only swaps it in on success,
           // so a failed reconnect leaves the previous (broken) sink in place.
-          await this.addSink(type, config);
+          if (!(await this.installSink(type, config, sink))) continue;
           reconnected.push(type);
           logger.info({ sink: type }, "Reconnected previously-unhealthy sink");
           const fresh = this.activeSinks.get(type);
           if (fresh) await this.resumeSink(type, fresh, "sink reconnected");
         } catch (err) {
+          if (sink instanceof NotConnectedSink) {
+            sink.reason = err instanceof Error ? err.message : String(err);
+          }
           logger.warn(
             { sink: type, err: err instanceof Error ? err.message : err },
             "Sink reconnect attempt failed — will retry on the next sweep"
@@ -263,6 +380,37 @@ export class PluginManager {
       this.reconnecting = false;
     }
     return reconnected;
+  }
+
+  /**
+   * Retry the source when it could not connect at startup. A source that did
+   * connect is left alone even when unhealthy: sources open their connections per
+   * read, so they recover by themselves. Errors are logged, never thrown. Returns
+   * whether the source was connected.
+   */
+  async reconnectSource(): Promise<boolean> {
+    const source = this.activeSource;
+    if (this.reconnectingSource || !(source instanceof NotConnectedSource)) return false;
+    this.reconnectingSource = true;
+    const { type } = source;
+    try {
+      const connected = await this.installSource(
+        type,
+        this.config.sourceConfig[type] ?? {},
+        source
+      );
+      if (connected) logger.info({ source: type }, "Connected the source that was down at startup");
+      return connected;
+    } catch (err) {
+      source.reason = err instanceof Error ? err.message : String(err);
+      logger.warn(
+        { source: type, err: source.reason },
+        "Source connect attempt failed: will retry on the next sweep"
+      );
+      return false;
+    } finally {
+      this.reconnectingSource = false;
+    }
   }
 
   /**
@@ -397,11 +545,15 @@ export class PluginManager {
         "Shutting down with updates still buffered in the in-memory outbox — they are lost (the outbox is not restart-durable)"
       );
     }
-    if (this.activeSource) await this.activeSource.disconnect();
-    for (const sink of this.activeSinks.values()) {
-      await sink.disconnect();
-    }
-    this.activeSinks.clear();
+    // Every plugin gets its disconnect, even when another one fails or is slow:
+    // they share one shutdown budget.
+    const source = this.activeSource;
+    const sinks = Array.from(this.activeSinks.entries());
     this.activeSource = null;
+    this.activeSinks.clear();
+    await Promise.all([
+      this.disconnectSource(source),
+      ...sinks.map(([type, sink]) => this.disconnectSink(type, sink)),
+    ]);
   }
 }

@@ -7,6 +7,8 @@ import type {
 } from "../types";
 import type { VehicleUpdate } from "../../types";
 import { httpFetch } from "../../utils/httpClient";
+import { coerceBoolean, coerceJsonObject, configProblems } from "../coerce";
+import { probeHttp } from "../httpHealth";
 import { createLogger } from "../../utils/logger";
 
 const logger = createLogger("RestSink");
@@ -35,13 +37,17 @@ export class RestSink implements DataSink {
   private method: "POST" | "PUT" | "PATCH" = "POST";
   private batchMode: boolean = true;
 
+  validateConfig(config: PluginConfig): string[] {
+    return configProblems(() => coerceJsonObject(config.headers, "REST sink: headers"));
+  }
+
   async connect(config: PluginConfig): Promise<void> {
     const url = config.url as string;
     if (!url) throw new Error("REST sink requires url");
     this.url = url;
-    this.headers = (config.headers as Record<string, string>) || {};
+    this.headers = coerceJsonObject(config.headers, "REST sink: headers");
     this.method = ((config.method as string) || "POST").toUpperCase() as "POST" | "PUT" | "PATCH";
-    this.batchMode = config.batchMode !== false;
+    this.batchMode = coerceBoolean(config.batchMode, true);
   }
 
   async disconnect(): Promise<void> {
@@ -114,12 +120,6 @@ export class RestSink implements DataSink {
 
   async healthCheck(): Promise<HealthCheckResult> {
     if (!this.url) return { healthy: false, message: "not connected" };
-    try {
-      await httpFetch(this.url, { method: "HEAD" }, { timeoutMs: 3000, maxRetries: 1 });
-      return { healthy: true };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return { healthy: false, message };
-    }
+    return probeHttp(this.url);
   }
 }
