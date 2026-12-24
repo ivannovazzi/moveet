@@ -74,14 +74,15 @@ export function useSimulationConnection({ setVehicles, onReset }: UseSimulationC
     client.onStatus(handleStatus);
     client.onClock(handleClock);
     client.onReset(handleReset);
-    client.getStatus().then((response) => {
-      if (response.data) {
-        handleStatus(response.data);
-      }
+    const stopResync = loadAndResync(async () => {
+      const { data } = await client.getStatus();
+      if (data) handleStatus(data);
+      return data !== undefined;
     });
 
     client.connectWebSocket();
     return () => {
+      stopResync();
       client.offConnect(handleConnect);
       client.offDisconnect(handleDisconnect);
       client.offAnalytics(handleAnalytics);
