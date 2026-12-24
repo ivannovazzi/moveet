@@ -99,7 +99,7 @@ runs:
         if [ -n "$RECORDING" ]; then args+=(--record-on-failure "$RECORDING"); fi
 
         # A report left by an earlier run must not stand in for this one.
-        rm -f -- "$JSON_REPORT" "$JUNIT_REPORT" "$MARKDOWN_REPORT"
+        rm -f -- "$JSON_REPORT" "$JUNIT_REPORT" "$MARKDOWN_REPORT" ${RECORDING:+"$RECORDING"}
 
         code=0
         node "$CLI" "${args[@]}" || code=$?
