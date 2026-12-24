@@ -77,6 +77,8 @@ export interface ScenarioSummary {
   description?: string;
   /** 0 (or absent, from an older simulator) means the run cannot be graded. */
   assertionCount?: number;
+  /** Whether it spawns vehicles itself, so that it can start with none. */
+  ownFleet?: boolean;
 }
 
 export interface ScenarioFile {

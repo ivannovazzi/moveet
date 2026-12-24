@@ -101,6 +101,8 @@ describe("startLiveRun", () => {
 
   it("puts the tempo back when the run completes", async () => {
     simulation.scenarios.loadScenarioFromJSON(scenario);
+    const told: number[] = [];
+    simulation.controller.on("clock", (state) => told.push(state.speedMultiplier));
     await startLiveRun(modules(), { speedMultiplier: 60 });
     expect(clock().getState().speedMultiplier).toBe(60);
     // An operator may speed it up further while it runs.
@@ -109,6 +111,16 @@ describe("startLiveRun", () => {
 
     expect(clock().getState().speedMultiplier).toBe(1);
     expect(ends[0].tempo).toEqual({ during: 360, after: 1 });
+    // Consoles hear of it, though nobody set the clock by hand.
+    expect(told[0]).toBe(60);
+    expect(told.at(-1)).toBe(1);
+  });
+
+  it("says whether the scenario brings its own vehicles", () => {
+    simulation.scenarios.loadScenarioFromJSON(scenario);
+    expect(simulation.scenarios.getStatus().scenario?.ownFleet).toBe(true);
+    simulation.scenarios.loadScenarioFromJSON({ ...scenario, events: [] });
+    expect(simulation.scenarios.getStatus().scenario?.ownFleet).toBe(false);
   });
 
   it("puts tempo and strategy back when the run is stopped", async () => {

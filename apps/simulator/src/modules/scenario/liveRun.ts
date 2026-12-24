@@ -54,17 +54,17 @@ export async function startLiveRun(
       await simulationController.reset(vehicles);
       if (wasRunning) await simulationController.start({});
       // A reset sets the tempo to 1.
-      clock.setSpeedMultiplier(tempo);
+      simulationController.setTempo(tempo);
     }
     scenarioManager.start(() => {
       release?.();
       const during = clock.getState().speedMultiplier;
-      clock.setSpeedMultiplier(tempo);
+      simulationController.setTempo(tempo);
       return { tempo: { during, after: tempo } };
     });
   } catch (error) {
     release?.();
     throw error;
   }
-  if (speedMultiplier !== undefined) clock.setSpeedMultiplier(speedMultiplier);
+  if (speedMultiplier !== undefined) simulationController.setTempo(speedMultiplier);
 }

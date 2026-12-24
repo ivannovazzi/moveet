@@ -274,6 +274,13 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
     return this.vehicleManager.clock;
   }
 
+  /** Sets the tempo and says so at once, for when nobody asked through `POST /clock`. */
+  public setTempo(speedMultiplier: number): void {
+    this.vehicleManager.clock.setSpeedMultiplier(speedMultiplier);
+    const { clock } = this.getStatus();
+    if (clock) this.emit("clock", clock);
+  }
+
   /**
    * Returns the current traffic profile.
    */

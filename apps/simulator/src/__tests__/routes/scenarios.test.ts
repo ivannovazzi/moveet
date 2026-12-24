@@ -96,6 +96,7 @@ function createMockContext(
     recordingManager: {} as RouteContext["recordingManager"],
     simulationController: {
       getClock: () => new SimulationClock(),
+      setTempo: vi.fn(),
     } as unknown as RouteContext["simulationController"],
     repeatableRuns: {
       start: vi.fn().mockReturnValue({ state: "running", progress: 0 }),

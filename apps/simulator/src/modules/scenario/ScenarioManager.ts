@@ -339,6 +339,7 @@ export class ScenarioManager extends EventEmitter {
             eventCount: this.scenario.events.length,
             description: this.scenario.description,
             assertionCount: this.scenario.assertions?.length ?? 0,
+            ownFleet: this.scenario.events.some((e) => e.action.type === "spawn_vehicles"),
           }
         : null,
       elapsed: this.state === "idle" ? 0 : this.elapsed() / 1000,

@@ -75,6 +75,7 @@ function summarize(scenario: Scenario): ScenarioSummary {
     duration: scenario.duration,
     eventCount: scenario.events.length,
     assertionCount: scenario.assertions?.length ?? 0,
+    ownFleet: scenario.events.some((event) => event.action.type === "spawn_vehicles"),
   };
 }
 

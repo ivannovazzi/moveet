@@ -5952,6 +5952,9 @@ components:
         assertionCount:
           type: integer
           description: 0 means a run of this scenario cannot be graded
+        ownFleet:
+          type: boolean
+          description: Whether it spawns vehicles itself, so that it can start with none
 
     ScenarioVerdict:
       type: string
