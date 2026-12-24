@@ -2,10 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import client from "@/utils/client";
 import { toast } from "@/lib/toast";
 import { nextBoundary } from "@/lib/conditions";
+import { onSimulatedTimeAnchor, realDelay, simulatedNow } from "@/lib/simulatedTime";
 import type { ConditionDTO, ConditionSpec } from "@moveet/shared-types";
 
 /** Slack after a boundary so the phase check lands on the far side of it. */
 const BOUNDARY_SLACK_MS = 50;
+
+/** How far a corrected timeline may step back before conditions are re-read against it. */
+const TIMELINE_JITTER_MS = 1_000;
+
+/** Longest delay `setTimeout` takes; past it the next clock reading re-arms. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 export interface UseConditions {
   conditions: ConditionDTO[];
@@ -36,7 +43,7 @@ export function useConditions(): UseConditions {
   const [conditions, setConditions] = useState<ConditionDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [clock, setClock] = useState(() => Date.now());
+  const [clock, setClock] = useState(() => simulatedNow());
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -75,14 +82,31 @@ export function useConditions(): UseConditions {
     };
   }, []);
 
-  // Wake at the next start or end so "active" flips without a frame.
+  // Wake at the next start or end so "active" flips without a frame. Simulated
+  // time can stop, speed up or be corrected, so each new reading re-arms.
   useEffect(() => {
-    // `clock` is the last boundary handled; never re-arm for one at or before it.
-    const now = Math.max(Date.now(), clock);
-    const next = nextBoundary(conditions, now);
-    if (next === undefined) return;
-    const timer = setTimeout(() => setClock(Date.now()), next - now + BOUNDARY_SLACK_MS);
-    return () => clearTimeout(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      clearTimeout(timer);
+      const now = simulatedNow();
+      if (now < clock - TIMELINE_JITTER_MS) {
+        // The timeline is behind what was assumed (first reading, or a restarted simulator).
+        setClock(now);
+        return;
+      }
+      // `clock` is the last boundary handled; never re-arm for one at or before it.
+      const next = nextBoundary(conditions, clock);
+      if (next === undefined) return;
+      const delay = realDelay(Math.max(0, next - now)) + BOUNDARY_SLACK_MS;
+      if (delay > MAX_TIMEOUT_MS) return;
+      timer = setTimeout(() => setClock(Math.max(next, simulatedNow())), delay);
+    };
+    arm();
+    const off = onSimulatedTimeAnchor(arm);
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
   }, [conditions, clock]);
 
   const create = useCallback(async (spec: ConditionSpec) => {
