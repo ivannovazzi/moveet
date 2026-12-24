@@ -17,7 +17,7 @@ import type {
 } from "../types";
 import type { VehicleUpdate } from "../../types";
 import { createLogger } from "../../utils/logger";
-import { coerceBoolean } from "../coerce";
+import { coerceBoolean, configProblems } from "../coerce";
 import { readCertMaterial } from "../tls";
 import { parsePayloadTemplate, resolveTemplate, type PayloadTemplate } from "../format/template";
 import {
@@ -323,11 +323,16 @@ export class RedpandaSink implements DataSink {
     return { mechanism, username, password } as SASLOptions;
   }
 
-  async connect(config: PluginConfig): Promise<void> {
-    const brokers = ((config.brokers as string) || "localhost:19092")
-      .split(",")
-      .map((broker) => broker.trim())
-      .filter(Boolean);
+  validateConfig(config: PluginConfig): string[] {
+    const probe = new RedpandaSink();
+    return configProblems(() => {
+      probe.applySettings(config);
+      probe.resolveSasl(config);
+    });
+  }
+
+  /** Read and check everything in the config that needs neither files nor a broker. */
+  private applySettings(config: PluginConfig): void {
     this.topic = (config.topic as string) || "dispatch.vehicle.positions";
     // Number(): a numeric string would turn the chunker's `i += size` into string
     // concatenation, so every chunk after the first came out oversized.
@@ -389,6 +394,14 @@ export class RedpandaSink implements DataSink {
       Number.isFinite(healthCheckTimeout) && healthCheckTimeout > 0
         ? healthCheckTimeout
         : DEFAULT_HEALTH_CHECK_TIMEOUT_MS;
+  }
+
+  async connect(config: PluginConfig): Promise<void> {
+    this.applySettings(config);
+    const brokers = ((config.brokers as string) || "localhost:19092")
+      .split(",")
+      .map((broker) => broker.trim())
+      .filter(Boolean);
 
     const ssl = this.resolveSsl(config);
     const sasl = this.resolveSasl(config);
@@ -677,7 +690,7 @@ export class RedpandaSink implements DataSink {
     updates: VehicleUpdate[],
     context?: PublishContext
   ): Promise<SinkPublishResult | void> {
-    if (!this.producer) return;
+    if (!this.producer) throw new Error("Redpanda sink not connected");
     const producer = this.producer;
 
     const plan = this.planChunks(updates, context);

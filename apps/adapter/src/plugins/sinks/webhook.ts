@@ -1,7 +1,7 @@
 import type { ConfigField, DataSink, HealthCheckResult, PluginConfig } from "../types";
 import type { VehicleUpdate } from "../../types";
 import { httpFetch } from "../../utils/httpClient";
-import { coerceJsonObject } from "../coerce";
+import { coerceJsonObject, configProblems } from "../coerce";
 import { probeHttp } from "../httpHealth";
 
 export class WebhookSink implements DataSink {
@@ -13,6 +13,10 @@ export class WebhookSink implements DataSink {
   ];
   private url: string | null = null;
   private headers: Record<string, string> = {};
+
+  validateConfig(config: PluginConfig): string[] {
+    return configProblems(() => coerceJsonObject(config.headers, "Webhook sink: headers"));
+  }
 
   async connect(config: PluginConfig): Promise<void> {
     const url = config.url as string;

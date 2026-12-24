@@ -7,7 +7,7 @@ import type {
 } from "../types";
 import type { VehicleUpdate } from "../../types";
 import { httpFetch } from "../../utils/httpClient";
-import { coerceBoolean, coerceJsonObject } from "../coerce";
+import { coerceBoolean, coerceJsonObject, configProblems } from "../coerce";
 import { probeHttp } from "../httpHealth";
 import { createLogger } from "../../utils/logger";
 
@@ -36,6 +36,10 @@ export class RestSink implements DataSink {
   private headers: Record<string, string> = {};
   private method: "POST" | "PUT" | "PATCH" = "POST";
   private batchMode: boolean = true;
+
+  validateConfig(config: PluginConfig): string[] {
+    return configProblems(() => coerceJsonObject(config.headers, "REST sink: headers"));
+  }
 
   async connect(config: PluginConfig): Promise<void> {
     const url = config.url as string;

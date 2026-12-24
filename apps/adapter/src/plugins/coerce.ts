@@ -47,3 +47,13 @@ export function coerceJsonObject<T extends object = Record<string, string>>(
   }
   return parsed as T;
 }
+
+/** Run a config parser and return its error, if any, as `validateConfig` wants it. */
+export function configProblems(parse: () => unknown): string[] {
+  try {
+    parse();
+    return [];
+  } catch (err) {
+    return [err instanceof Error ? err.message : String(err)];
+  }
+}
