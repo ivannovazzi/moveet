@@ -91,6 +91,7 @@ const RECORDING_BATCH_FLUSH_MS = 100;
 
 export function wireEvents(ctx: EventWiringContext): {
   trafficBroadcastInterval: NodeJS.Timeout;
+  signalBroadcastInterval: NodeJS.Timeout;
   analyticsBroadcastInterval: NodeJS.Timeout;
   recordingBatchInterval: NodeJS.Timeout;
   /** Flushes any pending recording batch immediately. Call before shutdown so
@@ -211,6 +212,13 @@ export function wireEvents(ctx: EventWiringContext): {
       vehicleBatch.clear();
     }
   }, 2000);
+
+  // ─── Signals that changed colour, for clients that asked ────────────
+  const shown = new Map<string, string>();
+  const signalBroadcastInterval = setInterval(() => {
+    const changed = vehicleManager.trafficFlow.signalChanges(shown);
+    if (changed.length > 0) broadcaster.broadcast("signals", changed);
+  }, 1000);
 
   // ─── Recording events ──────────────────────────────────────────────
   wireRecordingEvents(ctx);
@@ -394,6 +402,7 @@ export function wireEvents(ctx: EventWiringContext): {
 
   return {
     trafficBroadcastInterval,
+    signalBroadcastInterval,
     analyticsBroadcastInterval,
     recordingBatchInterval,
     flushRecordingBatch,

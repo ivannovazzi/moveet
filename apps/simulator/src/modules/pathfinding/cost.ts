@@ -65,7 +65,7 @@ export interface NodeControl {
   subtype?: string;
   /**
    * OSM `traffic_signals:direction` (`forward` | `backward` | `both`).
-   * `traffic_signals` only; defaults to `"both"` when absent.
+   * For `stop` and `give_way`: the `direction` tag. Defaults to `"both"`.
    */
   direction?: "forward" | "backward" | "both";
 }

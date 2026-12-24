@@ -20,7 +20,9 @@ export class AnalyticsAccumulator {
 
   constructor(
     private registry: VehicleRegistry,
-    private fleetManager: FleetManager
+    private fleetManager: FleetManager,
+    /** Whether a vehicle is on its way, which one standing in a queue is too. */
+    private readonly isDriving: (vehicle: Vehicle) => boolean = (vehicle) => vehicle.speed > 0
   ) {}
 
   // ─── Per-tick update ─────────────────────────────────────────────
@@ -40,7 +42,7 @@ export class AnalyticsAccumulator {
 
     // A vehicle held at a stop keeps its last speed, so that alone does not
     // make it a moving one. In the step it arrives in, it did move.
-    if (distanceDelta > 0 || (vehicle.speed > 0 && vehicle.dwellUntil === undefined)) {
+    if (distanceDelta > 0 || (this.isDriving(vehicle) && vehicle.dwellUntil === undefined)) {
       stats.activeTime += deltaSec;
 
       // Update rolling average speed
@@ -49,7 +51,7 @@ export class AnalyticsAccumulator {
       samples.count += 1;
       stats.avgSpeed = samples.sum / samples.count;
     } else {
-      // Vehicle is idle (speed === 0 or dwelling at waypoint)
+      // Vehicle is idle (standing without being held up by traffic, or dwelling at waypoint)
       stats.idleTime += deltaSec;
     }
 
@@ -122,7 +124,7 @@ export class AnalyticsAccumulator {
 
       // Consider vehicle active if it had recent activity
       const vehicle = this.registry.get(vid);
-      if (vehicle && vehicle.speed > 0) {
+      if (vehicle && this.isDriving(vehicle)) {
         activeCount += 1;
       }
     }
@@ -154,7 +156,7 @@ export class AnalyticsAccumulator {
     let efficiencyCount = 0;
 
     for (const [vid, vehicle] of allVehicles) {
-      if (vehicle.speed > 0) {
+      if (this.isDriving(vehicle)) {
         activeVehicles += 1;
       }
 

@@ -40,6 +40,11 @@ export type {
   StartPoint,
   EtaBreakdown,
   VehicleEtaUpdate,
+  EdgeControl,
+  TrafficModel,
+  SignalDTO,
+  SignalsDTO,
+  TrafficStatsDTO,
 } from "@moveet/shared-types";
 
 // Re-export ExportVehicle under its old name for backwards compatibility

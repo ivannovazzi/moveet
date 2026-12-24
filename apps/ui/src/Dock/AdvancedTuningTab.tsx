@@ -4,8 +4,11 @@ import { Range } from "@/components/Inputs";
 import { useOptions } from "@/hooks/useOptions";
 import { PanelBody, PanelHeader } from "@/Controls/PanelPrimitives";
 
+/** Every option but the traffic model is a number. */
+type NumericOption = Exclude<keyof StartOptions, "trafficModel">;
+
 const sliders: {
-  key: keyof StartOptions;
+  key: NumericOption;
   label: string;
   min: number;
   max: number;
@@ -48,8 +51,8 @@ export default memo(function AdvancedTuningTab({ maxSpeedRef }: AdvancedTuningTa
     maxSpeedRef.current = options.maxSpeed;
   }, [options.maxSpeed, maxSpeedRef]);
 
-  const handleChange = (field: keyof StartOptions) => (value: number) => {
-    updateOption(field, value as StartOptions[typeof field]);
+  const handleChange = (field: NumericOption) => (value: number) => {
+    updateOption(field, value);
   };
 
   return (

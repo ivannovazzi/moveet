@@ -37,9 +37,11 @@ describe("wireEvents", () => {
   let scenarioRuns: { save: ReturnType<typeof vi.fn> };
   let weatherManager: EventEmitter;
   let getEtaUpdates: ReturnType<typeof vi.fn>;
+  let signalChanges: ReturnType<typeof vi.fn>;
   let result: ReturnType<typeof wireEvents>;
 
   beforeEach(() => {
+    signalChanges = vi.fn().mockReturnValue([]);
     network = createMockEmitter();
     vehicleManager = createMockEmitter();
     fleetManager = createMockEmitter();
@@ -58,6 +60,7 @@ describe("wireEvents", () => {
       vehicleManager: Object.assign(vehicleManager, {
         getTrafficSnapshot: vi.fn().mockReturnValue({ edges: {} }),
         getEtaUpdates,
+        trafficFlow: { signalChanges },
         faults: createMockEmitter(),
         conditions: createMockEmitter(),
       }) as unknown as EventWiringContext["vehicleManager"],
@@ -82,6 +85,7 @@ describe("wireEvents", () => {
 
   afterEach(() => {
     clearInterval(result.trafficBroadcastInterval);
+    clearInterval(result.signalBroadcastInterval);
     clearInterval(result.analyticsBroadcastInterval);
     clearInterval(result.recordingBatchInterval);
   });
@@ -129,6 +133,15 @@ describe("wireEvents", () => {
 
   it("should return a traffic broadcast interval", () => {
     expect(result.trafficBroadcastInterval).toBeDefined();
+  });
+
+  it("broadcasts the signals that changed, and nothing when none did", async () => {
+    signalChanges.mockReturnValueOnce([["s1", "GR"]]);
+    await vi.waitFor(() => expect(signalChanges.mock.calls.length).toBeGreaterThan(1), 5000);
+    const sent = vi.mocked(broadcaster.broadcast).mock.calls.filter(([type]) => type === "signals");
+    expect(sent).toEqual([["signals", [["s1", "GR"]]]]);
+    // What was sent is remembered from one round to the next.
+    expect(signalChanges.mock.calls[1][0]).toBe(signalChanges.mock.calls[0][0]);
   });
 
   // ─── Vehicle events ─────────────────────────────────────────────────

@@ -8,6 +8,7 @@ Vehicle location simulator for fleet management systems. Simulates multiple vehi
 - **A\* Pathfinding**: haversine-heuristic routing, off-loaded to a worker-thread pool; turn restrictions, one-ways, surface/smoothness and congestion costs
 - **Multi-stop Routing**: waypoints with per-stop dwell times
 - **Traffic & Heat Zones**: time-of-day congestion model and dynamic slowdown polygons
+- **Realistic Traffic**: vehicles stop at traffic signals and signs, queue, and follow each other across junctions. See [Traffic model](#traffic-model)
 - **Incidents**: accidents/closures/construction that re-cost the network and trigger reroutes
 - **Geofences**: enter/exit detection with events
 - **Fleets**: fleet definitions and vehicle assignment
@@ -97,6 +98,7 @@ All config is parsed and validated through a single zod schema in `src/utils/con
 | `HEATZONE_SPEED_FACTOR`       | Speed multiplier inside heat zones (0.0-1.0)                                             | 0.5                    |
 | `VEHICLE_COUNT`               | Number of synthetic vehicles when running without an adapter                             | 70                     |
 | `VEHICLE_TYPES`               | Optional JSON vehicle-type distribution override (empty = built-in weighting)            | (built-in)             |
+| `TRAFFIC_MODEL`               | `realistic` or `simple`. See [Traffic model](#traffic-model)                             | realistic              |
 | `IDLE_VEHICLES`               | What a vehicle without a job does: `roam` to random places, or `hold` its position       | roam                   |
 | `VEHICLE_CAPACITY`            | Job demand a vehicle carries at once, by type, as JSON: `{"car":4,"truck":20}`. See [Jobs and dispatching](#jobs-and-dispatching) | (built-in) |
 | `DISPATCH_STRATEGY`           | Strategy of jobs that name none: `nearest`, `best_eta`, `insertion` or `external`          | `external` with a dispatcher URL, else `nearest` |
@@ -637,9 +639,9 @@ continuous across the simulator → adapter hop.
 
 Connect to `ws://localhost:5010` for real-time updates.
 
-**Message Types** (non-exhaustive): `vehicle`/`vehicles`, `status`, `clock`, `options`, `heatzones`, `direction`, `traffic`, `analytics`, `waypoint:reached`, `route:completed`, `vehicle:rerouted`, `incident:created`, `incident:cleared`, `geofence:event`, `fleet:created`/`fleet:deleted`/`fleet:assigned`, `scenario:*`, `replay:status`, `generate:progress`/`generate:complete`/`generate:error`, `faults:config`, `reset`.
+**Message Types** (non-exhaustive): `vehicle`/`vehicles`, `status`, `clock`, `options`, `heatzones`, `direction`, `traffic`, `signals` (only on request, see [Traffic model](#traffic-model)), `analytics`, `waypoint:reached`, `route:completed`, `vehicle:rerouted`, `incident:created`, `incident:cleared`, `geofence:event`, `fleet:created`/`fleet:deleted`/`fleet:assigned`, `scenario:*`, `replay:status`, `generate:progress`/`generate:complete`/`generate:error`, `faults:config`, `reset`.
 
-Beyond the endpoints shown above, the API also exposes incidents (`/incidents`), geofences (`/geofences`), fleets (`/fleets`), jobs (`/jobs`), device faults (`/faults`), analytics (`/analytics/*`), traffic (`/traffic`, `/traffic-profile`), clock (`/clock`), speed limits (`/speed-limits`), optional 3D building tiles (`/buildings`, `/buildings/:z/:x/:y`), recording, replay (`/replay/status`), scenarios, and state persistence (`/state/save`, `/state/restore`, `/state/snapshots`). See the OpenAPI/Scalar reference served by the app for the full set.
+Beyond the endpoints shown above, the API also exposes incidents (`/incidents`), geofences (`/geofences`), fleets (`/fleets`), jobs (`/jobs`), device faults (`/faults`), analytics (`/analytics/*`), traffic (`/traffic`, `/traffic/signals`, `/traffic/stats`, `/traffic-profile`), clock (`/clock`), speed limits (`/speed-limits`), optional 3D building tiles (`/buildings`, `/buildings/:z/:x/:y`), recording, replay (`/replay/status`), scenarios, and state persistence (`/state/save`, `/state/restore`, `/state/snapshots`). See the OpenAPI/Scalar reference served by the app for the full set.
 
 ## API Specifications
 
@@ -905,6 +907,49 @@ on `vehicleManager.timers` and draw from `vehicleManager.random.stream("name")`.
 `src/simulation/Simulation.ts` builds a complete simulation with its own clock, seed and
 settings, so several can run in one process.
 
+### Traffic model
+
+`TRAFFIC_MODEL` sets how vehicles drive. `POST /options` changes it while the simulation runs, and a
+scenario file can choose with a top-level `"trafficModel"`, which stays in force after the run.
+
+- `realistic` (default): vehicles stop at red signals, stop signs and give-way signs, give way to
+  traffic on a roundabout, slow down for corners and keep a safe distance to the vehicle ahead, also
+  when that one is several road segments further on.
+- `simple`: every vehicle drives at its own speed, slowed by a formula that counts the vehicles on the
+  same road segment. Signals and other vehicles do not stop it. Use it to compare with runs made
+  before the realistic model existed.
+
+How the realistic model works (`src/modules/traffic`):
+
+- **Following** uses the Intelligent Driver Model of Treiber, Hennecke and Helbing (2000) in the
+  improved form of Treiber and Kesting (2013). Vehicles overtake only where the road has a second
+  lane in their direction, taken from the OSM `lanes` tag.
+- **Signals** come from OSM `highway=traffic_signals` nodes. OSM has no timings, so each junction gets a
+  fixed plan: one phase per road, longer green for bigger roads, an amber and an all-red in between.
+  The offsets come from the seed. Signals less than 30 m apart work as one junction.
+- **Signs** count only where OSM has a `stop` or `give_way` node. Unsigned junctions have no priority
+  rule: whoever arrives first goes, and two vehicles never take the same gap.
+- **Crossing traffic does not collide or wait.** Streams that share no road segment pass through each
+  other inside a junction, and there is no wait for oncoming traffic when turning.
+- **Standing vehicles** (at a stop, parked, relocated or just spawned) are at the kerb and block nobody.
+  They join when there is a gap. After 20 seconds the traffic lets them in.
+- **Gridlock**: every five seconds the simulator looks for vehicles that wait for each other in a circle
+  and have stood for ten seconds or more. Every second one pulls over to the kerb for at least 30
+  seconds, and for two minutes nobody else may enter the road they were on. Vehicles are never moved
+  or removed.
+- **Load**: far more vehicles than the roads can carry still jam. 2000 vehicles on the demo map keep
+  moving, but trips take over three times their ETA, and a vehicle at the kerb can wait half an hour.
+
+ETAs use the model's own expected delays at signals, signs and turns. They do not predict queues.
+Route choice still uses the average delay per signal it always did.
+
+`GET /traffic/stats` returns stops, time lost at signals and the longest queues since the last reset.
+Scenario reports carry the same figures under `metrics.traffic`. `GET /traffic/signals` returns every
+signal with its plan, colours and queues. To follow the colours, subscribe with
+`{"type":"subscribe","filter":{"signals":true}}`, then read `GET /traffic/signals` once. `signals`
+messages carry `[id, state]` for the signals that changed, once a second. The state has one letter per
+phase (`G`, `Y` or `R`).
+
 ### Lint & format
 
 Linting and formatting are handled repo-wide by **Biome**; run from the monorepo root
@@ -1040,6 +1085,8 @@ This is a ~40-module, EventEmitter-based system. `src/index.ts` mounts the Expre
         ┌───────────┼───────────┬───────────┬──────────────┐
         ▼           ▼           ▼           ▼              ▼
   HeatZoneManager TrafficManager IncidentManager GeoFenceManager  (domain features)
+
+  TrafficFlow (signals, queues, car following: speeds for RouteManager)
 
   StateStore + PersistenceManager (SQLite snapshots + analytics_history)
   WebSocketBroadcaster (batched vehicle updates)

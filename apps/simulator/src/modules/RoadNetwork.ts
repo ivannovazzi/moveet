@@ -557,6 +557,26 @@ export class RoadNetwork extends EventEmitter {
     return this.edges.get(id);
   }
 
+  /** Every edge whose end carries a signal, stop or give-way sign facing it. */
+  public getControlledEdges(): Edge[] {
+    const controlled: Edge[] = [];
+    for (const edge of this.edges.values()) if (edge.control) controlled.push(edge);
+    return controlled;
+  }
+
+  /** Edges ending in each of `nodes`. One scan of the graph, so ask for all at once. */
+  public getIncomingEdges(nodes: ReadonlySet<Node>): Map<Node, Edge[]> {
+    const incoming = new Map<Node, Edge[]>();
+    if (nodes.size === 0) return incoming;
+    for (const edge of this.edges.values()) {
+      if (!nodes.has(edge.end)) continue;
+      const list = incoming.get(edge.end);
+      if (list) list.push(edge);
+      else incoming.set(edge.end, [edge]);
+    }
+    return incoming;
+  }
+
   /**
    * Async pathfinding that delegates A* to a worker-thread pool.
    * The cache check and route reconstruction happen on the main thread;

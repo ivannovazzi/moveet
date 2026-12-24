@@ -181,6 +181,31 @@ describe("toText", () => {
   });
 });
 
+describe("traffic figures", () => {
+  const traffic = (model: "simple" | "realistic") => {
+    const report = runReport();
+    report.metrics.traffic = {
+      model,
+      stops: 40,
+      signalStops: 30,
+      signalDelaySeconds: 612.4,
+      maxQueue: 6,
+      meanQueued: 1.2,
+      longestQueues: [],
+      gridlocksResolved: 1,
+    };
+    return gradeReport(report, { map: "m" });
+  };
+  const line = "40 stops, 612s lost at signals, longest queue 6, 1 gridlocks resolved";
+
+  it("are in the text and Markdown summaries of a realistic run only", () => {
+    expect(toText(traffic("realistic"))).toContain(`Traffic: ${line}`);
+    expect(toMarkdown(traffic("realistic"))).toContain(`| Traffic | ${line} |`);
+    expect(toText(traffic("simple"))).not.toContain("Traffic:");
+    expect(toMarkdown(traffic("simple"))).not.toContain("| Traffic |");
+  });
+});
+
 describe("toJUnit", () => {
   it("reports one case per assertion, with run metadata", () => {
     const junit = toJUnit(gradeReport(runReport(), { map: "demo" }));

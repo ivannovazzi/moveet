@@ -220,6 +220,44 @@ describe("Simulation routes", () => {
     });
   });
 
+  describe("GET /traffic/signals and /traffic/stats", () => {
+    it("should return what the vehicle manager reports", async () => {
+      const signals = { model: "realistic", timeline: 5, signals: [] };
+      const stats = { model: "realistic", stops: 2 };
+      Object.assign(ctx.vehicleManager, {
+        getSignals: () => signals,
+        getTrafficStats: () => stats,
+      });
+      expect((await request(app).get("/traffic/signals")).body).toEqual(signals);
+      expect((await request(app).get("/traffic/stats")).body).toEqual(stats);
+    });
+  });
+
+  describe("trafficModel option", () => {
+    it("should be accepted by POST /options, and only with a known value", async () => {
+      const options = {
+        minSpeed: 10,
+        maxSpeed: 80,
+        speedVariation: 0.1,
+        acceleration: 5,
+        deceleration: 7,
+        turnThreshold: 30,
+        heatZoneSpeedFactor: 0.5,
+        updateInterval: 500,
+      };
+      const send = (trafficModel: string) =>
+        request(app)
+          .post("/options")
+          .send({ ...options, trafficModel });
+      expect((await send("simple")).status).toBe(200);
+      expect(ctx.simulationController.setOptions).toHaveBeenCalledWith({
+        ...options,
+        trafficModel: "simple",
+      });
+      expect((await send("chaotic")).status).toBe(400);
+    });
+  });
+
   describe("GET /traffic-profile", () => {
     it("should return traffic profile", async () => {
       const res = await request(app).get("/traffic-profile");

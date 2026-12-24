@@ -47,7 +47,7 @@ The images do not bundle a road network, so mount your own GeoJSON or edit the v
 
 **Routing that respects the map.** A\* with a landmark heuristic over a bidirectional road graph, honouring turn restrictions, roundabouts, and road-class access rules. Routes cache, and invalidate when an incident lands on them.
 
-**Motion that looks real.** Five vehicle types with distinct speed and acceleration profiles, BPR congestion, rush-hour and night demand curves, traffic-signal delays at intersections, and surface-smoothness penalties.
+**Motion that looks real.** Five vehicle types with distinct speed and acceleration profiles, BPR congestion, rush-hour and night demand curves, vehicles that stop at traffic signals and queue behind each other, and surface-smoothness penalties.
 
 **A map with no tile provider.** deck.gl and luma.gl draw roads, vehicles, routes, heat-zone contours, POIs, incidents, geofences, and breadcrumb trails as GPU layers over a Web Mercator viewport. No Leaflet, no Mapbox, no API key.
 
@@ -91,6 +91,8 @@ npx moveet run my-scenario.json --seed 7 --vehicles 30 --junit junit.xml
 docker build --target scenario -t moveet-scenario .
 docker run --rm -v "$PWD:/work" moveet-scenario my-scenario.json --junit junit.xml
 ```
+
+Coding agents can learn the command from the [`moveet-cli` skill](.claude/skills/moveet-cli/SKILL.md). Claude Code loads it by itself in this repo; for another project, copy it with `cp -r .claude/skills/moveet-cli <project>/.claude/skills/`.
 
 To test the system behind the adapter, add `--adapter http://localhost:5011`. The run then keeps to real time and pushes the fleet's telemetry through the adapter's sinks. The assertions still grade the simulation; what your system did with the telemetry is for your own checks.
 

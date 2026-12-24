@@ -368,9 +368,17 @@ export interface StartOptions {
    * rate can be tuned separately from the movement/broadcast rate.
    */
   adapterSyncInterval: number;
+  trafficModel?: TrafficModel;
 }
 
 // ─── Road Network (shared subset) ──────────────────────────────────
+
+/**
+ * How vehicles drive. `simple`: each at its own speed, slowed by a congestion
+ * formula, through red lights and each other. `realistic`: they stop at signals,
+ * queue and follow each other.
+ */
+export type TrafficModel = "simple" | "realistic";
 
 export type HighwayType =
   | "motorway"
@@ -424,11 +432,68 @@ export interface Edge {
    * Undefined means no control on `end` (equivalent to 0).
    */
   nodeDelayH?: number;
+  /** The signal or sign at `end` that faces vehicles arriving on this edge, if any. */
+  control?: EdgeControl;
 }
+
+export type EdgeControl = "signal" | "stop" | "give_way";
 
 export interface Route {
   edges: Edge[];
   distance: number;
+}
+
+// ─── Traffic signals ────────────────────────────────────────────────
+
+/** One traffic signal controller: its fixed-time plan and what it shows now. */
+export interface SignalDTO {
+  id: string;
+  position: Position;
+  /** One letter per phase: `G` green, `Y` amber, `R` red. */
+  state: string;
+  cycleSeconds: number;
+  /**
+   * Phase `p` is `(timeline / 1000 + offsetSeconds - p.startSeconds) mod cycleSeconds`
+   * seconds into its green, `timeline` being `ClockState.timeline`.
+   */
+  offsetSeconds: number;
+  phases: Array<{ startSeconds: number; greenSeconds: number; amberSeconds: number }>;
+  approaches: Array<{
+    /** The edge whose end is the stop line. */
+    edgeId: string;
+    /** Index into `phases` and `state`. */
+    phase: number;
+    /** Vehicles standing in its queue now, and the most so far. */
+    queue: number;
+    maxQueue: number;
+  }>;
+}
+
+/** `GET /traffic/signals`. */
+export interface SignalsDTO {
+  model: TrafficModel;
+  /** Simulated time (`ClockState.timeline`) of the states. */
+  timeline: number;
+  signals: SignalDTO[];
+}
+
+/** `GET /traffic/stats`, and part of the scenario report. */
+export interface TrafficStatsDTO {
+  model: TrafficModel;
+  /** Times a vehicle came to a stand in traffic; reaching a destination is not one. */
+  stops: number;
+  /** Of these, the ones in the queue of a red signal. */
+  signalStops: number;
+  /** Seconds lost to red signals, against driving on at the desired speed. */
+  signalDelaySeconds: number;
+  /** Most vehicles standing in the queue of one stop line. */
+  maxQueue: number;
+  /** Vehicles standing in signal queues, averaged over time. */
+  meanQueued: number;
+  /** The stop lines with the longest queues, longest first. */
+  longestQueues: Array<{ signalId: string; edgeId: string; maxQueue: number }>;
+  /** Vehicles pulled over to break a circular blockage. */
+  gridlocksResolved: number;
 }
 
 // ─── Routing & Directions ───────────────────────────────────────────
@@ -508,8 +573,8 @@ export interface WeatherDTO {
 
 export interface VehicleStats {
   distanceTraveled: number; // km, sum of edge lengths traversed
-  idleTime: number; // seconds spent with speed=0 or at waypoint dwell
-  activeTime: number; // seconds spent moving
+  idleTime: number; // seconds standing still or at waypoint dwell, but not in a queue
+  activeTime: number; // seconds under way, held up by traffic or not
   avgSpeed: number; // km/h rolling average
   optimalDistance: number; // km, shortest-path distance for current route
   actualDistance: number; // km, actual distance traveled on current route
@@ -774,6 +839,8 @@ export interface SubscribeFilter {
   vehicleTypes?: VehicleType[];
   /** Only send vehicles whose position is within this bounding box. */
   bbox?: BoundingBox;
+  /** Also send `signals` messages. Not a vehicle filter; off unless asked for. */
+  signals?: boolean;
 }
 
 // ─── Recording & Replay ────────────────────────────────────────────

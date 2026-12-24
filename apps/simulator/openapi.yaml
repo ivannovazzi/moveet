@@ -1359,6 +1359,48 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /traffic/signals:
+    get:
+      operationId: getTrafficSignals
+      summary: Get every traffic signal with its plan, state and queues
+      description: >-
+        Empty in the `simple` traffic model. The plan is fixed, so a client can compute
+        later states itself. For changes, subscribe over the WebSocket with
+        `{"type":"subscribe","filter":{"signals":true}}` first, then read this once.
+      tags: [Traffic]
+      responses:
+        "200":
+          description: Signals of the active map
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Signals"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /traffic/stats:
+    get:
+      operationId: getTrafficStats
+      summary: Get stops, time lost at signals and queue lengths since the last reset
+      tags: [Traffic]
+      responses:
+        "200":
+          description: Traffic figures. All zero in the `simple` traffic model.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrafficStats"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /traffic-profile:
     get:
       operationId: getTrafficProfile
@@ -3882,6 +3924,8 @@ components:
         vehicleTypes:
           type: object
           description: Vehicle type distribution overrides
+        trafficModel:
+          $ref: "#/components/schemas/TrafficModel"
 
     ClockState:
       type: object
@@ -4937,6 +4981,115 @@ components:
         streetId:
           type: string
 
+    TrafficModel:
+      type: string
+      enum: [simple, realistic]
+      description: >-
+        How vehicles drive. `realistic`: they stop at signals and signs, queue and follow each
+        other. `simple`: each drives at its own speed, slowed by a congestion formula.
+
+    Signals:
+      type: object
+      required: [model, timeline, signals]
+      properties:
+        model:
+          $ref: "#/components/schemas/TrafficModel"
+        timeline:
+          type: number
+          description: Simulated time (epoch ms, `ClockState.timeline`) of the states
+        signals:
+          type: array
+          items:
+            $ref: "#/components/schemas/Signal"
+
+    Signal:
+      type: object
+      required: [id, position, state, cycleSeconds, offsetSeconds, phases, approaches]
+      properties:
+        id:
+          type: string
+        position:
+          $ref: "#/components/schemas/LatLngPair"
+        state:
+          type: string
+          description: One letter per phase. `G` green, `Y` amber, `R` red.
+          example: GR
+        cycleSeconds:
+          type: number
+        offsetSeconds:
+          type: number
+          description: >-
+            Phase `p` is `(timeline / 1000 + offsetSeconds - p.startSeconds) mod cycleSeconds`
+            seconds into its green.
+        phases:
+          type: array
+          items:
+            type: object
+            required: [startSeconds, greenSeconds, amberSeconds]
+            properties:
+              startSeconds:
+                type: number
+              greenSeconds:
+                type: number
+              amberSeconds:
+                type: number
+        approaches:
+          type: array
+          items:
+            type: object
+            required: [edgeId, phase, queue, maxQueue]
+            properties:
+              edgeId:
+                type: string
+                description: The edge whose end is the stop line
+              phase:
+                type: integer
+                description: Index into `phases` and `state`
+              queue:
+                type: integer
+                description: Vehicles standing in its queue now
+              maxQueue:
+                type: integer
+                description: The most since the last reset
+
+    TrafficStats:
+      type: object
+      required: [model, stops, signalStops, signalDelaySeconds, maxQueue, meanQueued, longestQueues, gridlocksResolved]
+      properties:
+        model:
+          $ref: "#/components/schemas/TrafficModel"
+        stops:
+          type: integer
+          description: Times a vehicle came to a stand in traffic. Reaching a destination is not one.
+        signalStops:
+          type: integer
+          description: Of these, the ones in the queue of a red signal
+        signalDelaySeconds:
+          type: number
+          description: Time lost to red signals, against driving on at the desired speed
+        maxQueue:
+          type: integer
+          description: Most vehicles standing in the queue of one stop line
+        meanQueued:
+          type: number
+          description: Vehicles standing in signal queues, averaged over time
+        longestQueues:
+          type: array
+          description: The ten stop lines with the longest queues, longest first
+          items:
+            type: object
+            required: [signalId, edgeId, maxQueue]
+            properties:
+              signalId:
+                type: string
+              edgeId:
+                type: string
+              maxQueue:
+                type: integer
+        gridlocksResolved:
+          type: integer
+          description: Circular blockages broken by pulling vehicles over
+
     TrafficProfile:
       type: object
       required: [name, timeRanges]
@@ -5566,6 +5719,8 @@ components:
         duration:
           type: number
           description: Total scenario duration in seconds
+        trafficModel:
+          $ref: "#/components/schemas/TrafficModel"
         version:
           type: integer
           enum: [1]
@@ -5799,6 +5954,8 @@ components:
                       type: object
                       additionalProperties:
                         type: number
+                traffic:
+                  $ref: "#/components/schemas/TrafficStats"
                 fleetUse:
                   type: object
                   description: What the fleet drove for its jobs. Absent in older runs.

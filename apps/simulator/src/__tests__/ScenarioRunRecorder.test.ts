@@ -1,6 +1,7 @@
 import { EventEmitter } from "events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobDTO, VehicleDTO } from "@moveet/shared-types";
+import { TrafficTally } from "../modules/traffic/TrafficFlow";
 import { ScenarioRunner } from "../headless/ScenarioRunner";
 import { ScenarioRunRecorder } from "../modules/scenario/ScenarioRunRecorder";
 import { scenarioSchema } from "../modules/scenario/types";
@@ -22,6 +23,20 @@ function makeWorld() {
     getTrueVehicles: () =>
       [...positions].map(([id, position]) => ({ id, name: id, position }) as VehicleDTO),
     analytics: { getAllStats: () => stats },
+    trafficFlow: {
+      startTally: vi.fn((tally = new TrafficTally()) => tally),
+      stopTally: vi.fn(),
+    },
+    getTrafficStats: (tally?: TrafficTally) => ({
+      model: "realistic" as const,
+      stops: tally?.stops ?? 0,
+      signalStops: 0,
+      signalDelaySeconds: 0,
+      maxQueue: 0,
+      meanQueued: 0,
+      longestQueues: [],
+      gridlocksResolved: 0,
+    }),
   };
   const jobs = new EventEmitter();
   const routing: { failed: number; lastError?: string } = { failed: 0 };
@@ -231,6 +246,19 @@ describe("ScenarioRunRecorder", () => {
     world.drive("a", 1, 100);
     tick(1);
     expect(recorder.finish("completed", 0)?.metrics.vehicles.totalDistanceKm).toBeCloseTo(2);
+  });
+
+  it("counts the traffic of the run alone, and not while suspended", () => {
+    const { startTally, stopTally } = world.vehicles.trafficFlow;
+    begin();
+    const tally = startTally.mock.results[0].value as TrafficTally;
+    tally.stops = 3;
+    recorder.suspend();
+    expect(stopTally).toHaveBeenLastCalledWith(tally);
+    recorder.unsuspend();
+    expect(startTally).toHaveBeenLastCalledWith(tally);
+    expect(recorder.finish("completed", 0)?.metrics.traffic).toMatchObject({ stops: 3 });
+    expect(stopTally).toHaveBeenCalledTimes(2);
   });
 
   it("produces a complete record", () => {

@@ -22,7 +22,7 @@
  */
 
 import type { Feature, FeatureCollection, LineString } from "geojson";
-import type { Edge, HighwayType, Node, POI } from "../../types";
+import type { Edge, EdgeControl, HighwayType, Node, POI } from "../../types";
 import type { LandmarkIndex } from "../pathfinding/landmarks";
 import { SLICE_MASK } from "../../utils/sliced";
 import type { BuiltNetwork, SpeedLimitSign } from "./GraphBuilder";
@@ -31,6 +31,12 @@ import type { Road, Street } from "./types";
 /** Per-edge numeric fields, `EDGE_STRIDE` per edge in {@link PackedGraph.edgeNumbers}. */
 const EDGE_STRIDE = 8;
 const NO_INDEX = -1;
+const EDGE_CONTROLS: ReadonlyArray<EdgeControl | undefined> = [
+  undefined,
+  "signal",
+  "stop",
+  "give_way",
+];
 
 export interface PackedGraph {
   /** Interned strings: street ids, names, highway classes, surfaces. */
@@ -62,6 +68,8 @@ export interface PackedGraph {
   /** distance, bearing, maxSpeed, freeFlowSpeed, lanes, capacity, smoothnessFactor, nodeDelayH (NaN = unset). */
   edgeNumbers: Float64Array;
   edgeOneway: Uint8Array;
+  /** Index into {@link EDGE_CONTROLS}; 0 = none. */
+  edgeControl: Uint8Array;
 
   /** Edge map values in order (keys are the edges' ids). */
   edgeOrder: Int32Array;
@@ -204,6 +212,7 @@ export function packGraph(built: BuiltNetwork): PackResult {
   const edgeSurface = new Int32Array(edgeCount);
   const edgeNumbers = new Float64Array(edgeCount * EDGE_STRIDE);
   const edgeOneway = new Uint8Array(edgeCount);
+  const edgeControl = new Uint8Array(edgeCount);
   for (let i = 0; i < edgeCount; i++) {
     const edge = edgeList[i];
     // Unpacking derives the id from the endpoints, as the builder names edges.
@@ -226,6 +235,7 @@ export function packGraph(built: BuiltNetwork): PackResult {
     edgeNumbers[o + 6] = edge.smoothnessFactor!;
     edgeNumbers[o + 7] = edge.nodeDelayH ?? NaN;
     edgeOneway[i] = edge.oneway ? 1 : 0;
+    edgeControl[i] = EDGE_CONTROLS.indexOf(edge.control);
   }
 
   // ── LineString features and roads ──
@@ -298,6 +308,7 @@ export function packGraph(built: BuiltNetwork): PackResult {
     edgeSurface,
     edgeNumbers,
     edgeOneway,
+    edgeControl,
     edgeOrder,
     edgeBaseCost,
     connectedOffsets,
@@ -398,6 +409,8 @@ export function* unpackGraph(
       smoothnessFactor: num[o + 6],
     };
     if (!Number.isNaN(num[o + 7])) edge.nodeDelayH = num[o + 7];
+    const control = EDGE_CONTROLS[graph.edgeControl[i]];
+    if (control) edge.control = control;
     edgeList[i] = edge;
     if ((i & SLICE_MASK) === 0) yield;
   }

@@ -25,6 +25,9 @@ const WebSocketReadyState = {
   CLOSED: 3,
 } as const;
 
+/** How a serialized `signals` message starts. */
+const SIGNALS_FRAME = '{"type":"signals"';
+
 /**
  * Per-client tracking state for backpressure, delta updates, and heartbeat.
  */
@@ -182,7 +185,11 @@ export class ClientFanout {
    * bus without re-parsing them.
    */
   broadcastRaw(message: string): void {
+    // Only for clients that asked. Read off the frame itself, so it holds for
+    // the ones the gateway forwards too.
+    const optIn = message.startsWith(SIGNALS_FRAME);
     for (const client of this.wss.clients) {
+      if (optIn && !this.clientStates.get(client)?.filter?.signals) continue;
       if (client.readyState === WebSocketReadyState.OPEN) {
         this.safeSend(client, message);
       }

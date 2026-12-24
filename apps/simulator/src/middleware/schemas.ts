@@ -29,6 +29,10 @@ export const incidentTypeEnum = z.enum(["accident", "closure", "construction"], 
 
 // ─── Simulation control ─────────────────────────────────────────────
 
+export const trafficModelEnum = z.enum(["simple", "realistic"], {
+  message: "trafficModel must be one of: simple, realistic",
+});
+
 export const startSchema = z
   .object({
     minSpeed: z.number().optional(),
@@ -40,6 +44,7 @@ export const startSchema = z
     heatZoneSpeedFactor: z.number().min(0).max(1).optional(),
     updateInterval: z.number().positive().optional(),
     adapterSyncInterval: z.number().positive().optional(),
+    trafficModel: trafficModelEnum.optional(),
     vehicleTypes: z.record(z.string(), z.number().int().nonnegative()).optional(),
   })
   .strict()
@@ -56,6 +61,7 @@ export const optionsSchema = z.object({
   heatZoneSpeedFactor: z.number().min(0).max(1),
   updateInterval: z.number().positive(),
   adapterSyncInterval: z.number().positive().optional(),
+  trafficModel: trafficModelEnum.optional(),
 });
 
 // ─── Direction / waypoints ──────────────────────────────────────────

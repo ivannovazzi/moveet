@@ -10,6 +10,7 @@ import type {
   Incident,
   StartOptions,
   VehicleEtaUpdate,
+  VehicleType,
 } from "../types";
 import type { RoadNetwork } from "./RoadNetwork";
 import type { VehicleRegistry } from "./VehicleRegistry";
@@ -29,6 +30,7 @@ import {
   type RouteRequestOptions,
 } from "./PathfindingPool";
 import type { TraversalRecorder } from "./speedprofiles/TraversalRecorder";
+import type { TrafficFlow } from "./traffic/TrafficFlow";
 import {
   priceRoute,
   remainingDistanceKm,
@@ -281,6 +283,12 @@ export class RouteManager extends EventEmitter {
    */
   private traversals: TraversalRecorder | null = null;
 
+  /** The realistic traffic model; vehicles drive by it while it is enabled. */
+  private flow: TrafficFlow | null = null;
+  private flowChanges = 0;
+  /** How fast each driver currently likes to go, relative to the road's speed. */
+  private readonly tempers: WeakMap<Vehicle, number> = new WeakMap();
+
   constructor(
     private network: RoadNetwork,
     private registry: VehicleRegistry,
@@ -347,6 +355,17 @@ export class RouteManager extends EventEmitter {
     this.traversals = recorder;
   }
 
+  /** Installs the realistic traffic model. */
+  setTrafficFlow(flow: TrafficFlow): void {
+    this.flow = flow;
+    this.flowChanges++;
+  }
+
+  /** The realistic traffic model, or null while vehicles drive by the simple one. */
+  private get activeFlow(): TrafficFlow | null {
+    return this.flow?.enabled ? this.flow : null;
+  }
+
   // ─── Route getters ────────────────────────────────────────────────
 
   getRoute(vehicleId: string): Route | undefined {
@@ -384,12 +403,28 @@ export class RouteManager extends EventEmitter {
   private price(vehicleId: string, route: Route, arrivalEdge?: Edge): RoutePricing {
     const vehicle = this.registry.get(vehicleId);
     const profile = getProfile(vehicle?.type ?? "car");
-    return priceRoute(route.edges, this.pricingInputs(profile.maxSpeed), arrivalEdge);
+    return priceRoute(
+      route.edges,
+      this.pricingInputs(profile.maxSpeed, vehicle?.type ?? "car"),
+      arrivalEdge
+    );
   }
 
   /** What {@link priceRoute} needs from the network, as of now. */
-  private pricingInputs(profileMaxSpeed: number): EtaPricingInputs {
+  private pricingInputs(profileMaxSpeed: number, type: VehicleType): EtaPricingInputs {
+    const flow = this.activeFlow;
     return {
+      ...(flow && {
+        traffic: {
+          nodeDelaySeconds: (edge: Edge, speed: number) =>
+            flow.expectedNodeDelay(edge, type, speed),
+          turnDelaySeconds: (from: Edge, to: Edge, speed: number) =>
+            flow.expectedTurnDelay(from, to, type, speed),
+          backgroundFactor: (edge: Edge) =>
+            this.traffic.getBackgroundFactor(edge.highway) * this.nightFactor(edge),
+        },
+      }),
+      trafficVersion: this.trafficVersion,
       learnedSpeedKmh: (edge) => this.network.learnedSpeedKmh(edge),
       turnCostHours: (from, to) => this.network.turnCostHours(from, to),
       weatherFactor: this.network.getWeatherFactor(),
@@ -397,6 +432,11 @@ export class RouteManager extends EventEmitter {
       incidentFactor: (edge) => this.network.incidentSpeedFactor(edge.id),
       incidentVersion: this.network.incidentVersion,
     };
+  }
+
+  /** Changes when the traffic model behind an ETA does: 0 for the simple one. */
+  private get trafficVersion(): number {
+    return this.activeFlow ? this.flowChanges + this.traffic.backgroundVersion : 0;
   }
 
   /**
@@ -414,7 +454,8 @@ export class RouteManager extends EventEmitter {
     const factor = this.network.getWeatherFactor();
     if (
       entry.pricing.pricedAtWeatherFactor !== factor ||
-      entry.pricing.pricedAtIncidentVersion !== (this.network.incidentVersion ?? 0)
+      entry.pricing.pricedAtIncidentVersion !== (this.network.incidentVersion ?? 0) ||
+      entry.pricing.pricedAtTrafficVersion !== this.trafficVersion
     ) {
       const route = this.routes.get(vehicleId);
       if (!route) return entry.pricing;
@@ -841,8 +882,7 @@ export class RouteManager extends EventEmitter {
     return possibleEdges[0];
   }
 
-  getNextEdge(vehicle: Vehicle): Edge {
-    const currentEdge = vehicle.currentEdge;
+  getNextEdge(vehicle: Vehicle, currentEdge: Edge = vehicle.currentEdge): Edge {
     const possibleEdges = this.network.getWanderEdges(currentEdge);
     if (possibleEdges.length === 0) {
       return this.network.getFallbackEdge(currentEdge);
@@ -882,7 +922,7 @@ export class RouteManager extends EventEmitter {
         return this.handleRouteCompleted(vehicle);
       }
     } else {
-      const nextEdge = this.getNextEdge(vehicle);
+      const nextEdge = this.activeFlow?.nextWanderEdge(vehicle) ?? this.getNextEdge(vehicle);
       return { edge: nextEdge };
     }
   }
@@ -980,7 +1020,11 @@ export class RouteManager extends EventEmitter {
     // TraversalRecorder). `msLeft` is the movement time not yet attributed to
     // an edge; speed is constant within a tick, so the time spent reaching an
     // edge's end is its share of the distance.
-    const recorder = route ? this.traversals : null;
+    let recorder = route ? this.traversals : null;
+    if (recorder && this.activeFlow?.isDisturbed(vehicle)) {
+      recorder.forget(vehicle);
+      recorder = null;
+    }
     let msLeft = deltaMs;
 
     while (remainingDistance > 0) {
@@ -1001,8 +1045,9 @@ export class RouteManager extends EventEmitter {
           recorder.exit(vehicle, msToEnd, nextEdgeResult?.edge ?? null, options.turnThreshold);
         }
         if (!nextEdgeResult) {
-          // Set speed from options after handleRouteCompleted set it to 0
-          vehicle.speed = options.minSpeed;
+          // Set speed from options after handleRouteCompleted set it to 0. In
+          // real traffic a vehicle at its stop stands.
+          vehicle.speed = this.activeFlow ? 0 : options.minSpeed;
           return;
         }
 
@@ -1066,7 +1111,9 @@ export class RouteManager extends EventEmitter {
       vehicle.speed = 0;
       return;
     }
-    this.updateSpeed(vehicle, deltaMs, options);
+    const flow = this.activeFlow;
+    if (flow) this.driveInTraffic(flow, vehicle, deltaMs, options, route);
+    else this.updateSpeed(vehicle, deltaMs, options);
 
     if (!route || route.edges.length === 0) {
       this.updatePositionCore(vehicle, deltaMs, options);
@@ -1095,6 +1142,30 @@ export class RouteManager extends EventEmitter {
     } else {
       this.updatePositionCore(vehicle, deltaMs, options, route);
     }
+    flow?.moved(vehicle);
+  }
+
+  /** {@link updateSpeed} for the realistic traffic model. */
+  private driveInTraffic(
+    flow: TrafficFlow,
+    vehicle: Vehicle,
+    deltaMs: number,
+    options: StartOptions,
+    route: Route | undefined
+  ): void {
+    const cap = this.speedCap(
+      vehicle,
+      options,
+      this.traffic.getBackgroundFactor(vehicle.currentEdge.highway)
+    );
+    let temper = this.tempers.get(vehicle);
+    if (temper === undefined || this.random.next() < deltaMs / 5000) {
+      temper = 1 + (this.random.next() * 2 - 1) * options.speedVariation;
+      this.tempers.set(vehicle, temper);
+    }
+    const desired = Math.min(getProfile(vehicle.type).maxSpeed, cap * temper);
+    const driven = route?.edges.length ? route : undefined;
+    flow.drive(vehicle, deltaMs, desired, driven, vehicle.edgeIndex);
   }
 
   /**
@@ -1132,17 +1203,18 @@ export class RouteManager extends EventEmitter {
 
   // ─── Speed update ─────────────────────────────────────────────────
 
-  updateSpeed(vehicle: Vehicle, deltaMs: number, options: StartOptions): void {
+  /**
+   * The speed (km/h) the road, the time of day, heat zones, weather and incidents
+   * leave a vehicle on its current edge. `congestion` is the traffic model's own
+   * factor for the vehicles around it.
+   */
+  private speedCap(vehicle: Vehicle, options: StartOptions, congestion: number): number {
     const profile = getProfile(vehicle.type);
     // Free-flow speed, not the posted limit: it is what the routing cost is
     // priced at, so simulated driving matches the ETA the route was chosen on.
     const edgeMaxSpeed = vehicle.currentEdge.freeFlowSpeed ?? vehicle.currentEdge.maxSpeed;
 
-    const hour = this.getClockHour?.() ?? new Date().getHours();
-    const isHighway =
-      vehicle.currentEdge.highway === "trunk" || vehicle.currentEdge.highway === "primary";
-    const timeSpeedModifier = (hour >= 22 || hour < 5) && isHighway ? 1.1 : 1.0;
-    const adjustedEdgeMaxSpeed = edgeMaxSpeed * timeSpeedModifier;
+    const adjustedEdgeMaxSpeed = edgeMaxSpeed * this.nightFactor(vehicle.currentEdge);
 
     // Ambulances short-circuit before any intensity lookup: `ignoreHeatZones`
     // means heat zones do not exist for them, at ANY intensity.
@@ -1154,11 +1226,6 @@ export class RouteManager extends EventEmitter {
           this.getHeatZoneIntensity(vehicle.position)
         )
       : 1;
-    const congestion = this.traffic.getCongestionFactor(
-      vehicle.currentEdge.id,
-      vehicle.currentEdge.distance,
-      vehicle.currentEdge.highway
-    );
 
     // ─── Heat zone vs BPR composition: MIN, not product ───────────────
     // These two terms are not independent. `TrafficManager.getCongestionFactor`
@@ -1194,11 +1261,29 @@ export class RouteManager extends EventEmitter {
     // An incident on this very edge slows whoever is still on it, by the factor
     // routing priced the edge at (a closure leaves a crawl to get out).
     const incidentFactor = this.network.incidentSpeedFactor(vehicle.currentEdge.id);
-    const effectiveMax =
+    return (
       Math.min(profile.maxSpeed, adjustedEdgeMaxSpeed) *
       environmentFactor *
       weatherFactor *
-      incidentFactor;
+      incidentFactor
+    );
+  }
+
+  /** Main roads are driven a little faster than usual at night. */
+  private nightFactor(edge: Edge): number {
+    const hour = this.getClockHour?.() ?? new Date().getHours();
+    const isHighway = edge.highway === "trunk" || edge.highway === "primary";
+    return (hour >= 22 || hour < 5) && isHighway ? 1.1 : 1.0;
+  }
+
+  updateSpeed(vehicle: Vehicle, deltaMs: number, options: StartOptions): void {
+    const profile = getProfile(vehicle.type);
+    const congestion = this.traffic.getCongestionFactor(
+      vehicle.currentEdge.id,
+      vehicle.currentEdge.distance,
+      vehicle.currentEdge.highway
+    );
+    const effectiveMax = this.speedCap(vehicle, options, congestion);
 
     if (!vehicle.targetSpeed || this.random.next() < deltaMs / 5000) {
       const variation = 1 + (this.random.next() * 2 - 1) * options.speedVariation;
@@ -1305,9 +1390,11 @@ export class RouteManager extends EventEmitter {
     // node-control delay (signal/stop/give-way/crossing/level-crossing/traffic-
     // calming at the edge's end) — the same term `applyDynamicCost` adds during
     // pathfinding, so `best_eta` candidate comparisons and the route search
-    // price a stop/signal the same way. `updateSpeed` below has no stopping
-    // logic of its own (it only slows for turns/following distance/heat zones/
-    // congestion), so there is nothing to double-count against.
+    // price a stop/signal the same way. In the simple traffic model
+    // `updateSpeed` has no stopping logic of its own (it only slows for turns/
+    // following distance/heat zones/congestion), so there is nothing to
+    // double-count against. In the realistic model `pricingInputs` replaces the
+    // node and turn terms with what that model costs on average.
     //
     // Plus the turn cost between consecutive edges, again exactly as the search
     // charges it (pathfinding/turns.ts) — including the first turn off the
@@ -1330,7 +1417,11 @@ export class RouteManager extends EventEmitter {
     // movement. Node delay is NOT scaled by weather (a red
     // light's expected wait doesn't get longer in the rain the way a moving
     // edge's travel time does), matching the routing cost side.
-    const pricing = priceRoute(route.edges, this.pricingInputs(profile.maxSpeed), arrival);
+    const pricing = priceRoute(
+      route.edges,
+      this.pricingInputs(profile.maxSpeed, vehicle.type),
+      arrival
+    );
     return {
       etaSeconds: pricing.totalSeconds,
       distanceKm: route.distance,
