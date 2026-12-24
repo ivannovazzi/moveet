@@ -90,7 +90,12 @@ export function RailButton({
     >
       {children}
       {keycap && (
-        <Kbd className={variant === "primary" ? "border-white/25 bg-white/10 text-white/80" : ""}>
+        <Kbd
+          className={cn(
+            "phone:hidden",
+            variant === "primary" && "border-white/25 bg-white/10 text-white/80"
+          )}
+        >
           {keycap}
         </Kbd>
       )}

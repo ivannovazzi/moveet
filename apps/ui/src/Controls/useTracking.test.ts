@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import useTracking, { MIN_FOCUS_ZOOM, FOCUS_FLY_MS } from "./useTracking";
 import { useMapControls } from "@/components/Map/hooks";
 import { createVehicle } from "@/test/mocks/types";
@@ -11,6 +11,7 @@ vi.mock("@/components/Map/hooks", () => ({
 
 const focusOn = vi.fn();
 const getZoom = vi.fn();
+const keepInView = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -30,7 +31,8 @@ beforeEach(() => {
     getZoom,
     setBounds: vi.fn(),
     focusOn,
-  });
+    keepInView,
+  } as unknown as ReturnType<typeof useMapControls>);
 });
 
 function renderTracking(vehicles: Vehicle[], selected: string | undefined) {
@@ -51,6 +53,7 @@ describe("useTracking", () => {
     expect(focusOn).toHaveBeenCalledTimes(1);
     expect(focusOn).toHaveBeenCalledWith(36.82, -1.29, MIN_FOCUS_ZOOM, {
       duration: FOCUS_FLY_MS,
+      follow: true,
     });
   });
 
@@ -60,7 +63,10 @@ describe("useTracking", () => {
 
     renderTracking([vehicle], "v1");
 
-    expect(focusOn).toHaveBeenCalledWith(36.82, -1.29, 16.5, { duration: FOCUS_FLY_MS });
+    expect(focusOn).toHaveBeenCalledWith(36.82, -1.29, 16.5, {
+      duration: FOCUS_FLY_MS,
+      follow: true,
+    });
   });
 
   it("does NOT call focusOn when no vehicle is selected", () => {
@@ -97,6 +103,7 @@ describe("useTracking", () => {
     expect(focusOn).toHaveBeenCalledTimes(2);
     expect(focusOn).toHaveBeenLastCalledWith(36.9, -1.35, MIN_FOCUS_ZOOM, {
       duration: FOCUS_FLY_MS,
+      follow: true,
     });
   });
 
@@ -121,6 +128,27 @@ describe("useTracking", () => {
     expect(focusOn).toHaveBeenCalledTimes(1);
     expect(focusOn).toHaveBeenCalledWith(36.82, -1.29, MIN_FOCUS_ZOOM, {
       duration: FOCUS_FLY_MS,
+      follow: true,
+    });
+  });
+
+  it("keeps the vehicle in view on a phone, and only there", () => {
+    const at = (lng: number) => [createVehicle({ id: "v1", position: [lng, -1.29] })];
+    const { rerender } = renderTracking(at(36.82), "v1");
+    rerender({ vehicles: at(36.83), selected: "v1" });
+    expect(keepInView).not.toHaveBeenCalled();
+
+    const originalWidth = window.innerWidth;
+    act(() => {
+      window.innerWidth = 390;
+      window.dispatchEvent(new Event("resize"));
+    });
+    rerender({ vehicles: at(36.84), selected: "v1" });
+    expect(keepInView).toHaveBeenLastCalledWith(36.84, -1.29);
+    expect(focusOn).toHaveBeenCalledTimes(1);
+    act(() => {
+      window.innerWidth = originalWidth;
+      window.dispatchEvent(new Event("resize"));
     });
   });
 });

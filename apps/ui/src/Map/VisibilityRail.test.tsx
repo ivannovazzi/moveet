@@ -61,13 +61,16 @@ function renderRail(
 const key = (label: string) => screen.getByRole("button", { name: label });
 
 describe("VisibilityRail", () => {
-  it("claims the strip it covers, so the network is not fitted under it", () => {
+  it.each([
+    ["a column on the left claims the strip it covers", 1200, 44, 68],
+    ["a panel across a phone claims nothing", 390, 366, 0],
+  ])("%s, for fitting the network", (_, mapWidth, railWidth, claimed) => {
     const rect = (left: number, width: number) =>
       ({ left, width, right: left + width, top: 0, bottom: 0, height: 100 }) as DOMRect;
     const measured = vi
       .spyOn(Element.prototype, "getBoundingClientRect")
       .mockImplementation(function (this: Element) {
-        return this.hasAttribute("data-shell-grid") ? rect(100, 1200) : rect(112, 44);
+        return this.hasAttribute("data-shell-grid") ? rect(100, mapWidth) : rect(112, railWidth);
       });
     const { unmount } = render(
       <div data-shell-grid>
@@ -80,7 +83,7 @@ describe("VisibilityRail", () => {
         />
       </div>
     );
-    expect(getInsets().left).toBeGreaterThanOrEqual(56);
+    expect(getInsets().left).toBe(claimed);
     unmount();
     expect(getInsets().left).toBe(0);
     measured.mockRestore();

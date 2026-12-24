@@ -15,8 +15,11 @@
 /* No room for the layer names beside their icons. Named rows are lower than bare
    keys, so this comes later than `map-short` does for the keys. */
 @custom-variant map-low {
-  @container shellmid (height < 36rem) or (width < 40rem) {
-    @slot;
+  /* On a phone the names have a panel to themselves (see `Map/MapInstruments`). */
+  @media (width >= 640px) {
+    @container shellmid (height < 36rem) or (width < 40rem) {
+      @slot;
+    }
   }
 }
 @custom-variant map-short {
@@ -241,6 +244,14 @@
     @slot;
   }
 }
+/* The console is a sheet over the map, the layer keys fold into one, and
+   controls are the size of a finger (see `hooks/usePhone`, the same number). It
+   is the last of the variants, so it has the last word over the ones above. */
+@custom-variant phone {
+  @media (width < 640px) {
+    @slot;
+  }
+}
 @utility surface-glass {
   background-image: linear-gradient(
     180deg,
@@ -285,7 +296,11 @@
   @media (width < 640px) {
     position: absolute !important;
     inset-inline: 0;
-    top: max(28%, var(--shell-top, 0px));
+    /* Low, it leaves the map in sight; tall, it goes up to the search bar. */
+    top: max(var(--sheet-top), var(--shell-top, 0px));
+    &[data-tall] {
+      top: var(--shell-top, 0px);
+    }
     bottom: var(--shell-bottom, 0px);
     z-index: 10;
     width: auto !important;
@@ -522,6 +537,26 @@
   [role="tab"]:not(:disabled),
   select:not(:disabled) {
     cursor: pointer;
+  }
+  /* A finger needs 40px. Said once here rather than in every control: a minimum
+     holds whatever height the control sets for a mouse. What is drawn smaller on
+     purpose opts out with `min-h-0 min-w-0` and stretches its hit area. */
+  @media (width < 640px) {
+    button:not([role="switch"]),
+    [role="tab"],
+    select,
+    input:not([type="checkbox"], [type="radio"], [type="range"]) {
+      min-width: 2.5rem;
+      min-height: 2.5rem;
+    }
+    input[type="checkbox"] {
+      position: relative;
+    }
+    input[type="checkbox"]::after {
+      content: "";
+      position: absolute;
+      inset: -0.9375rem;
+    }
   }
   /* The one check box, the same as the tick in a dispatch row. */
   input[type="checkbox"] {

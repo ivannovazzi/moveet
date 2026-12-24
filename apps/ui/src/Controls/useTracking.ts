@@ -1,4 +1,5 @@
 import { useMapControls } from "@/components/Map/hooks";
+import { usePhone } from "@/hooks/usePhone";
 import type { Vehicle } from "@/types";
 import { useEffect, useRef } from "react";
 
@@ -21,9 +22,14 @@ export const FOCUS_FLY_MS = 800;
  * the user can pan/zoom freely while a vehicle stays selected. The camera
  * moves again only when the selection changes (or the vehicle is re-selected
  * after being deselected).
+ *
+ * On a phone the map is so small that a picked vehicle drives out of it within a
+ * minute or two. There the camera goes after it when it reaches the edge, until
+ * the operator moves the map (see `keepInView`).
  */
 export default function useTracking(vehicles: Vehicle[], selected: string | undefined) {
-  const { focusOn, getZoom } = useMapControls();
+  const { focusOn, getZoom, keepInView } = useMapControls();
+  const phone = usePhone();
   const vehicle = vehicles.find((v) => v.id === selected);
   const [lng, lat] = vehicle?.position || [null, null];
   const hasPosition = lng != null && lat != null;
@@ -55,9 +61,17 @@ export default function useTracking(vehicles: Vehicle[], selected: string | unde
       frame = requestAnimationFrame(() => {
         const [x, y] = positionRef.current;
         if (x == null || y == null) return;
-        focusOn(x, y, Math.max(getZoom(), MIN_FOCUS_ZOOM), { duration: FOCUS_FLY_MS });
+        focusOn(x, y, Math.max(getZoom(), MIN_FOCUS_ZOOM), {
+          duration: FOCUS_FLY_MS,
+          follow: true,
+        });
       });
     });
     return () => cancelAnimationFrame(frame);
   }, [selected, hasPosition, focusOn, getZoom]);
+
+  useEffect(() => {
+    if (!phone || !selected || lng == null || lat == null) return;
+    keepInView(lng, lat);
+  }, [phone, selected, lng, lat, keepInView]);
 }

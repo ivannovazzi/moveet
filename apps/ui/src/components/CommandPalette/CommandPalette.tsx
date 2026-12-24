@@ -390,7 +390,7 @@ export default function CommandPalette({
                       role="option"
                       aria-selected={active}
                       className={cn(
-                        "flex min-h-8 cursor-pointer select-none items-center gap-3 rounded-md px-2 py-1.5",
+                        "flex min-h-8 phone:min-h-10 cursor-pointer select-none items-center gap-3 rounded-md px-2 py-1.5",
                         "text-foreground transition-colors duration-fast ease-standard",
                         active && "bg-press"
                       )}

@@ -60,7 +60,8 @@ describe("SectionTabs", () => {
     render(<SectionTabs section={monitor} activeTab="events" badges={{}} onSelectTab={vi.fn()} />);
     const list = screen.getByRole("tablist");
     expect(list.className).toContain("flex-wrap");
-    expect(list.className).not.toContain("overflow-x-auto");
+    // On a phone the strip does scroll (`phone:overflow-x-auto`).
+    expect(list).not.toHaveClass("overflow-x-auto");
   });
 
   it("points every view at the console's body", () => {

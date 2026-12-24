@@ -93,8 +93,8 @@ function AdapterTab({
             <PanelEmptyState className="m-4" icon={<RadioTower />} title="No adapter configured">
               The simulator runs on its own. An adapter brings in vehicles from another system and
               publishes their positions. Start one at{" "}
-              <span className="break-all text-foreground">{appConfig.adapterUrl}</span>, then check
-              again.
+              <span className="wrap-anywhere text-foreground">{appConfig.adapterUrl}</span>, then
+              check again.
               <span className="mt-3 block">
                 <Button variant="outline" size="sm" onClick={() => void retry()}>
                   Check again

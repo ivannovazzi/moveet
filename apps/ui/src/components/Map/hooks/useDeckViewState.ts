@@ -4,7 +4,7 @@ import type { InteractionState, MapViewState } from "@deck.gl/core";
 import type { RoadNetwork, Position } from "@/types";
 import { networkBounds } from "@/utils/coordinates";
 import type { PanToOptions, DeckViewStateControls } from "../providers/types";
-import { fitPadding, getInsets, visibleCentre } from "../mapInsets";
+import { announceMapTarget, fitPadding, getInsets, visibleCentre } from "../mapInsets";
 
 export type { DeckViewStateControls };
 
@@ -44,6 +44,9 @@ const MAX_PITCH = 60;
 export function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 }
+
+/** How near the edge of the visible map a followed vehicle may get. */
+const EDGE_PX = 32;
 
 /** The pitch the tilt key and the `t` shortcut lean to from flat. */
 const TILT_PITCH = 45;
@@ -177,6 +180,8 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
 
   const boundsRef = useRef<Bounds | null>(null);
   const movingRef = useRef(false);
+  // Whether the camera is still where a fly with `follow` left it.
+  const followingRef = useRef(false);
 
   /** Bring a camera that has come to rest far from the network back to it. */
   const recoverCamera = useCallback(() => {
@@ -244,6 +249,7 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
       if (interactionState) {
         movingRef.current = isCameraMoving(interactionState);
         if (!movingRef.current) return;
+        if (!interactionState.inTransition) followingRef.current = false;
       }
       setViewState(newViewState);
     },
@@ -280,15 +286,12 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
   }, []);
 
   const panTo = useCallback((lng: number, lat: number, options: PanToOptions) => {
+    announceMapTarget();
+    followingRef.current = options?.follow === true;
+    const { width, height } = sizeRef.current;
     setViewState((prev) => ({
       ...prev,
-      ...centreForTarget(
-        lng,
-        lat,
-        prev.zoom ?? DEFAULT_ZOOM,
-        sizeRef.current.width,
-        sizeRef.current.height
-      ),
+      ...centreForTarget(lng, lat, prev.zoom ?? DEFAULT_ZOOM, width, height),
       transitionDuration: options?.duration ?? 300,
       transitionInterpolator: new FlyToInterpolator(),
       transitionEasing: easeInOutCubic,
@@ -329,6 +332,8 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
   const setBounds = useCallback((bounds: [Position, Position]) => {
     const { width, height } = sizeRef.current;
     if (!width || !height) return;
+    announceMapTarget();
+    followingRef.current = false;
     const [[x0, y0], [x1, y1]] = bounds;
     const vp = new WebMercatorViewport({ width, height });
     const fit = vp.fitBounds(
@@ -349,11 +354,35 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
   }, []);
 
   const focusOn = useCallback((lng: number, lat: number, zoom: number, options: PanToOptions) => {
+    announceMapTarget();
+    followingRef.current = options?.follow === true;
+    const { width, height } = sizeRef.current;
     setViewState((prev) => ({
       ...prev,
-      ...centreForTarget(lng, lat, zoom, sizeRef.current.width, sizeRef.current.height),
+      ...centreForTarget(lng, lat, zoom, width, height),
       zoom,
       transitionDuration: options?.duration ?? 500,
+      transitionInterpolator: new FlyToInterpolator(),
+      transitionEasing: easeInOutCubic,
+    }));
+  }, []);
+
+  const keepInView = useCallback((lng: number, lat: number) => {
+    const { width, height } = sizeRef.current;
+    if (!followingRef.current || movingRef.current || !width || !height) return;
+    const camera = viewStateRef.current;
+    const [x, y] = new WebMercatorViewport({ ...camera, width, height }).project([lng, lat]);
+    const { top, right, bottom, left } = getInsets();
+    const inside =
+      x >= left + EDGE_PX &&
+      x <= width - right - EDGE_PX &&
+      y >= top + EDGE_PX &&
+      y <= height - bottom - EDGE_PX;
+    if (inside) return;
+    setViewState((prev) => ({
+      ...prev,
+      ...centreForTarget(lng, lat, prev.zoom ?? DEFAULT_ZOOM, width, height),
+      transitionDuration: 500,
       transitionInterpolator: new FlyToInterpolator(),
       transitionEasing: easeInOutCubic,
     }));
@@ -370,6 +399,7 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
     setPitch,
     getPitch,
     toggleTilt,
+    keepInView,
   };
 
   return { viewState, onViewStateChange, onInteractionStateChange, controls, fitted };
