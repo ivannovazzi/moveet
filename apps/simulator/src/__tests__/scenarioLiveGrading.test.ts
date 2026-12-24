@@ -111,6 +111,36 @@ describe("live scenario grading", () => {
     expect(manager.getStatus().run?.verdict).toBe("failed");
   });
 
+  it("counts a dispatch the simulator refused as a failed event", async () => {
+    setDirections.mockResolvedValue([
+      { vehicleId: "x", status: "error", error: "Vehicle not found" },
+    ]);
+    load({
+      events: [{ at: 0, action: { type: "dispatch", vehicleId: "x", waypoints: [PICKUP] } }],
+      assertions: [{ type: "job_failures" }],
+    });
+    manager.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(manager.getStatus().run).toMatchObject({
+      verdict: "failed",
+      eventErrors: [{ at: 0, action: "dispatch", error: expect.stringContaining("not found") }],
+    });
+  });
+
+  it("counts an incident that names no road as a failed event", async () => {
+    load({
+      events: [
+        {
+          at: 0,
+          action: { type: "create_incident", edgeIds: [], incidentType: "closure", duration: 60 },
+        },
+      ],
+    });
+    manager.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(manager.getStatus().run?.eventErrors).toHaveLength(1);
+  });
+
   it("records a stopped run as not graded", () => {
     load({ assertions: [{ type: "job_failures" }] });
     manager.start();

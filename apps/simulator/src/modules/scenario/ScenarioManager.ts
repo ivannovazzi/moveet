@@ -546,23 +546,24 @@ export class ScenarioManager extends EventEmitter {
       edgeIds = node.connections.map((edge) => edge.id);
     }
 
-    if (edgeIds && edgeIds.length > 0) {
-      const position = action.position
-        ? ([action.position.lat, action.position.lng] as [number, number])
-        : undefined;
-
-      this.incidentManager.createIncident(
-        edgeIds,
-        action.incidentType,
-        action.duration * 1000,
-        action.severity ?? 0.5,
-        position
-      );
+    if (!edgeIds || edgeIds.length === 0) {
+      throw new Error("create_incident: no road found; set a position or edgeIds");
     }
+    const position = action.position
+      ? ([action.position.lat, action.position.lng] as [number, number])
+      : undefined;
+
+    this.incidentManager.createIncident(
+      edgeIds,
+      action.incidentType,
+      action.duration * 1000,
+      action.severity ?? 0.5,
+      position
+    );
   }
 
   private async handleDispatch(action: DispatchAction): Promise<void> {
-    await this.simulationController.setDirections([
+    const [result] = await this.simulationController.setDirections([
       {
         id: action.vehicleId,
         lat: action.waypoints[0].lat,
@@ -570,6 +571,10 @@ export class ScenarioManager extends EventEmitter {
         waypoints: action.waypoints,
       },
     ]);
+    // A refusal comes back as a result, not as an exception.
+    if (result?.status === "error") {
+      throw new Error(`dispatch: vehicle "${action.vehicleId}": ${result.error ?? "refused"}`);
+    }
   }
 
   private handleSetTrafficProfile(action: SetTrafficProfileAction): void {
