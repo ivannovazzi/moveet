@@ -884,8 +884,9 @@ utilisation (share of the fleet's time with a job) and how long your dispatcher 
 - It exits `1` when a run is no fair basis for comparison: a scenario action or a route search
   failed, or the fallback did part of your dispatcher's work. A warning says which.
 
-`delivery-day` has 48 jobs for 10 vans on the bundled demo map. One seed is one day, so compare
-several before you conclude anything.
+`delivery-day` has 48 jobs for 8 vans on the bundled demo map, in realistic traffic whatever
+`TRAFFIC_MODEL` says. It is hard enough that `nearest` is late for about a quarter of the jobs. One
+seed is one day, so compare several before you conclude anything.
 
 ### Simulated time
 
