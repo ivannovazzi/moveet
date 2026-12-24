@@ -30,6 +30,9 @@ describe("GameLoop", () => {
   let origVehicleCount: number;
 
   beforeEach(() => {
+    // The loop measures the time since its last tick with Date.now(). Frozen, a
+    // slow machine cannot add to the gap a test sets up.
+    vi.useFakeTimers({ toFake: ["Date"] });
     origVehicleCount = config.vehicleCount;
     (config as any).vehicleCount = 3;
 
@@ -55,6 +58,7 @@ describe("GameLoop", () => {
   afterEach(() => {
     (config as any).vehicleCount = origVehicleCount;
     gameLoop.stopGameLoop();
+    vi.useRealTimers();
   });
 
   // ─── Activation / deactivation ────────────────────────────────────

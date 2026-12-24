@@ -30,11 +30,20 @@ function mulberry32(seed: number): () => number {
 
 type Pt = { id: number; lat: number; lon: number };
 
-/** The pre-fix algorithm: global nearest (first minimum wins), then the radius check. */
+/** One degree of latitude in km, rounded down. */
+const KM_PER_LAT_DEGREE = 111;
+
+/**
+ * The pre-fix algorithm: global nearest (first minimum wins), then the radius
+ * check. Points whose latitude alone puts them past twice the radius can never
+ * be the answer, so they skip the haversine: millions of those took longer than
+ * the test timeout on a busy machine.
+ */
 function linearNearestWithin(points: Pt[], lat: number, lon: number, radiusKm: number) {
   let nearest: Pt | null = null;
   let min = Infinity;
   for (const p of points) {
+    if (Math.abs(p.lat - lat) * KM_PER_LAT_DEGREE > 2 * radiusKm) continue;
     const d = calculateDistance([lat, lon], [p.lat, p.lon]);
     if (d < min) {
       min = d;
@@ -66,14 +75,22 @@ describe("SnapGrid.nearestWithin matches a linear nearest-node scan", () => {
         points.push({ id: i, lat: lat0 + rand() * 0.005, lon: lon0 + rand() * 0.007 });
       }
       const grid = new SnapGrid(points, (p) => [p.lat, p.lon] as const, MAX_CONTROL_SNAP_KM);
+      const queries = 1000;
       let hits = 0;
-      for (let q = 0; q < 1000; q++) {
+      let examined = 0;
+      for (let q = 0; q < queries; q++) {
         const lat = lat0 - 0.001 + rand() * 0.007;
         const lon = lon0 - 0.001 + rand() * 0.009;
         const expected = linearNearestWithin(points, lat, lon, MAX_CONTROL_SNAP_KM);
-        expect(gridNearestWithin(grid, lat, lon)).toBe(expected);
+        const found = grid.nearestWithin(lat, lon, (p) => {
+          examined++;
+          return calculateDistance([lat, lon], [p.lat, p.lon]);
+        });
+        expect(found).toBe(expected);
         if (expected) hits++;
       }
+      // The point of the grid: a query looks at a few cells, not at every point.
+      expect(examined / queries).toBeLessThan(points.length * 0.05);
       // Both branches must actually be exercised.
       expect(hits).toBeGreaterThan(100);
       expect(hits).toBeLessThan(970);
