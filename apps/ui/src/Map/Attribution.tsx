@@ -42,7 +42,7 @@ export default function Attribution({
       data-testid="map-attribution"
       // Click-through box: only the links take the pointer, so the map stays
       // draggable right up to the text.
-      className="pointer-events-none rounded-md border border-border surface-glass glass-frost px-2 py-1 text-micro text-muted-foreground shadow-elevated"
+      className="pointer-events-none whitespace-nowrap rounded-md border border-border surface-glass glass-frost px-2 py-1 text-micro text-muted-foreground shadow-elevated"
     >
       {prefix}
       {credits.map((credit, i) => (

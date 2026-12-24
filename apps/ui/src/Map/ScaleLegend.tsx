@@ -127,7 +127,7 @@ export default function ScaleLegend({
         <span className="truncate text-meta font-semibold text-foreground/90">{title}</span>
       </div>
       {subtitle && (
-        <div className="mt-0.5 truncate text-meta text-muted-foreground">{subtitle}</div>
+        <div className="mt-0.5 truncate text-micro text-muted-foreground">{subtitle}</div>
       )}
 
       {/*

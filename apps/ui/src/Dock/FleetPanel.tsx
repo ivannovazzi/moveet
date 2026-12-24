@@ -59,7 +59,7 @@ function FleetSummary({
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 whitespace-nowrap px-4 py-2 text-meta text-muted-foreground">
       <span>
-        <span className={cn(mono, "font-semibold text-foreground")}>{total}</span>{" "}
+        <span className={cn(mono, "font-semibold text-foreground")}>{total.toLocaleString()}</span>{" "}
         {total === 1 ? "vehicle" : "vehicles"}
       </span>
       {counts.unknown > 0 ? (
@@ -71,7 +71,9 @@ function FleetSummary({
         shown.map((status) => (
           <span key={status} className="flex items-center gap-1.5">
             <StatusDot tone={VEHICLE_STATUS_TONE[status]} />
-            <span className={cn(mono, "font-semibold text-foreground")}>{counts[status]}</span>{" "}
+            <span className={cn(mono, "font-semibold text-foreground")}>
+              {counts[status].toLocaleString()}
+            </span>{" "}
             {status}
           </span>
         ))

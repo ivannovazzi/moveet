@@ -284,10 +284,12 @@ const VehicleRow = memo(function VehicleRow({
               {isChecked && <CheckIcon className="size-2.5" strokeWidth={3.5} />}
             </span>
           ) : (
-            <span
-              className="size-1.5 flex-shrink-0 rounded-full"
-              style={{ backgroundColor: fleetColor ?? "transparent" }}
-            />
+            fleetColor && (
+              <span
+                className="size-1.5 flex-shrink-0 rounded-full"
+                style={{ backgroundColor: fleetColor }}
+              />
+            )
           )}
           <span
             className={cn(
@@ -418,7 +420,8 @@ function Row({
       speed={vehicle.speed}
       status={statusOf(vehicle)}
       routeDistance={routeDistance}
-      fleetColor={vehicleFleet?.color}
+      // With no fleets at all there is no column of dots to keep a place in.
+      fleetColor={vehicleFleet?.color ?? (vehicleFleetMap.size > 0 ? "transparent" : undefined)}
       isChecked={isChecked}
       isRowSelected={selectedId === vehicle.id}
       showCheckbox={showCheckbox}

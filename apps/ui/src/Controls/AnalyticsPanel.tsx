@@ -46,8 +46,8 @@ function formatPercent(ratio: number): string {
   return `${(ratio * 100).toFixed(0)}%`;
 }
 
-/** Axis-grade formatters: short enough for a 34px y gutter. */
-const axisCount = (v: number) => String(Math.round(v));
+/** Axis-grade formatters: short enough for a 40px y gutter. */
+const axisCount = (v: number) => Math.round(v).toLocaleString();
 const axisSpeed = (v: number) => v.toFixed(1);
 const axisDistance = (v: number) =>
   v >= 100_000
@@ -343,8 +343,8 @@ export default function AnalyticsPanel({
           <div className="-mx-4 grid grid-cols-2 border-y border-border-soft [&>*:nth-child(even)]:border-l [&>*:nth-child(n+3)]:border-t [&>*]:border-border-soft">
             <StatTile
               label="Vehicles"
-              value={latest.activeVehicles}
-              unit={`/ ${latest.totalVehicles}`}
+              value={latest.activeVehicles.toLocaleString()}
+              unit={`/ ${latest.totalVehicles.toLocaleString()}`}
               delta={windowDelta(columns.active, axisCount, "neutral", sinceLabel)}
             />
             <StatTile
