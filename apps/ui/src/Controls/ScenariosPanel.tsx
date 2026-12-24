@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import client from "@/utils/client";
 import { humanize } from "@/lib/scenarioRuns";
 import { useScenarioRun } from "@/hooks/useScenarioRun";
-import type { ScenarioFile } from "@/types";
+import type { ScenarioDocument, ScenarioFile } from "@/types";
 import {
   PanelBadge,
   PanelBody,
@@ -15,6 +15,18 @@ import RunResult from "./scenarios/RunResult";
 import { Button } from "@/components/Inputs";
 import { Play, Pause, Stop, ScenarioIcon } from "@/components/Icons";
 import { LList, Tag, mono } from "@/Dock/DockPanelKit";
+import { toast } from "@/lib/toast";
+import ScenarioEditor from "./scenarios/editor/ScenarioEditor";
+import type { PickControl } from "./scenarios/editor/SchemaForm";
+import {
+  discardDraft,
+  hideDraft,
+  isDirty,
+  openDraft,
+  showDraft,
+  useDraft,
+  type Draft,
+} from "./scenarios/editor/draftStore";
 
 function formatFileSize(bytes: number): string {
   if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(1)} MB`;
@@ -38,6 +50,8 @@ function formatSeconds(seconds: number): string {
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
+const eventLabel = (count: number) => `${count} event${count === 1 ? "" : "s"}`;
+
 function assertionLabel(count = 0): string {
   if (count === 0) return "no assertions";
   return `${count} assertion${count === 1 ? "" : "s"}`;
@@ -45,8 +59,15 @@ function assertionLabel(count = 0): string {
 
 const controlIconClass = "size-3.5";
 
-export default function ScenariosPanel() {
-  const { status, log, start, pause, resume, stop, load } = useScenarioRun();
+export interface ScenariosPanelProps {
+  /** Lets the editor take coordinates from the map. */
+  pick?: PickControl;
+  vehicles?: { id: string; name: string }[];
+}
+
+export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) {
+  const { status, log, start, pause, resume, stop, load, run } = useScenarioRun();
+  const { draft, open: editing, selected } = useDraft();
   const [scenarios, setScenarios] = useState<ScenarioFile[]>([]);
   const [loading, setLoading] = useState<string | null>(null);
 
@@ -64,12 +85,48 @@ export default function ScenariosPanel() {
     setLoading(null);
   };
 
+  // One draft at a time: opening another must not drop unsaved work.
+  const edit = async (fileName: string | null) => {
+    if (isDirty(draft)) {
+      toast.info(`Save or discard the draft of "${draft!.doc.name}" first`);
+      return;
+    }
+    if (fileName === null) {
+      openDraft();
+      return;
+    }
+    const res = await client.getScenarioFile(fileName);
+    if (!res.data) toast.error(res.error ?? `Could not read ${fileName}`);
+    else if (!isEditable(res.data)) toast.error(`${fileName} is not laid out like a scenario`);
+    else openDraft(res.data, fileName);
+  };
+
+  const runDraft = async (doc: ScenarioDocument) => {
+    if (await run(doc)) hideDraft();
+  };
+
   const hasScenario = status.scenario !== null;
   const isRunning = status.state === "running";
   const isPaused = status.state === "paused";
   const isActive = isRunning || isPaused;
   const duration = status.scenario?.duration ?? 0;
   const progress = duration > 0 ? Math.min((status.elapsed / duration) * 100, 100) : 0;
+
+  if (draft && editing) {
+    return (
+      <PanelBody className="gap-4">
+        <ScenarioEditor
+          draft={draft}
+          selected={selected}
+          pick={pick}
+          vehicles={vehicles}
+          busy={isActive}
+          onSaved={fetchScenarios}
+          onRun={runDraft}
+        />
+      </PanelBody>
+    );
+  }
 
   return (
     <>
@@ -84,6 +141,8 @@ export default function ScenariosPanel() {
       />
 
       <PanelBody className="gap-4">
+        {draft && <DraftStrip draft={draft} />}
+
         {/* ── Loaded scenario info + controls ── */}
         {hasScenario && (
           <>
@@ -93,7 +152,7 @@ export default function ScenariosPanel() {
                 <p className="text-meta text-muted-foreground">{status.scenario!.description}</p>
               )}
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                <span>{status.scenario!.eventCount} events</span>
+                <span>{eventLabel(status.scenario!.eventCount)}</span>
                 <span>{assertionLabel(status.scenario!.assertionCount)}</span>
                 <span>{formatSeconds(status.scenario!.duration)}</span>
                 <span
@@ -229,7 +288,12 @@ export default function ScenariosPanel() {
         )}
 
         {/* ── Available scenarios list ── */}
-        <PanelSectionLabel>Available</PanelSectionLabel>
+        <div className="flex items-center justify-between gap-2">
+          <PanelSectionLabel>Available</PanelSectionLabel>
+          <Button size="sm" onClick={() => void edit(null)}>
+            New scenario
+          </Button>
+        </div>
         {scenarios.length === 0 ? (
           <PanelEmptyState icon={<ScenarioIcon />}>No scenarios found</PanelEmptyState>
         ) : (
@@ -237,63 +301,120 @@ export default function ScenariosPanel() {
             {scenarios.map((file) => {
               const isLoading = loading === file.fileName;
               return (
-                <button
+                <div
                   key={file.fileName}
-                  type="button"
-                  className={cn(
-                    "grid w-full grid-cols-[3px_1fr_auto] items-center gap-2.5 border-t border-border-soft px-2 py-[9px] text-left transition-colors duration-fast ease-standard first:border-t-0 hover:bg-foreground/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent disabled:cursor-default disabled:opacity-60",
-                    isLoading && "bg-accent/10"
-                  )}
-                  onClick={() => loadScenario(file.fileName)}
-                  disabled={isLoading || isActive || file.error !== undefined}
-                  aria-label={`Load scenario ${file.fileName}`}
+                  className="flex items-center gap-1 border-t border-border-soft first:border-t-0"
                 >
-                  <span
+                  <button
+                    type="button"
                     className={cn(
-                      "h-full min-h-[26px] w-[3px] rounded-[2px]",
-                      isLoading ? "bg-accent" : file.error ? "bg-status-error" : "bg-border"
+                      "grid min-w-0 flex-1 grid-cols-[3px_1fr_auto] items-center gap-2.5 px-2 py-[9px] text-left transition-colors duration-fast ease-standard hover:bg-foreground/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent disabled:cursor-default disabled:opacity-60",
+                      isLoading && "bg-accent/10"
                     )}
-                  />
-                  <div className="min-w-0">
-                    <div
-                      className="truncate text-label font-medium text-foreground"
-                      title={file.fileName}
-                    >
-                      {file.name ?? file.fileName.replace(/\.json$/, "")}
-                    </div>
-                    {file.description && (
-                      <div className="mt-0.5 line-clamp-2 text-meta text-muted-foreground">
-                        {file.description}
-                      </div>
-                    )}
-                    {file.error && (
-                      <div className="mt-0.5 line-clamp-2 break-words text-meta text-status-error">
-                        {file.error}
-                      </div>
-                    )}
-                    <div
+                    onClick={() => loadScenario(file.fileName)}
+                    disabled={isLoading || isActive || file.error !== undefined}
+                    aria-label={`Load scenario ${file.fileName}`}
+                  >
+                    <span
                       className={cn(
-                        mono,
-                        "mt-0.5 flex flex-wrap gap-x-2 text-micro text-muted-foreground/70"
+                        "h-full min-h-[26px] w-[3px] rounded-[2px]",
+                        isLoading ? "bg-accent" : file.error ? "bg-status-error" : "bg-border"
                       )}
-                      title={`${formatFileSize(file.fileSize)}, saved ${formatDate(file.modifiedAt)}`}
-                    >
-                      <span className="truncate">{file.fileName}</span>
-                      {file.duration !== undefined && <span>{formatSeconds(file.duration)}</span>}
-                      {file.eventCount !== undefined && <span>{file.eventCount} events</span>}
-                      {file.assertionCount !== undefined && (
-                        <span>{assertionLabel(file.assertionCount)}</span>
+                    />
+                    <div className="min-w-0">
+                      <div
+                        className="truncate text-label font-medium text-foreground"
+                        title={file.fileName}
+                      >
+                        {file.name ?? file.fileName.replace(/\.json$/, "")}
+                      </div>
+                      {file.description && (
+                        <div className="mt-0.5 line-clamp-2 text-meta text-muted-foreground">
+                          {file.description}
+                        </div>
                       )}
+                      {file.error && (
+                        <div className="mt-0.5 line-clamp-2 break-words text-meta text-status-error">
+                          {file.error}
+                        </div>
+                      )}
+                      <div
+                        className={cn(
+                          mono,
+                          "mt-0.5 flex flex-wrap gap-x-2 text-micro text-muted-foreground/70"
+                        )}
+                        title={`${formatFileSize(file.fileSize)}, saved ${formatDate(file.modifiedAt)}`}
+                      >
+                        <span className="truncate">{file.fileName}</span>
+                        {file.duration !== undefined && <span>{formatSeconds(file.duration)}</span>}
+                        {file.eventCount !== undefined && (
+                          <span>{eventLabel(file.eventCount)}</span>
+                        )}
+                        {file.assertionCount !== undefined && (
+                          <span>{assertionLabel(file.assertionCount)}</span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                  {isLoading && <Tag tone="accent">Loading</Tag>}
-                  {file.error && <Tag tone="error">Invalid</Tag>}
-                </button>
+                    {isLoading && <Tag tone="accent">Loading</Tag>}
+                    {file.error && <Tag tone="error">Invalid</Tag>}
+                  </button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Edit scenario ${file.fileName}`}
+                    onClick={() => void edit(file.fileName)}
+                  >
+                    Edit
+                  </Button>
+                </div>
               );
             })}
           </LList>
         )}
       </PanelBody>
     </>
+  );
+}
+
+/** Whether the editor can show it. What it holds may still be invalid; that is for the editor. */
+function isEditable(doc: ScenarioDocument): boolean {
+  const typed = (value: unknown) =>
+    typeof (value as { type?: unknown } | null | undefined)?.type === "string";
+  return (
+    Array.isArray(doc.events) &&
+    doc.events.every((event) => typed(event?.action)) &&
+    (doc.assertions === undefined || (Array.isArray(doc.assertions) && doc.assertions.every(typed)))
+  );
+}
+
+/** The way back to a draft that was put aside. */
+function DraftStrip({ draft }: { draft: Draft }) {
+  const [confirming, setConfirming] = useState(false);
+  const dirty = isDirty(draft);
+  return (
+    <section
+      aria-label="Scenario draft"
+      className="flex items-center justify-between gap-2 rounded-md border border-border-soft bg-foreground/[0.03] px-3 py-2"
+    >
+      <div className="min-w-0">
+        <div className="truncate text-label font-medium text-foreground">{draft.doc.name}</div>
+        <div className="text-meta text-muted-foreground">
+          {dirty ? "Draft with unsaved changes" : "Open in the editor"}
+        </div>
+      </div>
+      <div className="flex shrink-0 gap-1.5">
+        <Button
+          size="sm"
+          variant={confirming ? "destructive" : "ghost"}
+          onClick={() => (dirty && !confirming ? setConfirming(true) : discardDraft())}
+          onBlur={() => setConfirming(false)}
+        >
+          {confirming ? "Discard changes" : dirty ? "Discard" : "Close"}
+        </Button>
+        <Button size="sm" onClick={showDraft}>
+          Edit draft
+        </Button>
+      </div>
+    </section>
   );
 }

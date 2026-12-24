@@ -48,6 +48,18 @@ describe("useMapPick", () => {
     expect(toast.success).toHaveBeenCalledWith("Truck-6 relocated");
   });
 
+  it("hands a scenario point to the field that asked, once", () => {
+    const { result, handlers } = setup();
+    const onPick = vi.fn();
+    act(() => result.current.start({ kind: "scenario-point", key: "a", onPick }));
+    act(() => {
+      expect(result.current.handleMapClick([36.8, -1.3])).toBe(true);
+    });
+    expect(onPick).toHaveBeenCalledExactlyOnceWith([-1.3, 36.8]);
+    expect(result.current.active).toBe(false);
+    expect(handlers.onAddStartPoint).not.toHaveBeenCalled();
+  });
+
   it("stays open on 400 so the next click can try another point", async () => {
     vi.mocked(client.relocateVehicle).mockResolvedValue({
       data: undefined,

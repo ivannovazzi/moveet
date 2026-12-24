@@ -5,17 +5,25 @@ import { toLatLng } from "@/utils/coordinates";
 import type { Position } from "@/types";
 
 /**
- * What the next map click is for. One tool, four answers:
+ * What the next map click is for. One tool, five answers:
  *  - `relocate`: move this vehicle there now (`POST /vehicles/:id/relocate`);
  *  - `start-point`: add a start point there;
  *  - `start-point-move`: move an existing start point there;
- *  - `start-destination`: set an existing start point's first destination.
+ *  - `start-destination`: set an existing start point's first destination;
+ *  - `scenario-point`: fill in a coordinate of the scenario being edited.
  */
 export type MapPickPurpose =
   | { kind: "relocate"; vehicleId: string; vehicleName: string }
   | { kind: "start-point" }
   | { kind: "start-point-move"; key: string }
-  | { kind: "start-destination"; key: string };
+  | { kind: "start-destination"; key: string }
+  | {
+      kind: "scenario-point";
+      /** Which field asked, so that field can show it is waiting. */
+      key: string;
+      /** Receives `[lat, lng]`. */
+      onPick: (position: Position) => void;
+    };
 
 export type MapPickKind = MapPickPurpose["kind"];
 
@@ -124,6 +132,9 @@ export function useMapPick({
           break;
         case "start-destination":
           handlers.onSetStartDestination(current.key, point);
+          break;
+        case "scenario-point":
+          current.onPick(point);
           break;
       }
       setPurpose(null);

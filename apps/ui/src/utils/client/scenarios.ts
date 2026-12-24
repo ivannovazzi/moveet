@@ -1,3 +1,4 @@
+import type { JsonSchema } from "@/lib/scenarioSchema";
 import type { ClientDeps } from "./types";
 import type {
   ApiResponse,
@@ -6,6 +7,7 @@ import type {
   ScenarioLoadResponse,
   ScenarioRunList,
   ScenarioRunRecord,
+  ScenarioValidation,
   ScenarioStatus,
   ScenarioEventPayload,
 } from "@/types";
@@ -37,10 +39,13 @@ const SCENARIO_EVENTS = [
 export class ScenarioSegment {
   constructor(private deps: ClientDeps) {
     this.getScenarios = this.getScenarios.bind(this);
+    this.loadScenario = this.loadScenario.bind(this);
     this.loadScenarioByName = this.loadScenarioByName.bind(this);
     this.getScenarioFile = this.getScenarioFile.bind(this);
     this.saveScenarioFile = this.saveScenarioFile.bind(this);
     this.convertRecording = this.convertRecording.bind(this);
+    this.getScenarioSchema = this.getScenarioSchema.bind(this);
+    this.validateScenario = this.validateScenario.bind(this);
     this.getScenarioRuns = this.getScenarioRuns.bind(this);
     this.getScenarioRun = this.getScenarioRun.bind(this);
     this.deleteScenarioRun = this.deleteScenarioRun.bind(this);
@@ -55,6 +60,11 @@ export class ScenarioSegment {
 
   async getScenarios(): Promise<ApiResponse<ScenarioFile[]>> {
     return this.deps.http.get<ScenarioFile[]>("/scenarios");
+  }
+
+  /** Loads a scenario that need not be saved in the library. */
+  async loadScenario(scenario: ScenarioDocument): Promise<ApiResponse<ScenarioLoadResponse>> {
+    return this.deps.http.post<ScenarioDocument, ScenarioLoadResponse>("/scenarios/load", scenario);
   }
 
   async loadScenarioByName(fileName: string): Promise<ApiResponse<ScenarioLoadResponse>> {
@@ -82,6 +92,18 @@ export class ScenarioSegment {
 
   async convertRecording(body: ConvertRecordingBody): Promise<ApiResponse<ScenarioDocument>> {
     return this.deps.http.post<ConvertRecordingBody, ScenarioDocument>("/scenarios/convert", body);
+  }
+
+  /** The scenario format, as JSON Schema. */
+  async getScenarioSchema(): Promise<ApiResponse<JsonSchema>> {
+    return this.deps.http.get<JsonSchema>("/scenarios/schema");
+  }
+
+  async validateScenario(scenario: ScenarioDocument): Promise<ApiResponse<ScenarioValidation>> {
+    return this.deps.http.post<ScenarioDocument, ScenarioValidation>(
+      "/scenarios/validate",
+      scenario
+    );
   }
 
   async getScenarioRuns(): Promise<ApiResponse<ScenarioRunList>> {

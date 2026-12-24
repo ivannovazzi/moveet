@@ -57,7 +57,7 @@ The images do not bundle a road network, so mount your own GeoJSON or edit the v
 
 **Conditions and start points.** Stack several situations on the same vehicles at once (weak signal with store-and-forward, GPS drift, low battery, a slower reporting cadence, parked in place), per vehicle, fleet, type or a seeded share of the fleet, for a set time or until removed. Spawn vehicles at given coordinates and move them at runtime.
 
-**Sessions you can replay.** Record to NDJSON and replay with pause, seek, and 1×/2×/4× speed. Scenarios run headlessly with assertions and a pass/fail grade, which makes them usable as CI tests.
+**Sessions you can replay.** Record to NDJSON and replay with pause, seek, and 1×/2×/4× speed. Scenarios run headlessly with assertions and a pass/fail grade, which makes them usable as CI tests. The dashboard edits the same files, grades live runs with the same rules, and compares two runs side by side.
 
 **Somewhere to send it all.** The optional adapter pushes telemetry to an external system through hot-swappable sink plugins — GraphQL, REST, Kafka/Redpanda, Redis, webhook, or stdout — configured by env var or at runtime over its REST API.
 

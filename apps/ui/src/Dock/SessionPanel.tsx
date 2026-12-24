@@ -30,7 +30,9 @@ export default function SessionPanel({ tab, recordings, startPoints }: SessionPa
     <PanelScroll className="max-h-none min-h-0 flex-1">
       <SuppressPanelHeader>
         {tab === "recordings" && <RecordReplay {...recordings} />}
-        {tab === "scenarios" && <ScenariosPanel />}
+        {tab === "scenarios" && (
+          <ScenariosPanel pick={startPoints?.pick} vehicles={startPoints?.vehicles} />
+        )}
         {tab === "runs" && <RunsPanel />}
         {tab === "maps" && <MapsPanel />}
         {tab === "start-points" && startPoints && <StartPointsPanel {...startPoints} />}

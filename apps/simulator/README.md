@@ -601,6 +601,9 @@ job assertions grade.
 
 Scenario files are listed by `GET /scenarios` and saved by `POST /scenarios/files`, which takes a
 plain file name and answers 409 instead of replacing a file, unless `overwrite` is set.
+`GET /scenarios/schema` returns the format as JSON Schema and `POST /scenarios/validate` checks a
+draft without loading it, listing each problem with its path. Vehicles from `spawn_vehicles` get
+the ids `scenario-0`, `scenario-1` and so on, whatever else is on the map.
 `POST /scenarios/convert` turns a recording into a scenario: requested trips become `dispatch`
 events and incidents become `create_incident`. Vehicles are referred to by id and are not spawned,
 so run the result against a fleet with the same ids.

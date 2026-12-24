@@ -536,6 +536,18 @@ describe("ScenarioSegment", () => {
     ]);
   });
 
+  it("reads the scenario schema and validates a draft", async () => {
+    const draft = { name: "d", duration: 1, events: [] };
+    await seg.getScenarioSchema();
+    await seg.validateScenario(draft);
+    expect(h.http.get).toHaveBeenCalledWith("/scenarios/schema");
+    await seg.loadScenario(draft);
+    expect(h.http.post.mock.calls).toEqual([
+      ["/scenarios/validate", draft],
+      ["/scenarios/load", draft],
+    ]);
+  });
+
   it("lists, reads and deletes scenario runs", async () => {
     await seg.getScenarioRuns();
     await seg.getScenarioRun("a/b");

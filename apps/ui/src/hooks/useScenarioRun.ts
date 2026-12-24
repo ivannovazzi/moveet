@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import client from "@/utils/client";
 import { toast } from "@/lib/toast";
-import type { ApiResponse, ScenarioEventPayload, ScenarioStatus } from "@/types";
+import type { ApiResponse, ScenarioDocument, ScenarioEventPayload, ScenarioStatus } from "@/types";
 
 const IDLE: ScenarioStatus = {
   state: "idle",
@@ -35,6 +35,8 @@ export interface UseScenarioRun {
   stop: () => Promise<void>;
   /** Loads a library file. Resolves false when the simulator refused it. */
   load: (fileName: string) => Promise<boolean>;
+  /** Loads an unsaved scenario and starts it. Resolves false when it was refused. */
+  run: (scenario: ScenarioDocument) => Promise<boolean>;
 }
 
 let nextId = 0;
@@ -116,5 +118,18 @@ export function useScenarioRun(): UseScenarioRun {
     [refresh]
   );
 
-  return { status, log, ended, start, pause, resume, stop, load };
+  const run = useCallback(
+    async (scenario: ScenarioDocument) => {
+      const res = await client.loadScenario(scenario);
+      if (!res.data) {
+        toast.error(res.error ?? "The simulator refused the scenario");
+        return false;
+      }
+      await start();
+      return true;
+    },
+    [start]
+  );
+
+  return { status, log, ended, start, pause, resume, stop, load, run };
 }

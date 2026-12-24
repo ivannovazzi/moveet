@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ScenariosPanel from "./ScenariosPanel";
+import { discardDraft, getDraftState, openDraft } from "./scenarios/editor/draftStore";
 import type { ScenarioFile, ScenarioRunResult, ScenarioStatus } from "@/types";
 
 const idleStatus: ScenarioStatus = {
@@ -55,6 +56,8 @@ const mockScenarios: ScenarioFile[] = [
 const mockGetScenarios = vi.fn();
 const mockGetScenarioStatus = vi.fn();
 const mockLoadScenarioByName = vi.fn();
+const mockLoadScenario = vi.fn();
+const mockGetScenarioFile = vi.fn();
 const mockStartScenario = vi.fn();
 const mockPauseScenario = vi.fn();
 const mockResumeScenario = vi.fn();
@@ -67,6 +70,12 @@ vi.mock("@/utils/client", () => ({
     getScenarios: (...args: unknown[]) => mockGetScenarios(...args),
     getScenarioStatus: (...args: unknown[]) => mockGetScenarioStatus(...args),
     loadScenarioByName: (...args: unknown[]) => mockLoadScenarioByName(...args),
+    loadScenario: (...args: unknown[]) => mockLoadScenario(...args),
+    getScenarioFile: (...args: unknown[]) => mockGetScenarioFile(...args),
+    getScenarioSchema: async () => ({
+      data: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
+    }),
+    validateScenario: async () => ({ data: { valid: true, issues: [] } }),
     startScenario: (...args: unknown[]) => mockStartScenario(...args),
     pauseScenario: (...args: unknown[]) => mockPauseScenario(...args),
     resumeScenario: (...args: unknown[]) => mockResumeScenario(...args),
@@ -78,6 +87,8 @@ vi.mock("@/utils/client", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  discardDraft();
+  mockLoadScenario.mockResolvedValue({ data: { status: "loaded" } });
   mockGetScenarios.mockResolvedValue({ data: mockScenarios });
   mockGetScenarioStatus.mockResolvedValue({ data: idleStatus });
   mockLoadScenarioByName.mockResolvedValue({
@@ -99,6 +110,47 @@ describe("ScenariosPanel", () => {
     await waitFor(() => {
       expect(screen.getByText("2")).toBeInTheDocument();
     });
+  });
+
+  it("opens a library file in the editor and returns to it later", async () => {
+    const user = userEvent.setup();
+    mockGetScenarioFile.mockResolvedValue({ data: { name: "Rush", duration: 60, events: [] } });
+    render(<ScenariosPanel />);
+    await user.click(await screen.findByRole("button", { name: "Edit scenario rush-hour.json" }));
+    await user.type(await screen.findByLabelText("Name"), "!");
+    await user.click(screen.getByRole("button", { name: "Back" }));
+
+    const strip = within(await screen.findByRole("region", { name: "Scenario draft" }));
+    expect(strip.getByText("Rush!")).toBeInTheDocument();
+    // Another file does not push out unsaved work.
+    await user.click(screen.getByRole("button", { name: "New scenario" }));
+    expect(getDraftState()).toMatchObject({ open: false, draft: { doc: { name: "Rush!" } } });
+
+    await user.click(strip.getByRole("button", { name: "Discard" }));
+    expect(getDraftState().draft).not.toBeNull();
+    await user.click(strip.getByRole("button", { name: "Discard changes" }));
+    expect(getDraftState().draft).toBeNull();
+  });
+
+  it("refuses to edit a file that is not laid out like a scenario", async () => {
+    mockGetScenarioFile.mockResolvedValue({ data: { name: "x" } });
+    render(<ScenariosPanel />);
+    await userEvent
+      .setup()
+      .click(await screen.findByRole("button", { name: "Edit scenario rush-hour.json" }));
+    expect(mockGetScenarioFile).toHaveBeenCalledWith("rush-hour.json");
+    expect(getDraftState().draft).toBeNull();
+  });
+
+  it("runs a draft and then shows the run, keeping the draft", async () => {
+    openDraft({ name: "Rush", duration: 60, events: [] });
+    render(<ScenariosPanel />);
+    const runButton = await screen.findByRole("button", { name: "Run" });
+    await waitFor(() => expect(runButton).toBeEnabled());
+    await userEvent.setup().click(runButton);
+    expect(mockLoadScenario).toHaveBeenCalledWith({ name: "Rush", duration: 60, events: [] });
+    expect(await screen.findByRole("button", { name: "Stop scenario" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Scenario draft" })).toBeInTheDocument();
   });
 
   it("renders scenario list when idle", async () => {

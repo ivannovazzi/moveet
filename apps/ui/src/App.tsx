@@ -823,7 +823,7 @@ export default function App() {
   // for editing, but only in browse (a click in any other mode is the mode's).
   const startPointsTabOpen =
     dockNavigation.expanded === "session" && dockNavigation.tab === "start-points";
-  const placingStartPoint = pickKind !== undefined && pickKind !== "relocate";
+  const placingStartPoint = pickKind?.startsWith("start-") ?? false;
   const { open: openSection } = dockNavigation;
   const selectStartPointFromMap = useCallback(
     (key: string) => {
