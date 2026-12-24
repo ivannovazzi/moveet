@@ -14,7 +14,7 @@ import {
 import type { Rng } from "../utils/rng";
 import { GraphBuilder, type BuiltNetwork, type SpeedLimitSign } from "./roadnetwork/GraphBuilder";
 import { buildGraphOffThread, type BuildOffThreadOptions } from "./roadnetwork/buildOffThread";
-import { SpatialIndex } from "./roadnetwork/SpatialIndex";
+import { SpatialIndex, type NearestEdge } from "./roadnetwork/SpatialIndex";
 import { PathfindingEngine } from "./roadnetwork/PathfindingEngine";
 import type { Road } from "./roadnetwork/types";
 import type { PathfindingKernel } from "./pathfinding/routeKernel";
@@ -269,6 +269,16 @@ export class RoadNetwork extends EventEmitter {
     return this.spatial.findNearestNode(position);
   }
 
+  /** The road segment closest to `position`, or null when none is within `maxKm`. */
+  public findNearestEdge(position: [number, number], maxKm: number): NearestEdge | null {
+    return this.spatial.findNearestEdge(position, maxKm);
+  }
+
+  /** The same stretch of road driven the other way, unless it is one-way. */
+  public getOppositeEdge(edge: Edge): Edge | undefined {
+    return edge.end.connections.find((back) => back.end === edge.start);
+  }
+
   /**
    * The node a job or dispatch stop at `position` is served from: the nearest
    * one, or the nearest in the main part of the map when that one is cut off
@@ -508,6 +518,11 @@ export class RoadNetwork extends EventEmitter {
     if (incidents.size === 0) return 1;
     const factor = incidents.get(edgeId);
     return factor === undefined ? 1 : Math.max(factor, CLOSURE_CRAWL_FACTOR);
+  }
+
+  /** Whether an incident closes this edge: only a vehicle already on it may drive there. */
+  public isClosed(edgeId: string): boolean {
+    return this.pathfinding.incidents.get(edgeId) === 0;
   }
 
   private incidentsForRequest(): Map<string, number> | undefined {

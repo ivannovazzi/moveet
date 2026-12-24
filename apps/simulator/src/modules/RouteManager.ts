@@ -110,6 +110,9 @@ const MAX_ONWARD_SEARCHES = 3;
 /** Limit on the growing retry wait of a cut-off vehicle: 64 times the usual one. */
 const MAX_RETRY_DOUBLINGS = 6;
 
+/** Simulated ms between searches for a way round for a vehicle standing at a closed road. */
+const WAY_ROUND_RETRY_MS = 60_000;
+
 /** What came of the routes asked for since the last reset. */
 export interface RoutingStats {
   /** Routes asked for, by anyone. */
@@ -258,6 +261,8 @@ export class RouteManager extends EventEmitter {
   /** Incidents in force, by id, with the order they were announced in. */
   private activeIncidents: Map<string, { seq: number; edgeIds: Set<string> }> = new Map();
   private incidentSeq = 0;
+  /** Routes to a destination picked at random, which may be given up for another. */
+  private readonly wanderRoutes = new WeakSet<Route>();
   /** {@link incidentSeq} when a vehicle's multi-stop trip was planned. */
   private tripPlannedAt: Map<string, number> = new Map();
 
@@ -634,6 +639,7 @@ export class RouteManager extends EventEmitter {
         // Routed from the end of the current edge, so that edge is the
         // arrival edge and its turn onto the route is charged.
         this.setRouteFor(vehicleId, found.route, found.arrival);
+        this.wanderRoutes.add(found.route);
         vehicle.edgeIndex = found.edgeIndex;
         this.emit("direction", {
           vehicleId,
@@ -920,7 +926,10 @@ export class RouteManager extends EventEmitter {
   }
 
   getNextEdge(vehicle: Vehicle, currentEdge: Edge = vehicle.currentEdge): Edge {
-    const possibleEdges = this.network.getWanderEdges(currentEdge);
+    let possibleEdges = this.network.getWanderEdges(currentEdge);
+    if (this.activeIncidents.size > 0) {
+      possibleEdges = possibleEdges.filter((edge) => !this.network.isClosed(edge.id));
+    }
     if (possibleEdges.length === 0) {
       return this.network.getFallbackEdge(currentEdge);
     }
@@ -1077,6 +1086,10 @@ export class RouteManager extends EventEmitter {
 
         const completedEdge = vehicle.currentEdge;
         const nextEdgeResult = this.getNextEdgeForVehicle(vehicle, route);
+        if (nextEdgeResult && this.closesAhead(vehicle, nextEdgeResult.edge)) {
+          vehicle.speed = 0;
+          break;
+        }
         if (recorder) {
           msLeft -= msToEnd;
           recorder.exit(vehicle, msToEnd, nextEdgeResult?.edge ?? null, options.turnThreshold);
@@ -1178,8 +1191,32 @@ export class RouteManager extends EventEmitter {
       }
     } else {
       this.updatePositionCore(vehicle, deltaMs, options, route);
+      if (vehicle.speed === 0) this.lookForWayRound(vehicle);
     }
     flow?.moved(vehicle);
+  }
+
+  /** Whether a road closure begins at the end of the vehicle's edge; one inside may drive out. */
+  private closesAhead(vehicle: Vehicle, next: Edge): boolean {
+    return this.network.isClosed(next.id) && !this.network.isClosed(vehicle.currentEdge.id);
+  }
+
+  /**
+   * Asks again, now and then, for a way round the closure a vehicle stands at.
+   * The search made when the road closed can have come too late or found none.
+   */
+  private lookForWayRound(vehicle: Vehicle): void {
+    if (this.activeIncidents.size === 0 || this.tickets.has(vehicle.id)) return;
+    const next = this.peekNextEdge(vehicle);
+    if (!this.closesAhead(vehicle, next)) return;
+    const now = this.now();
+    if (now - (this.lastPathfindAttempt.get(vehicle.id) ?? 0) < WAY_ROUND_RETRY_MS) return;
+    this.lastPathfindAttempt.set(vehicle.id, now);
+    for (const [incidentId, { edgeIds }] of this.activeIncidents) {
+      if (!edgeIds.has(next.id)) continue;
+      this.reroute(vehicle.id, incidentId);
+      return;
+    }
   }
 
   /** {@link updateSpeed} for the realistic traffic model. */
@@ -1742,13 +1779,21 @@ export class RouteManager extends EventEmitter {
     if (!vehicle || !route) return;
     const ticket = this.claim(vehicle, "reroute");
     if (!ticket) return;
+    const wandering = this.wanderRoutes.has(route);
 
     this.searchOnward(ticket, route.edges[route.edges.length - 1].end)
       .then((found) => {
+        if (!found && wandering && this.holds(ticket) && this.routes.get(vehicleId) === route) {
+          // Nobody sent it there, so it goes somewhere else.
+          this.deleteRoute(vehicleId);
+          this.setRandomDestination(vehicleId);
+          return;
+        }
         // The trip may have ended while the search ran.
         if (!found || found.route.edges.length === 0 || !this.routes.has(vehicleId)) return;
 
         this.setRouteFor(vehicleId, found.route, found.arrival);
+        if (wandering) this.wanderRoutes.add(found.route);
         vehicle.edgeIndex = found.edgeIndex;
 
         const serialized = this.getSerializedRoute(vehicleId, found.route);

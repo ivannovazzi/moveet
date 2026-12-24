@@ -104,19 +104,30 @@ export const searchSchema = z.object({
 
 // ─── Incidents ──────────────────────────────────────────────────────
 
+/** Simulated ms, or null for an incident that stays until it is removed. */
+const incidentDurationSchema = z
+  .number({ message: "duration must be a positive number, or null to last until removed" })
+  .positive("duration must be a positive number, or null to last until removed")
+  .nullable();
+
+const incidentSeveritySchema = z
+  .number({ message: "severity must be a number between 0 and 1" })
+  .min(0, "severity must be a number between 0 and 1")
+  .max(1, "severity must be a number between 0 and 1");
+
 export const createIncidentSchema = z.object({
   edgeIds: z.array(z.string()).nonempty("edgeIds must be a non-empty array of strings"),
   type: incidentTypeEnum,
-  duration: z
-    .number({ message: "duration must be a positive number" })
-    .positive("duration must be a positive number"),
-  severity: z.number().min(0).max(1, "severity must be a number between 0 and 1").optional(),
+  duration: incidentDurationSchema,
+  severity: incidentSeveritySchema.optional(),
 });
 
 export const incidentAtPositionSchema = z.object({
   lat: z.number({ message: "lat and lng are required numbers" }),
   lng: z.number({ message: "lat and lng are required numbers" }),
   type: incidentTypeEnum,
+  duration: incidentDurationSchema.optional(),
+  severity: incidentSeveritySchema.optional(),
 });
 
 // ─── Weather (fleetsim-all-1ajn.5) ──────────────────────────────────

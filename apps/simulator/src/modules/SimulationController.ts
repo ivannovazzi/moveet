@@ -168,6 +168,7 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
       directions: this.vehicleManager.getDirections(),
     });
     this.emit("updateStatus", this.getStatus());
+    this.announceClock();
   }
 
   /**
@@ -213,17 +214,23 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
     // Wire clock hour:changed to broadcast clock events. Only emit when the
     // clock state is actually present so consumers never receive an undefined
     // clock payload over the wire.
-    this._onClockHourChanged = (_hour: number, _timeOfDay: string) => {
-      const clock = this.getStatus().clock;
-      if (clock) this.emit("clock", clock);
-    };
+    this._onClockHourChanged = (_hour: number, _timeOfDay: string) => this.announceClock();
     this.vehicleManager.clock.on("hour:changed", this._onClockHourChanged);
-    this.clockBroadcast = wallTimers.setInterval(() => {
-      const { clock } = this.getStatus();
-      if (clock) this.emit("clock", clock);
-    }, CLOCK_BROADCAST_INTERVAL_MS);
+    this.clockBroadcast = wallTimers.setInterval(
+      () => this.announceClock(),
+      CLOCK_BROADCAST_INTERVAL_MS
+    );
 
     this.emit("updateStatus", this.getStatus());
+  }
+
+  /**
+   * Broadcasts the clock now. The regular broadcast runs only while the
+   * simulation does, so whatever changes the clock has to say so itself.
+   */
+  public announceClock(): void {
+    const { clock } = this.getStatus();
+    if (clock) this.emit("clock", clock);
   }
 
   private stopClockBroadcast(): void {
@@ -290,8 +297,7 @@ export class SimulationController extends EventEmitter<EventEmitterMap> {
   /** Sets the tempo and says so at once, for when nobody asked through `POST /clock`. */
   public setTempo(speedMultiplier: number): void {
     this.vehicleManager.clock.setSpeedMultiplier(speedMultiplier);
-    const { clock } = this.getStatus();
-    if (clock) this.emit("clock", clock);
+    this.announceClock();
   }
 
   /**

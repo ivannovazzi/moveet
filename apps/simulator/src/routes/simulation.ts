@@ -91,6 +91,7 @@ export function createSimulationRoutes(ctx: RouteContext): Router {
       if (setTime !== undefined) {
         clock.setTime(new Date(setTime));
       }
+      simulationController.announceClock();
       res.json(clock.getState());
     })
   );

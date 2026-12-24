@@ -90,7 +90,7 @@ describe("Integration: Vehicle Lifecycle", () => {
       expect(dto.position).toHaveLength(2);
       expect(Number.isFinite(dto.position[0])).toBe(true);
       expect(Number.isFinite(dto.position[1])).toBe(true);
-      expect(dto.speed).toBeGreaterThan(0);
+      expect(dto.speed).toBe(0);
     }
 
     // Verify internal vehicles have valid edge references

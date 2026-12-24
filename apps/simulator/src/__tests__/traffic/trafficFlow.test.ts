@@ -409,22 +409,58 @@ describe("signs, turns and incidents", () => {
     expect(turning.currentEdge.id).toBe(world.edge("x", "w").id);
   });
 
-  it("slows down for an incident ahead and crawls through a closure", () => {
+  it("slows down for an accident ahead and speeds up after it", () => {
     const { at, names } = straight(5, 100);
     const world = new TrafficWorld({ at, ways: [[names]] });
-    const [, closed] = world.route(...names).edges;
-    world.network.setIncidentEdges(new Map([[closed.id, 0]]));
+    const [, blocked] = world.route(...names).edges;
+    world.network.setIncidentEdges(new Map([[blocked.id, 0.2]]));
     const vehicle = world.add("a", names, 0);
     const speeds: number[] = [];
-    world.run(60, () => {
-      if (vehicle.currentEdge.id === closed.id) speeds.push(vehicle.speed);
+    let after = 0;
+    world.run(90, () => {
+      if (vehicle.currentEdge.id === blocked.id) speeds.push(vehicle.speed);
+      else if (speeds.length > 0) after = Math.max(after, vehicle.speed);
     });
     expect(speeds.length).toBeGreaterThan(5);
     expect(Math.max(...speeds)).toBeLessThan(15);
-    world.network.clearIncidentEdges();
-    world.run(15);
-    expect(vehicle.speed).toBeGreaterThan(20);
+    expect(after).toBeGreaterThan(20);
   });
+
+  it.each(["realistic", "simple"] as const)(
+    "waits before a closed road and goes on when it opens (%s traffic)",
+    (trafficModel) => {
+      const { at, names } = straight(5, 100);
+      const world = new TrafficWorld({ at, ways: [[names]] }, { config: { trafficModel } });
+      const [first, closed] = world.route(...names).edges;
+      world.network.setIncidentEdges(new Map([[closed.id, 0]]));
+      const vehicle = world.add("a", names, 0);
+      world.run(120, () => expect(vehicle.currentEdge.id).toBe(first.id));
+      expect(vehicle.speed).toBe(0);
+      expect(world.left("a")).toBeLessThan(10);
+
+      world.network.clearIncidentEdges();
+      world.run(30);
+      expect(vehicle.currentEdge.id).not.toBe(first.id);
+    }
+  );
+
+  it.each(["realistic", "simple"] as const)(
+    "lets a vehicle already on a closed road drive out slowly (%s traffic)",
+    (trafficModel) => {
+      const { at, names } = straight(5, 100);
+      const world = new TrafficWorld({ at, ways: [[names]] }, { config: { trafficModel } });
+      const [, closed] = world.route(...names).edges;
+      const vehicle = world.add("a", names.slice(1), 50);
+      world.network.setIncidentEdges(new Map([[closed.id, 0]]));
+      const speeds: number[] = [];
+      world.run(120, () => {
+        if (vehicle.currentEdge.id === closed.id) speeds.push(vehicle.speed);
+      });
+      expect(speeds.length).toBeGreaterThan(5);
+      expect(Math.max(...speeds.slice(5))).toBeLessThan(15);
+      expect(vehicle.currentEdge.id).not.toBe(closed.id);
+    }
+  );
 });
 
 describe("switching the model", () => {

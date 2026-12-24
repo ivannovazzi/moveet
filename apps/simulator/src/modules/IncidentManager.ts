@@ -1,5 +1,6 @@
 import { EventEmitter } from "events";
 import { randomUUID } from "crypto";
+import type { IncidentClearedPayload } from "@moveet/shared-types";
 import type { Incident, IncidentDTO, IncidentType } from "../types";
 import type { SimulationClock } from "./SimulationClock";
 import { wallTimers, type TimerHandle, type Timers } from "../utils/timers";
@@ -44,14 +45,14 @@ export class IncidentManager extends EventEmitter {
    *
    * @param edgeIds - Edge IDs affected by this incident
    * @param type - Type of incident: 'accident', 'closure', or 'construction'
-   * @param duration - Duration in milliseconds
-   * @param severity - Severity from 0 to 1 (default: 0.5)
+   * @param duration - Duration in milliseconds, or null to last until removed
+   * @param severity - Severity from 0 to 1 (default: 0.5); the higher, the slower the road
    * @returns The created Incident object
    */
   createIncident(
     edgeIds: string[],
     type: IncidentType,
-    duration: number,
+    duration: number | null,
     severity: number = 0.5,
     position?: [number, number]
   ): Incident {
@@ -65,7 +66,7 @@ export class IncidentManager extends EventEmitter {
       speedFactor,
       startTime: this.now(),
       duration,
-      autoClears: true,
+      autoClears: duration !== null,
       position: position ?? [0, 0],
     };
 
@@ -96,7 +97,7 @@ export class IncidentManager extends EventEmitter {
 
     this.removeFromIndex(incident);
     this.incidents.delete(id);
-    this.emit("incident:cleared", { id, reason: "manual" });
+    this.announceCleared(incident, "manual");
     return true;
   }
 
@@ -165,11 +166,17 @@ export class IncidentManager extends EventEmitter {
    * Removes all active incidents, emitting 'incident:cleared' for each.
    */
   clearAll(): void {
-    const ids = [...this.incidents.keys()];
+    const cleared = [...this.incidents.values()];
     // Emptied first: listeners rebuild the slowed-down roads from what is left.
     this.incidents.clear();
     this.edgeIndex.clear();
-    for (const id of ids) this.emit("incident:cleared", { id, reason: "manual" });
+    for (const incident of cleared) this.announceCleared(incident, "manual");
+  }
+
+  private announceCleared(incident: Incident, reason: "manual" | "expired"): void {
+    const { id, type, position } = incident;
+    const payload: IncidentClearedPayload = { id, reason, type, position };
+    this.emit("incident:cleared", payload);
   }
 
   /**
@@ -207,7 +214,7 @@ export class IncidentManager extends EventEmitter {
       speedFactor: incident.speedFactor,
       startTime: incident.startTime,
       duration: incident.duration,
-      expiresAt: incident.startTime + incident.duration,
+      expiresAt: incident.duration === null ? null : incident.startTime + incident.duration,
       autoClears: incident.autoClears,
       position: incident.position,
     };
@@ -234,8 +241,8 @@ export class IncidentManager extends EventEmitter {
         // Simulated time runs ahead of real time above 1x and starts over from
         // real time in a new process, so a saved start can lie in the future.
         startTime: Math.min(raw.startTime as number, now),
-        duration: raw.duration as number,
-        autoClears: raw.autoClears as boolean,
+        duration: (raw.duration as number | null) ?? null,
+        autoClears: raw.duration == null ? false : (raw.autoClears as boolean),
         position: raw.position as [number, number],
       };
 
@@ -253,16 +260,16 @@ export class IncidentManager extends EventEmitter {
   }
 
   /**
-   * Computes the speed factor for a given incident type and severity.
+   * What is left of the speed on the road: the more severe, the less.
    */
   private computeSpeedFactor(type: IncidentType, severity: number): number {
     switch (type) {
       case "closure":
         return 0;
       case "accident":
-        return 0.1 + severity * 0.2;
+        return 0.3 - severity * 0.2;
       case "construction":
-        return 0.3 + severity * 0.3;
+        return 0.6 - severity * 0.3;
     }
   }
 
@@ -287,10 +294,11 @@ export class IncidentManager extends EventEmitter {
   private cleanupExpired(): void {
     const now = this.now();
     for (const [id, incident] of this.incidents) {
-      if (incident.autoClears && now >= incident.startTime + incident.duration) {
+      if (incident.duration === null || !incident.autoClears) continue;
+      if (now >= incident.startTime + incident.duration) {
         this.removeFromIndex(incident);
         this.incidents.delete(id);
-        this.emit("incident:cleared", { id, reason: "expired" });
+        this.announceCleared(incident, "expired");
       }
     }
   }

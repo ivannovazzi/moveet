@@ -11,6 +11,7 @@ import type {
   StartOptions,
   Fleet,
   IncidentDTO,
+  IncidentType,
   ReplayStatus,
   ClockState,
   AnalyticsSnapshot,
@@ -221,7 +222,11 @@ export interface RouteCompletedPayload {
 
 export interface IncidentClearedPayload {
   id: string;
+  /** `expired` when its time was up, `manual` when somebody removed it. */
   reason: string;
+  /** What ended, and where. Missing in recordings made before they were sent. */
+  type?: IncidentType;
+  position?: Position;
 }
 
 export interface VehicleReroutedPayload {

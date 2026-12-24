@@ -24,6 +24,8 @@ export interface FlowNetwork {
   getIncomingEdges(nodes: ReadonlySet<Node>): Map<Node, Edge[]>;
   /** Speed multiplier (0, 1] of the incidents on an edge. */
   incidentSpeedFactor(edgeId: string): number;
+  /** Whether an incident closes an edge to everybody not on it already. */
+  isClosed(edgeId: string): boolean;
 }
 
 export interface TrafficFlowOptions {
@@ -539,7 +541,13 @@ export class TrafficFlow implements SimulationSystem {
     let laneIndex = fv.lane;
     let distance = on.length - fv.x;
     for (let k = 0; distance <= horizon; k++) {
-      const next = this.edgeAhead(fv, k);
+      let next = this.edgeAhead(fv, k);
+      const closed = next !== null && this.closesAhead(on, next);
+      if (closed && !fv.route) {
+        // Chosen before the road closed: a vehicle without a route picks again.
+        fv.wander.length = k;
+        next = this.edgeAhead(fv, k);
+      }
       if (!next) {
         view.limit = Math.min(view.limit, brakeTo(distance, ARRIVAL_SPEED, driver.decel, dt));
         break;
@@ -551,6 +559,9 @@ export class TrafficFlow implements SimulationSystem {
           view.stop = Math.max(0, line);
           view.stopSignal = on.approach;
         } else if ((on.rule || uTurn) && this.mustHalt(fv, on, uTurn, k, line, dt, now)) {
+          view.stop = Math.max(0, line);
+        } else if (closed && this.closesAhead(on, next)) {
+          // Waits at the barrier for a way round, or for the road to open.
           view.stop = Math.max(0, line);
         } else if (next.closedUntil > now && on.closedUntil <= now && canStop(fv, line)) {
           view.stop = Math.max(0, line);
@@ -602,6 +613,12 @@ export class TrafficFlow implements SimulationSystem {
   private letIn(fv: FlowVehicle, joining: FlowVehicle, start: number): number {
     const space = start + joining.x - joining.length;
     return space >= QUEUE_GAP_M + fv.speed ** 2 / (2 * fv.driver.decel) ? space : Infinity;
+  }
+
+  /** Whether a road closure begins between two edges; whoever is inside may drive out. */
+  private closesAhead(on: FlowEdge, next: FlowEdge): boolean {
+    const { network } = this.options;
+    return network.isClosed(next.edge.id) && !network.isClosed(on.edge.id);
   }
 
   /** The `k`-th edge after the one the vehicle is on, or null at its destination. */
