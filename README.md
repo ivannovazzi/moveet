@@ -92,6 +92,8 @@ docker build --target scenario -t moveet-scenario .
 docker run --rm -v "$PWD:/work" moveet-scenario my-scenario.json --junit junit.xml
 ```
 
+Coding agents can learn the command from the [`moveet-cli` skill](.claude/skills/moveet-cli/SKILL.md). Claude Code loads it by itself in this repo; for another project, copy it with `cp -r .claude/skills/moveet-cli <project>/.claude/skills/`.
+
 To test the system behind the adapter, add `--adapter http://localhost:5011`. The run then keeps to real time and pushes the fleet's telemetry through the adapter's sinks. The assertions still grade the simulation; what your system did with the telemetry is for your own checks.
 
 [`apps/simulator/README.md`](apps/simulator/README.md#scenario-harness-scenario-as-code-with-assertions) lists every option, exit code and assertion.
