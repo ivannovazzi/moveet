@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useReportInset } from "@/components/Map/mapInsets";
+import { claimConsoleFocus } from "@/lib/focusReturn";
 import { cn } from "@/lib/utils";
 import { PanelHeaderRow } from "@/Dock/DockPanelKit";
 import { CONSOLE_VIEW_ID } from "@/Dock/SectionTabs";
@@ -86,6 +87,10 @@ export default function Console({
     return () => observer?.disconnect();
   }, [sheetUp]);
   useReportInset("console-sheet", sheetUp ? { bottom: covered } : null);
+
+  // Drawn a moment after it was asked to open, so whoever wants the focus in
+  // here leaves word (see `requestConsoleFocus`).
+  useLayoutEffect(claimConsoleFocus);
 
   if (state === "closed") return null;
 

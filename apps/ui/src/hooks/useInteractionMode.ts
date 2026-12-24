@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { controlsRef } from "@/components/Map/providers/controls";
+import { clickedControl } from "@/lib/focusReturn";
 import { toast } from "@/lib/toast";
 import { fitNetwork } from "@/Zoom/fitNetwork";
 import { MAP_SEARCH_ID } from "@/SearchBar/searchId";
@@ -251,7 +252,7 @@ export interface GlobalKeyHandlers {
   onConfirmMode: () => void;
   onClearSelection: () => void;
   onClosePanel: () => void;
-  onStartMode: (kind: InteractionModeKind) => void;
+  onStartMode?: (kind: InteractionModeKind) => void;
   /**
    * Camera actions. Optional: with none passed the dispatcher falls back to the
    * map's module-level controls ref (and, for the fit, the action the
@@ -288,16 +289,11 @@ export function useInteractionKeyboard(ctx: GlobalKeyContext, handlers: GlobalKe
   handlersRef.current = handlers;
 
   useEffect(() => {
-    // The control the pointer pressed last, while it still has focus. A click
-    // leaves focus behind on a button the operator is done with, and Space
-    // should then run the simulation; on a button they reached with Tab, it
-    // should press the button.
-    let clicked: Element | null = null;
     const onPointerDown = (e: PointerEvent) => {
-      clicked = (e.target as Element | null)?.closest?.(PRESSABLE) ?? null;
+      clickedControl.current = (e.target as Element | null)?.closest?.(PRESSABLE) ?? null;
     };
     const onFocusIn = (e: FocusEvent) => {
-      if (e.target !== clicked) clicked = null;
+      if (e.target !== clickedControl.current) clickedControl.current = null;
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -318,7 +314,7 @@ export function useInteractionKeyboard(ctx: GlobalKeyContext, handlers: GlobalKe
       }
       if (e.key === "Enter" || e.key === " ") {
         const pressable = target?.closest?.(PRESSABLE);
-        if (pressable && pressable !== clicked) return;
+        if (pressable && pressable !== clickedControl.current) return;
       } else if (e.key.length === 1 && target?.closest?.(TYPEAHEAD)) {
         return;
       }
@@ -342,7 +338,7 @@ export function useInteractionKeyboard(ctx: GlobalKeyContext, handlers: GlobalKe
           h.onClosePanel();
           break;
         case "start-mode":
-          h.onStartMode(MODE_SHORTCUTS[e.key.toLowerCase()]);
+          h.onStartMode?.(MODE_SHORTCUTS[e.key.toLowerCase()]);
           break;
         case "zoom-in":
           (h.onZoomIn ?? controlsRef.zoomIn)();

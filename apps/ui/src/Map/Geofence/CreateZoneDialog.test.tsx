@@ -27,7 +27,7 @@ describe("CreateZoneDialog", () => {
   it("renders the dialog with polygon data", () => {
     render(<CreateZoneDialog {...defaultProps} />);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Create Zone" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Create geofence" })).toBeInTheDocument();
     expect(screen.getByText("4 vertices")).toBeInTheDocument();
   });
 
@@ -40,7 +40,7 @@ describe("CreateZoneDialog", () => {
 
   it("submit button is disabled when name is empty", () => {
     render(<CreateZoneDialog {...defaultProps} />);
-    const submitButton = screen.getByRole("button", { name: /Create Zone/i });
+    const submitButton = screen.getByRole("button", { name: /Create geofence/i });
     expect(submitButton).toBeDisabled();
   });
 
@@ -54,7 +54,7 @@ describe("CreateZoneDialog", () => {
     const nameInput = screen.getByLabelText(/Name/);
     await user.type(nameInput, "   ");
     // Even with spaces the button should be disabled since "   ".trim() is empty
-    const submitButton = screen.getByRole("button", { name: /Create Zone/i });
+    const submitButton = screen.getByRole("button", { name: /Create geofence/i });
     expect(submitButton).toBeDisabled();
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -65,7 +65,7 @@ describe("CreateZoneDialog", () => {
     render(<CreateZoneDialog {...defaultProps} onSubmit={onSubmit} />);
 
     await user.type(screen.getByLabelText(/Name/), "Warehouse Zone");
-    await user.click(screen.getByRole("button", { name: /Create Zone/i }));
+    await user.click(screen.getByRole("button", { name: /Create geofence/i }));
 
     expect(onSubmit).toHaveBeenCalledWith({
       name: "Warehouse Zone",
@@ -88,7 +88,7 @@ describe("CreateZoneDialog", () => {
     );
 
     await user.type(screen.getByLabelText(/Name/), "Bad Zone");
-    await user.click(screen.getByRole("button", { name: /Create Zone/i }));
+    await user.click(screen.getByRole("button", { name: /Create geofence/i }));
 
     expect(screen.getByRole("alert")).toHaveTextContent("Polygon edges must not cross each other.");
     expect(onSubmit).not.toHaveBeenCalled();
@@ -104,7 +104,7 @@ describe("CreateZoneDialog", () => {
     render(<CreateZoneDialog polygon={twoVertices} onSubmit={onSubmit} onClose={vi.fn()} />);
 
     await user.type(screen.getByLabelText(/Name/), "Tiny Zone");
-    await user.click(screen.getByRole("button", { name: /Create Zone/i }));
+    await user.click(screen.getByRole("button", { name: /Create geofence/i }));
 
     expect(screen.getByRole("alert")).toHaveTextContent("Polygon must have at least 3 vertices.");
     expect(onSubmit).not.toHaveBeenCalled();
@@ -125,13 +125,13 @@ describe("CreateZoneDialog", () => {
     );
 
     await user.type(screen.getByLabelText(/Name/), "Test Zone");
-    await user.click(screen.getByRole("button", { name: /Create Zone/i }));
+    await user.click(screen.getByRole("button", { name: /Create geofence/i }));
     expect(screen.getByRole("alert")).toBeInTheDocument();
 
     // Re-render with a valid polygon — the error should clear on the next submit
     rerender(<CreateZoneDialog polygon={validPolygon} onSubmit={onSubmit} onClose={vi.fn()} />);
 
-    await user.click(screen.getByRole("button", { name: /Create Zone/i }));
+    await user.click(screen.getByRole("button", { name: /Create geofence/i }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(onSubmit).toHaveBeenCalled();
   });
@@ -152,7 +152,7 @@ describe("CreateZoneDialog", () => {
     colorInput.dispatchEvent(new Event("input", { bubbles: true }));
     colorInput.dispatchEvent(new Event("change", { bubbles: true }));
 
-    await user.click(screen.getByRole("button", { name: /Create Zone/i }));
+    await user.click(screen.getByRole("button", { name: /Create geofence/i }));
 
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -187,7 +187,7 @@ describe("CreateZoneDialog", () => {
 
     await user.type(screen.getByLabelText(/Name/), "Restricted Area");
     await user.selectOptions(screen.getByLabelText(/Type/), "restricted");
-    await user.click(screen.getByRole("button", { name: /Create Zone/i }));
+    await user.click(screen.getByRole("button", { name: /Create geofence/i }));
 
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -203,7 +203,7 @@ describe("CreateZoneDialog", () => {
 
     const nameInput = screen.getByLabelText(/Name/) as HTMLInputElement;
     await user.type(nameInput, "My Zone");
-    await user.click(screen.getByRole("button", { name: /Create Zone/i }));
+    await user.click(screen.getByRole("button", { name: /Create geofence/i }));
 
     // After submit, the name should be cleared
     expect(nameInput.value).toBe("");

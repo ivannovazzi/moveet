@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFocusReturn } from "@/lib/focusReturn";
 
 export interface PendingModeChange {
   /** What the change would throw away, phrased as an object ("4-point zone"). */
@@ -44,33 +45,39 @@ export interface ModeGuard {
  */
 export function useModeGuard(dirty: string | null): ModeGuard {
   const [pending, setPending] = useState<PendingModeChange | null>(null);
+  const rememberFocus = useFocusReturn(pending !== null, { fallbackId: "dock-reset" });
 
   // Read at call time so `request` stays stable while a mode's dirtiness
   // changes on every vertex/selection.
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
-  const request = useCallback((action: () => void, question?: GuardQuestion) => {
-    const loses = dirtyRef.current;
-    if (question) {
-      setPending({
-        ...question,
-        loses: loses ? `${question.loses} and ${loses}` : question.loses,
-        run: action,
-      });
-      return;
-    }
-    if (!loses) {
-      action();
-      return;
-    }
-    setPending({ loses, run: action });
-  }, []);
-
   // Run outside the state updater: an effect inside one fires twice under
   // StrictMode, which would dispatch (or discard) the same thing twice.
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
+
+  const request = useCallback(
+    (action: () => void, question?: GuardQuestion) => {
+      const loses = dirtyRef.current;
+      // Asked again while asking, the first opener is still the one to go back to.
+      if ((question || loses) && !pendingRef.current) rememberFocus();
+      if (question) {
+        setPending({
+          ...question,
+          loses: loses ? `${question.loses} and ${loses}` : question.loses,
+          run: action,
+        });
+        return;
+      }
+      if (!loses) {
+        action();
+        return;
+      }
+      setPending({ loses, run: action });
+    },
+    [rememberFocus]
+  );
 
   const confirm = useCallback(() => {
     const held = pendingRef.current;

@@ -13,7 +13,14 @@ import { DispatchState } from "@/hooks/useDispatchState";
 import { useDirectionContext } from "@/data/useData";
 import type { RowFocus } from "@/hooks/useInspectFocus";
 import { useResizeObserver } from "@/hooks/useResizeObserver";
-import { useStaleSince } from "@/hooks/staleData";
+import {
+  shownFaults,
+  shownSpeed,
+  useVehicleStatus,
+  VEHICLE_STATUS_LABEL,
+  VEHICLE_STATUS_TONE,
+  type VehicleStatus,
+} from "@/hooks/vehicleStatus";
 import { PanelBadge, PanelBody, PanelEmptyState, PanelHeader } from "./PanelPrimitives";
 import { StatusDot, mono } from "@/Dock/DockPanelKit";
 import { Search } from "@/components/Icons";
@@ -139,6 +146,7 @@ interface VehicleRowProps {
   name: string;
   type: string;
   speed: number;
+  status: VehicleStatus;
   routeDistance: number | undefined;
   fleetColor: string | undefined;
   isChecked: boolean;
@@ -175,7 +183,8 @@ const VehicleRow = memo(function VehicleRow({
   id,
   name,
   type,
-  speed,
+  speed: lastSpeed,
+  status,
   routeDistance,
   fleetColor,
   isChecked,
@@ -202,9 +211,8 @@ const VehicleRow = memo(function VehicleRow({
 }: VehicleRowProps) {
   const isSelected = !showCheckbox && !isResults && isRowSelected;
   const isDispatchSelected = showCheckbox && isChecked;
-  const moving = speed > 0;
-  const stale = useStaleSince() !== null;
-  const faultSummary = summarizeFaults(faults);
+  const speed = shownSpeed(lastSpeed, status);
+  const faultSummary = summarizeFaults(shownFaults(faults, status));
 
   const buttonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -271,9 +279,9 @@ const VehicleRow = memo(function VehicleRow({
         aria-label={
           showCheckbox
             ? `Select ${name}`
-            : `${name}, ${Math.round(speed)} km/h, ${formatRouteDistance(routeDistance)}`
+            : `${name}, ${speed} km/h, ${formatRouteDistance(routeDistance)}`
         }
-        title={`${name} · ${Math.round(speed)} km/h · ${formatRouteDistance(routeDistance)}`}
+        title={`${name} · ${VEHICLE_STATUS_LABEL[status]} · ${speed} km/h · ${formatRouteDistance(routeDistance)}`}
       >
         {/* Unit: indicator (fleet dot / dispatch checkbox) + monospace id */}
         <span className={cn("flex min-w-0 items-center gap-2", stacked && "basis-full")}>
@@ -294,14 +302,16 @@ const VehicleRow = memo(function VehicleRow({
           <span className={cn(mono, "min-w-0 flex-auto truncate text-meta text-foreground")}>
             {name}
           </span>
+          {/* The badges give way first, and all the way: a unit is told from the
+              next by its name. */}
           {type && type !== "car" && (
-            <span className="flex-shrink-0 rounded-sm bg-foreground/10 px-1 py-px text-micro font-medium uppercase tracking-wide text-muted-foreground">
+            <span className="min-w-0 shrink-[9999] truncate rounded-sm bg-foreground/10 px-1 py-px text-micro font-medium uppercase tracking-wide text-muted-foreground">
               {VEHICLE_TYPE_LABELS[type] ?? type}
             </span>
           )}
           {faultSummary && (
             <span
-              className="min-w-0 shrink-[20] truncate rounded-sm bg-status-warn/15 px-1 py-px text-micro font-medium uppercase tracking-wide text-status-warn"
+              className="min-w-0 shrink-[9999] truncate rounded-sm bg-status-warn/15 px-1 py-px text-micro font-medium uppercase tracking-wide text-status-warn"
               title={`Device fault: ${faultSummary}`}
             >
               {faultSummary}
@@ -320,8 +330,8 @@ const VehicleRow = memo(function VehicleRow({
           </span>
         ) : (
           <span className="flex items-center gap-1.5 text-meta text-muted-foreground">
-            <StatusDot tone={moving && !stale ? "ok" : "idle"} />
-            {stale ? "Unknown" : moving ? "Moving" : "Idle"}
+            <StatusDot tone={VEHICLE_STATUS_TONE[status]} />
+            {VEHICLE_STATUS_LABEL[status]}
           </span>
         )}
 
@@ -330,10 +340,10 @@ const VehicleRow = memo(function VehicleRow({
           className={cn(
             mono,
             "justify-self-end text-meta",
-            moving ? "text-foreground" : "text-muted-foreground"
+            status === "moving" ? "text-foreground" : "text-muted-foreground"
           )}
         >
-          {stacked ? `${Math.round(speed)} km/h` : Math.round(speed)}
+          {stacked ? `${speed} km/h` : speed}
         </span>
 
         {/* Route / dispatch trailing */}
@@ -360,6 +370,7 @@ interface RowData {
   isResults: boolean;
   isRouteState: boolean;
   stacked: boolean;
+  statusOf: ReturnType<typeof useVehicleStatus>;
   rowFocus: RowFocus | undefined;
   onSelectVehicle: (id: string) => void;
   onToggleVehicleForDispatch: ((id: string) => void) | undefined;
@@ -390,6 +401,7 @@ function Row({
   isResults,
   isRouteState,
   stacked,
+  statusOf,
   rowFocus,
   onSelectVehicle,
   onToggleVehicleForDispatch,
@@ -409,6 +421,7 @@ function Row({
       name={vehicle.name}
       type={vehicle.type}
       speed={vehicle.speed}
+      status={statusOf(vehicle)}
       routeDistance={routeDistance}
       fleetColor={vehicleFleet?.color}
       isChecked={isChecked}
@@ -455,6 +468,7 @@ export default function VehicleList({
   jobByVehicleId,
 }: VehicleListProps) {
   const { directions } = useDirectionContext();
+  const statusOf = useVehicleStatus();
   const visibleVehicles = useMemo(() => vehicles.filter((v) => v.visible), [vehicles]);
 
   // A row removed under the pointer gets no mouseleave.
@@ -508,6 +522,7 @@ export default function VehicleList({
       isResults,
       isRouteState,
       stacked,
+      statusOf,
       rowFocus,
       onSelectVehicle,
       onToggleVehicleForDispatch,
@@ -529,6 +544,7 @@ export default function VehicleList({
       isResults,
       isRouteState,
       stacked,
+      statusOf,
       rowFocus,
       onSelectVehicle,
       onToggleVehicleForDispatch,

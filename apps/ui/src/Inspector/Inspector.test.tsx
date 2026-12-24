@@ -68,7 +68,7 @@ describe("Inspector", () => {
     expect(screen.getByText("v1")).toBeInTheDocument();
     expect(screen.getByText(/42 km\/h/)).toBeInTheDocument();
     expect(screen.getByText(/90°/)).toBeInTheDocument();
-    expect(screen.getByText("En route")).toBeInTheDocument();
+    expect(screen.getByText("Moving")).toBeInTheDocument();
   });
 
   it("shows Idle status for a stopped vehicle", () => {

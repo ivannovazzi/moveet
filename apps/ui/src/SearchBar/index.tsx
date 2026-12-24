@@ -5,8 +5,16 @@ import { isMappablePoi } from "@/Map/POI/categories";
 import { Button } from "@/components/Inputs";
 import { useRoadsContext } from "@/data/useData";
 import { usePois } from "@/hooks/usePois";
+import { shownSpeed, useVehicleStatus, VEHICLE_STATUS_TONE } from "@/hooks/vehicleStatus";
+import { toneFillClass } from "@/Dock/DockPanelKit";
 import { isRoad } from "@/utils/typeGuards";
 import { Tip } from "@/components/ui/tip";
+import {
+  CONSOLE_TITLE,
+  claimConsoleFocus,
+  isFocusReturning,
+  requestConsoleFocus,
+} from "@/lib/focusReturn";
 import { cn } from "@/lib/utils";
 import { Highlight, score } from "./fuzzy";
 import { MAP_SEARCH_ID } from "./searchId";
@@ -143,11 +151,14 @@ export default function SearchBar({
   // App loads them; a second `useRoads` here would fetch them again.
   const { roads } = useRoadsContext();
   const { pois } = usePois();
+  const statusOf = useVehicleStatus();
 
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
   const [focused, setFocused] = useState(false);
+  /** Counts the choices made, so that the effect below runs after each. */
+  const [choices, setChoices] = useState(0);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -178,10 +189,18 @@ export default function SearchBar({
         setQuery(row.item.name ?? "");
       }
       setOpen(false);
+      setChoices((n) => n + 1);
       inputRef.current?.blur();
     },
     [onItemSelect, onSelectVehicle]
   );
+
+  // What was chosen is described in the console, and the focus goes to its title.
+  useEffect(() => {
+    if (choices === 0) return;
+    requestConsoleFocus(CONSOLE_TITLE);
+    claimConsoleFocus();
+  }, [choices]);
 
   const clear = useCallback(() => {
     setQuery("");
@@ -194,7 +213,7 @@ export default function SearchBar({
     (e: React.KeyboardEvent<HTMLInputElement>) => {
       if (e.key === "Escape") {
         setOpen(false);
-        if (!query) inputRef.current?.blur();
+        if (!query || !open) inputRef.current?.blur();
         return;
       }
       if (!showResults) return;
@@ -210,7 +229,7 @@ export default function SearchBar({
         if (r) commit(r);
       }
     },
-    [showResults, rows, activeIdx, commit, query]
+    [showResults, rows, activeIdx, commit, query, open]
   );
 
   useEffect(() => {
@@ -271,7 +290,7 @@ export default function SearchBar({
             }}
             onFocus={() => {
               setFocused(true);
-              if (query) setOpen(true);
+              if (query && !isFocusReturning()) setOpen(true);
             }}
             onBlur={() => setFocused(false)}
             onKeyDown={handleKeyDown}
@@ -362,6 +381,7 @@ export default function SearchBar({
                   const i = rowIndex;
                   const item = r.item;
                   const vehicle = isVehicle(item) ? item : null;
+                  const status = vehicle ? statusOf(vehicle) : "idle";
                   const road = !isVehicle(item) && isRoad(item);
                   return (
                     // The keyboard goes through the input, as the pattern has it.
@@ -384,7 +404,7 @@ export default function SearchBar({
                         <span
                           className={cn(
                             "size-1.5 shrink-0 rounded-full",
-                            vehicle.speed > 0 ? "bg-status-ok" : "bg-muted-foreground"
+                            toneFillClass(VEHICLE_STATUS_TONE[status])
                           )}
                         />
                       ) : (
@@ -406,7 +426,11 @@ export default function SearchBar({
                           i === activeIdx && "text-accent"
                         )}
                       >
-                        {vehicle ? `${Math.round(vehicle.speed)} km/h` : road ? "road" : "place"}
+                        {vehicle
+                          ? `${shownSpeed(vehicle.speed, status)} km/h`
+                          : road
+                            ? "road"
+                            : "place"}
                       </span>
                     </div>
                   );

@@ -411,6 +411,12 @@ describe("useInteractionKeyboard", () => {
     expect(handlers.onStartMode).toHaveBeenCalledWith("place-job");
   });
 
+  it("starts no mode while there is no connection to run it on", () => {
+    const handlers = { ...makeHandlers(), onStartMode: undefined };
+    renderHook(() => useInteractionKeyboard({ ...baseCtx, modeKind: "browse" }, handlers));
+    expect(() => fireEvent.keyDown(window, { key: "j" })).not.toThrow();
+  });
+
   it("leaves chorded keys to the browser and the command palette", () => {
     const handlers = makeHandlers();
     renderHook(() => useInteractionKeyboard({ ...baseCtx, modeKind: "browse" }, handlers));

@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import type { DispatchFlow } from "@/hooks/useDispatchFlow";
 import type { RowFocus } from "@/hooks/useInspectFocus";
 import type { Fleet, Vehicle } from "@/types";
-import { useStaleSince } from "@/hooks/staleData";
+import { useVehicleStatus, VEHICLE_STATUS_TONE, type VehicleStatus } from "@/hooks/vehicleStatus";
 import Vehicles from "@/Controls/Vehicles";
 import Fleets from "@/Controls/Fleets";
 import JobsPanel, { type JobsPanelProps } from "@/Controls/JobsPanel";
@@ -36,47 +36,50 @@ export interface FleetPanelProps {
 }
 
 /**
- * Fleet counts for the panel's summary strip: total, enroute/idle from live
- * speed, failed dispatches, and the live job count.
+ * Fleet counts for the panel's summary strip: total, what the vehicles are
+ * doing, failed dispatches, and the live job count.
  */
 function FleetSummary({
   total,
-  enroute,
-  idle,
+  counts,
   alert,
   jobs,
   breached,
 }: {
   total: number;
-  enroute: number;
-  idle: number;
+  counts: Record<VehicleStatus, number>;
   alert: number;
   jobs: number;
   breached: number;
 }) {
-  const stale = useStaleSince() !== null;
+  // Moving and idle are always there, so the strip keeps its shape; while time
+  // stands still, "paused" takes the place of "moving".
+  const shown: VehicleStatus[] = [counts.paused > 0 ? "paused" : "moving", "idle"];
+  if (counts.parked > 0) shown.push("parked");
   return (
-    <div className="flex items-center gap-2.5 whitespace-nowrap px-[15px] py-2 text-meta text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-x-2.5 whitespace-nowrap px-[15px] py-2 text-meta text-muted-foreground">
       <span>
         <span className={cn(mono, "font-semibold text-foreground")}>{total}</span>{" "}
         {total === 1 ? "vehicle" : "vehicles"}
       </span>
-      {stale ? (
+      {counts.unknown > 0 ? (
         <span className="flex items-center gap-1">
           <StatusDot tone="idle" />
           status unknown
         </span>
       ) : (
-        <>
-          <span className="flex items-center gap-1 text-status-ok">
-            <StatusDot tone="ok" />
-            <span className={cn(mono, "font-semibold")}>{enroute}</span> moving
+        shown.map((status) => (
+          <span
+            key={status}
+            className={cn("flex items-center gap-1", status === "moving" && "text-status-ok")}
+          >
+            <StatusDot tone={VEHICLE_STATUS_TONE[status]} />
+            <span className={cn(mono, "font-semibold", status !== "moving" && "text-foreground")}>
+              {counts[status]}
+            </span>{" "}
+            {status}
           </span>
-          <span className="flex items-center gap-1">
-            <StatusDot tone="idle" />
-            <span className={cn(mono, "font-semibold text-foreground")}>{idle}</span> idle
-          </span>
-        </>
+        ))
       )}
       {alert > 0 && (
         <span className="flex items-center gap-1 text-status-warn">
@@ -147,18 +150,16 @@ export default function FleetPanel({
   dispatch,
   jobs,
 }: FleetPanelProps) {
+  const statusOf = useVehicleStatus();
   const stats = useMemo(() => {
-    let enroute = 0;
-    for (const v of vehicles) {
-      if (v.speed > 0) enroute += 1;
-    }
+    const counts = { unknown: 0, parked: 0, paused: 0, moving: 0, idle: 0 };
+    for (const vehicle of vehicles) counts[statusOf(vehicle)] += 1;
     return {
       total: vehicles.length,
-      enroute,
-      idle: vehicles.length - enroute,
+      counts,
       alert: dispatch.results.filter((r) => r.status === "error").length,
     };
-  }, [vehicles, dispatch.results]);
+  }, [vehicles, dispatch.results, statusOf]);
 
   // The roster summary belongs to the views that show the roster. Over Jobs it
   // was counting one thing while the body listed another, and over Dispatch the
@@ -171,8 +172,7 @@ export default function FleetPanel({
         <>
           <FleetSummary
             total={stats.total}
-            enroute={stats.enroute}
-            idle={stats.idle}
+            counts={stats.counts}
             alert={stats.alert}
             jobs={jobs.counts.live}
             breached={jobs.counts.breached}
