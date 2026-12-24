@@ -141,9 +141,9 @@ describe("Heatzones display layer", () => {
   });
 
   it("ramps the committed fill alpha off a visible floor", () => {
-    expect(heatzoneFillAlpha(0)).toBe(31);
-    expect(heatzoneFillAlpha(0.6)).toBe(Math.round(0.33 * 255));
-    expect(heatzoneFillAlpha(1)).toBe(120);
+    // Light, because zones overlap: five of them still have to let the map through.
+    expect(heatzoneFillAlpha(0)).toBe(8);
+    expect(1 - (1 - heatzoneFillAlpha(1) / 255) ** 5).toBeLessThan(0.4);
     // strictly increasing with intensity
     expect(heatzoneFillAlpha(0.6)).toBeGreaterThan(heatzoneFillAlpha(0.2));
   });

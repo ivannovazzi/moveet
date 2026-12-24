@@ -92,13 +92,17 @@ describe("VehicleDensityLayer on by itself", () => {
 
   it("draws without asking its own thresholds, and tells the gate once it does", () => {
     seedVehicles(5);
-    densityGate.update(undefined, 10, 10_000);
-    expect(densityGate.update(undefined, 10, 10_000)).toBe(false); // engaged, not covered
+    densityGate.update(undefined, 10, 10_000, { vehicles: 10_000, perSpot: 10 });
+    expect(densityGate.update(undefined, 10, 10_000, { vehicles: 10_000, perSpot: 10 })).toBe(
+      false
+    ); // engaged, not covered
     const { unmount } = auto();
     expect(densityPoints()).toHaveLength(5);
-    expect(densityGate.update(undefined, 10, 10_000)).toBe(true);
+    expect(densityGate.update(undefined, 10, 10_000, { vehicles: 10_000, perSpot: 10 })).toBe(true);
     unmount();
-    expect(densityGate.update(undefined, 10, 10_000)).toBe(false);
+    expect(densityGate.update(undefined, 10, 10_000, { vehicles: 10_000, perSpot: 10 })).toBe(
+      false
+    );
     densityGate.reset();
   });
 });
@@ -120,6 +124,8 @@ describe("VehicleDensityLayer", () => {
     expect(props.extruded).toBe(false);
     expect(props.coverage).toBe(0.92);
     expect(props.pickable).toBe(false);
+    // The GPU path draws a frame without colours when the number of bins changes.
+    expect(props.gpuAggregation).toBe(false);
     // Bin size is a real, zoom-derived metre radius.
     expect(props.radius).toBeGreaterThan(0);
     expect(props.radius).toBeLessThanOrEqual(20000);

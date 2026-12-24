@@ -7,6 +7,7 @@
 // a margin and (b) survive the zoom level-of-detail filter. The logic here is
 // kept dependency-free and side-effect-free so it can be unit tested directly.
 import type { RoadNetwork } from "@/types";
+import { MAJOR_HIGHWAY_CLASSES } from "./roadStyle";
 
 type RoadFeature = RoadNetwork["features"][number];
 
@@ -31,22 +32,25 @@ export const CULL_MARGIN = 0.25;
  */
 export const LOD_MIN_ZOOM_FOR_MINOR_ROADS = 13;
 
+/** A network that fits on screen from this zoom on covers a district, not a metropolis. */
+const SMALL_NETWORK_FIT_ZOOM = 12;
+
 /**
- * Major road classes always rendered, even at low zoom. Values match OSM
- * `highway=*` tags carried on each feature's `properties.highway`. Anything
- * not in this set (residential, service, unclassified, etc.) is treated as a
- * minor road and only shown once zoomed in past LOD_MIN_ZOOM_FOR_MINOR_ROADS.
+ * The zoom from which this network's minor roads are drawn, given the zoom it
+ * fits the screen at (null while that is unknown).
+ *
+ * The threshold above was chosen for a metropolis. A small network is fitted
+ * close to it and dropped below it by one step out, although it has few roads:
+ * its minor roads disappeared and their vehicles drove on nothing. So a small
+ * network keeps all its roads, and a large one gets them two levels in from the
+ * fitted view when that comes sooner.
  */
-export const MAJOR_HIGHWAY_CLASSES: ReadonlySet<string> = new Set([
-  "motorway",
-  "motorway_link",
-  "trunk",
-  "trunk_link",
-  "primary",
-  "primary_link",
-  "secondary",
-  "secondary_link",
-]);
+export function minorRoadZoom(fittedZoom: number | null): number {
+  if (fittedZoom === null) return LOD_MIN_ZOOM_FOR_MINOR_ROADS;
+  // The camera stops one level out from the fitted view; half a level more is slack.
+  const from = fittedZoom >= SMALL_NETWORK_FIT_ZOOM ? fittedZoom - 1.5 : fittedZoom + 2;
+  return Math.min(LOD_MIN_ZOOM_FOR_MINOR_ROADS, from);
+}
 
 /** Precompute the axis-aligned bounds of every feature once per network load. */
 export function computeFeatureBounds(features: readonly RoadFeature[]): FeatureBounds[] {
@@ -69,8 +73,11 @@ export function computeFeatureBounds(features: readonly RoadFeature[]): FeatureB
 }
 
 /** True when the zoom level is high enough that minor road classes render. */
-export function shouldRenderMinorRoads(zoom: number): boolean {
-  return zoom >= LOD_MIN_ZOOM_FOR_MINOR_ROADS;
+export function shouldRenderMinorRoads(
+  zoom: number,
+  minorFrom: number = LOD_MIN_ZOOM_FOR_MINOR_ROADS
+): boolean {
+  return zoom >= minorFrom;
 }
 
 /** True when this feature passes the zoom LOD filter (major always; minor only zoomed in). */
@@ -87,6 +94,8 @@ function passesLod(feature: RoadFeature, renderMinor: boolean): boolean {
  *
  * A degenerate viewport (zero/negative span, e.g. before the first layout)
  * disables culling and returns the LOD-filtered full set so nothing is hidden.
+ * With nothing to drop it returns `features` itself: deck.gl uploads the roads
+ * again for every new array.
  *
  * `bounds[i]` must correspond to `features[i]` (see computeFeatureBounds).
  */
@@ -95,9 +104,10 @@ export function cullRoadFeatures(
   bounds: readonly FeatureBounds[],
   viewport: ViewportBox,
   zoom: number,
-  margin: number = CULL_MARGIN
-): RoadFeature[] {
-  const renderMinor = shouldRenderMinorRoads(zoom);
+  margin: number = CULL_MARGIN,
+  minorFrom: number = LOD_MIN_ZOOM_FOR_MINOR_ROADS
+): readonly RoadFeature[] {
+  const renderMinor = shouldRenderMinorRoads(zoom, minorFrom);
   const [[west, south], [east, north]] = viewport;
 
   const spanLng = east - west;
@@ -124,5 +134,5 @@ export function cullRoadFeatures(
     }
     out.push(f);
   }
-  return out;
+  return out.length === features.length ? features : out;
 }

@@ -9,12 +9,23 @@ import {
   labelFontFamily,
   mapLabelProps,
   resetLabelFontFamily,
+  turnedSize,
   useVisibleLabels,
 } from "./mapLabels";
 
 function box(id: string, x: number, y: number, priority: number): LabelBox {
   return { id, x, y, w: 40, h: 14, priority };
 }
+
+describe("turnedSize", () => {
+  it("is the upright box around a turned label", () => {
+    expect(turnedSize({ w: 80, h: 14 })).toEqual({ w: 80, h: 14 });
+    const upended = turnedSize({ w: 80, h: 14 }, 90);
+    expect(upended.w).toBeCloseTo(14, 5);
+    expect(upended.h).toBeCloseTo(80, 5);
+    expect(turnedSize({ w: 80, h: 14 }, -45).w).toBeCloseTo(94 * Math.SQRT1_2, 5);
+  });
+});
 
 /** Projects [lng, lat] straight through as pixels, so tests place boxes by hand. */
 const identityViewport = { project: (lngLat: number[]) => [lngLat[0], lngLat[1]] };

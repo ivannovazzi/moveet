@@ -168,6 +168,9 @@ class SimulationService {
   getTraffic: TelemetrySegment["getTraffic"];
   onTraffic: TelemetrySegment["onTraffic"];
   offTraffic: TelemetrySegment["offTraffic"];
+  getSignals: TelemetrySegment["getSignals"];
+  onSignals: TelemetrySegment["onSignals"];
+  offSignals: TelemetrySegment["offSignals"];
   getWeather: TelemetrySegment["getWeather"];
   onWeather: TelemetrySegment["onWeather"];
   offWeather: TelemetrySegment["offWeather"];
@@ -368,6 +371,9 @@ class SimulationService {
     this.getTraffic = telemetry.getTraffic;
     this.onTraffic = telemetry.onTraffic;
     this.offTraffic = telemetry.offTraffic;
+    this.getSignals = telemetry.getSignals;
+    this.onSignals = telemetry.onSignals;
+    this.offSignals = telemetry.offSignals;
     this.getWeather = telemetry.getWeather;
     this.onWeather = telemetry.onWeather;
     this.offWeather = telemetry.offWeather;

@@ -125,6 +125,14 @@ describe("DirectionMap", () => {
     expect((pathLayer!.props.data as unknown[]).length).toBe(1);
   });
 
+  it("keeps the route and its casing from fighting in depth when the map is tilted", () => {
+    directionsRef.current = new Map([["v1", createDirectionWithEdges(3)]]);
+    render(<DirectionMap selected="v1" />);
+    for (const id of ["direction-paths-glow", "direction-paths-casing", "direction-paths"]) {
+      expect(getLayer(id)?.props.parameters).toEqual({ depthWriteEnabled: false });
+    }
+  });
+
   it("does not rebuild the layer instances when an unrelated vehicle's direction changes", () => {
     directionsRef.current = new Map([
       ["v1", createDirection(100)],
