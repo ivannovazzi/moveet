@@ -6,7 +6,7 @@ Request (times are simulated, in epoch milliseconds):
 
 ```json
 {
-  "version": 1, "requestId": "round-7", "timeMs": 1704092700000,
+  "version": 1, "requestId": "round-7", "timeMs": 1704092700000, "detourFactor": 1.74,
   "jobs": [{
     "id": "a", "status": "pending", "demand": 2, "assignable": true, "createdAt": 1704092700000, "deadline": 1704095400000,
     "pickup": { "position": { "lat": -1.2842, "lng": 36.8215 }, "window": { "end": 1704093600000 }, "serviceSeconds": 60, "done": false },
@@ -18,6 +18,8 @@ Request (times are simulated, in epoch milliseconds):
   }]
 }
 ```
+
+To estimate a drive in hours, take the straight line in km, times `detourFactor` (how much longer the roads have been so far), divided by the vehicle's `speedKmh`.
 
 Answer, with either or both of these (`unassigned` with a `jobId` and a `reason` is optional):
 

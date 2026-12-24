@@ -194,6 +194,7 @@ export class DispatchRounds implements ExternalStrategy {
       requestId: `round-${this.stats.rounds}`,
       time: new Date(now).toISOString(),
       timeMs: now,
+      detourFactor: round(jobs.planningDetour()),
       jobs: open.map((job) => ({
         id: job.id,
         reference: job.reference,

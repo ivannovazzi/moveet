@@ -61,6 +61,23 @@ describe("vehicle plans", () => {
   const planOf = (id: string) => text(jobs.planOf(id)?.stops);
   const lastTrip = () => fleet.calls.at(-1)!;
 
+  it("learns from the routes it gets how much longer roads are than a straight line", async () => {
+    expect(jobs.planningDetour()).toBe(1.3);
+    // 1 km there and 4 km on, each a road of 6 km.
+    fleet.legKm = 6;
+    await create("a", {});
+    expect(jobs.planningDetour()).toBeCloseTo((1.3 * 5 + 12) / (5 + 5), 2);
+    // Another job re-routes the first one too. Only what is new counts.
+    fleet.legKm = 100;
+    await create("b", { pickup: place(1), dropoff: place(5) });
+    expect(jobs.planningDetour()).toBeGreaterThan(1.8);
+    const before = jobs.planningDetour();
+    jobs.cancelJob(jobs.getJobs()[1].id);
+    expect(jobs.planningDetour()).toBe(before);
+    jobs.reset();
+    expect(jobs.planningDetour()).toBe(1.3);
+  });
+
   describe("capacity", () => {
     it("never picks a vehicle the job does not fit in", async () => {
       setup(vehicle("small", 1), vehicle("large", 9));

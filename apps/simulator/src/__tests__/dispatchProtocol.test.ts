@@ -225,6 +225,7 @@ describe("ExternalDispatcher", () => {
     requestId: "round-1",
     time: "2024-01-01T07:00:00.000Z",
     timeMs: 0,
+    detourFactor: 1.3,
     jobs: [],
     vehicles: [],
   };
