@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
-import { Button, Switch, SquaredButton } from "@/components/Inputs";
+import { Button, NativeSelect, SquaredButton, Switch } from "@/components/Inputs";
 import { Input } from "@/components/ui/input";
 import { Chip, Eyebrow, LList, LRow, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
-import { PanelEmptyState, PanelErrorState, PanelLoadingState } from "./PanelPrimitives";
-import { WarningTriangle } from "@/components/Icons";
+import { PanelErrorState, PanelLoadingState } from "./PanelPrimitives";
+import { CloseIcon } from "@/components/Icons";
 import { FAULT_KIND_LABEL, FAULT_PRESETS, describeProfile, matchPreset } from "@/lib/faultPresets";
 import { profileEffects } from "@/lib/conditions";
 import type { UseFaults } from "@/hooks/useFaults";
@@ -65,10 +65,10 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
 
   return (
     <div className="flex flex-col">
-      <div className="flex flex-col gap-2.5 px-[15px] pb-3 pt-1">
+      <div className="flex flex-col gap-2.5 px-4 pb-4 pt-1">
         <div className="flex items-center justify-between gap-2">
           <Eyebrow>Fault layer</Eyebrow>
-          <label className="flex items-center gap-2 text-micro text-muted-foreground">
+          <label className="flex items-center gap-2 text-meta text-muted-foreground">
             <span>{enabled ? "Armed" : "Off"}</span>
             <Switch
               isSelected={enabled}
@@ -79,7 +79,7 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
         </div>
 
         <div className="flex items-center gap-2">
-          <label className="flex flex-1 items-center gap-2 text-micro text-muted-foreground">
+          <label className="flex flex-1 items-center gap-2 text-meta text-muted-foreground">
             <span className="whitespace-nowrap" title="Seeded runs are reproducible">
               Seed
             </span>
@@ -111,37 +111,30 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
         </div>
 
         {nothingArmed && (
-          <p className="rounded-md border border-status-warn/35 bg-status-warn/[0.07] px-2.5 py-1.5 text-meta text-foreground">
+          <p className="rounded-md bg-status-warn/10 px-3 py-2 text-meta text-foreground">
             Armed, but no profile is set. Pick an effect for every vehicle, or for one device below.
           </p>
         )}
       </div>
 
       {error ? (
-        <div className="px-[15px] pb-2">
+        <div className="px-4 pb-2">
           <PanelErrorState>{error}</PanelErrorState>
         </div>
       ) : null}
 
       {/* ── Live device state ─────────────────────────────────────── */}
-      <div className="flex flex-col gap-2 px-[15px] pb-3">
+      <div className="flex flex-col gap-2 px-4 pb-3">
         <Eyebrow>Live</Eyebrow>
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-3 gap-x-4 gap-y-2.5 rounded-md bg-foreground/[0.04] px-3 py-2.5">
           {LIVE_METRICS.map(({ key, label, tone }) => {
             const value = (status?.[key] as number | undefined) ?? 0;
             return (
-              <div
-                key={key}
-                className={cn(
-                  "flex flex-col rounded-md border border-border-soft px-2 py-1.5",
-                  value > 0 && tone === "error" && "border-status-error/40",
-                  value > 0 && tone === "warn" && "border-status-warn/40"
-                )}
-              >
+              <div key={key} className="flex flex-col-reverse">
                 <span
                   className={cn(
                     mono,
-                    "text-body font-semibold",
+                    "text-title font-semibold leading-tight",
                     value === 0
                       ? "text-muted-foreground"
                       : tone === "error"
@@ -153,7 +146,7 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
                 >
                   {value}
                 </span>
-                <span className="text-micro uppercase tracking-wider text-muted-foreground">
+                <span className="text-meta text-muted-foreground first-letter:uppercase">
                   {label}
                 </span>
               </div>
@@ -164,13 +157,13 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
       </div>
 
       {/* ── Fleet-wide profile ────────────────────────────────────── */}
-      <div className="flex flex-col gap-2 px-[15px] pb-3">
+      <div className="flex flex-col gap-2 px-4 pb-3">
         <div className="flex items-center justify-between gap-2">
           <Eyebrow>On every vehicle</Eyebrow>
           {config?.default && (
             <button
               type="button"
-              className="text-micro text-muted-foreground underline-offset-2 hover:text-status-error hover:underline"
+              className="rounded-sm text-meta text-muted-foreground underline-offset-2 focus-ring hover:text-foreground hover:underline"
               onClick={() => void faults.configure({ default: null })}
             >
               Clear
@@ -192,23 +185,20 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
             );
           })}
         </div>
-        <p className={cn(mono, "text-micro text-muted-foreground")}>
+        <p className={cn(mono, "text-meta text-muted-foreground")}>
           {config?.default ? describeProfile(config.default) : "No effect on every vehicle"}
         </p>
       </div>
 
       {/* ── Per-device profiles ───────────────────────────────────── */}
-      <div className="flex flex-col gap-2 px-[15px] pb-2">
+      <div className="flex flex-col gap-2 px-4 pb-2">
         <Eyebrow>On one vehicle</Eyebrow>
         <div className="flex items-center gap-1.5">
-          <select
+          <NativeSelect
             value={target}
             aria-label="Vehicle to arm"
             onChange={(e) => setTargetId(e.target.value)}
-            className={cn(
-              "h-7 min-w-0 flex-1 rounded-md border border-border bg-transparent px-1.5 text-meta text-foreground",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            )}
+            className="flex-1"
           >
             {vehicles.length === 0 && <option value="">No vehicles</option>}
             {vehicles.map((v) => (
@@ -216,8 +206,8 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
                 {v.name}
               </option>
             ))}
-          </select>
-          <select
+          </NativeSelect>
+          <NativeSelect
             defaultValue=""
             aria-label="Fault preset to arm"
             disabled={!target}
@@ -227,11 +217,6 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
               void faults.setVehicleProfile(target, preset.profile);
               e.target.value = "";
             }}
-            className={cn(
-              "h-7 rounded-md border border-border bg-transparent px-1.5 text-meta text-foreground",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              "disabled:cursor-not-allowed disabled:opacity-40"
-            )}
           >
             <option value="">Pick an effect…</option>
             {FAULT_PRESETS.map((preset) => (
@@ -239,18 +224,16 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
                 {preset.label}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
       </div>
 
       {vehicleProfiles.length === 0 ? (
-        <div className="px-[15px] pb-3">
-          <PanelEmptyState icon={<WarningTriangle />}>
-            No vehicle has effects of its own
-          </PanelEmptyState>
-        </div>
+        <p className="px-4 pb-4 text-meta text-muted-foreground">
+          No vehicle has effects of its own
+        </p>
       ) : (
-        <LList className="px-2 pb-2.5 pt-0">
+        <LList className="border-t border-border-soft pb-2">
           {vehicleProfiles.map(([vehicleId, profile]) => (
             <LRow
               key={vehicleId}
@@ -260,7 +243,7 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
               meta={
                 <SquaredButton
                   className="flex-shrink-0"
-                  icon={<span aria-hidden="true">×</span>}
+                  icon={<CloseIcon />}
                   variant="ghost"
                   tone="danger"
                   aria-label={`Clear fault profile for ${nameById.get(vehicleId) ?? vehicleId}`}
@@ -280,7 +263,7 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
 function TriggerCounts({ counts }: { counts: Record<DeviceFaultKind, number> }) {
   const fired = (Object.entries(counts) as [DeviceFaultKind, number][]).filter(([, n]) => n > 0);
   if (fired.length === 0) {
-    return <p className={cn(mono, "text-micro text-muted-foreground")}>No faults injected yet</p>;
+    return <p className="text-meta text-muted-foreground">No faults injected yet</p>;
   }
   return (
     <div className="flex flex-wrap gap-1">

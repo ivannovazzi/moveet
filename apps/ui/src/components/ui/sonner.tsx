@@ -92,7 +92,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
             "relative ml-1 shrink-0 self-center rounded-md bg-accent px-2.5 py-1",
             "text-meta font-medium text-primary-foreground shadow-raised",
             "transition-[filter] duration-fast ease-standard hover:brightness-110",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            "focus-ring"
           ),
           cancelButton: cn(
             "relative ml-1 shrink-0 self-center rounded-md border border-border bg-foreground/[0.04] px-2.5 py-1",
@@ -112,7 +112,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
             "border-0! bg-transparent! text-muted-foreground!",
             "transition-colors duration-fast ease-standard",
             "hover:bg-foreground/[0.08]! hover:text-foreground!",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "focus-ring",
             "[&>svg]:size-3"
           ),
         },

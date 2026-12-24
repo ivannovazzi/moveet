@@ -158,7 +158,7 @@ export default function Console({
       {/* Grey rather than faded: the numbers stay readable, and they are worth
           reading, but nothing in them looks live any more. */}
       {staleSince !== null && (
-        <p className="shrink-0 border-b border-border-soft bg-status-warn/10 px-[15px] py-1 text-meta text-status-warn">
+        <p className="shrink-0 border-b border-border-soft bg-status-warn/10 px-4 py-1.5 text-meta text-status-warn">
           Not live. Last update {formatStaleSince(staleSince)}
         </p>
       )}

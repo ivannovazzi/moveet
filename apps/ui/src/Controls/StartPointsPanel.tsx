@@ -1,9 +1,16 @@
 import { useMemo } from "react";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/Inputs";
+import { Button, NativeSelect } from "@/components/Inputs";
 import { Input } from "@/components/ui/input";
-import { Chip, Eyebrow, LList, LRow, mono } from "@/Dock/DockPanelKit";
-import { PanelEmptyState, PanelErrorState, PanelLoadingState } from "./PanelPrimitives";
+import { Chip, LList, LRow, mono } from "@/Dock/DockPanelKit";
+import { count } from "@/lib/plural";
+import {
+  CreateButton,
+  PanelEmptyState,
+  PanelErrorState,
+  PanelLoadingState,
+  PanelToolbar,
+} from "./PanelPrimitives";
 import { FlagIcon } from "@/components/Icons";
 import { VEHICLE_TYPES } from "@/lib/conditions";
 import type { StartPointDraft, UseStartPoints } from "@/hooks/useStartPoints";
@@ -50,7 +57,7 @@ function numberOrUndefined(value: string): number | undefined {
 }
 
 const linkClass =
-  "text-micro text-muted-foreground underline-offset-2 hover:text-foreground hover:underline";
+  "text-meta text-muted-foreground underline-offset-2 hover:text-foreground hover:underline";
 
 /**
  * Where vehicles enter the map. Points are placed and moved by clicking the
@@ -70,68 +77,56 @@ export default function StartPointsPanel({ startPoints, pick, vehicles }: StartP
 
   return (
     <div className="flex flex-col">
-      <div className="flex flex-col gap-2 px-[15px] pb-3 pt-1">
-        <div className="flex items-center justify-between gap-2">
-          <Eyebrow>
-            Start points <span className={cn(mono, "text-muted-foreground")}>{draft.length}</span>
-          </Eyebrow>
-          {adding ? (
-            <Button variant="outline" size="sm" onClick={pick.cancel}>
-              Cancel
-            </Button>
+      <PanelToolbar
+        summary={
+          adding ? (
+            <span role="status">Click the map to place the start point. Esc cancels.</span>
+          ) : draft.length === 0 ? (
+            "No start points"
           ) : (
-            <Button
-              variant="default"
-              size="sm"
-              onClick={() => pick.start({ kind: "start-point" })}
-              title="Click the map where vehicles should start"
-            >
-              Add on map
-            </Button>
-          )}
-        </div>
-        {adding && (
-          <p
-            className="rounded-md border border-accent/35 bg-accent/[0.07] px-2.5 py-1.5 text-meta text-foreground"
-            role="status"
+            count(draft.length, "start point")
+          )
+        }
+      >
+        {adding ? (
+          <Button onClick={pick.cancel}>Cancel</Button>
+        ) : (
+          <CreateButton
+            onClick={() => pick.start({ kind: "start-point" })}
+            title="Click the map where vehicles should start"
           >
-            Click the map to place the start point. Esc cancels.
-          </p>
+            Add on map
+          </CreateButton>
         )}
-      </div>
+      </PanelToolbar>
 
       {error ? (
-        <div className="px-[15px] pb-2">
+        <div className="px-4 pt-3">
           <PanelErrorState>{error}</PanelErrorState>
         </div>
       ) : null}
 
       {draft.length === 0 ? (
-        <div className="px-[15px] pb-3">
-          <PanelEmptyState icon={<FlagIcon />}>
-            No start points: vehicles spawn at random. Add one on the map.
-          </PanelEmptyState>
-        </div>
+        <PanelEmptyState icon={<FlagIcon />} title="No start points">
+          Vehicles spawn at random. Add a point on the map to choose where they enter.
+        </PanelEmptyState>
       ) : (
-        <LList className="px-2 pb-2.5 pt-0">
+        <LList>
           {draft.map((point, index) => {
             const selected = point.key === selectedKey;
             return (
               <div
                 key={point.key}
                 className={cn(
-                  "flex flex-col rounded-md transition-colors duration-fast ease-standard",
-                  selected && "bg-foreground/[0.04]"
+                  "flex flex-col border-t border-border-soft first:border-t-0",
+                  selected && "bg-hover"
                 )}
               >
                 <LRow
-                  tone={selected ? "accent" : "idle"}
-                  primary={
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className={cn(mono, "text-muted-foreground")}>{index + 1}</span>
-                      {describePoint(point, names)}
-                    </span>
+                  lead={
+                    <span className={cn(mono, "text-meta text-muted-foreground")}>{index + 1}</span>
                   }
+                  primary={describePoint(point, names)}
                   secondary={`${formatPosition(point.position)} · ±${point.spreadMeters ?? 0}m${
                     point.heading !== undefined ? ` · ${Math.round(point.heading)}°` : ""
                   }${point.destination ? " · → destination" : ""}`}
@@ -166,8 +161,8 @@ export default function StartPointsPanel({ startPoints, pick, vehicles }: StartP
         </LList>
       )}
 
-      <div className="flex items-center justify-between gap-2 border-t border-border-soft px-[15px] py-2.5">
-        <span className="text-micro text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 border-t border-border-soft px-4 py-2.5">
+        <span className="text-meta text-muted-foreground">
           {dirty ? "Unsaved changes" : "Applies from the next reset"}
         </span>
         <div className="flex gap-1.5">
@@ -222,13 +217,9 @@ function StartPointEditor({
   const available = vehicles.filter((v) => !point.vehicleIds?.includes(v.id));
 
   return (
-    <div
-      className="flex flex-col gap-2 px-3 pb-3 pt-1.5"
-      role="group"
-      aria-label="Edit start point"
-    >
+    <div className="flex flex-col gap-2 px-4 pb-3" role="group" aria-label="Edit start point">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-micro text-muted-foreground">For</span>
+        <span className="text-meta text-muted-foreground">For</span>
         <div className="flex gap-1" role="group" aria-label="Start point target">
           {(["all", "types", "vehicles"] as const).map((t) => (
             <Chip key={t} pressed={target === t} onClick={() => setTarget(t)}>
@@ -279,7 +270,7 @@ function StartPointEditor({
             ))}
           </div>
           {available.length > 0 && (
-            <select
+            <NativeSelect
               value=""
               aria-label="Add vehicle to start point"
               onChange={(e) => {
@@ -287,7 +278,6 @@ function StartPointEditor({
                   onChange({ vehicleIds: [...(point.vehicleIds ?? []), e.target.value] });
                 }
               }}
-              className="h-7 rounded-md border border-border bg-transparent px-1.5 text-meta text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="">Add vehicle…</option>
               {available.map((v) => (
@@ -295,13 +285,13 @@ function StartPointEditor({
                   {v.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           )}
         </div>
       )}
 
       <div className="grid grid-cols-2 gap-2">
-        <label className="flex items-center justify-between gap-2 text-micro text-muted-foreground">
+        <label className="flex items-center justify-between gap-2 text-meta text-muted-foreground">
           <span title="Matched vehicles scatter up to this far before snapping to a road">
             Spread (m)
           </span>
@@ -316,7 +306,7 @@ function StartPointEditor({
             className={cn(mono, "h-7 w-20 text-meta")}
           />
         </label>
-        <label className="flex items-center justify-between gap-2 text-micro text-muted-foreground">
+        <label className="flex items-center justify-between gap-2 text-meta text-muted-foreground">
           <span title="Takes the road leaving the node closest to this bearing">Heading (°)</span>
           <Input
             type="number"
@@ -331,7 +321,7 @@ function StartPointEditor({
         </label>
       </div>
 
-      <div className="flex items-center justify-between gap-2 text-micro text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 text-meta text-muted-foreground">
         <span>Position</span>
         <span className="flex items-center gap-2">
           <span className={mono}>{formatPosition(point.position)}</span>
@@ -340,7 +330,7 @@ function StartPointEditor({
           </button>
         </span>
       </div>
-      <div className="flex items-center justify-between gap-2 text-micro text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 text-meta text-muted-foreground">
         <span>Destination</span>
         <span className="flex items-center gap-2">
           <span className={mono}>

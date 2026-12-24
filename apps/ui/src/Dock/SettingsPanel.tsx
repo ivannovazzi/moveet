@@ -1,15 +1,18 @@
 import type { ComponentProps } from "react";
 import { RadioTower } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { config as appConfig } from "@/utils/config";
 import RealismTab from "@/Controls/Adapter/RealismTab";
 import SinksTab from "@/Controls/Adapter/SinksTab";
 import SourceTab from "@/Controls/Adapter/SourceTab";
 import type { useAdapterConfig } from "@/Controls/Adapter/useAdapterConfig";
-import { PanelEmptyState, SuppressPanelHeader } from "@/Controls/PanelPrimitives";
+import {
+  PanelEmptyState,
+  PanelLoadingState,
+  SuppressPanelHeader,
+} from "@/Controls/PanelPrimitives";
 import AdvancedTuningTab from "./AdvancedTuningTab";
-import { HealthChip, PanelScroll, mono } from "./DockPanelKit";
+import { PanelScroll, Tag } from "./DockPanelKit";
 import { FEED_HEALTH_TONE, feedHealth } from "./FeedsSection";
 import type { SettingsTabId } from "./dockSections";
 
@@ -68,24 +71,18 @@ function AdapterTab({
 
   return (
     <div aria-busy={loading} className="flex min-h-0 flex-1 flex-col">
-      {/*
-       * Health used to occupy a header row of its own that held nothing else.
-       * It is a single 28px status line now, so the body starts one row down
-       * instead of two.
-       */}
-      <div className="flex h-7 shrink-0 items-center justify-end gap-1.5 px-[15px]">
-        <span className="text-micro font-bold uppercase tracking-[0.12em] text-muted-foreground">
-          Adapter ·
-        </span>
-        <HealthChip tone={FEED_HEALTH_TONE[status]}>{status}</HealthChip>
-      </div>
-
-      {loading && (
-        <div className="mx-[15px] h-0.5 animate-pulse rounded-full bg-accent" aria-hidden />
+      {/* Said once: without an adapter the empty state below says it. */}
+      {!adapter.missing && (
+        <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border-soft px-4 text-meta text-muted-foreground">
+          Adapter
+          <Tag tone={FEED_HEALTH_TONE[status]}>{status}</Tag>
+        </div>
       )}
 
+      {loading && <div className="mx-4 h-0.5 animate-pulse rounded-full bg-accent" aria-hidden />}
+
       {error && (
-        <div className="mx-3 mb-1 rounded-md border border-status-error/40 bg-status-error/10 px-2 py-1.5 text-meta text-status-error">
+        <div className="mx-4 mt-3 rounded-md bg-status-error/10 px-3 py-2 text-meta text-status-error">
           {error}
         </div>
       )}
@@ -93,11 +90,10 @@ function AdapterTab({
       <PanelScroll>
         <SuppressPanelHeader>
           {adapter.missing ? (
-            <PanelEmptyState className="m-3" icon={<RadioTower />}>
-              <span className="mb-1 block font-medium text-foreground">No adapter configured</span>
+            <PanelEmptyState className="m-4" icon={<RadioTower />} title="No adapter configured">
               The simulator runs on its own. An adapter brings in vehicles from another system and
               publishes their positions. Start one at{" "}
-              <span className={cn(mono, "break-all")}>{appConfig.adapterUrl}</span>, then check
+              <span className="break-all text-foreground">{appConfig.adapterUrl}</span>, then check
               again.
               <span className="mt-3 block">
                 <Button variant="outline" size="sm" onClick={() => void retry()}>
@@ -106,13 +102,11 @@ function AdapterTab({
               </span>
             </PanelEmptyState>
           ) : (loading && !config) || (!health && !error) ? (
-            <div className="flex flex-col gap-2 p-3">
-              <div className="h-14 animate-pulse rounded-md bg-muted" />
-              <div className="h-14 animate-pulse rounded-md bg-muted" />
-              <div className="h-14 animate-pulse rounded-md bg-muted" />
+            <div className="p-4">
+              <PanelLoadingState>Reading the adapter…</PanelLoadingState>
             </div>
           ) : !health ? (
-            <div className="flex justify-center p-3">
+            <div className="flex justify-center p-4">
               <Button variant="outline" size="sm" onClick={() => void retry()}>
                 Retry
               </Button>

@@ -3,6 +3,8 @@ import { render, screen, fireEvent, act } from "@testing-library/react";
 import type { Modifiers } from "@/types";
 import { createModifiers } from "@/test/mocks/types";
 import { tipOf } from "@/test/tip";
+import userEvent from "@testing-library/user-event";
+import { resetLayerNames } from "@/hooks/useLayerNames";
 import { createMemoryLocalStorage } from "@/test/mocks/localStorage";
 
 // The trail-length control writes through to the store; jsdom has no vehicles.
@@ -34,6 +36,7 @@ afterEach(() => {
     setBuildingsStatus("idle");
     resetSignalsStore();
     densityGate.reset();
+    resetLayerNames();
   });
 });
 
@@ -57,16 +60,29 @@ function renderRail(
 const key = (label: string) => screen.getByRole("button", { name: label });
 
 describe("VisibilityRail", () => {
-  it("renders one icon key per layer, and nothing else", () => {
+  it("renders one key per layer with its name beside it, and no switches", () => {
     renderRail({ showDensity: false }); // on Auto its key carries an "A"
 
     for (const { label } of VISIBILITY_LAYERS) {
       expect(key(label)).toBeInTheDocument();
     }
-    // Icons only: no label text, and no switch widgets left over from the panel.
-    // `toHaveTextContent("")` passes on any text, so assert the emptiness.
-    expect(screen.getByRole("group", { name: "Layer visibility" }).textContent).toBe("");
+    // A column of fourteen pictures has to be learned; the names are on until
+    // the operator puts them away.
+    for (const { label } of VISIBILITY_LAYERS) expect(key(label)).toHaveTextContent(label);
     expect(screen.queryAllByRole("switch")).toHaveLength(0);
+  });
+
+  it("goes back to icons alone when the names are hidden, and remembers it", async () => {
+    const first = renderRail({ showDensity: false });
+    await userEvent.setup().click(key("Layers: hide names"));
+    const rail = () => screen.getByRole("group", { name: "Layer visibility" });
+    expect(rail().textContent).toBe("");
+    expect(key("Vehicles")).toBeInTheDocument();
+    first.unmount();
+    resetLayerNames();
+    renderRail({ showDensity: false });
+    expect(rail().textContent).toBe("");
+    expect(key("Show layer names")).toBeInTheDocument();
   });
 
   it("covers the layers the old panel did, including Density and Jobs", () => {
@@ -80,7 +96,7 @@ describe("VisibilityRail", () => {
         "Jobs",
         "Trails",
         "Heatmap",
-        "Zones",
+        "Heat zones",
         "POIs",
         "Speed limits",
       ])

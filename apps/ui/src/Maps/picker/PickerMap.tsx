@@ -741,7 +741,7 @@ export default function PickerMap({
 
       <fieldset
         aria-label="Map overlays"
-        className="absolute bottom-2 left-2 z-20 flex flex-col rounded-md border border-border surface-glass glass-frost px-2 py-0.5 text-micro text-muted-foreground shadow-elevated"
+        className="absolute bottom-2 left-2 z-20 flex flex-col rounded-md border border-border surface-glass glass-frost px-2 py-0.5 text-meta text-muted-foreground shadow-elevated"
       >
         {OVERLAYS.map((o) => {
           const disabled = o.id === "regions" && regionsUnavailable;

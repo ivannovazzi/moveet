@@ -19,10 +19,10 @@ export function IconButton({
     <button
       type="button"
       className={cn(
-        "flex h-[2.625rem] w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground",
+        "flex h-[2.625rem] w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground",
         "transition-[color,background-color,opacity] duration-fast ease-standard",
-        "hover:bg-foreground/[0.035] hover:text-foreground",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent",
+        "hover:bg-hover hover:text-foreground active:bg-press",
+        "focus-ring",
         "disabled:pointer-events-none disabled:opacity-35",
         "[&_svg]:size-[1.0625rem]",
         className
@@ -57,14 +57,14 @@ const RAIL_BUTTON_VARIANT = {
   ),
   /** Leaving / cancelling. Quiet, bordered. */
   quiet: cn(
-    "border border-border bg-foreground/[0.04] text-muted-foreground",
-    "hover:bg-foreground/[0.08] hover:text-foreground"
+    "border border-input text-foreground hover:bg-hover active:bg-press",
+    "disabled:pointer-events-none disabled:opacity-40"
   ),
   /** Destructive confirmation inside the guard prompt. */
-  danger: cn("bg-status-error text-background shadow-raised hover:brightness-110"),
+  danger: "bg-error-solid text-white shadow-raised hover:brightness-110",
 } as const;
 
-/** A compact action button sized for the bar (28px tall, 11px label). */
+/** A compact action button sized for the bar (28px tall). */
 export function RailButton({
   variant = "quiet",
   keycap,
@@ -82,7 +82,7 @@ export function RailButton({
       className={cn(
         "flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5",
         "text-meta font-medium transition-[background-color,color,filter,opacity] duration-fast ease-standard",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent",
+        "focus-ring",
         RAIL_BUTTON_VARIANT[variant],
         className
       )}
@@ -111,7 +111,7 @@ export const TONE_TINT: Record<StatusTone, string> = {
   idle: "bg-foreground/[0.03]",
 };
 
-/** Micro uppercase label used for the mode name in the rail. */
+/** The mode's name in the rail. */
 export function RailLabel({
   children,
   className,
@@ -120,12 +120,7 @@ export function RailLabel({
   className?: string;
 }) {
   return (
-    <span
-      className={cn(
-        "whitespace-nowrap text-micro font-bold uppercase leading-none tracking-[0.12em]",
-        className
-      )}
-    >
+    <span className={cn("whitespace-nowrap text-label font-semibold leading-none", className)}>
       {children}
     </span>
   );

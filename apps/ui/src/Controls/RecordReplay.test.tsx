@@ -84,10 +84,22 @@ function renderPanel(overrides?: Partial<React.ComponentProps<typeof RecordRepla
   );
 }
 
+describe("RecordReplay: what a saved recording says", () => {
+  it("gives the length when the simulator knows it", () => {
+    renderPanel({ recordings: [{ ...recordings[0], duration: 372_000 }] });
+    expect(screen.getByText("6 min 12 s · 5 KB")).toBeInTheDocument();
+  });
+
+  it("offers no emit where there is no adapter to emit through", () => {
+    renderPanel({ adapterMissing: true });
+    expect(screen.queryByRole("button", { name: /^Emit recording/ })).not.toBeInTheDocument();
+  });
+});
+
 describe("RecordReplay — generate historical", () => {
   it("renders the generate form", async () => {
     renderPanel();
-    expect(screen.getByText("Generate historical")).toBeInTheDocument();
+    expect(screen.getByText("Generate a past recording")).toBeInTheDocument();
     expect(screen.getByLabelText("Duration in hours")).toBeInTheDocument();
     expect(screen.getByLabelText("Vehicle count")).toBeInTheDocument();
     expect(screen.getByLabelText("Generate historical recording")).toBeInTheDocument();
@@ -116,7 +128,7 @@ describe("RecordReplay — generate historical", () => {
     });
     expect(screen.getByRole("alert")).toHaveTextContent("Could not load the recordings");
     expect(screen.queryByText(/No recordings yet/)).not.toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));
     expect(onRefreshRecordings).toHaveBeenCalled();
   });
 

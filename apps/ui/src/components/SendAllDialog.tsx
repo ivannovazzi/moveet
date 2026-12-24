@@ -26,19 +26,19 @@ export default function SendAllDialog({ count, sending, onConfirm, onClose }: Se
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="w-[clamp(280px,90vw,400px)] gap-0 p-0">
-        <DialogHeader className="px-4 pb-4 pt-4">
-          <DialogTitle className="pr-6 text-base">Send all {vehicles} here?</DialogTitle>
+      <DialogContent className="sm:max-w-[25rem]">
+        <DialogHeader>
+          <DialogTitle>Send all {vehicles} here?</DialogTitle>
           <DialogDescription>
             Every vehicle drops its current route and drives to this one point. This cannot be
             undone.
           </DialogDescription>
         </DialogHeader>
-        <DialogFooter className="border-t border-border px-4 py-3">
-          <Button type="button" variant="outline" onClick={onClose}>
+        <DialogFooter>
+          <Button type="button" size="sm" variant="outline" onClick={onClose}>
             {sending ? "Close" : "Cancel"}
           </Button>
-          <Button type="button" onClick={onConfirm} disabled={sending}>
+          <Button type="button" size="sm" onClick={onConfirm} disabled={sending}>
             {sending ? "Sending…" : `Send ${vehicles}`}
           </Button>
         </DialogFooter>

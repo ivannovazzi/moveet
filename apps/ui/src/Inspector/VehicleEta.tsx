@@ -87,7 +87,7 @@ export default function VehicleEta({ vehicleId, etaSeconds }: VehicleEtaProps) {
     return (
       <div className="shrink-0">
         <Hairline />
-        <div className="px-[15px] pb-[10px] pt-[10px]">
+        <div className="px-4 py-3">
           <Eyebrow>ETA</Eyebrow>
           {/* Deliberately not the Directions section's "No active route." —
               two sections repeating the same sentence reads as a rendering
@@ -104,7 +104,7 @@ export default function VehicleEta({ vehicleId, etaSeconds }: VehicleEtaProps) {
   return (
     <div className="shrink-0">
       <Hairline />
-      <div className="flex items-baseline justify-between gap-3 px-[15px] pb-[6px] pt-[10px]">
+      <div className="flex items-baseline justify-between gap-3 px-4 pb-2 pt-3">
         <Eyebrow>ETA</Eyebrow>
         {breakdown && (
           // The confidence signal: how much of this route's distance was priced
@@ -116,7 +116,7 @@ export default function VehicleEta({ vehicleId, etaSeconds }: VehicleEtaProps) {
       </div>
 
       {/* Arrival first, duration second: an operator reads it against the clock in the dock. */}
-      <div className="flex items-baseline justify-between gap-3 px-[15px] pb-[9px]">
+      <div className="flex items-baseline justify-between gap-3 px-4 pb-2.5">
         <span className={cn(mono, "text-title font-semibold text-foreground")}>
           {formatArrivalTime(etaSeconds)}
         </span>
@@ -129,7 +129,7 @@ export default function VehicleEta({ vehicleId, etaSeconds }: VehicleEtaProps) {
         <>
           {/* One bar, three segments — the route's time budget at a glance. */}
           <div
-            className="mx-[15px] mb-[8px] flex h-[5px] overflow-hidden rounded-full bg-border-soft"
+            className="mx-4 mb-2 flex h-1.5 gap-px overflow-hidden rounded-full"
             role="img"
             aria-label={`Route time composition: ${segments
               .map((s) => `${s.label} ${formatDuration(s.seconds, "none")}`)
@@ -144,19 +144,17 @@ export default function VehicleEta({ vehicleId, etaSeconds }: VehicleEtaProps) {
             ))}
           </div>
 
-          <dl className="px-[15px] pb-[10px]">
-            <div className="flex items-baseline justify-between gap-3 pb-[3px]">
-              <dt className="text-micro uppercase tracking-[0.14em] text-muted-foreground">
-                Whole route
-              </dt>
-              <dd className={cn(mono, "text-micro text-muted-foreground")}>
+          <dl className="px-4 pb-3">
+            <div className="flex items-baseline justify-between gap-3 pb-0.5">
+              <dt className="text-meta text-muted-foreground">Whole route</dt>
+              <dd className={cn(mono, "text-meta text-muted-foreground")}>
                 {formatDuration(direction.eta)}
               </dd>
             </div>
             {segments.map((segment) => (
               <div
                 key={segment.key}
-                className="flex items-baseline justify-between gap-3 py-[2px]"
+                className="flex items-baseline justify-between gap-3 py-0.5"
                 title={segment.hint}
               >
                 <dt className="flex items-center gap-1.5 text-meta text-foreground/90">
@@ -169,7 +167,7 @@ export default function VehicleEta({ vehicleId, etaSeconds }: VehicleEtaProps) {
               </div>
             ))}
             <div
-              className="flex items-baseline justify-between gap-3 py-[2px]"
+              className="flex items-baseline justify-between gap-3 py-0.5"
               title="Global weather speed multiplier applied to driving time"
             >
               <dt className="flex items-center gap-1.5 text-meta text-foreground/90">

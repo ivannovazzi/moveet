@@ -87,15 +87,6 @@ export function slugify(text: string): string {
   return slug || "scenario";
 }
 
-/** `m:ss`, for positions on a scenario timeline. */
-export function formatClock(seconds: number): string {
-  const whole = Math.max(0, Math.round(seconds));
-  const h = Math.floor(whole / 3600);
-  const m = Math.floor((whole % 3600) / 60);
-  const ss = String(whole % 60).padStart(2, "0");
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
-}
-
 /** `spawn_vehicles` as "Spawn vehicles". */
 export function humanize(key: string): string {
   const words = key

@@ -6,15 +6,18 @@ import {
   PanelEmptyState,
   PanelErrorState,
   PanelHeader,
+  PanelProgress,
   PanelSectionLabel,
+  PanelToolbar,
 } from "./PanelPrimitives";
-import { Button } from "@/components/Inputs";
+import { Button, Switch } from "@/components/Inputs";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/Inputs";
 import { cn } from "@/lib/utils";
 import client from "@/utils/client";
-import { RecordCircleIcon } from "@/components/Icons";
-import { LList, Tag, mono } from "@/Dock/DockPanelKit";
+import { count } from "@/lib/plural";
+import { formatExactDuration } from "@/utils/duration";
+import { Play, RecordCircleIcon } from "@/components/Icons";
+import { LList, ROW_ACTION, Tag, mono } from "@/Dock/DockPanelKit";
 import RecordingToScenario from "./scenarios/RecordingToScenario";
 import {
   emitRecording,
@@ -31,6 +34,8 @@ interface RecordReplayProps {
   onRefreshRecordings?: () => void | Promise<void>;
   /** Why the list may be missing or out of date. */
   listError?: string | null;
+  /** No adapter answers, so there are no sinks to emit to. */
+  adapterMissing?: boolean;
 }
 
 /** Recordings smaller than this are header-only (no events). */
@@ -62,9 +67,9 @@ function parseVehicleCount(fileName: string): number | null {
 }
 
 function formatLabel(file: RecordingFile): string {
-  const count = file.vehicleCount ?? parseVehicleCount(file.fileName);
+  const vehicles = file.vehicleCount ?? parseVehicleCount(file.fileName);
   const date = formatDate(file.modifiedAt);
-  return count ? `${count} vehicles, ${date}` : date;
+  return vehicles ? `${count(vehicles, "vehicle")}, ${date}` : date;
 }
 
 /** Local-datetime-input value (YYYY-MM-DDТHH:mm) one week before now, in local time. */
@@ -92,12 +97,13 @@ export default function RecordReplay({
   onStartReplay,
   onRefreshRecordings,
   listError = null,
+  adapterMissing = false,
 }: RecordReplayProps) {
   const noEmitId = useId();
   const isReplayMode = replayStatus.mode === "replay";
   const isPaused = replayStatus.paused ?? false;
   // Server returns path like "recordings/file.ndjson", recordings list has just "file.ndjson"
-  const activeFile = replayStatus.file?.replace(/^recordings\//, "") ?? null;
+  const activeFile = replayStatus.file?.split("/").pop() ?? null;
 
   const playableRecordings = recordings.filter((f) => f.fileSize >= MIN_PLAYABLE_SIZE);
 
@@ -206,9 +212,13 @@ export default function RecordReplay({
 
       <PanelBody className="gap-4">
         {/* ── Saved recordings ── */}
-        <div className="flex items-center">
-          <PanelSectionLabel>Saved</PanelSectionLabel>
-        </div>
+        <PanelToolbar
+          summary={
+            playableRecordings.length === 0
+              ? "No recordings"
+              : count(playableRecordings.length, "recording")
+          }
+        />
 
         {listError && (
           <PanelErrorState onRetry={() => void onRefreshRecordings?.()}>
@@ -216,18 +226,23 @@ export default function RecordReplay({
           </PanelErrorState>
         )}
         {playableRecordings.length === 0 && !listError && (
-          <PanelEmptyState icon={<RecordCircleIcon />}>No recordings yet</PanelEmptyState>
+          <PanelEmptyState icon={<RecordCircleIcon />} title="No recordings yet">
+            Press the record key in the dock, or generate one below.
+          </PanelEmptyState>
         )}
-        {playableRecordings.some((file) => file.id == null) && (
-          <p id={noEmitId} className="text-meta text-muted-foreground">
+        {!adapterMissing && playableRecordings.some((file) => file.id == null) && (
+          <p
+            id={noEmitId}
+            className="-mx-4 -mt-4 border-b border-border-soft px-4 py-3 text-meta text-muted-foreground"
+          >
             Emit to sinks needs recordings kept in the simulator's database. Start the simulator
             with
-            <code className={cn(mono, "mx-1 text-foreground")}>PERSISTENCE_ENABLED=true</code>
+            <code className="mx-1 font-mono text-foreground">PERSISTENCE_ENABLED=true</code>
             and record again.
           </p>
         )}
         {playableRecordings.length > 0 && (
-          <LList>
+          <LList className="-mt-4">
             {playableRecordings.map((file) => {
               const isActive = isReplayMode && activeFile === file.fileName;
 
@@ -235,43 +250,46 @@ export default function RecordReplay({
                 <div
                   key={file.fileName}
                   className={cn(
-                    "flex flex-col gap-2 border-t border-border-soft px-2 py-[9px] first:border-t-0",
-                    isActive && "bg-accent/[0.06]"
+                    "border-t border-border-soft first:border-t-0",
+                    isActive && "bg-selected"
                   )}
                 >
                   <button
                     type="button"
-                    className="grid w-full grid-cols-[3px_1fr_auto] items-center gap-2.5 rounded-[2px] text-left transition-colors duration-fast ease-standard hover:bg-foreground/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent disabled:cursor-default"
+                    className={cn(
+                      "flex w-full items-center gap-2.5 px-4 pb-1.5 pt-2 text-left disabled:cursor-default",
+                      ROW_ACTION
+                    )}
                     onClick={() => !isActive && onStartReplay(file.fileName, 1)}
                     disabled={isActive}
                     aria-label={`Play recording ${formatLabel(file)}`}
                   >
-                    <span
-                      className={cn(
-                        "h-[26px] w-[3px] rounded-[2px]",
-                        isActive ? "bg-accent" : "bg-border"
-                      )}
-                    />
-                    <div className="min-w-0">
+                    <Play className="size-3.5 shrink-0 text-muted-foreground" />
+                    <div className="min-w-0 flex-1">
                       <div
                         className="truncate text-label font-medium text-foreground"
                         title={file.fileName}
                       >
                         {formatLabel(file)}
                       </div>
-                      <div className={cn(mono, "mt-0.5 truncate text-micro text-muted-foreground")}>
+                      <div className={cn(mono, "mt-0.5 truncate text-meta text-muted-foreground")}>
+                        {file.duration != null && file.duration > 0
+                          ? `${formatExactDuration(file.duration / 1000)} · `
+                          : ""}
                         {formatFileSize(file.fileSize)}
                       </div>
                     </div>
                     <div className="flex items-center gap-1">
-                      {file.generated && <Tag tone="accent">Gen</Tag>}
+                      {file.generated && <Tag tone="idle">Generated</Tag>}
                       {isActive && (
                         <Tag tone={isPaused ? "warn" : "ok"}>{isPaused ? "Paused" : "Playing"}</Tag>
                       )}
                     </div>
                   </button>
-                  <EmitControl recording={file} reasonId={noEmitId} />
-                  <RecordingToScenario fileName={file.fileName} />
+                  <div className="flex flex-wrap items-center gap-1.5 pb-2.5 pl-10 pr-4">
+                    <RecordingToScenario fileName={file.fileName} />
+                    {!adapterMissing && <EmitControl recording={file} reasonId={noEmitId} />}
+                  </div>
                 </div>
               );
             })}
@@ -279,13 +297,13 @@ export default function RecordReplay({
         )}
 
         {/* ── Generate historical ── */}
-        <PanelSectionLabel>Generate historical</PanelSectionLabel>
-        <div className="flex flex-col gap-3 rounded-md border border-border-soft bg-white/[0.03] p-3">
+        <div className="-mx-4 flex flex-col gap-3 border-t border-border-soft px-4 pt-4">
+          <PanelSectionLabel>Generate a past recording</PanelSectionLabel>
           <label className={fieldClass}>
             <span className={fieldLabelClass}>Start</span>
             <Input
               type="datetime-local"
-              className="h-8 text-sm"
+              className="h-7"
               value={startLocal}
               onChange={(e) => setStartLocal(e.target.value)}
               disabled={generating}
@@ -298,7 +316,7 @@ export default function RecordReplay({
               <Input
                 type="number"
                 min={1}
-                className="h-8 text-sm"
+                className="h-7"
                 value={hours}
                 onChange={(e) => setHours(Number(e.target.value))}
                 disabled={generating}
@@ -310,7 +328,7 @@ export default function RecordReplay({
               <Input
                 type="number"
                 min={1}
-                className="h-8 text-sm"
+                className="h-7"
                 value={vehicleCount}
                 onChange={(e) => setVehicleCount(Number(e.target.value))}
                 disabled={generating}
@@ -325,7 +343,7 @@ export default function RecordReplay({
                 type="number"
                 min={0.1}
                 step={0.1}
-                className="h-8 text-sm"
+                className="h-7"
                 value={stepSeconds}
                 onChange={(e) => setStepSeconds(Number(e.target.value))}
                 disabled={generating}
@@ -336,7 +354,7 @@ export default function RecordReplay({
               <span className={fieldLabelClass}>Seed</span>
               <Input
                 type="number"
-                className="h-8 text-sm"
+                className="h-7"
                 value={seed}
                 onChange={(e) => setSeed(e.target.value)}
                 disabled={generating}
@@ -348,6 +366,7 @@ export default function RecordReplay({
           <Button
             variant="default"
             size="sm"
+            className="self-end"
             onClick={handleGenerate}
             isDisabled={generating}
             aria-label="Generate historical recording"
@@ -356,27 +375,14 @@ export default function RecordReplay({
           </Button>
 
           {generating && (
-            <div className="flex flex-col gap-1">
-              <div className="flex justify-between font-mono text-xs tabular-nums text-muted-foreground">
-                <span>
-                  {progress ? `Step ${progress.step} / ${progress.totalSteps}` : "Starting…"}
-                </span>
-                <span>{Math.round(genPct)}%</span>
-              </div>
-              <div
-                className="h-1 overflow-hidden rounded-full bg-muted"
-                role="progressbar"
-                aria-valuenow={Math.round(genPct)}
-              >
-                <div
-                  className="h-full bg-accent transition-[width] duration-normal ease-standard"
-                  style={{ width: `${genPct}%` }}
-                />
-              </div>
-            </div>
+            <PanelProgress
+              label="Generation progress"
+              percent={genPct}
+              left={progress ? `Step ${progress.step} / ${progress.totalSteps}` : "Starting…"}
+            />
           )}
 
-          {generateError && <div className="text-xs text-status-error">{generateError}</div>}
+          {generateError && <div className="text-meta text-status-error">{generateError}</div>}
         </div>
       </PanelBody>
     </>
@@ -456,19 +462,9 @@ function EmitControl({ recording, reasonId }: EmitControlProps) {
   const canEmit = recording.id != null;
 
   return (
-    <div className="flex w-full flex-col gap-2 border-t border-border/60 pt-2">
-      <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-        <Switch
-          isSelected={realism}
-          onChange={setRealism}
-          isDisabled={emitting}
-          aria-label="Realism"
-        />
-        <span>Realism</span>
-      </label>
+    <>
       <Button
-        variant="default"
-        size="sm"
+        size="xs"
         onClick={handleEmit}
         isDisabled={emitting || !canEmit}
         aria-label={`Emit recording ${recording.fileName} to sinks`}
@@ -476,34 +472,41 @@ function EmitControl({ recording, reasonId }: EmitControlProps) {
       >
         {emitting ? "Emitting…" : "Emit to sinks"}
       </Button>
+      {canEmit && (
+        <label
+          className="ml-1 flex cursor-pointer items-center gap-1.5 text-meta text-muted-foreground"
+          title="Whether the sinks' realism settings apply to what is emitted"
+        >
+          <Switch
+            size="sm"
+            isSelected={realism}
+            onChange={setRealism}
+            isDisabled={emitting}
+            aria-label="Realism"
+          />
+          Realism
+        </label>
+      )}
 
       {emitting && (
-        <div className="flex flex-col gap-1">
-          <div className="flex justify-between font-mono text-xs tabular-nums text-muted-foreground">
-            <span>
-              {status?.total != null
-                ? `${status.emitted} / ${status.total}`
-                : `${status?.emitted ?? 0} emitted`}
-            </span>
-            <span>{Math.round(pct)}%</span>
-          </div>
-          <div
-            className="h-1 overflow-hidden rounded-full bg-muted"
-            role="progressbar"
-            aria-valuenow={Math.round(pct)}
-          >
-            <div
-              className="h-full bg-accent transition-[width] duration-normal ease-standard"
-              style={{ width: `${pct}%` }}
-            />
-          </div>
-        </div>
+        <PanelProgress
+          className="basis-full"
+          label="Emit progress"
+          percent={pct}
+          left={
+            status?.total != null
+              ? `${status.emitted} / ${status.total}`
+              : `${status?.emitted ?? 0} emitted`
+          }
+        />
       )}
 
       {status?.state === "done" && !emitting && (
-        <div className="text-xs text-muted-foreground">Emitted {status.emitted} fixes</div>
+        <div className="basis-full text-meta text-muted-foreground">
+          Emitted {status.emitted} fixes
+        </div>
       )}
-      {error && <div className="text-xs text-status-error">{error}</div>}
-    </div>
+      {error && <div className="basis-full text-meta text-status-error">{error}</div>}
+    </>
   );
 }

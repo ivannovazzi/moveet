@@ -162,7 +162,7 @@ describe("the same status on every surface", () => {
       />
     );
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "van" } });
-    const dot = () => screen.getByRole("option").querySelector("span")?.className;
+    const dot = () => screen.getByRole("option").querySelector("span > span")?.className;
     expect(dot()).toContain("bg-status-ok");
     act(() => setFleetState({ paused: true, parked: NOBODY }));
     expect(dot()).not.toContain("bg-status-ok");

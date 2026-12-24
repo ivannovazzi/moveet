@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { explainVerdict, formatClock, humanize, slugify } from "./scenarioRuns";
+import { explainVerdict, humanize, slugify } from "./scenarioRuns";
 import type { ScenarioAssertionState, ScenarioRunResult } from "@/types";
 
 const run = (
@@ -65,14 +65,6 @@ describe("slugify", () => {
     expect(slugify("moveet-2026-05-25T08-00-00.000Z-3v")).toBe(
       "moveet-2026-05-25t08-00-00-000z-3v"
     );
-  });
-});
-
-describe("formatClock", () => {
-  it("formats timeline positions", () => {
-    expect(formatClock(0)).toBe("0:00");
-    expect(formatClock(65)).toBe("1:05");
-    expect(formatClock(3725)).toBe("1:02:05");
   });
 });
 

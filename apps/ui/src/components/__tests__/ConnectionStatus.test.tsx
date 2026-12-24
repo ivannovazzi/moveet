@@ -25,7 +25,7 @@ describe("ConnectionStatus", () => {
 
     const banner = screen.getByTestId("connection-status");
     expect(banner).toBeInTheDocument();
-    expect(banner).toHaveTextContent("Reconnecting... (attempt 3/10)");
+    expect(banner).toHaveTextContent("Reconnecting… (attempt 3/10)");
     expect(banner).toHaveAttribute("role", "alert");
   });
 
@@ -53,7 +53,7 @@ describe("ConnectionStatus", () => {
     render(<ConnectionStatus connectionInfo={info} />);
 
     expect(screen.getByTestId("connection-status")).toHaveTextContent(
-      "Reconnecting... (attempt 1/5)"
+      "Reconnecting… (attempt 1/5)"
     );
   });
 
@@ -66,7 +66,7 @@ describe("ConnectionStatus", () => {
     render(<ConnectionStatus connectionInfo={info} />);
 
     expect(screen.getByTestId("connection-status")).toHaveTextContent(
-      "Reconnecting... (attempt 5/5)"
+      "Reconnecting… (attempt 5/5)"
     );
   });
 

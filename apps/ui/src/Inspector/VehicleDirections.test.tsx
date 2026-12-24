@@ -84,8 +84,9 @@ describe("VehicleDirections", () => {
     expect(screen.getByText(/Head east on Uhuru Highway/)).toBeInTheDocument();
     expect(screen.getByText("Turn left onto Moi Avenue")).toBeInTheDocument();
     expect(screen.getByText("Arrive at your destination")).toBeInTheDocument();
-    // ETA (300 s → 5 min) surfaces in the summary.
-    expect(screen.getByText("5 min")).toBeInTheDocument();
+    // The arrival section above has the time; the whole route's beside what is left
+    // of the distance was a second, larger answer to the same question.
+    expect(screen.queryByText("5 min")).not.toBeInTheDocument();
   });
 
   it("marks the step nearest the vehicle position as the current step", () => {
@@ -122,7 +123,7 @@ describe("VehicleDirections", () => {
 
   it("reports route progress from the vehicle's position along the steps", () => {
     // Three equal 1 km steps; sitting on the second one means one of three
-    // steps (33%) is behind us and "Step 2/4" (incl. the arrive pseudo-step).
+    // steps (33%) is behind us and "Step 2 of 4" (incl. the arrive pseudo-step).
     const { unmount } = renderWithDirection(
       "v1",
       {
@@ -140,7 +141,7 @@ describe("VehicleDirections", () => {
 
     const bar = screen.getByRole("progressbar", { name: "Route progress" });
     expect(bar).toHaveAttribute("aria-valuenow", "33");
-    expect(screen.getByText("Step 2/4")).toBeInTheDocument();
+    expect(screen.getByText("Step 2 of 4")).toBeInTheDocument();
     unmount();
   });
 
@@ -152,7 +153,8 @@ describe("VehicleDirections", () => {
       },
     });
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
-    expect(screen.getByText("Not started")).toBeInTheDocument();
+    // Off the route there is no step to be on, so the count stands alone.
+    expect(screen.getByText("2 steps")).toBeInTheDocument();
   });
 
   it("pins a step on click and toggles it off on a second click", async () => {

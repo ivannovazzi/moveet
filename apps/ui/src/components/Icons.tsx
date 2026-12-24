@@ -46,6 +46,12 @@ import {
   Building2 as Building2Base,
   Flag as FlagBase,
   Timer as TimerBase,
+  Plus as PlusBase,
+  Shuffle as ShuffleBase,
+  PanelLeftClose as PanelLeftCloseBase,
+  PanelLeftOpen as PanelLeftOpenBase,
+  Thermometer as ThermometerBase,
+  Check as CheckBase,
   createLucideIcon,
   type LucideIcon,
   type LucideProps,
@@ -122,3 +128,9 @@ export const BuildingIcon = aliasIcon(Building2Base);
 export const InspectIcon = aliasIcon(CrosshairBase);
 export const FlagIcon = aliasIcon(FlagBase);
 export const TimerIcon = aliasIcon(TimerBase);
+export const PlusIcon = aliasIcon(PlusBase);
+export const ReassignIcon = aliasIcon(ShuffleBase);
+export const HeatmapIcon = aliasIcon(ThermometerBase);
+export const HideNamesIcon = aliasIcon(PanelLeftCloseBase);
+export const ShowNamesIcon = aliasIcon(PanelLeftOpenBase);
+export const CheckIcon = aliasIcon(CheckBase);

@@ -34,7 +34,7 @@ describe("StartPointsPanel", () => {
     const user = userEvent.setup();
     const p = pick();
     render(<StartPointsPanel startPoints={startPoints()} pick={p} vehicles={VEHICLES} />);
-    expect(screen.getByText(/vehicles spawn at random/)).toBeInTheDocument();
+    expect(screen.getByText(/vehicles spawn at random/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add on map" }));
     expect(p.start).toHaveBeenCalledWith({ kind: "start-point" });
   });

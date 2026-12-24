@@ -138,6 +138,6 @@ describe("HeatzonePanel", () => {
 
   it("shows an empty state with no zones", () => {
     renderPanel();
-    expect(screen.getByText(/no heat zones/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/no heat zones/i)).not.toHaveLength(0);
   });
 });

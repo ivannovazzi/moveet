@@ -82,7 +82,7 @@ export function useSimulationConnection({ setVehicles, onReset }: UseSimulationC
       toast.info(
         same
           ? "The simulation was reset while this page was disconnected. The last run and its jobs are gone."
-          : "The simulator restarted. The last run and its jobs are gone, and so are the zones and incidents it had not saved.",
+          : "The simulator restarted. The last run and its jobs are gone, and so are the heat zones and incidents it had not saved.",
         { duration: NEW_RUN_NOTICE_MS }
       );
     };

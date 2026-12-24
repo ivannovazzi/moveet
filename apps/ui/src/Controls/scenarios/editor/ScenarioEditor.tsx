@@ -2,7 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import client from "@/utils/client";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { countOf, formatClock, humanize, slugify } from "@/lib/scenarioRuns";
+import { countOf, humanize, slugify } from "@/lib/scenarioRuns";
+import { formatClock } from "@/utils/duration";
 import {
   initialValue,
   labelOf,
@@ -11,7 +12,7 @@ import {
   type JsonSchema,
   type Path,
 } from "@/lib/scenarioSchema";
-import { Button } from "@/components/Inputs";
+import { Button, NativeSelect } from "@/components/Inputs";
 import { Label } from "@/components/ui/label";
 import { Eyebrow, LList, LRow, Tag, mono } from "@/Dock/DockPanelKit";
 import { PanelErrorState, PanelLoadingState } from "@/Controls/PanelPrimitives";
@@ -29,7 +30,7 @@ import {
   type DraftState,
   type ItemList,
 } from "./draftStore";
-import { SchemaFields, SchemaFormProvider, selectClass, type PickControl } from "./SchemaForm";
+import { SchemaFields, SchemaFormProvider, type PickControl } from "./SchemaForm";
 import Timeline from "./Timeline";
 import { useDraftValidation, useScenarioSchema, type DraftValidation } from "./useScenarioSchema";
 
@@ -171,7 +172,7 @@ function Editor({
       </div>
 
       <div className="flex items-center justify-between gap-2">
-        <span className={cn(mono, "min-w-0 truncate text-micro text-muted-foreground")}>
+        <span className={cn(mono, "min-w-0 truncate text-meta text-muted-foreground")}>
           {fileName ?? "not saved yet"}
           {fileName && dirty && ", unsaved changes"}
         </span>
@@ -216,7 +217,7 @@ function Editor({
               onSelect={(index) => select({ list: "events", index })}
               onMove={(index, at) => setAt(["events", index, "at"], at)}
             />
-            <LList className="px-0 py-0">
+            <LList className="-mx-4">
               {events.map(({ index, at, type }) => (
                 <ItemRow
                   key={index}
@@ -265,7 +266,7 @@ function Editor({
             No assertions, so runs of this scenario are not graded.
           </p>
         ) : (
-          <LList className="px-0 py-0">
+          <LList className="-mx-4">
             {doc.assertions.map((assertion, index) => (
               <ItemRow
                 key={index}
@@ -363,9 +364,9 @@ function AddSelect({
   onAdd: (value: Typed) => void;
 }) {
   return (
-    <select
+    <NativeSelect
       aria-label={label}
-      className={cn(selectClass, "w-40")}
+      className="w-40"
       value=""
       onChange={(e) => {
         const variant = variants.get(e.target.value);
@@ -378,7 +379,7 @@ function AddSelect({
           {humanize(type)}
         </option>
       ))}
-    </select>
+    </NativeSelect>
   );
 }
 
@@ -406,9 +407,9 @@ function VariantFields({
         <Label htmlFor={id} className="text-meta font-normal text-muted-foreground">
           {label}
         </Label>
-        <select
+        <NativeSelect
           id={id}
-          className={selectClass}
+          className="w-full"
           value={value.type}
           onChange={(e) => {
             onSwitch?.();
@@ -421,7 +422,7 @@ function VariantFields({
               {humanize(type)}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
       {issue && <p className="text-micro text-status-error">{issue}</p>}
       {variant && <SchemaFields schema={variant} value={value} path={path} omit={["type"]} />}

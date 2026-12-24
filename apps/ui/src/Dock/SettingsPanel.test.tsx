@@ -72,7 +72,7 @@ describe("SettingsPanel", () => {
   it("renders the Source body for the Source tab", () => {
     render(<SettingsPanel {...props({ tab: "source" })} />);
 
-    expect(screen.getByLabelText("Source Type")).toBeInTheDocument();
+    expect(screen.getByLabelText("Source type")).toBeInTheDocument();
     expect(screen.getByText("simulator")).toBeInTheDocument();
   });
 
@@ -82,7 +82,8 @@ describe("SettingsPanel", () => {
     render(<SettingsPanel {...props({ feeds: { adapter: missing } })} />);
 
     expect(screen.getByText("No adapter configured")).toBeInTheDocument();
-    expect(screen.getByText("Not configured")).toBeInTheDocument();
+    // Once, not in a health line above as well.
+    expect(screen.queryByText("Not configured")).not.toBeInTheDocument();
     expect(screen.queryByText(/failed|unreachable/i)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(retry).toHaveBeenCalledOnce();
@@ -91,8 +92,7 @@ describe("SettingsPanel", () => {
   it("renders the Sinks body, with the active count in its heading", () => {
     render(<SettingsPanel {...props({ tab: "sinks" })} />);
 
-    const heading = screen.getByText("Active sinks").parentElement as HTMLElement;
-    expect(heading).toHaveTextContent("2");
+    expect(screen.getByText("2 active sinks")).toBeInTheDocument();
     expect(screen.getByText("kafka")).toBeInTheDocument();
     expect(screen.getByText("webhook")).toBeInTheDocument();
   });
@@ -101,7 +101,7 @@ describe("SettingsPanel", () => {
     render(<SettingsPanel {...props({ tab: "realism" })} />);
 
     expect(screen.getByText("Device realism")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Source Type")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Source type")).not.toBeInTheDocument();
   });
 
   it("renders the Advanced tuning body for the Advanced tab", () => {
@@ -113,11 +113,11 @@ describe("SettingsPanel", () => {
 
   it("shows one adapter health line on the feed tabs, and none on Advanced", () => {
     const { rerender } = render(<SettingsPanel {...props({ tab: "source" })} />);
-    expect(screen.getByText("Adapter ·")).toBeInTheDocument();
+    expect(screen.getByText("Adapter")).toBeInTheDocument();
     expect(screen.getByText("Healthy")).toBeInTheDocument();
 
     rerender(<SettingsPanel {...props({ tab: "advanced" })} />);
-    expect(screen.queryByText("Adapter ·")).not.toBeInTheDocument();
+    expect(screen.queryByText("Adapter")).not.toBeInTheDocument();
   });
 
   it("draws no tab strip of its own — the Settings dock owns the buttons", () => {

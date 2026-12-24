@@ -16,13 +16,22 @@ import { useRequestedRun } from "@/hooks/runFocus";
 import { useReconnect } from "@/hooks/useReconnect";
 import { Button } from "@/components/Inputs";
 import { ScenarioIcon } from "@/components/Icons";
-import { Eyebrow, LList, Tag, mono, toneFillClass, type StatusTone } from "@/Dock/DockPanelKit";
+import {
+  Eyebrow,
+  LList,
+  ROW_ACTION,
+  Tag,
+  mono,
+  toneFillClass,
+  type StatusTone,
+} from "@/Dock/DockPanelKit";
 import {
   PanelBody,
   PanelEmptyState,
   PanelErrorState,
   PanelHeader,
   PanelLoadingState,
+  PanelToolbar,
 } from "@/Controls/PanelPrimitives";
 import type { ScenarioRunList, ScenarioRunRecord, ScenarioRunSummary } from "@/types";
 import RunResult from "./RunResult";
@@ -154,20 +163,26 @@ function RunList({
       {!list.persistent && (
         <p className="text-meta text-muted-foreground">
           Kept in memory: the last 50 runs, until the simulator restarts. Set
-          <code className={cn(mono, "mx-1 text-foreground")}>PERSISTENCE_ENABLED=true</code>
+          <code className="mx-1 font-mono text-foreground">PERSISTENCE_ENABLED=true</code>
           to keep them.
         </p>
       )}
       {list.runs.length === 0 ? (
-        <PanelEmptyState icon={<ScenarioIcon />}>
-          No runs yet. Start a scenario and its result is kept here.
+        <PanelEmptyState icon={<ScenarioIcon />} title="No runs yet">
+          Start a scenario and its result is kept here.
         </PanelEmptyState>
       ) : (
         <>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-meta text-muted-foreground" role="status">
-              {selected.length === 0 ? "Tick two runs to compare them" : `${selected.length} of 2`}
-            </span>
+          <PanelToolbar
+            className={cn(!list.persistent && "-mt-0 border-t")}
+            summary={
+              <span role="status">
+                {selected.length === 0
+                  ? "Tick two runs to compare them"
+                  : `${selected.length} of 2`}
+              </span>
+            }
+          >
             <Button
               variant="default"
               size="sm"
@@ -176,8 +191,8 @@ function RunList({
             >
               Compare
             </Button>
-          </div>
-          <LList className="px-0 pt-0">
+          </PanelToolbar>
+          <LList className="-mt-3">
             {list.runs.map((run) => (
               <RunRow
                 key={run.id}
@@ -219,36 +234,39 @@ function RunRow({
   const name = `${run.scenario.name}, ${formatStart(run.startedAt)}`;
   const graded = run.scenario.assertionCount ?? 0;
   return (
-    <div className="flex items-center gap-2.5 border-t border-border-soft first:border-t-0">
+    <div className="flex items-center border-t border-border-soft first:border-t-0">
       {/* The label is the target: the box alone is too small to hit. */}
-      <label className="-mx-1 grid size-6 shrink-0 cursor-pointer place-items-center has-disabled:cursor-not-allowed">
+      <label className="grid h-10 w-[2.875rem] shrink-0 cursor-pointer place-items-center has-disabled:cursor-not-allowed">
         <input
           type="checkbox"
           checked={checked}
           disabled={!checked && !canCheck}
           onChange={(e) => onCheck(e.target.checked)}
           aria-label={`Compare ${name}`}
-          className="size-3.5 scheme-dark accent-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+          className="size-3.5 focus-ring disabled:opacity-40"
         />
       </label>
       <button
         type="button"
         onClick={onOpen}
         aria-label={`Open run ${name}: ${verdict.label}`}
-        className="grid min-w-0 flex-1 grid-cols-[1fr_auto] items-center gap-2.5 rounded-[2px] py-[9px] pr-1 text-left transition-colors duration-fast ease-standard hover:bg-foreground/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className={cn(
+          "grid min-w-0 flex-1 grid-cols-[1fr_auto] items-center gap-2.5 py-2 pl-1 pr-4 text-left",
+          ROW_ACTION
+        )}
       >
         <span className="min-w-0">
           <span className="block truncate text-label font-medium text-foreground">
             {run.scenario.name}
           </span>
-          <span className="mt-0.5 block text-micro text-muted-foreground">{setupLine(run)}</span>
-          <span className={cn(mono, "mt-0.5 block truncate text-micro text-muted-foreground")}>
+          <span className="mt-0.5 block text-meta text-muted-foreground">{setupLine(run)}</span>
+          <span className={cn(mono, "mt-0.5 block truncate text-meta text-muted-foreground")}>
             {whenLine(run)}
           </span>
         </span>
         <span className="flex items-center gap-2">
           {run.verdict !== "not_graded" && (
-            <span className={cn(mono, "text-micro text-muted-foreground")}>
+            <span className={cn(mono, "text-meta text-muted-foreground")}>
               {run.assertionsPassed}/{graded}
             </span>
           )}
@@ -296,9 +314,9 @@ function RunDetail({
         </Button>
       </BackRow>
       <div>
-        <h3 className="text-sm font-semibold text-foreground">{run.scenario.name}</h3>
-        <p className="mt-0.5 text-micro text-muted-foreground">{setupLine(run)}</p>
-        <p className={cn(mono, "mt-0.5 text-micro text-muted-foreground")}>{whenLine(run)}</p>
+        <h3 className="text-label font-semibold text-foreground">{run.scenario.name}</h3>
+        <p className="mt-0.5 text-meta text-muted-foreground">{setupLine(run)}</p>
+        <p className={cn(mono, "mt-0.5 text-meta text-muted-foreground")}>{whenLine(run)}</p>
       </div>
       <RunResult
         run={{
@@ -360,7 +378,7 @@ function RunComparison({
             type="checkbox"
             checked={onlyDifferences}
             onChange={(e) => setOnlyDifferences(e.target.checked)}
-            className="size-3.5 scheme-dark accent-accent"
+            className="size-3.5"
           />
           Only differences
         </label>
@@ -371,10 +389,7 @@ function RunComparison({
         <RunCard letter="B" run={b} />
       </div>
       {setups.length > 0 && (
-        <p
-          className="rounded-md border border-status-warn/30 bg-status-warn/10 px-2.5 py-1.5 text-meta text-foreground"
-          role="note"
-        >
+        <p className="rounded-md bg-status-warn/10 px-3 py-2 text-meta text-foreground" role="note">
           These runs differ in {setups.join(", ")}, which can explain the differences below.
         </p>
       )}
@@ -492,7 +507,7 @@ function MetricChange({ row: { delta, verdict } }: { row: MetricRow }) {
   return (
     <span className="inline-flex items-center gap-1">
       <Arrow className="size-3" aria-hidden />
-      {delta} <span className="font-sans">{verdict}</span>
+      {delta} {verdict}
     </span>
   );
 }
@@ -502,7 +517,7 @@ function RunCard({ letter, run }: { letter: "A" | "B"; run: ScenarioRunRecord })
   return (
     <section
       aria-label={`Run ${letter}`}
-      className="flex min-w-0 flex-col gap-1 rounded-md border border-border-soft bg-foreground/[0.03] p-2.5"
+      className="flex min-w-0 flex-col gap-1 rounded-md bg-foreground/[0.04] p-3"
     >
       <div className="flex items-center justify-between gap-2">
         <Eyebrow>Run {letter}</Eyebrow>
@@ -515,7 +530,7 @@ function RunCard({ letter, run }: { letter: "A" | "B"; run: ScenarioRunRecord })
         {verdict.label}
         {run.verdict !== "not_graded" && `, ${run.assertionsPassed}/${run.assertions.length} held`}
       </div>
-      <div className="flex flex-col text-micro text-muted-foreground">
+      <div className="flex flex-col text-meta text-muted-foreground">
         {describeSetup(run).map((part) => (
           <span key={part} className="text-foreground">
             {part}

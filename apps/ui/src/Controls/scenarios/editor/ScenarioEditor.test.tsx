@@ -451,7 +451,7 @@ describe("ScenarioEditor", () => {
     getScenarioSchema.mockResolvedValueOnce({ error: "offline" });
     render(<Harness />);
     expect(await screen.findByRole("alert")).toHaveTextContent("offline");
-    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByRole("region", { name: "Timeline" })).toBeInTheDocument();
   });
 });

@@ -13,7 +13,11 @@ export default function RealismTab({ config, loading, onSetRealism }: RealismTab
   if (!realism) {
     return (
       <LList>
-        <LRow tone="idle" primary="Realism unavailable" secondary="not reported by adapter" />
+        <LRow
+          tone="idle"
+          primary="Realism unavailable"
+          secondary="The adapter does not report it"
+        />
       </LList>
     );
   }
@@ -33,21 +37,20 @@ export default function RealismTab({ config, loading, onSetRealism }: RealismTab
         <LRow
           tone={s.enabled ? "accent" : "idle"}
           primary="Device realism"
-          secondary={`${s.devices} devices · ${s.connected} connected · ${s.buffered} buffered`}
+          secondary={"Dropouts, delays and noise, as real devices have them"}
           meta={<Tag tone={s.enabled ? "ok" : "idle"}>{s.enabled ? "On" : "Off"}</Tag>}
         />
         {rows.map(([key, value]) => (
           <LRow
             key={key}
-            tone={s.enabled ? "ok" : "idle"}
-            primary={key}
-            meta={<span className="font-mono text-meta tabular-nums text-foreground">{value}</span>}
+            primary={<span className="block font-normal first-letter:uppercase">{key}</span>}
+            meta={<span className="text-meta tabular-nums text-foreground">{value}</span>}
           />
         ))}
       </LList>
 
-      <div className="flex flex-col gap-2 px-[15px] pb-4 pt-1">
-        <Eyebrow>Configuration · applied live to all sinks</Eyebrow>
+      <div className="flex flex-col gap-3 border-t border-border-soft px-4 py-3">
+        <Eyebrow>Configuration</Eyebrow>
         <ConfigForm
           key="realism"
           fields={realism.schema}

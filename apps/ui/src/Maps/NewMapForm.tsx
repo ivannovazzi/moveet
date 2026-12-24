@@ -41,12 +41,11 @@ const SIZE_RETRY_MS = 4000;
 const MIN_QUERY = 2;
 const MAX_LABEL = 64;
 
-const FOCUS_RING =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent";
+const FOCUS_RING = "focus-ring";
 
 const OPTION_ROW = cn(
-  "flex w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors duration-fast ease-standard hover:bg-foreground/[0.04]",
-  "aria-pressed:bg-accent/12 aria-pressed:shadow-[inset_0_0_0_1px_var(--color-accent)]",
+  "flex w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors duration-fast ease-standard hover:bg-hover",
+  "aria-pressed:bg-selected aria-pressed:shadow-[inset_0_0_0_1px_var(--color-accent)]",
   FOCUS_RING
 );
 
@@ -179,15 +178,15 @@ export default function NewMapForm({
         void submit();
       }}
     >
-      <div className="flex items-center justify-between gap-2 px-[15px]">
+      <div className="flex items-center justify-between gap-2 px-4">
         <Eyebrow>New map</Eyebrow>
         <Button size="xs" variant="ghost" type="button" onClick={onClose}>
           Close
         </Button>
       </div>
 
-      <div className="flex flex-col gap-1.5 px-[15px]">
-        <label htmlFor={ids.query} className="flex flex-col gap-1 text-micro text-muted-foreground">
+      <div className="flex flex-col gap-1.5 px-4">
+        <label htmlFor={ids.query} className="flex flex-col gap-1 text-meta text-muted-foreground">
           Place
           <Input
             id={ids.query}
@@ -205,7 +204,7 @@ export default function NewMapForm({
         <div
           role="status"
           aria-live="polite"
-          className="text-micro text-muted-foreground empty:hidden"
+          className="text-meta text-muted-foreground empty:hidden"
         >
           {search.loading
             ? "Searching…"
@@ -233,7 +232,7 @@ export default function NewMapForm({
                   className={OPTION_ROW}
                 >
                   <span className="line-clamp-2 text-label text-foreground">{c.name}</span>
-                  <span className={cn(mono, "text-micro text-muted-foreground/70")}>
+                  <span className={cn(mono, "text-meta text-muted-foreground")}>
                     {formatArea(bboxAreaKm2(c.bbox))}
                   </span>
                 </button>
@@ -246,17 +245,17 @@ export default function NewMapForm({
           !search.error &&
           query.trim().length >= MIN_QUERY &&
           search.results.length === 0 && (
-            <p className="text-micro text-muted-foreground">No places found.</p>
+            <p className="text-meta text-muted-foreground">No places found.</p>
           )}
         {search.attribution && search.results.length > 0 && (
-          <p className="text-micro text-muted-foreground/60">{search.attribution}</p>
+          <p className="text-meta text-muted-foreground">{search.attribution}</p>
         )}
       </div>
 
       <BoundsFields bbox={bbox} maxArea={maxArea} />
 
       {bbox && (
-        <div className="mx-[15px] flex flex-col gap-1.5 rounded-md border border-border-soft px-3 py-2 text-meta">
+        <div className="mx-4 flex flex-col gap-1.5 rounded-md border border-border-soft px-3 py-2 text-meta">
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
             <dt className="text-muted-foreground">Area</dt>
             <dd className={mono}>
@@ -274,34 +273,34 @@ export default function NewMapForm({
             onChoose={setChosenExtract}
           />
           {trimmed && maxArea !== null && (
-            <p className="text-micro leading-snug text-muted-foreground">
+            <p className="text-meta text-muted-foreground">
               {picked?.name.split(",")[0] ?? "The place"} is larger than the {formatArea(maxArea)}{" "}
               limit, so the box is trimmed around its centre.
             </p>
           )}
           {region && lookup.crosses.length > 1 && (
-            <p className="text-micro leading-snug text-muted-foreground">
+            <p className="text-meta text-muted-foreground">
               The box crosses from {namesOf(lookup.crosses)}, so the whole of {region.name} is
               downloaded.
             </p>
           )}
           {region?.sizeBytes !== undefined && region.sizeBytes >= LARGE_DOWNLOAD_BYTES && (
-            <p className="text-micro leading-snug text-status-warn">
+            <p className="text-meta text-status-warn">
               That is a large download. It is cached for later builds; the map itself only covers
               the box.
             </p>
           )}
-          <p className="text-micro leading-snug text-muted-foreground/70">
+          <p className="text-meta text-muted-foreground">
             Drag the box's corners or edges on the map to adjust it, or draw a new one.
           </p>
         </div>
       )}
 
       {bbox && (
-        <div className="flex flex-col gap-2.5 px-[15px]">
+        <div className="flex flex-col gap-2.5 px-4">
           <label
             htmlFor={ids.label}
-            className="flex flex-col gap-1 text-micro text-muted-foreground"
+            className="flex flex-col gap-1 text-meta text-muted-foreground"
           >
             Name
             <Input
@@ -337,12 +336,9 @@ export default function NewMapForm({
       )}
 
       {problems.length > 0 && (
-        <ul
-          aria-label="Why the map cannot be built yet"
-          className="mx-[15px] flex flex-col gap-0.5"
-        >
+        <ul aria-label="Why the map cannot be built yet" className="mx-4 flex flex-col gap-0.5">
           {problems.map((p) => (
-            <li key={p} className="text-micro leading-snug text-muted-foreground">
+            <li key={p} className="text-meta text-muted-foreground">
               {p}
             </li>
           ))}
@@ -350,12 +346,12 @@ export default function NewMapForm({
       )}
 
       {submitError && (
-        <p role="alert" className="mx-[15px] text-micro leading-snug text-status-error">
+        <p role="alert" className="mx-4 text-meta text-status-error">
           {submitError}
         </p>
       )}
 
-      <div className="flex justify-end gap-2 px-[15px]">
+      <div className="flex justify-end gap-2 px-4">
         <Button size="sm" type="button" onClick={onClose}>
           Cancel
         </Button>
@@ -402,7 +398,7 @@ function ExtractChoice({
           <label
             key={r.path}
             title={r.path}
-            className="flex min-w-0 cursor-pointer items-baseline gap-1.5 rounded-sm px-1 py-0.5 hover:bg-foreground/[0.04]"
+            className="flex min-w-0 cursor-pointer items-baseline gap-1.5 rounded-sm px-1 py-0.5 hover:bg-hover"
           >
             <input
               type="radio"
@@ -425,7 +421,7 @@ function ExtractChoice({
               </span>
             )}
             {i === 0 && regions.length > 1 && (
-              <span className="shrink-0 text-micro text-muted-foreground/70">smallest</span>
+              <span className="shrink-0 text-meta text-muted-foreground">smallest</span>
             )}
           </label>
         ))
@@ -460,13 +456,13 @@ function BoundsFields({ bbox, maxArea }: { bbox: Bbox | null; maxArea: number | 
   };
 
   return (
-    <fieldset className="flex flex-col gap-1.5 px-[15px]">
-      <legend className="mb-1 text-micro text-muted-foreground">Bounds, in decimal degrees</legend>
+    <fieldset className="flex flex-col gap-1.5 px-4">
+      <legend className="mb-1 text-meta text-muted-foreground">Bounds, in decimal degrees</legend>
       <div className="grid grid-cols-4 gap-1.5">
         {BOUND_NAMES.map((label, i) => (
           <label
             key={label}
-            className="flex min-w-0 flex-col gap-1 text-micro text-muted-foreground"
+            className="flex min-w-0 flex-col gap-1 text-meta text-muted-foreground"
           >
             {label}
             <Input
@@ -495,7 +491,7 @@ function BoundsFields({ bbox, maxArea }: { bbox: Bbox | null; maxArea: number | 
         <div className="flex items-center justify-between gap-2">
           <p
             className={cn(
-              "min-w-0 text-micro leading-snug",
+              "min-w-0 text-meta",
               parsed.ok ? "text-muted-foreground" : "text-status-error"
             )}
           >

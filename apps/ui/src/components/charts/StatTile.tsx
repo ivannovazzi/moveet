@@ -1,6 +1,5 @@
 import { ArrowDown, ArrowUp, Minus } from "lucide-react";
 import type { ReactNode } from "react";
-import { Eyebrow } from "@/Dock/DockPanelKit";
 import { cn } from "@/lib/utils";
 import { Sparkline, type SparkPoint } from "./Sparkline";
 
@@ -66,22 +65,22 @@ export function StatTile({ label, value, unit, delta, trend, className }: StatTi
 
   return (
     <div
-      className={cn("flex min-w-0 flex-col gap-1.5 px-2.5 py-3", className)}
+      className={cn("flex min-w-0 flex-col gap-1.5 px-4 py-3", className)}
       data-testid={`stat-${label.toLowerCase().replace(/\s+/g, "-")}`}
     >
-      <Eyebrow>{label}</Eyebrow>
+      <div className="truncate text-meta text-muted-foreground">{label}</div>
       <div className="flex items-baseline gap-1">
         {/* Proportional figures: tabular-nums makes a large standalone number
             look loose, and nothing here has to align into a column. */}
-        <span className="truncate text-[21px] font-semibold leading-none tracking-[-0.015em] text-foreground">
+        <span className="truncate text-[1.375rem] font-semibold leading-none tracking-[-0.015em] text-foreground">
           {value}
         </span>
-        {unit ? <span className="text-label text-muted-foreground">{unit}</span> : null}
+        {unit ? <span className="text-meta text-muted-foreground">{unit}</span> : null}
       </div>
 
       {tone && delta ? (
         <div
-          className={cn("flex items-center gap-1 text-micro font-medium", tone.className)}
+          className={cn("flex items-center gap-1 text-micro", tone.className)}
           data-testid="stat-delta"
         >
           <tone.Icon aria-hidden="true" className="size-3 shrink-0" />

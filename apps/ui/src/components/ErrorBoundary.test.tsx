@@ -42,7 +42,7 @@ describe("ErrorBoundary", () => {
 
     expect(screen.getByText("Something went wrong")).toBeInTheDocument();
     expect(screen.getByText("Test error")).toBeInTheDocument();
-    expect(screen.getByText("Reload Page")).toBeInTheDocument();
+    expect(screen.getByText("Reload page")).toBeInTheDocument();
   });
 
   it("should render custom fallback when provided", () => {

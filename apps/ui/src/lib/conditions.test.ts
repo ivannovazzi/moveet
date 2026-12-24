@@ -10,7 +10,6 @@ import {
   conditionTiming,
   conditionsForVehicle,
   describeTarget,
-  formatSpan,
   isSoleVehicleCondition,
   mergeProfiles,
   nextBoundary,
@@ -49,19 +48,12 @@ describe("conditionPhase", () => {
 });
 
 describe("timing copy", () => {
-  it("formats spans", () => {
-    expect(formatSpan(4_200)).toBe("5s");
-    expect(formatSpan(245_000)).toBe("4m 05s");
-    expect(formatSpan(3_780_000)).toBe("1h 03m");
-    expect(formatSpan(-5)).toBe("0s");
-  });
-
   it("says when a condition starts, ends, or that it does not", () => {
-    expect(conditionTiming(condition({ endsAt: 60_000 }), 0)).toBe("1m 00s left");
+    expect(conditionTiming(condition({ endsAt: 60_000 }), 0)).toBe("1:00 left");
     expect(conditionTiming(condition(), 0)).toBe("until removed");
     expect(
       conditionTiming(condition({ startsAt: 30_000, durationMs: 300_000, state: "scheduled" }), 0)
-    ).toBe("starts in 30s · runs 5m 00s");
+    ).toBe("starts in 0:30 · runs 5 min");
     expect(conditionTiming(condition({ state: "pending", startsAt: undefined }), 0)).toBe(
       "waits for the first tick"
     );

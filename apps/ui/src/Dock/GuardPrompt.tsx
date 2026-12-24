@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { WarningTriangle } from "@/components/Icons";
 import type { PendingModeChange } from "@/hooks/useModeGuard";
-import { RailButton, RailLabel } from "./DockBarKit";
+import { RailButton } from "./DockBarKit";
 
 export interface GuardPromptProps {
   pending: PendingModeChange;
@@ -39,13 +39,12 @@ export default function GuardPrompt({ pending, onConfirm, onDismiss }: GuardProm
     <div
       role="alertdialog"
       aria-label={pending.label ? `Confirm ${pending.label.toLowerCase()}` : "Confirm discard"}
-      className="flex min-h-[2.625rem] min-w-0 flex-wrap items-center gap-2.5 pl-2.5 pr-0.5"
+      className="flex min-h-[2.625rem] min-w-0 flex-wrap items-center gap-2 pl-3 pr-1.5"
     >
-      <span className="flex shrink-0 items-center gap-1.5 text-status-warn [&_svg]:size-[15px]">
+      <span className="flex shrink-0 items-center gap-1.5 text-status-warn [&_svg]:size-4">
         <WarningTriangle />
-        <RailLabel>{pending.label ?? "Discard"}</RailLabel>
       </span>
-      <span className="line-clamp-2 min-w-0 max-w-[280px] shrink text-meta leading-snug text-foreground">
+      <span className="line-clamp-2 min-w-0 max-w-[320px] shrink text-label leading-snug text-foreground">
         Discard {pending.loses}?
       </span>
       <RailButton variant="quiet" onClick={onDismiss} autoFocus>

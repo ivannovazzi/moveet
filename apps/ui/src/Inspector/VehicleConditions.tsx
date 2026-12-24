@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { simulatedNow } from "@/lib/simulatedTime";
-import { Button, SquaredButton } from "@/components/Inputs";
-import { Eyebrow, Tag, mono } from "@/Dock/DockPanelKit";
+import { Button, NativeSelect, SquaredButton } from "@/components/Inputs";
+import { CloseIcon } from "@/components/Icons";
+import { Eyebrow, ROW, Tag, mono } from "@/Dock/DockPanelKit";
 import {
   conditionEffects,
   conditionPhase,
@@ -76,17 +77,17 @@ export default function VehicleConditions({
   const resumable = conditions.some((c) => c.park && isSoleVehicleCondition(c, vehicleId));
 
   return (
-    <section aria-label="Vehicle conditions" className="shrink-0 border-t border-border-soft pt-2">
-      <div className="flex items-center justify-between gap-2 px-[15px] pb-1.5">
+    <section aria-label="Vehicle conditions" className="shrink-0 border-t border-border-soft py-3">
+      <div className="flex items-center justify-between gap-2 px-4 pb-2">
         <Eyebrow>Conditions</Eyebrow>
         {parked && <Tag tone="warn">Parked</Tag>}
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5 px-[15px] pb-2">
+      <div className="flex flex-wrap items-center gap-1.5 px-4">
         {parked ? (
           <Button
             variant="outline"
-            size="sm"
+            size="xs"
             onClick={onResume}
             isDisabled={!resumable}
             title={
@@ -101,34 +102,33 @@ export default function VehicleConditions({
           <span className="flex items-center gap-1">
             <Button
               variant="outline"
-              size="sm"
+              size="xs"
               onClick={() => onPark(PARK_DURATIONS[parkFor]?.ms)}
               title="Hold this vehicle where it is: speed 0, its route kept"
             >
               Park here
             </Button>
-            <select
+            <NativeSelect
               value={parkFor}
               aria-label="Park duration"
               onChange={(e) => setParkFor(Number(e.target.value))}
-              className="h-7 rounded-md border border-border bg-transparent px-1.5 text-meta text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {PARK_DURATIONS.map((d, i) => (
                 <option key={d.label} value={i}>
                   {d.label}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </span>
         )}
         {relocating ? (
-          <Button variant="outline" size="sm" onClick={onCancelRelocate}>
+          <Button variant="outline" size="xs" onClick={onCancelRelocate}>
             Cancel relocate
           </Button>
         ) : (
           <Button
             variant="outline"
-            size="sm"
+            size="xs"
             onClick={onRelocate}
             isDisabled={onJob}
             title={
@@ -145,7 +145,7 @@ export default function VehicleConditions({
       {relocating && (
         <p
           role="status"
-          className="mx-[15px] mb-2 rounded-md border border-accent/35 bg-accent/[0.07] px-2.5 py-1.5 text-meta text-foreground"
+          className="mx-4 mt-2 rounded-md bg-selected px-3 py-2 text-meta text-foreground"
         >
           Click the map where this vehicle should be. Esc cancels.
         </p>
@@ -154,7 +154,7 @@ export default function VehicleConditions({
       {relocateError && (
         <div
           role="alert"
-          className="mx-[15px] mb-2 flex items-start justify-between gap-2 rounded-md border border-status-error/35 bg-status-error/[0.07] px-2.5 py-1.5 text-meta text-foreground"
+          className="mx-4 mt-2 flex items-start justify-between gap-2 rounded-md bg-status-error/10 px-3 py-2 text-meta text-foreground"
         >
           <span>
             <span className="font-medium text-status-error">Relocate refused.</span> {relocateError}
@@ -163,27 +163,22 @@ export default function VehicleConditions({
             type="button"
             aria-label="Dismiss"
             onClick={onDismissError}
-            className="text-muted-foreground hover:text-foreground"
+            className="-mr-1 rounded-[4px] p-0.5 text-muted-foreground hover:bg-press hover:text-foreground focus-ring"
           >
-            ×
+            <CloseIcon className="size-3.5" />
           </button>
         </div>
       )}
 
       {conditions.length === 0 ? (
-        <p className={cn(mono, "px-[15px] pb-2 text-micro text-muted-foreground")}>
-          No conditions on this vehicle
-        </p>
+        <p className="px-4 pt-2 text-meta text-muted-foreground">No conditions on this vehicle</p>
       ) : (
-        <ul className="flex flex-col pb-1">
+        <ul className="mt-2 flex flex-col border-t border-border-soft">
           {conditions.map((condition) => {
             const phase = conditionPhase(condition, now);
             const sole = isSoleVehicleCondition(condition, vehicleId);
             return (
-              <li
-                key={condition.id}
-                className="flex items-center justify-between gap-2 border-t border-border-soft px-[15px] py-[7px] first:border-t-0"
-              >
+              <li key={condition.id} className={cn("flex items-center justify-between gap-2", ROW)}>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1">
                     {conditionEffects(condition).map((effect) => (
@@ -193,7 +188,7 @@ export default function VehicleConditions({
                     ))}
                     {!sole && <Tag tone="idle">shared</Tag>}
                   </div>
-                  <div className={cn(mono, "mt-0.5 truncate text-micro text-muted-foreground")}>
+                  <div className={cn(mono, "mt-0.5 truncate text-meta text-muted-foreground")}>
                     {condition.label ? `${condition.label} · ` : ""}
                     {condition.id} · {conditionTiming(condition, now)}
                   </div>
@@ -201,7 +196,7 @@ export default function VehicleConditions({
                 {sole && (
                   <SquaredButton
                     className="flex-shrink-0"
-                    icon={<span aria-hidden="true">×</span>}
+                    icon={<CloseIcon />}
                     variant="ghost"
                     tone="danger"
                     aria-label={`End condition ${condition.id}`}

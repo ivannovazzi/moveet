@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { simulatedNow } from "@/lib/simulatedTime";
-import { Button, SquaredButton } from "@/components/Inputs";
+import { Button, NativeSelect, SquaredButton } from "@/components/Inputs";
 import { Input } from "@/components/ui/input";
 import { Chip, Eyebrow, LList, LRow, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
-import { PanelEmptyState, PanelErrorState, PanelLoadingState } from "./PanelPrimitives";
-import { TimerIcon } from "@/components/Icons";
+import { count } from "@/lib/plural";
+import {
+  PanelEmptyState,
+  PanelErrorState,
+  PanelLoadingState,
+  PanelToolbar,
+} from "./PanelPrimitives";
+import { CloseIcon, TimerIcon } from "@/components/Icons";
 import { FAULT_PRESETS } from "@/lib/faultPresets";
 import {
   VEHICLE_TYPES,
@@ -63,12 +69,6 @@ function parseOptional(value: string): number | null {
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 }
-
-const selectClass = cn(
-  "h-7 min-w-0 flex-1 rounded-md border border-border bg-transparent px-1.5 text-meta text-foreground",
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-  "disabled:cursor-not-allowed disabled:opacity-40"
-);
 
 /**
  * Conditions as an operator surface: what is in force on which vehicles and
@@ -166,54 +166,52 @@ export default function ConditionsPanel({
   return (
     <div className="flex flex-col">
       {/* ── Live conditions ─────────────────────────────────────── */}
-      <div className="flex items-center justify-between gap-2 px-[15px] pb-1.5 pt-1">
-        <Eyebrow>
-          In force{" "}
-          <span className={cn(mono, "text-muted-foreground")}>
-            {activeCount}/{conditions.length}
-          </span>
-        </Eyebrow>
+      <PanelToolbar
+        summary={
+          conditions.length === 0
+            ? "None in force"
+            : `${activeCount} of ${count(conditions.length, "condition")} in force`
+        }
+      >
         {conditions.length > 0 && (
-          <button
-            type="button"
-            className="text-micro text-muted-foreground underline-offset-2 hover:text-status-error hover:underline"
+          <Button
+            variant="ghost"
             onClick={() => void api.clear()}
             title="End every condition: parked vehicles resume, every fault layer lifts"
           >
             Clear all
-          </button>
+          </Button>
         )}
-      </div>
+      </PanelToolbar>
 
       {error ? (
-        <div className="px-[15px] pb-2">
+        <div className="px-4 pt-3">
           <PanelErrorState>{error}</PanelErrorState>
         </div>
       ) : null}
 
       {conditions.length === 0 ? (
-        <div className="px-[15px] pb-3">
-          <PanelEmptyState icon={<TimerIcon />}>
-            No conditions. Put one in force below, or from a vehicle card.
-          </PanelEmptyState>
-        </div>
+        <PanelEmptyState icon={<TimerIcon />} title="No conditions">
+          Park vehicles or weaken their devices for a while. Put one in force below, or from a
+          vehicle card.
+        </PanelEmptyState>
       ) : (
-        <LList className="px-2 pb-2.5 pt-0">
+        <LList>
           {conditions.map((condition) => {
             const phase = conditionPhase(condition, now);
             const effects = conditionEffects(condition);
             return (
               <LRow
                 key={condition.id}
-                tone={PHASE_TONE[phase]}
                 primary={
-                  <span className="inline-flex min-w-0 items-center gap-1.5">
-                    <span className="truncate">{condition.label ?? effects.join(" · ")}</span>
-                    <span className={cn(mono, "shrink-0 text-micro text-muted-foreground")}>
+                  <>
+                    {condition.label ?? effects.join(" · ")}{" "}
+                    <span className={cn(mono, "font-normal text-muted-foreground")}>
                       {condition.id}
                     </span>
-                  </span>
+                  </>
                 }
+                badge={<Tag tone={PHASE_TONE[phase]}>{PHASE_LABEL[phase]}</Tag>}
                 secondary={
                   <span>
                     {describeTarget(condition.target, names)} · {conditionTiming(condition, now)}
@@ -222,10 +220,9 @@ export default function ConditionsPanel({
                 }
                 meta={
                   <>
-                    <Tag tone={PHASE_TONE[phase]}>{PHASE_LABEL[phase]}</Tag>
                     <SquaredButton
                       className="flex-shrink-0"
-                      icon={<span aria-hidden="true">×</span>}
+                      icon={<CloseIcon />}
                       variant="ghost"
                       tone="danger"
                       aria-label={`End condition ${condition.id}`}
@@ -242,7 +239,7 @@ export default function ConditionsPanel({
 
       {/* ── New condition ───────────────────────────────────────── */}
       <form
-        className="flex flex-col gap-2.5 border-t border-border-soft px-[15px] pb-3 pt-3"
+        className="flex flex-col gap-2.5 border-t border-border-soft px-4 py-3"
         aria-label="New condition"
         onSubmit={(e) => {
           e.preventDefault();
@@ -253,7 +250,7 @@ export default function ConditionsPanel({
 
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-micro text-muted-foreground">Target</span>
+            <span className="text-meta text-muted-foreground">Target</span>
             <div className="flex gap-1" role="group" aria-label="Target">
               {TARGET_MODES.map((mode) => (
                 <Chip
@@ -269,14 +266,14 @@ export default function ConditionsPanel({
 
           {targetMode === "vehicles" && (
             <div className="flex flex-col gap-1.5">
-              <select
+              <NativeSelect
                 value=""
                 aria-label="Add vehicle to target"
                 disabled={available.length === 0}
                 onChange={(e) => {
                   if (e.target.value) setVehicleIds((prev) => [...prev, e.target.value]);
                 }}
-                className={selectClass}
+                className="w-full"
               >
                 <option value="">
                   {available.length === 0 ? "No more vehicles" : "Add vehicle…"}
@@ -286,7 +283,7 @@ export default function ConditionsPanel({
                     {v.name}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
               {vehicleIds.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   {vehicleIds.map((id) => (
@@ -306,7 +303,7 @@ export default function ConditionsPanel({
 
           {targetMode === "fleets" &&
             (fleets.length === 0 ? (
-              <p className="text-micro text-muted-foreground">
+              <p className="text-meta text-muted-foreground">
                 No fleets yet. Create one under Fleet › Groups.
               </p>
             ) : (
@@ -337,7 +334,7 @@ export default function ConditionsPanel({
             </div>
           )}
 
-          <label className="flex items-center justify-between gap-2 text-micro text-muted-foreground">
+          <label className="flex items-center justify-between gap-2 text-meta text-muted-foreground">
             <span title="A seeded, repeatable share of the matched vehicles">Share (%)</span>
             <Input
               type="number"
@@ -352,7 +349,7 @@ export default function ConditionsPanel({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <span className="text-micro text-muted-foreground">Effects</span>
+          <span className="text-meta text-muted-foreground">Effects</span>
           <div className="flex flex-wrap gap-1" role="group" aria-label="Effects">
             <Chip
               pressed={park}
@@ -375,7 +372,7 @@ export default function ConditionsPanel({
         </div>
 
         <div className="grid grid-cols-2 gap-2">
-          <label className="flex items-center justify-between gap-2 text-micro text-muted-foreground">
+          <label className="flex items-center justify-between gap-2 text-meta text-muted-foreground">
             <span>Delay (s)</span>
             <Input
               type="number"
@@ -387,7 +384,7 @@ export default function ConditionsPanel({
               className={cn(mono, "h-7 w-16 text-meta")}
             />
           </label>
-          <label className="flex items-center justify-between gap-2 text-micro text-muted-foreground">
+          <label className="flex items-center justify-between gap-2 text-meta text-muted-foreground">
             <span>For (min)</span>
             <Input
               type="number"
@@ -423,7 +420,7 @@ export default function ConditionsPanel({
             {submitting ? "Creating…" : "Put in force"}
           </Button>
         </div>
-        <p className={cn(mono, "text-micro text-muted-foreground")} aria-live="polite">
+        <p className={cn(mono, "text-meta text-muted-foreground")} aria-live="polite">
           {invalid ??
             (!("error" in spec) &&
               `${describeTarget(spec.target, names)} · ${conditionEffects(spec).join(", ")}`)}

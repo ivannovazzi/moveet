@@ -38,7 +38,7 @@ export default function ConnectionStatus({
     >
       {isReconnecting ? (
         <span className="inline-flex items-center gap-1.5">
-          Reconnecting...{" "}
+          Reconnecting…{" "}
           <span className="tabular-nums">
             (attempt {attempt + 1}/{maxAttempts})
           </span>
@@ -53,7 +53,7 @@ export default function ConnectionStatus({
         <button
           type="button"
           onClick={onRetry}
-          className="rounded border border-background/50 px-2 py-0.5 text-label font-semibold transition-colors duration-fast ease-standard hover:bg-background/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background"
+          className="rounded border border-background/50 px-2 py-0.5 text-label font-semibold transition-colors duration-fast ease-standard hover:bg-background/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-background"
           data-testid="connection-retry"
         >
           {isReconnecting ? "Retry now" : "Retry"}

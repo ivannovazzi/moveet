@@ -304,7 +304,7 @@ describe("dock deck", () => {
       expect(screen.getByRole("button", { name: "Pause replay" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Stop replay" })).toBeInTheDocument();
       expect(screen.getByRole("slider", { name: "Replay position" })).toBeInTheDocument();
-      expect(screen.getByText("00:30 / 02:00")).toBeInTheDocument();
+      expect(screen.getByText("0:30 / 2:00")).toBeInTheDocument();
 
       // The live run's keys are gone rather than sitting there disabled: none of
       // them steers a recording.

@@ -57,32 +57,27 @@ function FleetSummary({
   const shown: VehicleStatus[] = [counts.paused > 0 ? "paused" : "moving", "idle"];
   if (counts.parked > 0) shown.push("parked");
   return (
-    <div className="flex flex-wrap items-center gap-x-2.5 whitespace-nowrap px-[15px] py-2 text-meta text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 whitespace-nowrap px-4 py-2 text-meta text-muted-foreground">
       <span>
         <span className={cn(mono, "font-semibold text-foreground")}>{total}</span>{" "}
         {total === 1 ? "vehicle" : "vehicles"}
       </span>
       {counts.unknown > 0 ? (
-        <span className="flex items-center gap-1">
+        <span className="flex items-center gap-1.5">
           <StatusDot tone="idle" />
           status unknown
         </span>
       ) : (
         shown.map((status) => (
-          <span
-            key={status}
-            className={cn("flex items-center gap-1", status === "moving" && "text-status-ok")}
-          >
+          <span key={status} className="flex items-center gap-1.5">
             <StatusDot tone={VEHICLE_STATUS_TONE[status]} />
-            <span className={cn(mono, "font-semibold", status !== "moving" && "text-foreground")}>
-              {counts[status]}
-            </span>{" "}
+            <span className={cn(mono, "font-semibold text-foreground")}>{counts[status]}</span>{" "}
             {status}
           </span>
         ))
       )}
       {alert > 0 && (
-        <span className="flex items-center gap-1 text-status-warn">
+        <span className="flex items-center gap-1.5 text-status-warn">
           <StatusDot tone="warn" />
           <span className={cn(mono, "font-semibold")}>{alert}</span>{" "}
           {alert === 1 ? "alert" : "alerts"}
@@ -117,7 +112,7 @@ function FleetSummary({
 function DispatchError({ error }: { error: string | null }) {
   if (!error) return null;
   return (
-    <div className="border-t border-border bg-status-error/[0.07] px-[15px] py-2 text-meta leading-tight text-status-error">
+    <div className="border-t border-border bg-status-error/[0.07] px-4 py-2 text-meta leading-tight text-status-error">
       {error}
     </div>
   );

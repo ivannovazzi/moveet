@@ -15,6 +15,11 @@ export interface StatusLed {
   icon: LucideIcon;
   /** Semantic tone of the lamp. `idle` reads as "not connected / not running". */
   tone: StatusTone;
+  /**
+   * The state in a word, beside the icon where there is room. For what the
+   * operator has to know without asking: a lamp that is merely fine leaves it out.
+   */
+  text?: string;
   /** Long form for the tooltip and screen readers ("Feeds: needs attention"). */
   title: string;
 }
@@ -33,7 +38,7 @@ export interface StatusLedsProps {
  * first casualty of a narrow window. Up here they are always visible, always in
  * the same place, and never in the way of a control.
  *
- * **Why icons and not words.** The lamps were labelled `WS` / `SIM` / `FEED` /
+ * **Why icons, and few words.** The lamps were labelled `WS` / `SIM` / `FEED` /
  * `WX`. Four characters of uppercase is not a label, it is a crossword: `WX` is
  * meteorology shorthand that means nothing outside aviation, and even `FEED`
  * does not say *whose* feed. An icon plus a tooltip that spells out the whole
@@ -57,7 +62,7 @@ export default function StatusLeds({ leds, className }: StatusLedsProps) {
         className={cn(
           // Placed by the shell grid's top-right track, centred on the search
           // band rather than hung off the top edge (see `ShellGrid`).
-          "h-auto gap-0 rounded-[10px] p-1",
+          "h-auto min-h-0 gap-px rounded-surface p-1",
           "pointer-events-none opacity-0 transition-opacity duration-700 ease-emphasized",
           // Hover and focus only once the app has painted in — the same gate
           // the reveal uses, stated here because the tooltips depend on it.
@@ -67,7 +72,7 @@ export default function StatusLeds({ leds, className }: StatusLedsProps) {
         role="status"
         aria-label="Run health"
       >
-        {leds.map(({ key, icon: Icon, tone, title }, i) => (
+        {leds.map(({ key, icon: Icon, tone, text, title }, i) => (
           <Tooltip key={key}>
             <TooltipTrigger asChild>
               {/*
@@ -79,13 +84,22 @@ export default function StatusLeds({ leds, className }: StatusLedsProps) {
               <span
                 tabIndex={0}
                 className={cn(
-                  "flex items-center px-2 py-1 outline-none",
-                  "rounded-[6px] focus-visible:ring-1 focus-visible:ring-ring",
-                  i > 0 && "border-l border-border-soft",
+                  "relative flex h-6 items-center gap-1.5 rounded-md px-2 focus-ring",
+                  // A line of its own: as a border it bent with the corners.
+                  i > 0 &&
+                    "before:absolute before:-left-px before:h-3 before:w-px before:bg-border-soft",
                   toneTextClass(tone)
                 )}
               >
-                <Icon className="size-3.5 shrink-0" strokeWidth={2.25} aria-hidden />
+                <Icon className="size-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                {text && (
+                  <span
+                    aria-hidden
+                    className="whitespace-nowrap text-meta font-medium text-foreground @max-[48rem]/shell:hidden"
+                  >
+                    {text}
+                  </span>
+                )}
                 {/*
                   The accessible name, and the reason it is a child rather than
                   an `aria-label`: this surface is a `role="status"` live

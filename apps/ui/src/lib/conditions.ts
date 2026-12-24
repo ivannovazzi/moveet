@@ -5,6 +5,7 @@ import type {
   DeviceFaultProfile,
   VehicleType,
 } from "@moveet/shared-types";
+import { formatClock, formatExactDuration } from "@/utils/duration";
 
 import { FAULT_PRESETS } from "./faultPresets";
 
@@ -27,17 +28,6 @@ export function conditionPhase(condition: ConditionDTO, now: number): ConditionP
   return now >= condition.startsAt ? "active" : "scheduled";
 }
 
-/** `45s`, `4m 05s`, `1h 03m`. Never negative. */
-export function formatSpan(ms: number): string {
-  const total = Math.max(0, Math.ceil(ms / 1000));
-  if (total < 60) return `${total}s`;
-  const minutes = Math.floor(total / 60);
-  const seconds = total % 60;
-  if (minutes < 60) return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
-  const hours = Math.floor(minutes / 60);
-  return `${hours}h ${String(minutes % 60).padStart(2, "0")}m`;
-}
-
 /** The timing half of a row: when it starts, when it ends, or that it does not. */
 export function conditionTiming(condition: ConditionDTO, now: number): string {
   switch (conditionPhase(condition, now)) {
@@ -46,14 +36,14 @@ export function conditionTiming(condition: ConditionDTO, now: number): string {
     case "pending":
       return "waits for the first tick";
     case "scheduled": {
-      const startsIn = formatSpan((condition.startsAt as number) - now);
+      const startsIn = formatClock(Math.ceil(((condition.startsAt as number) - now) / 1000));
       return condition.durationMs !== undefined
-        ? `starts in ${startsIn} · runs ${formatSpan(condition.durationMs)}`
+        ? `starts in ${startsIn} · runs ${formatExactDuration(condition.durationMs / 1000)}`
         : `starts in ${startsIn}`;
     }
     case "active":
       return condition.endsAt !== undefined
-        ? `${formatSpan(condition.endsAt - now)} left`
+        ? `${formatClock(Math.ceil((condition.endsAt - now) / 1000))} left`
         : "until removed";
   }
 }

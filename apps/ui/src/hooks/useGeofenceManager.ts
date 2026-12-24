@@ -117,7 +117,7 @@ export function useGeofenceManager({
       } catch {
         setFences(prev);
         console.warn("Failed to toggle geofence");
-        toast.error("Failed to toggle zone");
+        toast.error("Failed to toggle geofence");
       }
     },
     [fences]
@@ -135,7 +135,7 @@ export function useGeofenceManager({
       } catch {
         setFences(prev);
         console.warn("Failed to delete geofence");
-        toast.error("Failed to delete zone");
+        toast.error("Failed to delete geofence");
       }
     },
     [fences]
@@ -186,12 +186,12 @@ export function useGeofenceManager({
   const onCreateZone = useCallback((req: CreateGeoFenceRequest) => {
     client.createGeofence(req).then((response) => {
       if (response.error) {
-        toast.error(`Failed to create zone: ${response.error}`);
+        toast.error(`Failed to create geofence: ${response.error}`);
       } else if (response.data) {
         const created = response.data;
         // The simulator's list may have brought it already.
         setFences((prev) => (prev.some((f) => f.id === created.id) ? prev : [...prev, created]));
-        toast.success(`Zone "${created.name}" created`);
+        toast.success(`Geofence "${created.name}" created`);
       }
       setPendingPolygon(null);
     });

@@ -7,6 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { count } from "@/lib/plural";
 import { Eyebrow, LList, LRow, Tag } from "@/Dock/DockPanelKit";
 import type { HealthResponse, ConfigResponse } from "./adapterClient";
 import ConfigForm from "./ConfigForm";
@@ -34,17 +35,17 @@ export default function SourceTab({ health, config, loading, onConnect }: Source
         <LRow
           tone={sourceTone}
           primary={health.source?.type ?? "No source connected"}
-          secondary={`${health.availableSources.length} available · upstream feed`}
+          secondary={`${count(health.availableSources.length, "source")} available`}
           meta={<Tag tone={sourceTone}>{sourceTag}</Tag>}
         />
       </LList>
 
-      <div className="flex flex-col gap-2.5 px-[15px] pb-4 pt-1">
+      <div className="flex flex-col gap-3 border-t border-border-soft px-4 py-3">
         <label className="flex flex-col gap-1.5">
           <Eyebrow>Source type</Eyebrow>
           <Select value={selectedType} onValueChange={(key) => setSelectedType(String(key))}>
-            <SelectTrigger className="h-8 w-full" aria-label="Source Type">
-              <SelectValue placeholder="-- select --" />
+            <SelectTrigger className="h-8 w-full" aria-label="Source type">
+              <SelectValue placeholder="Pick a source" />
             </SelectTrigger>
             <SelectContent>
               {health.availableSources.map((s) => (

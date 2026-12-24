@@ -194,7 +194,7 @@ describe("describeMode", () => {
         ctx({ geofence: { ...ctx().geofence, vertexCount: 2 } })
       );
       expect(short?.primary?.enabled).toBe(false);
-      expect(short?.dirty).toBe("2-point zone");
+      expect(short?.dirty).toBe("the 2-point geofence");
 
       const ready = describeKind(
         { kind: "draw-geofence" },
@@ -241,8 +241,8 @@ describe("describeMode", () => {
     it("hands the rail an inline intensity control while a zone is selected", () => {
       const d = describeKind({ kind: "edit-heatzone", id: "hz-1" });
       expect(d?.control).toBeDefined();
-      // Delete zone and Done stay exactly where they were.
-      expect(d?.actions?.map((a) => a.label)).toEqual(["Delete zone"]);
+      // Delete and Done stay exactly where they were.
+      expect(d?.actions?.map((a) => a.label)).toEqual(["Delete"]);
       expect(d?.exitLabel).toBe("Done");
     });
 
@@ -354,7 +354,7 @@ describe("the keys a mode puts on the dock", () => {
   it("offers Delete only while a heat zone is selected, never mid-lasso", () => {
     expect(
       describeKind({ kind: "edit-heatzone", id: "hz-1" })?.actions?.map((a) => a.label)
-    ).toEqual(["Delete zone"]);
+    ).toEqual(["Delete"]);
     expect(
       describeKind(
         { kind: "edit-heatzone", id: "hz-1" },

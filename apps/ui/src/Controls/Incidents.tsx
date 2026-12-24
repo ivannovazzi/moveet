@@ -8,20 +8,22 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Button } from "@/components/ui/button";
 import { usePlaceName } from "@/hooks/usePlaceName";
 import { showOnMap } from "@/lib/mapFocus";
 import { count } from "@/lib/plural";
 import { cn } from "@/lib/utils";
 import { simulatedNow } from "@/lib/simulatedTime";
-import { AlertIcon } from "@/components/Icons";
+import { formatClock } from "@/utils/duration";
+import { AlertIcon, TrashIcon } from "@/components/Icons";
 import { LList, LRow, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
 import {
+  CreateButton,
   PanelBadge,
   PanelBody,
   PanelEmptyState,
   PanelErrorState,
   PanelHeader,
+  PanelToolbar,
 } from "./PanelPrimitives";
 
 interface IncidentsProps {
@@ -42,7 +44,7 @@ const TYPES: { value: IncidentType; label: string }[] = [
 ];
 
 /**
- * Bucket the 0–1 severity float into a three-tier stripe/tag tone so the row
+ * Bucket the 0–1 severity float into a three-tier tag tone so the row
  * carries more than a binary error/warn signal: critical (red), elevated
  * (amber), minor (idle grey). The exact float is still surfaced numerically.
  */
@@ -53,21 +55,20 @@ function severityTone(severity: number): SevTone {
   return "idle";
 }
 
+/** The word for it: a bare "42%" did not say of what. The number is in the tooltip. */
+const SEVERITY_LABEL: Partial<Record<SevTone, string>> = {
+  error: "Critical",
+  warn: "Elevated",
+  idle: "Minor",
+};
+
 function formatSeverity(severity: number): string {
   return `${Math.round((severity ?? 0) * 100)}%`;
 }
 
 function formatTimeRemaining(expiresAt: number): string {
   if (!Number.isFinite(expiresAt)) return "—";
-  const remaining = Math.max(0, expiresAt - simulatedNow());
-  const totalSeconds = Math.floor(remaining / 1000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-
-  if (minutes > 0) {
-    return `${minutes}m ${seconds}s`;
-  }
-  return `${seconds}s`;
+  return formatClock((expiresAt - simulatedNow()) / 1000);
 }
 
 export default function Incidents({
@@ -122,24 +123,23 @@ export default function Incidents({
       />
 
       <PanelBody className="gap-3">
-        <div className="flex items-center justify-between">
+        <PanelToolbar
+          summary={incidents.length === 0 ? "No incidents" : count(incidents.length, "incident")}
+        >
           <label
-            className="inline-flex cursor-pointer items-center gap-2"
+            className="mr-1.5 inline-flex cursor-pointer items-center gap-2"
             title="A random incident every 15 to 30 seconds, while this panel is open"
           >
+            <span className="text-meta text-muted-foreground">Auto</span>
             <Switch
               isSelected={autoGenerate}
               onChange={toggleAutoGenerate}
               aria-label="Auto-generate incidents"
             />
-            <span className="text-meta text-muted-foreground">Auto</span>
           </label>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm">
-                <span aria-hidden="true">+</span>
-                Create incident
-              </Button>
+              <CreateButton>Create incident</CreateButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {TYPES.map((type) => (
@@ -153,35 +153,45 @@ export default function Incidents({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        </div>
+        </PanelToolbar>
         {error ? <PanelErrorState onRetry={onRetry}>{error}</PanelErrorState> : null}
         {incidents.length === 0 && !error ? (
-          <PanelEmptyState icon={<AlertIcon />}>
-            No active incidents. Create one, or turn on Auto.
+          <PanelEmptyState icon={<AlertIcon />} title="No active incidents">
+            Create one, or turn on Auto to get a random one every 15 to 30 seconds.
           </PanelEmptyState>
         ) : null}
 
-        <LList className="px-0 pb-0 pt-0">
+        <LList className="-mt-3">
           {incidents.map((incident) => {
             const tone = severityTone(incident.severity);
             const where = place(incident.position);
             return (
               <LRow
                 key={incident.id}
-                tone={tone}
                 primary={<span className="capitalize">{incident.type}</span>}
                 secondary={where}
                 onSelect={() => showOnMap(incident.position)}
                 selectLabel={`Show ${incident.type} at ${where} on the map`}
+                badge={
+                  incident.type === "closure" ? (
+                    // Closed is closed: its severity changes nothing in the simulation.
+                    <Tag tone="error">Road closed</Tag>
+                  ) : (
+                    <Tag tone={tone}>
+                      <span title={`Severity ${formatSeverity(incident.severity)}`}>
+                        {SEVERITY_LABEL[tone]}
+                      </span>
+                    </Tag>
+                  )
+                }
                 meta={
                   <>
-                    <Tag tone={tone}>{formatSeverity(incident.severity)}</Tag>
                     <span className={cn(mono, "whitespace-nowrap text-meta text-muted-foreground")}>
                       {formatTimeRemaining(incident.expiresAt)}
                     </span>
                     <SquaredButton
                       className="flex-shrink-0"
-                      icon={<span aria-hidden="true">×</span>}
+                      icon={<TrashIcon />}
                       variant="ghost"
                       tone="danger"
                       aria-label={`Remove ${incident.type} at ${where}`}

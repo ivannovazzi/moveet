@@ -1,6 +1,6 @@
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { Button, Switch } from "@/components/Inputs";
+import { Button, NativeSelect, Switch } from "@/components/Inputs";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { mono } from "@/Dock/DockPanelKit";
@@ -37,18 +37,16 @@ export interface FormContext {
 const Context = createContext<FormContext>({ issues: new Map(), onChange: () => {} });
 export const SchemaFormProvider = Context.Provider;
 
-export const selectClass =
-  "h-7 w-full min-w-0 rounded-md border border-border bg-popover px-1.5 text-meta text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive";
 export const inputClass = "h-7 min-w-0 px-2 text-meta md:text-meta";
 const linkClass =
-  "rounded-[2px] text-meta text-accent underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "rounded-[2px] text-meta text-accent underline-offset-2 hover:underline focus-ring";
 const chipClass = (pressed: boolean) =>
   cn(
     "rounded-md px-2 py-[3px] text-micro font-medium transition-[color,background-color] duration-fast ease-standard",
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    "focus-ring",
     pressed
       ? "bg-foreground/[0.06] text-foreground shadow-[inset_0_0_0_1px_var(--color-border-soft)]"
-      : "text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground"
+      : "text-muted-foreground hover:bg-hover hover:text-foreground"
   );
 
 interface FieldProps {
@@ -177,7 +175,7 @@ function LineField({ schema, value, path, name, label, required }: FieldProps) {
         <textarea
           {...invalid}
           rows={2}
-          className="field-sizing-content max-h-40 min-h-12 w-full resize-y rounded-md border border-border bg-transparent px-2 py-1.5 text-meta text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive"
+          className="field-sizing-content max-h-40 min-h-12 w-full resize-y rounded-md border border-border bg-transparent px-2 py-1.5 text-meta text-foreground placeholder:text-muted-foreground focus-ring aria-invalid:border-destructive"
           value={typeof value === "string" ? value : ""}
           placeholder={required ? "" : "Not set"}
           onChange={(e) => onChange(path, e.target.value || (required ? "" : undefined))}
@@ -190,9 +188,9 @@ function LineField({ schema, value, path, name, label, required }: FieldProps) {
   let control: ReactNode;
   if (kind === "choice") {
     control = (
-      <select
+      <NativeSelect
         {...invalid}
-        className={selectClass}
+        className="w-full"
         value={typeof value === "string" ? value : ""}
         onChange={(e) => onChange(path, e.target.value || undefined)}
       >
@@ -206,7 +204,7 @@ function LineField({ schema, value, path, name, label, required }: FieldProps) {
             {humanize(option)}
           </option>
         ))}
-      </select>
+      </NativeSelect>
     );
   } else if (kind === "toggle") {
     control = (
