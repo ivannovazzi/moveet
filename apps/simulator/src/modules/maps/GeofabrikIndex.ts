@@ -85,6 +85,17 @@ export interface GeofabrikIndexOptions {
   sizeWaitMs?: number;
 }
 
+/**
+ * The path a region goes by here and in `regions.json`: `africa/kenya`.
+ *
+ * Geofabrik keeps each region's files in a directory of its own now, so its
+ * index has `africa/kenya/kenya`. The short form still downloads, and a map
+ * may have been built under either.
+ */
+export function regionPath(filePath: string): string {
+  return filePath.replace(/(^|\/)([^/]+)\/\2$/, "$1$2");
+}
+
 /** Ray-casting point-in-ring test. */
 function inRing([x, y]: [number, number], ring: Ring): boolean {
   let inside = false;
@@ -162,8 +173,8 @@ export function parseGeofabrikIndex(raw: string): IndexedRegion[] {
     }
     const bbox: Bbox = [w, s, e, n];
     const region: IndexedRegion = {
-      path: match[1],
-      name: feature.properties?.name ?? match[1],
+      path: regionPath(match[1]),
+      name: feature.properties?.name ?? regionPath(match[1]),
       bbox,
       areaKm2: Math.round(bboxAreaKm2(bbox)),
       url,
@@ -268,17 +279,17 @@ export class GeofabrikIndex {
     return best ? publicRegion(best) : null;
   }
 
-  /** The region for an extract path, or null when the index does not list it. */
-  async get(regionPath: string): Promise<GeofabrikRegion | null> {
+  /** The region for an extract path in either form, or null when the index does not list it. */
+  async get(extract: string): Promise<GeofabrikRegion | null> {
     await this.ensureLoaded();
-    const region = this.byPath.get(regionPath);
+    const region = this.byPath.get(regionPath(extract));
     return region ? publicRegion(region) : null;
   }
 
-  /** True when `bbox` lies inside the boundary of extract `regionPath`. */
-  async covers(regionPath: string, bbox: Bbox): Promise<boolean> {
+  /** True when `bbox` lies inside the boundary of an extract. */
+  async covers(extract: string, bbox: Bbox): Promise<boolean> {
     await this.ensureLoaded();
-    const region = this.byPath.get(regionPath);
+    const region = this.byPath.get(regionPath(extract));
     return region ? outlinePoints(bbox).every((p) => regionHas(region, p)) : false;
   }
 
@@ -461,7 +472,8 @@ export class GeofabrikIndex {
     this.regions = regions;
     this.byPath = new Map(regions.map((r) => [r.path, r]));
     this.loadedAt = loadedAt;
-    this.version = createHash("sha1").update(raw).digest("hex");
+    // The prefix sets outlines apart that were cached under the paths of the files.
+    this.version = createHash("sha1").update("region paths\n").update(raw).digest("hex");
   }
 }
 

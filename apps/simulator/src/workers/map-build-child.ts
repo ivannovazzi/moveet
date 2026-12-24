@@ -10,13 +10,16 @@
  * Bundled by `scripts/build-worker.mjs` into `dist/workers/map-build-child.mjs`
  * (the pipeline is inlined), like the pathfinding worker.
  */
-import { buildMap, type BuildMapOptions } from "@moveet/network/pipeline";
+import { buildMap, buildMapLand, type BuildMapOptions } from "@moveet/network/pipeline";
 
-export type MapBuildChildRequest = Omit<BuildMapOptions, "onProgress">;
+export type MapBuildChildRequest = Omit<BuildMapOptions, "onProgress"> & {
+  /** Make only the land file, for a map that exists. */
+  landOnly?: boolean;
+};
 
 export type MapBuildChildMessage =
   | { type: "progress"; progress: import("@moveet/network/pipeline").BuildProgress }
-  | { type: "done"; result: import("@moveet/network/pipeline").BuildMapResult }
+  | { type: "done"; result: import("@moveet/network/pipeline").BuildMapResult | null }
   | { type: "error"; message: string };
 
 function send(message: MapBuildChildMessage): Promise<void> {
@@ -28,7 +31,12 @@ function send(message: MapBuildChildMessage): Promise<void> {
 
 process.once("message", (msg: { type?: string; options?: MapBuildChildRequest }) => {
   if (msg?.type !== "start" || !msg.options) return;
-  buildMap({ ...msg.options, onProgress: (progress) => void send({ type: "progress", progress }) })
+  const { landOnly, ...request } = msg.options;
+  const options: BuildMapOptions = {
+    ...request,
+    onProgress: (progress) => void send({ type: "progress", progress }),
+  };
+  (landOnly ? buildMapLand(options).then(() => null) : buildMap(options))
     .then((result) => send({ type: "done", result }))
     .catch((err: unknown) =>
       send({ type: "error", message: err instanceof Error ? err.message : String(err) })

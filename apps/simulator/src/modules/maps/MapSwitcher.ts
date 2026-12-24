@@ -120,6 +120,14 @@ export class MapSwitcher extends EventEmitter<{ map: [MapStatusPayload] }> {
     return { status: this.switching ? "switching" : "active", map: this.getActive() };
   }
 
+  /**
+   * Tells the clients that a map got its land. The `map` frame of the active
+   * map says so (`hasLand`); during a switch, the one that ends it does.
+   */
+  announceLand(id: string): void {
+    if (id === this.activeId && !this.switching) this.emit("map", this.statusPayload());
+  }
+
   /** Records graph stats the library could not know before the map was first built. */
   recordGraphStats(id: string, network: RoadNetwork): void {
     const meta = this.deps.library.get(id);

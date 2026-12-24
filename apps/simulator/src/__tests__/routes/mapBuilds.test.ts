@@ -83,6 +83,31 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+describe("POST /maps/:id/land", () => {
+  it("answers 202 with the job, 404 for no such map, and 403 when builds are off", async () => {
+    const network = path.join(root, "n.geojson");
+    fs.writeFileSync(network, '{"type":"FeatureCollection","features":[]}');
+    new MapLibrary(root).importMap({
+      id: "old",
+      label: "Old",
+      networkPath: network,
+      source: { type: "preset", name: "bergamo" },
+    });
+    const res = await request(app()).post("/maps/old/land");
+    expect(res.status).toBe(202);
+    expect(res.body).toMatchObject({
+      kind: "land",
+      mapId: "old",
+      geofabrik: "europe/italy/nord-ovest",
+    });
+    expect(res.headers.location).toBe(`/maps/jobs/${res.body.id}`);
+
+    expect((await request(app()).post("/maps/nowhere/land")).status).toBe(404);
+    expect((await request(app()).post("/maps/No!/land")).status).toBe(400);
+    expect((await request(app({ allowed: false })).post("/maps/old/land")).status).toBe(403);
+  });
+});
+
 describe("POST /maps", () => {
   it("accepts a custom area with 202, a Location and the job", async () => {
     const res = await request(app())

@@ -24,6 +24,9 @@ export const BUILDINGS_SUBDIR = "buildings";
 export const META_FILE = "meta.json";
 export const STATE_FILE = "state.json";
 
+/** How far the edges of two maps of the same area may lie apart, about a kilometre. */
+const SAME_AREA_DEG = 0.01;
+
 /** Lowercase, path-safe, and short: the id is a directory name and a URL segment. */
 const MAP_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
@@ -188,10 +191,12 @@ export class MapLibrary {
     if (!this.has(id)) return null;
     const metaPath = path.join(this.root, id, META_FILE);
     try {
-      if (!fs.existsSync(metaPath)) return this.describe(id);
-      const meta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as MapMeta;
-      // The directory name is the id, whatever the file says.
-      return { ...meta, id };
+      const meta = fs.existsSync(metaPath)
+        ? (JSON.parse(fs.readFileSync(metaPath, "utf8")) as MapMeta)
+        : this.describe(id);
+      // The directory name is the id, whatever the file says, and the land may
+      // have come later than the file.
+      return { ...meta, id, hasLand: this.landPath(id) !== null };
     } catch (err) {
       logger.warn(`Map ${id} has no readable ${META_FILE}: ${(err as Error).message}`);
       return null;
@@ -302,6 +307,7 @@ export class MapLibrary {
         featureCount: stats.featureCount,
         nodeCount: null,
         hasBuildings,
+        hasLand: fs.existsSync(path.join(staging, LAND_FILE)),
         ...(input.attribution ? { attribution: input.attribution } : {}),
         createdAt: new Date().toISOString(),
       };
@@ -337,6 +343,7 @@ export class MapLibrary {
       featureCount: input.featureCount,
       nodeCount: null,
       hasBuildings,
+      hasLand: fs.existsSync(path.join(input.stagingDir, LAND_FILE)),
       ...(input.buildingCount !== undefined ? { buildingCount: input.buildingCount } : {}),
       ...(input.attribution ? { attribution: input.attribution } : {}),
       createdAt: new Date().toISOString(),
@@ -367,6 +374,15 @@ export class MapLibrary {
     return next;
   }
 
+  /**
+   * Moves a finished `land.geojson` into a map that has none. Nothing else of
+   * the map is touched. Like {@link addBuiltMap}, from the same filesystem.
+   */
+  addLand(id: string, file: string): void {
+    if (!this.has(id)) throw new Error(`Map ${id} is no longer in the library`);
+    fs.renameSync(file, path.join(this.mapDir(id), LAND_FILE));
+  }
+
   /** Deletes a map's directory. The caller guards against removing the active map. */
   remove(id: string): boolean {
     if (!this.has(id)) return false;
@@ -380,6 +396,7 @@ export class MapLibrary {
    * Creates the library when missing and, when it holds no maps, seeds it:
    * first from the pre-library `data/network.geojson` (+ `data/land.geojson` and
    * `data/buildings/`) so an existing local setup keeps its city, otherwise from the bundled default.
+   * A demo map from an earlier version is given the land it lacks.
    * Returns the id to activate: the persisted one, else the oldest map.
    *
    * @throws when the library is empty and there is nothing to seed it from.
@@ -417,6 +434,8 @@ export class MapLibrary {
       }
     }
 
+    if (sources.bundledNetworkPath) this.addBundledLand(sources.bundledNetworkPath);
+
     const active = this.getActiveId() ?? this.list()[0]?.id;
     if (!active) {
       throw new Error(
@@ -426,6 +445,29 @@ export class MapLibrary {
     }
     this.setActiveId(active);
     return active;
+  }
+
+  /**
+   * Gives a demo map seeded by an earlier version the land shipped since. Only
+   * when it covers the shipped area: the demo has not always been the same city.
+   */
+  private addBundledLand(bundledNetworkPath: string): void {
+    const shipped = path.join(path.dirname(bundledNetworkPath), LAND_FILE);
+    const seeded = this.list().filter((m) => m.source?.type === "bundled" && !m.hasLand);
+    if (seeded.length === 0 || !fs.existsSync(shipped)) return;
+    try {
+      const { bbox } = geoJsonStats(JSON.parse(fs.readFileSync(bundledNetworkPath, "utf8")));
+      for (const { id, bbox: own } of seeded) {
+        if (!own || !bbox?.every((side, i) => Math.abs(side - own[i]) < SAME_AREA_DEG)) continue;
+        const copy = path.join(this.root, `.${id}.${process.pid}.land.tmp`);
+        fs.copyFileSync(shipped, copy);
+        this.addLand(id, copy);
+        logger.info(`Added water, parks and land use to the bundled map "${id}"`);
+      }
+    } catch (err) {
+      // It is only the ground; the map is as good without it.
+      logger.warn(`Could not add land use to the bundled map: ${(err as Error).message}`);
+    }
   }
 
   private uniqueId(base: string): string {

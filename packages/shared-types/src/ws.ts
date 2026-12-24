@@ -294,6 +294,8 @@ export interface JobDeletedPayload {
  * - `active`: `map` is now the active network (also sent to each client on
  *   connect). Clients refetch `/network`, `/roads`, `/pois` and `/buildings`
  *   when the id differs from the one they loaded.
+ *   Sent again for the same id when the map got its land: `map.hasLand` is
+ *   then true, and clients refetch `/land` only.
  * - `error`: the swap to `error`'s target failed; `map` is the map that stayed
  *   active.
  */

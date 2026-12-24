@@ -528,6 +528,11 @@ export interface MapMeta {
   nodeCount: number | null;
   /** Whether the map ships 3D building tiles. */
   hasBuildings: boolean;
+  /**
+   * Whether the map has its water, parks and land use (`GET /land`). Absent
+   * from a simulator that knows nothing of them.
+   */
+  hasLand?: boolean;
   /** Buildings in the tile tree, when the simulator built the map. */
   buildingCount?: number;
   /** Data licence notice, e.g. OpenStreetMap's ODbL attribution. */
@@ -616,7 +621,12 @@ export interface MapJob {
    * `activate: true` could not switch to it.
    */
   error?: string;
-  /** The library id of the built map, once `done`. */
+  /**
+   * `land` for a job that adds water, parks and land use to a map in the
+   * library (`POST /maps/:id/land`); absent for one that builds a new map.
+   */
+  kind?: "land";
+  /** The library id of the built map, once `done`; for a land job, its map from the start. */
   mapId?: string;
   label: string;
   bbox: [number, number, number, number];

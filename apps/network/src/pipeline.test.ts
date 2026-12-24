@@ -86,7 +86,13 @@ vi.mock("./commands/export.js", () => ({
   }),
 }));
 
-import { buildMap, featureStats, ProgressTracker, type BuildProgress } from "./pipeline.js";
+import {
+  buildMap,
+  buildMapLand,
+  featureStats,
+  ProgressTracker,
+  type BuildProgress,
+} from "./pipeline.js";
 
 let dir: string;
 beforeEach(() => {
@@ -129,6 +135,16 @@ describe("ProgressTracker", () => {
     t.complete("download");
     t.report("extract", 1);
     expect(seen.map((p) => p.progress)).toEqual([0.364, 1]);
+  });
+});
+
+describe("buildMapLand", () => {
+  it("makes only the land file, from the same extract", async () => {
+    const seen: BuildProgress[] = [];
+    await buildMapLand(options({ onProgress: (p) => seen.push(p) }));
+    expect(calls).toEqual(["download", "extract", "osmium tags-filter", "osmium export"]);
+    expect(fs.readdirSync(path.join(dir, "out"))).toEqual(["land.geojson"]);
+    expect(seen.at(-1)).toEqual({ step: "land", progress: 1 });
   });
 });
 

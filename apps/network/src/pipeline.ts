@@ -157,26 +157,25 @@ export class ProgressTracker {
  */
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-/** Runs the pipeline. Throws on any failed step; partial output is the caller's to remove. */
-export async function buildMap(opts: BuildMapOptions): Promise<BuildMapResult> {
-  checkOsmiumAvailable();
-  const withBuildings = opts.buildings ?? true;
-  const steps = BUILD_STEPS.filter((s) => withBuildings || s !== "buildings");
-  const tracker = new ProgressTracker(steps, opts.onProgress);
-  const classes = [...(opts.classes ?? DEFAULT_ROAD_CLASSES)];
+type RunStep = <T>(step: BuildStep, fn: () => T | Promise<T>) => Promise<T>;
 
-  /** Announces a step, runs it, and counts it done. */
-  const run = async <T>(step: BuildStep, fn: () => T | Promise<T>): Promise<T> => {
+/** Announces a step, runs it, and counts it done. */
+function stepRunner(tracker: ProgressTracker): RunStep {
+  return async (step, fn) => {
     tracker.report(step, 0);
     await tick();
     const value = await fn();
     tracker.complete(step);
     return value;
   };
+}
 
-  fs.mkdirSync(opts.workDir, { recursive: true });
-  fs.mkdirSync(opts.outDir, { recursive: true });
-
+/** Downloads the country file (or finds it cached) and cuts the bbox out of it. */
+async function cutExtract(
+  opts: Pick<BuildMapOptions, "geofabrik" | "bbox" | "cacheDir" | "workDir">,
+  tracker: ProgressTracker,
+  run: RunStep
+): Promise<string> {
   // Download: report bytes at most a few times a second.
   let lastReport = 0;
   await run("download", () =>
@@ -198,8 +197,6 @@ export async function buildMap(opts: BuildMapOptions): Promise<BuildMapResult> {
   // Intermediates live in the build's own scratch dir, never in the shared cache.
   const pbfCountry = getCachePath(opts.geofabrik, opts.cacheDir);
   const pbfExtracted = path.join(opts.workDir, "extract.osm.pbf");
-  const pbfRoads = path.join(opts.workDir, "roads.osm.pbf");
-  const output = path.join(opts.outDir, NETWORK_FILE);
 
   // osmium resolves file arguments against one workdir, so the country file is
   // linked next to the intermediates instead of read across directories. The
@@ -213,6 +210,45 @@ export async function buildMap(opts: BuildMapOptions): Promise<BuildMapResult> {
     fs.copyFileSync(pbfCountry, pbfLinked);
   }
   await run("extract", () => extract({ input: pbfLinked, output: pbfExtracted, bbox: opts.bbox }));
+  return pbfExtracted;
+}
+
+/**
+ * Makes only `land.geojson`, for a map that was built without it. Returns the
+ * number of its shapes.
+ */
+export async function buildMapLand(
+  opts: Omit<BuildMapOptions, "regionName" | "buildings" | "classes">
+): Promise<number> {
+  checkOsmiumAvailable();
+  const tracker = new ProgressTracker(["download", "extract", "land"], opts.onProgress);
+  const run = stepRunner(tracker);
+  fs.mkdirSync(opts.workDir, { recursive: true });
+  fs.mkdirSync(opts.outDir, { recursive: true });
+  const input = await cutExtract(opts, tracker, run);
+  const shapes = await run("land", () =>
+    buildLand({ input, output: path.join(opts.outDir, LAND_FILE), bbox: opts.bbox })
+  );
+  tracker.report("land", 1);
+  return shapes;
+}
+
+/** Runs the pipeline. Throws on any failed step; partial output is the caller's to remove. */
+export async function buildMap(opts: BuildMapOptions): Promise<BuildMapResult> {
+  checkOsmiumAvailable();
+  const withBuildings = opts.buildings ?? true;
+  const steps = BUILD_STEPS.filter((s) => withBuildings || s !== "buildings");
+  const tracker = new ProgressTracker(steps, opts.onProgress);
+  const run = stepRunner(tracker);
+  const classes = [...(opts.classes ?? DEFAULT_ROAD_CLASSES)];
+
+  fs.mkdirSync(opts.workDir, { recursive: true });
+  fs.mkdirSync(opts.outDir, { recursive: true });
+
+  const pbfRoads = path.join(opts.workDir, "roads.osm.pbf");
+  const output = path.join(opts.outDir, NETWORK_FILE);
+
+  const pbfExtracted = await cutExtract(opts, tracker, run);
   await run("filter", () => filter({ input: pbfExtracted, output: pbfRoads, classes }));
   await run("export", () => {
     exportNetwork({ input: pbfRoads, output, region: opts.regionName, bbox: opts.bbox, classes });

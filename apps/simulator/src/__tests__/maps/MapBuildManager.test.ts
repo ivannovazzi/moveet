@@ -2,7 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GeofabrikRegion, MapJob } from "@moveet/shared-types";
+import type { GeofabrikRegion, MapJob, MapSource } from "@moveet/shared-types";
 import type { Bbox } from "../../modules/maps/bbox";
 import { MapLibrary } from "../../modules/maps/MapLibrary";
 import {
@@ -57,11 +57,13 @@ const BERGAMO = {
   activate: false,
 };
 
+const LAND = '{"type":"FeatureCollection","features":[]}';
+
 /** A runner whose builds the test settles by hand. */
 class FakeRunner {
   calls: { request: MapBuildChildRequest; onProgress: (p: BuildProgress) => void }[] = [];
   private pending: {
-    resolve: (r: BuildMapResult) => void;
+    resolve: (r: BuildMapResult | null) => void;
     reject: (e: Error) => void;
     request: MapBuildChildRequest;
   }[] = [];
@@ -69,9 +71,9 @@ class FakeRunner {
 
   runner: MapBuildRunner = (request, onProgress) => {
     this.calls.push({ request, onProgress });
-    let resolve!: (r: BuildMapResult) => void;
+    let resolve!: (r: BuildMapResult | null) => void;
     let reject!: (e: Error) => void;
-    const result = new Promise<BuildMapResult>((res, rej) => {
+    const result = new Promise<BuildMapResult | null>((res, rej) => {
       resolve = res;
       reject = rej;
     });
@@ -100,6 +102,14 @@ class FakeRunner {
       fs.writeFileSync(path.join(entry.request.outDir, "buildings", "index.json"), "{}");
     }
     entry.resolve(withBuildings ? RESULT : { ...RESULT, buildingCount: null });
+  }
+
+  /** Finishes the oldest job as a land job, which writes one file. */
+  succeedLand(): void {
+    const entry = this.pending.shift();
+    if (!entry) throw new Error("no build running");
+    fs.writeFileSync(path.join(entry.request.outDir, "land.geojson"), LAND);
+    entry.resolve(null);
   }
 
   fail(message: string): void {
@@ -382,6 +392,89 @@ describe("MapBuildManager: lifecycle", () => {
   });
 });
 
+describe("MapBuildManager: land for a map that has none", () => {
+  const AREA = { type: "geofabrik", path: "europe/italy/nord-ovest", bbox: BERGAMO.bbox } as const;
+
+  function oldMap(source: MapSource = AREA): string {
+    const network = path.join(root, "old-network.geojson");
+    fs.writeFileSync(network, JSON.stringify(NETWORK));
+    return library.importMap({ id: "old", label: "Old", networkPath: network, source }).id;
+  }
+  const files = (id: string) =>
+    ["network.geojson", "meta.json"].map((f) => fs.readFileSync(path.join(root, id, f), "utf8"));
+
+  it("makes only the land file and moves it in, and touches nothing else", async () => {
+    const landAdded = vi.fn();
+    const m = manager({ landAdded });
+    const id = oldMap();
+    const before = files(id);
+    expect(library.get(id)?.hasLand).toBe(false);
+
+    const job = await m.submitLand(id);
+    expect(job).toMatchObject({ kind: "land", mapId: id, label: "Old", status: "running" });
+    expect(fake.calls[0].request).toMatchObject({
+      landOnly: true,
+      geofabrik: AREA.path,
+      bbox: AREA.bbox,
+    });
+    expect(landAdded).not.toHaveBeenCalled();
+
+    fake.succeedLand();
+    expect(await settle(m, job.id)).toMatchObject({ status: "done", mapId: id });
+    expect(fs.readFileSync(library.landPath(id) as string, "utf8")).toBe(LAND);
+    expect(files(id)).toEqual(before);
+    expect(library.get(id)?.hasLand).toBe(true);
+    expect(library.list()).toHaveLength(1);
+    expect(landAdded).toHaveBeenCalledExactlyOnceWith(id);
+    expect(activate).not.toHaveBeenCalled();
+    expect(hiddenEntries()).toEqual([]);
+
+    await expect(m.submitLand(id)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("takes extract and area of a preset that did not record them", async () => {
+    const m = manager();
+    await m.submitLand(oldMap({ type: "preset", name: "bergamo" }));
+    expect(fake.calls[0].request).toMatchObject({ geofabrik: AREA.path, bbox: BERGAMO.bbox });
+  });
+
+  it.each([
+    ["an imported map", { type: "import", from: "data/network.geojson" }, /does not record/],
+    ["a preset that is gone", { type: "preset", name: "atlantis" }, /does not record/],
+    ["an extract nobody lists", { ...AREA, path: "europe/atlantis" }, /no longer lists/],
+    ["an area over the cap", { ...AREA, bbox: [0, 40, 5, 45] }, /km/],
+  ] as [string, MapSource, RegExp][])("refuses %s with 422", async (_name, source, message) => {
+    await expect(manager().submitLand(oldMap(source))).rejects.toMatchObject({
+      status: 422,
+      message: expect.stringMatching(message),
+    });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("refuses an unknown map, a second job for the same map, and all when builds are off", async () => {
+    const id = oldMap();
+    await expect(manager().submitLand("nowhere")).rejects.toMatchObject({ status: 404 });
+    await expect(manager({ allowed: false }).submitLand(id)).rejects.toMatchObject({ status: 403 });
+    const m = manager();
+    const both = await Promise.allSettled([m.submitLand(id), m.submitLand(id)]);
+    expect(both.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+    expect(both[1]).toMatchObject({ reason: { status: 409 } });
+  });
+
+  it("fails when the map was deleted meanwhile, and does not bring it back", async () => {
+    const m = manager();
+    const id = oldMap();
+    const job = await m.submitLand(id);
+    library.remove(id);
+    fake.succeedLand();
+    expect(await settle(m, job.id)).toMatchObject({
+      status: "failed",
+      error: expect.stringMatching(/no longer in the library/),
+    });
+    expect(library.list()).toEqual([]);
+  });
+});
+
 describe("MapBuildManager: guards", () => {
   it("refuses everything with 403 when builds are disabled", async () => {
     const m = manager({ allowed: false });
@@ -395,7 +488,8 @@ describe("MapBuildManager: guards", () => {
     const m = manager();
     await expect(m.submit({ ...BERGAMO, geofabrik: "europe/atlantis" })).rejects.toMatchObject({
       status: 400,
-      message: expect.stringMatching(/Not a Geofabrik extract/),
+      message:
+        "Not a Geofabrik extract: europe/atlantis; for this bbox use europe/italy, or leave geofabrik out",
     });
     expect(fake.calls).toHaveLength(0);
   });

@@ -3834,6 +3834,82 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /maps/{id}/land:
+    post:
+      operationId: addMapLand
+      summary: Add water, parks and land use to a map in the library
+      description: >
+        For a map built before the pipeline made them. Queues a job that cuts
+        them from the extract and area recorded in the map's `source` and adds
+        the one file, `land.geojson`. The roads, the id and a running
+        simulation are not touched. When the map is the active one, a `map`
+        WebSocket message with `hasLand: true` tells clients to load `GET /land`
+        again. The job shares the queue, the limits and the `mapjob` channel
+        with `POST /maps`, and has `kind: land`.
+      tags: [Maps]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Map id (its directory name in MAPS_DIR)
+          schema:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9_-]{0,63}$"
+      responses:
+        "202":
+          description: Job accepted; follow it at the Location or on `mapjob`
+          headers:
+            Location:
+              description: /maps/jobs/{id}
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MapJob"
+        "400":
+          description: Invalid map id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "403":
+          description: Map builds are disabled (ALLOW_MAP_BUILDS=false)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: No such map
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The map has them, a job for them is waiting, or the queue is full
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: The map does not record its extract and area, or Geofabrik no longer lists the extract
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Geofabrik's index is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "507":
+          description: The library is over its disk quota
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /maps/{id}/activate:
     post:
       operationId: activateMap
@@ -4796,7 +4872,8 @@ components:
     # ─── Maps ────────────────────────────────────────────────────────
     MapMeta:
       type: object
-      required: [id, label, bbox, source, sizes, featureCount, nodeCount, hasBuildings, createdAt]
+      required:
+        [id, label, bbox, source, sizes, featureCount, nodeCount, hasBuildings, hasLand, createdAt]
       properties:
         id:
           type: string
@@ -4852,6 +4929,9 @@ components:
           description: Graph nodes, known once the map has been loaded at least once.
         hasBuildings:
           type: boolean
+        hasLand:
+          type: boolean
+          description: Whether the map has its water, parks and land use (GET /land).
         buildingCount:
           type: integer
           description: Buildings in the tile tree, for maps the simulator built.
@@ -5001,9 +5081,13 @@ components:
           description: >
             Why the job failed. On a `done` job: the map was built but
             `activate: true` could not switch to it.
+        kind:
+          type: string
+          enum: [land]
+          description: Set for a job of POST /maps/{id}/land; absent for one that builds a new map.
         mapId:
           type: string
-          description: Library id of the built map, once done.
+          description: Library id of the built map, once done; for a land job, its map from the start.
         label:
           type: string
         bbox:

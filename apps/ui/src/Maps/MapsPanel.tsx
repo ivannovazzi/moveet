@@ -17,8 +17,10 @@ import { bboxSpanKm, formatBytes, formatCentre } from "./bbox";
 import { MapJobs } from "./MapJobs";
 import {
   activate,
+  addLand,
   cancelJob,
   dismissWarning,
+  isJobActive,
   refreshLibrary,
   remove,
   useMapsState,
@@ -39,6 +41,12 @@ function sourceText(source: MapSource | undefined): string | null {
     default:
       return null;
   }
+}
+
+/** Without its extract and area on record the server cannot tell what to fetch. */
+function landMissing({ hasLand, source }: MapMeta): boolean {
+  const known = source?.type === "preset" || (source?.type === "geofabrik" && !!source.bbox);
+  return hasLand === false && known;
 }
 
 function formatDate(iso: string): string {
@@ -168,6 +176,11 @@ function Library({ state, onNewMap }: { state: MapsState; onNewMap: () => void }
               pending={pending === map.id}
               switchingHere={switching?.id === map.id}
               busy={busy}
+              canAddLand={
+                buildSupport === "enabled" &&
+                landMissing(map) &&
+                !jobs.some((j) => j.kind === "land" && j.mapId === map.id && isJobActive(j))
+              }
             />
           ))}
         </ul>
@@ -213,12 +226,14 @@ function MapRow({
   pending,
   switchingHere,
   busy,
+  canAddLand,
 }: {
   map: MapMeta;
   active: boolean;
   pending: boolean;
   switchingHere: boolean;
   busy: boolean;
+  canAddLand: boolean;
 }) {
   const { switchMap } = useModeEntry();
   const [confirming, setConfirming] = useState(false);
@@ -287,6 +302,17 @@ function MapRow({
         <div className="mt-0.5 truncate text-meta text-muted-foreground">
           {[source, formatDate(map.createdAt)].filter(Boolean).join(" · ")}
         </div>
+        {canAddLand && (
+          <Button
+            size="xs"
+            className="mt-1.5"
+            onClick={() => void addLand(map.id)}
+            aria-label={`Add water and parks to ${map.label}`}
+            title="This map was built without water, parks and land use"
+          >
+            Add water and parks
+          </Button>
+        )}
       </div>
       <div className="flex items-center gap-1 justify-self-end">
         {confirming ? (

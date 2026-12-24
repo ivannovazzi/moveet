@@ -269,6 +269,7 @@ const mapBuildManager = new MapBuildManager({
   diskQuotaBytes: config.mapBuildDiskQuotaMb * 1024 * 1024,
   maxQueued: config.mapBuildMaxQueued,
   activate: (id) => mapSwitcher.activate(id),
+  landAdded: (id) => mapSwitcher.announceLand(id),
 });
 
 // ─── Route context shared by all route modules ──────────────────────

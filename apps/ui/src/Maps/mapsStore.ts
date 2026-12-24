@@ -5,6 +5,7 @@ import client from "@/utils/client";
 import type { MapStatusPayload } from "@/utils/wsTypes";
 import {
   activateMap,
+  addMapLand,
   buildMap,
   cancelMapJob,
   deleteMap,
@@ -119,12 +120,18 @@ function noteJob(job: MapJob): void {
   jobStatusSeen.set(job.id, job.status);
   if (prev !== "queued" && prev !== "running") return;
   if (job.status === "done") {
-    toast.success(`Built ${jobName(job)}`);
+    toast.success(
+      job.kind === "land" ? `Added water and parks to ${jobName(job)}` : `Built ${jobName(job)}`
+    );
     // Built, but `activate: true` could not switch to it.
     if (job.error) toast.info(`${jobName(job)} was built but not switched to: ${job.error}`);
     void refreshLibrary();
   } else if (job.status === "failed") {
-    toast.error(`Building ${jobName(job)} failed${job.error ? `: ${job.error}` : ""}`);
+    const what =
+      job.kind === "land"
+        ? `Adding water and parks to ${jobName(job)}`
+        : `Building ${jobName(job)}`;
+    toast.error(`${what} failed${job.error ? `: ${job.error}` : ""}`);
   } else if (job.status === "cancelled") {
     toast.info(`Cancelled ${jobName(job)}`);
   }
@@ -164,15 +171,25 @@ export async function refreshJobs(): Promise<void> {
 export async function startBuild(req: MapBuildRequest): Promise<MapsResponse<MapJob>> {
   const res = await buildMap(req);
   if (res.ok) {
-    const job = res.data;
-    // Its `mapjob` frames may already have arrived; never step it backwards.
-    if (!jobStatusSeen.has(job.id)) {
-      jobStatusSeen.set(job.id, job.status);
-      update((s) => ({ jobs: sortJobs([job, ...s.jobs]) }));
-    }
+    addJob(res.data);
     toast.info("Map build started");
   }
   return res;
+}
+
+/** A job this tab has just started. */
+function addJob(job: MapJob): void {
+  // Its `mapjob` frames may already have arrived; never step it backwards.
+  if (jobStatusSeen.has(job.id)) return;
+  jobStatusSeen.set(job.id, job.status);
+  update((s) => ({ jobs: sortJobs([job, ...s.jobs]) }));
+}
+
+/** Fetches water, parks and land use for a map that was built without them. */
+export async function addLand(id: string): Promise<void> {
+  const res = await addMapLand(id);
+  if (res.ok) addJob(res.data);
+  else toast.error(`Could not add water and parks to ${labelOf(id)}: ${res.error}`);
 }
 
 export async function cancelJob(id: string): Promise<void> {
