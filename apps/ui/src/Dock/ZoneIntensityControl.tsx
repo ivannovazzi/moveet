@@ -25,7 +25,7 @@ export default function ZoneIntensityControl({ value, onChange }: ZoneIntensityC
 
   return (
     <div className="flex shrink-0 items-center gap-2">
-      <span className="text-micro uppercase tracking-wider text-muted-foreground">Intensity</span>
+      <span className="text-meta text-muted-foreground">Intensity</span>
       <Slider
         className="w-24"
         value={[pct]}
@@ -38,7 +38,7 @@ export default function ZoneIntensityControl({ value, onChange }: ZoneIntensityC
           onChange(v / 100);
         }}
       />
-      <span className="w-[3ch] text-right font-mono text-meta font-semibold tabular-nums text-foreground">
+      <span className="w-[3ch] text-right text-meta font-semibold tabular-nums text-foreground">
         {pct}
       </span>
     </div>

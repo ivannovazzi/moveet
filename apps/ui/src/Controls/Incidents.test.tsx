@@ -29,9 +29,7 @@ describe("Incidents", () => {
 
   it("shows empty state when no incidents", () => {
     render(<Incidents incidents={[]} createRandom={noop} remove={noop} onPlace={noop} />);
-    expect(
-      screen.getByText("No active incidents. Create one, or turn on Auto.")
-    ).toBeInTheDocument();
+    expect(screen.getByText("No active incidents")).toBeInTheDocument();
   });
 
   it("renders incident items with type labels", () => {
@@ -46,7 +44,7 @@ describe("Incidents", () => {
     expect(screen.getByText("construction")).toBeInTheDocument();
   });
 
-  it("says how severe an incident is, in a word, with the figure at hand", () => {
+  it("surfaces severity in a word, with the percentage behind it", () => {
     render(
       <Incidents
         incidents={[mockIncident({ severity: 0.7 })]}
@@ -55,21 +53,22 @@ describe("Incidents", () => {
         onPlace={noop}
       />
     );
-    expect(screen.getByText("Severe").parentElement).toHaveAttribute("title", "Severity 70%");
+    expect(screen.getByTitle("Severity 70%")).toBeInTheDocument();
   });
 
-  it("gives a closure no severity, and no countdown when it lasts until removed", () => {
+  it("gives a closure no severity: the road is closed whatever the number says", () => {
     render(
       <Incidents
         incidents={[
-          mockIncident({ type: "closure", duration: null, expiresAt: null, autoClears: false }),
+          mockIncident({ type: "closure", severity: 0.68, duration: null, expiresAt: null }),
         ]}
         createRandom={noop}
         remove={noop}
         onPlace={noop}
       />
     );
-    expect(screen.queryByText(/minor|moderate|severe/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Road closed")).toBeInTheDocument();
+    expect(screen.queryByTitle(/Severity/)).not.toBeInTheDocument();
     expect(screen.getByText("until removed")).toBeInTheDocument();
   });
 
@@ -83,7 +82,7 @@ describe("Incidents", () => {
       />
     );
     // 0.33–0.66 → amber (warn).
-    expect(screen.getByText("Moderate").className).toContain("status-warn");
+    expect(screen.getByTitle("Severity 50%").parentElement?.className).toContain("status-warn");
 
     // ≥ 0.66 → red (error).
     rerender(
@@ -94,7 +93,7 @@ describe("Incidents", () => {
         onPlace={noop}
       />
     );
-    expect(screen.getByText("Severe").className).toContain("status-error");
+    expect(screen.getByTitle("Severity 80%").parentElement?.className).toContain("status-error");
 
     // < 0.33 → minor (idle grey, no status colour).
     rerender(
@@ -105,7 +104,7 @@ describe("Incidents", () => {
         onPlace={noop}
       />
     );
-    expect(screen.getByText("Minor").className).not.toContain("status-");
+    expect(screen.getByTitle("Severity 10%").parentElement?.className).not.toContain("status-");
   });
 
   it("asks what to create, and creates nothing until told", async () => {
@@ -121,7 +120,7 @@ describe("Incidents", () => {
       "Road closureUntil removed",
       "Construction4 h",
       "DurationBy type",
-      "SeverityModerate",
+      "SeverityElevated",
       "Random incident",
     ]);
     expect(createRandom).not.toHaveBeenCalled();
@@ -165,7 +164,7 @@ describe("Incidents", () => {
     expect(onSettingsChange).toHaveBeenLastCalledWith({ severity: 0.5, duration: null });
     await choose(/^Duration/, "15 min");
     expect(onSettingsChange).toHaveBeenLastCalledWith({ severity: 0.5, duration: 900_000 });
-    await choose(/^Severity/, "Severe");
+    await choose(/^Severity/, "Critical");
     expect(onSettingsChange).toHaveBeenLastCalledWith({ severity: 0.8 });
     expect(screen.getByRole("menuitem", { name: /^Accident/ })).toBeInTheDocument();
   });
@@ -208,7 +207,7 @@ describe("Incidents", () => {
       />
     );
     expect(screen.getByRole("alert")).toHaveTextContent("The simulator does not answer.");
-    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
@@ -225,8 +224,8 @@ describe("Incidents", () => {
   it("shows time remaining", () => {
     const incident = mockIncident({ expiresAt: Date.now() + 60000 });
     render(<Incidents incidents={[incident]} createRandom={noop} remove={noop} onPlace={noop} />);
-    // 60 seconds from now should display as "1m 0s" or "59s" depending on timing
-    const timeEl = screen.getByText(/^(1m 0s|59s)$/);
+    // 60 seconds from now should display as "1:00" or "0:59" depending on timing
+    const timeEl = screen.getByText(/^(1:00|0:59)$/);
     expect(timeEl).toBeInTheDocument();
   });
 });

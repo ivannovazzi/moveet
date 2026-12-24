@@ -25,9 +25,9 @@ describe("VehicleTelemetry", () => {
     expect(screen.queryByRole("img", { name: /Speed/ })).not.toBeInTheDocument();
   });
 
-  it("advertises its sampling window and rate", () => {
+  it("says how far back the series goes", () => {
     renderTelemetry();
-    expect(screen.getByText("60s · 1 Hz")).toBeInTheDocument();
+    expect(screen.getByText("Last 1 min")).toBeInTheDocument();
   });
 
   it("draws the speed spark once a series exists", () => {

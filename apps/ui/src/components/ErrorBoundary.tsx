@@ -71,11 +71,11 @@ class ErrorBoundary extends Component<Props, State> {
       // Default fallback UI
       return (
         <div className="flex h-screen flex-col items-center justify-center gap-4 bg-background p-8 text-center text-foreground">
-          <h1 className="text-2xl font-semibold">Something went wrong</h1>
+          <h1 className="text-title font-semibold">Something went wrong</h1>
           <p className="text-muted-foreground">
             {this.state.error?.message || "An unexpected error occurred"}
           </p>
-          <Button onClick={() => window.location.reload()}>Reload Page</Button>
+          <Button onClick={() => window.location.reload()}>Reload page</Button>
         </div>
       );
     }
@@ -108,8 +108,8 @@ export function SectionErrorFallback({
       className="flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center text-muted-foreground"
       role="alert"
     >
-      <p className="mb-2 text-base font-semibold text-foreground">{section} failed to load</p>
-      <p className="text-sm">
+      <p className="mb-1 text-title font-semibold text-foreground">{section} failed to load</p>
+      <p className="text-label">
         {onRetry
           ? "The rest of the app is still running."
           : "Try reloading the page. If the problem persists, check the browser console."}

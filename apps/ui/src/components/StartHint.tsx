@@ -87,19 +87,19 @@ export default function StartHint({ running, ready, onStart, className }: StartH
       className={cn(
         // Placed by the shell grid's middle-centre track, which already starts
         // below the search band (see `ShellGrid`).
-        "relative flex max-w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border py-2 pl-3 pr-11 @max-[30rem]/shell:pr-3",
+        "relative flex max-w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-surface border border-border py-2 pl-4 pr-11 @max-[30rem]/shell:pr-3",
         "surface-glass glass-frost shadow-elevated",
         presenceClass(state),
         className
       )}
     >
       <div className="flex min-w-0 flex-col @max-[30rem]/shell:pr-8">
-        <span className="text-xs font-medium text-foreground">Simulation is paused</span>
+        <span className="text-label font-semibold text-foreground">Simulation is paused</span>
         <span className="text-meta text-muted-foreground">
           Start it to get the vehicles moving.
         </span>
       </div>
-      <Button onClick={handleStart} disabled={starting} aria-label="Start simulation">
+      <Button size="sm" onClick={handleStart} disabled={starting} aria-label="Start simulation">
         <Play />
         {starting ? "Starting…" : "Start simulation"}
       </Button>
@@ -111,8 +111,8 @@ export default function StartHint({ running, ready, onStart, className }: StartH
           className={cn(
             "absolute right-2.5 top-3 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground",
             "transition-[color,background-color] duration-fast ease-standard",
-            "hover:bg-foreground/[0.035] hover:text-foreground",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "hover:bg-hover hover:text-foreground",
+            "focus-ring",
             "[&_svg]:size-3.5"
           )}
         >

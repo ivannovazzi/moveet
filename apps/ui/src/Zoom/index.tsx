@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo } from "react";
 import { FitIcon, TiltIcon, ZoomIn, ZoomOut } from "@/components/Icons";
 import { useMapControls } from "@/components/Map/hooks";
 import { useNetworkContext } from "@/data/useData";
+import { useLayerNames } from "@/hooks/useLayerNames";
+import { RAIL_KEY } from "@/Map/railKey";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import { networkBounds } from "@/utils/coordinates";
@@ -9,13 +11,10 @@ import { setFitNetwork } from "./fitNetwork";
 
 /** Rail-key styling, shared by the three cluster keys. */
 const KEY_CLASS = cn(
-  "flex size-[2.125rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
-  "text-muted-foreground transition-[background-color,color] duration-fast ease-standard",
-  "hover:bg-foreground/[0.05] hover:text-foreground",
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+  RAIL_KEY,
+  "size-[2.125rem] justify-center text-muted-foreground",
   "disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent",
-  "disabled:hover:text-muted-foreground",
-  "[&_svg]:size-4"
+  "disabled:hover:text-muted-foreground"
 );
 
 /**
@@ -44,6 +43,7 @@ export default function Zoom() {
   // `useNetwork` (App) owns the fetch; this reads the same context so mounting
   // the cluster does not start a second `/network` request.
   const { network } = useNetworkContext();
+  const [named] = useLayerNames();
 
   const bounds = useMemo(() => networkBounds(network), [network]);
 
@@ -63,9 +63,15 @@ export default function Zoom() {
     <div
       role="group"
       aria-label="Map controls"
-      className="flex animate-fade-up flex-col gap-0.5 map-short:grid map-short:grid-cols-2 rounded-lg border border-border surface-glass glass-frost p-1 shadow-elevated"
+      className={cn(
+        "flex animate-fade-up gap-0.5 rounded-surface border border-border surface-glass glass-frost p-1 shadow-elevated",
+        // As wide as the layer keys above it, whichever way they are drawn.
+        named
+          ? "w-40 justify-between map-low:w-auto map-low:flex-col map-low:justify-start map-low:map-short:grid map-low:map-short:grid-cols-2"
+          : "flex-col map-short:grid map-short:grid-cols-2"
+      )}
     >
-      <Tip label="Fit network" keys="0" side="right">
+      <Tip label="Fit network" keys="0" side={named ? "top" : "right"}>
         <button
           type="button"
           onClick={fit}

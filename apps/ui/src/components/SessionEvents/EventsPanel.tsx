@@ -2,8 +2,11 @@ import { usePlaceName } from "@/hooks/usePlaceName";
 import { showOnMap } from "@/lib/mapFocus";
 import { formatSimulatedTime } from "@/lib/simulatedTime";
 import { cn } from "@/lib/utils";
+import { formatClock } from "@/utils/duration";
 import type { ReplayStatus } from "@/types";
-import { Tag, mono, type StatusTone } from "@/Dock/DockPanelKit";
+import { ClockIcon } from "@/components/Icons";
+import { PanelEmptyState } from "@/Controls/PanelPrimitives";
+import { ROW_ACTION, Tag, mono, type StatusTone } from "@/Dock/DockPanelKit";
 import {
   useEvictedSessionEvents,
   useSessionEvents,
@@ -51,16 +54,7 @@ const CATEGORY_TONE: Record<SessionEventCategory, StatusTone> = {
   dispatch: "ok",
 };
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
-/** `MM:SS` offset into a recording. */
-function offsetTime(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
-}
-
-export const EMPTY_COPY =
-  "No events yet. Incidents, geofence crossings and dispatches will appear here.";
+export const EMPTY_COPY = "Incidents, geofence crossings and dispatches will appear here.";
 
 export default function EventsPanel({ replayStatus, onSeek, onSelectVehicle }: EventsPanelProps) {
   const events = useSessionEvents();
@@ -69,7 +63,9 @@ export default function EventsPanel({ replayStatus, onSeek, onSelectVehicle }: E
 
   if (events.length === 0) {
     return (
-      <p className="px-[15px] py-6 text-center text-label text-muted-foreground">{EMPTY_COPY}</p>
+      <PanelEmptyState icon={<ClockIcon />} title="No events yet">
+        {EMPTY_COPY}
+      </PanelEmptyState>
     );
   }
 
@@ -93,7 +89,7 @@ export default function EventsPanel({ replayStatus, onSeek, onSelectVehicle }: E
       {evicted > 0 && (
         // A bounded window that silently discards its own history is a log that
         // lies about its extent.
-        <p className="shrink-0 border-t border-border-soft px-[15px] py-2 text-meta text-muted-foreground">
+        <p className="shrink-0 border-t border-border-soft px-4 py-2 text-meta text-muted-foreground">
           {`${evicted} earlier ${evicted === 1 ? "event" : "events"} dropped from the window.`}
         </p>
       )}
@@ -124,29 +120,29 @@ function EventRow({
 
   const body = (
     <>
-      <span className={cn(mono, "shrink-0 text-meta text-muted-foreground")}>
+      <span className={cn(mono, "w-14 shrink-0 text-meta text-muted-foreground")}>
         {replaying && event.replayTime != null
-          ? offsetTime(event.replayTime)
+          ? formatClock(event.replayTime / 1000)
           : formatSimulatedTime(event.at, { seconds: true })}
       </span>
-      <Tag tone={CATEGORY_TONE[event.category]}>{CATEGORY_NAME[event.category]}</Tag>
       {/* Wraps rather than truncates: the names at its end are the news. */}
       <span className="min-w-0 flex-1 break-words text-label text-foreground first-letter:uppercase">
         {event.label}
         {detail && <span className="block text-meta text-muted-foreground"> {detail}</span>}
       </span>
+      <Tag tone={CATEGORY_TONE[event.category]}>{CATEGORY_NAME[event.category]}</Tag>
     </>
   );
 
-  const rowClass =
-    "flex w-full items-baseline gap-2 border-t border-border-soft px-[15px] py-2 text-left first:border-t-0";
+  const rowClass = "flex w-full items-baseline gap-2.5 px-4 py-2 text-left";
+  const itemClass = "border-t border-border-soft first:border-t-0";
 
   if (!actionable) {
-    return <li className={cn(rowClass, "text-muted-foreground")}>{body}</li>;
+    return <li className={cn(itemClass, rowClass, "text-muted-foreground")}>{body}</li>;
   }
 
   return (
-    <li className="contents">
+    <li className={itemClass}>
       <button
         type="button"
         onClick={() => {
@@ -161,11 +157,7 @@ function EventRow({
               ? "Show this vehicle"
               : "Show this place on the map"
         }
-        className={cn(
-          rowClass,
-          "cursor-pointer transition-colors duration-fast ease-standard",
-          "hover:bg-foreground/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        )}
+        className={cn(rowClass, ROW_ACTION, "cursor-pointer")}
       >
         {body}
       </button>

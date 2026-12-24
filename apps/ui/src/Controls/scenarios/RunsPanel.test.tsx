@@ -124,7 +124,7 @@ describe("RunsPanel", () => {
     render(<RunsPanel />);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Could not load the runs: the simulator does not answer.");
-    await userEvent.setup().click(within(alert).getByRole("button", { name: "Try again" }));
+    await userEvent.setup().click(within(alert).getByRole("button", { name: "Retry" }));
     expect(getScenarioRuns).toHaveBeenCalledTimes(2);
 
     getScenarioRuns.mockResolvedValue({

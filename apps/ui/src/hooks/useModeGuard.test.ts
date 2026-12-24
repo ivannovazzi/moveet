@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { useModeGuard } from "./useModeGuard";
+import { useGuardedExit, useModeGuard } from "./useModeGuard";
 
 describe("useModeGuard", () => {
   it("runs the action straight away when the active mode holds nothing", () => {
@@ -99,5 +99,48 @@ describe("useModeGuard", () => {
     rerender({ dirty: "2 selected vehicles" });
 
     expect(result.current.request).toBe(first);
+  });
+});
+
+describe("useGuardedExit", () => {
+  const setup = (kind: string, dirty: string | null) => {
+    const exit = vi.fn();
+    const hook = renderHook(
+      ({ mode }) => {
+        const guard = useModeGuard(mode ? dirty : null);
+        return { guard, leave: useGuardedExit(mode, guard.request) };
+      },
+      { initialProps: { mode: { kind, exit } as { kind: string; exit: () => void } | null } }
+    );
+    return { exit, ...hook };
+  };
+
+  it("asks before a drawn geofence is thrown away", () => {
+    const { exit, result } = setup("draw-geofence", "the 4-point geofence");
+    act(() => result.current.leave());
+    expect(exit).not.toHaveBeenCalled();
+    expect(result.current.guard.pending?.loses).toBe("the 4-point geofence");
+    act(() => result.current.guard.confirm());
+    expect(exit).toHaveBeenCalledOnce();
+  });
+
+  it("leaves at once when nothing is drawn yet", () => {
+    const { exit, result } = setup("draw-geofence", null);
+    act(() => result.current.leave());
+    expect(exit).toHaveBeenCalledOnce();
+  });
+
+  it("does not ask in a mode that holds only a pick", () => {
+    const { exit, result } = setup("dispatch", "3 selected units");
+    act(() => result.current.leave());
+    expect(exit).toHaveBeenCalledOnce();
+  });
+
+  it("leaves nothing twice when the geofence was finished meanwhile", () => {
+    const { exit, result, rerender } = setup("draw-geofence", "the 4-point geofence");
+    act(() => result.current.leave());
+    rerender({ mode: null });
+    expect(exit).not.toHaveBeenCalled();
+    expect(result.current.guard.pending).toBeNull();
   });
 });

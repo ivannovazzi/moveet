@@ -15,7 +15,7 @@ import {
   INCIDENT_TYPES,
   SEVERITIES,
   durationFor,
-  formatDuration,
+  durationLabel,
   severityName,
   type IncidentSettings,
 } from "@/lib/incidents";
@@ -54,7 +54,7 @@ export function IncidentMenuItems({
             <Icon />
             {label}
             <DropdownMenuShortcut className={HINT}>
-              {formatDuration(durationFor(value, settings))}
+              {durationLabel(durationFor(value, settings))}
             </DropdownMenuShortcut>
           </DropdownMenuItem>
         );
@@ -65,7 +65,7 @@ export function IncidentMenuItems({
           <Hourglass />
           Duration
           <DropdownMenuShortcut className={HINT}>
-            {settings.duration === undefined ? "By type" : formatDuration(settings.duration)}
+            {settings.duration === undefined ? "By type" : durationLabel(settings.duration)}
           </DropdownMenuShortcut>
         </DropdownMenuSubTrigger>
         <DropdownMenuPortal>
@@ -88,7 +88,7 @@ export function IncidentMenuItems({
                   value={String(duration)}
                   onSelect={keepOpen}
                 >
-                  {formatDuration(duration)}
+                  {durationLabel(duration)}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>

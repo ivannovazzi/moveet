@@ -139,14 +139,14 @@ describe("VehicleTypeKey", () => {
     renderKey(["truck", "bus", "motorcycle"]);
 
     expect(groupKey()).toHaveTextContent("3");
-    expect(await tipOf(groupKey())).toBe("Vehicle types — 3 hidden");
+    expect(await tipOf(groupKey())).toBe("Vehicle types: 3 hidden");
     expect(screen.getByText("3 vehicle types hidden")).toBeInTheDocument();
   });
 
   it("carries no count while nothing is filtered", async () => {
     renderKey();
 
-    expect(groupKey()).toHaveTextContent("");
-    expect(await tipOf(groupKey())).toBe("Vehicle types — all shown");
+    expect(groupKey()).toHaveTextContent(/^\D*$/);
+    expect(await tipOf(groupKey())).toBe("Vehicle types: all shown");
   });
 });

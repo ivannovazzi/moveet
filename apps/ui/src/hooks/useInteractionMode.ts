@@ -102,7 +102,7 @@ export function useInteractionMode({
   );
 
   const enterDrawGeofence = useCallback(
-    () => enter(DRAW_GEOFENCE, "Zone drawing is unavailable during replay"),
+    () => enter(DRAW_GEOFENCE, "Geofences cannot be drawn during a replay"),
     [enter]
   );
 

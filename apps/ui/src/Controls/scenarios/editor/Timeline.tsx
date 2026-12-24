@@ -1,7 +1,8 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { cn } from "@/lib/utils";
 import { mono } from "@/Dock/DockPanelKit";
-import { formatClock, humanize } from "@/lib/scenarioRuns";
+import { humanize } from "@/lib/scenarioRuns";
+import { formatClock } from "@/utils/duration";
 
 export interface TimelineEvent {
   /** Position in the document, which is its identity here. */
@@ -96,7 +97,7 @@ export default function Timeline({ events, duration, selected, onSelect, onMove 
                 onPointerMove={(e) => onDrag(e, index)}
                 className={cn(
                   "absolute h-4 w-2 -translate-x-1/2 cursor-ew-resize touch-none rounded-[2px] transition-colors duration-fast ease-standard",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "focus-ring",
                   // 24 by 24 px to hit, under the marks so that it takes no click from a neighbour's.
                   "before:absolute before:-inset-x-2 before:-inset-y-1 before:-z-10 before:content-['']",
                   invalid
@@ -113,7 +114,7 @@ export default function Timeline({ events, duration, selected, onSelect, onMove 
         </div>
       </div>
       <div
-        className={cn(mono, "flex justify-between px-1 text-micro text-muted-foreground")}
+        className={cn(mono, "flex justify-between px-1 text-meta text-muted-foreground")}
         aria-hidden
       >
         {[0, 0.25, 0.5, 0.75, 1].map((share) => (

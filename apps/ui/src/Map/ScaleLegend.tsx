@@ -119,14 +119,12 @@ export default function ScaleLegend({
         // map must stay draggable under it. Placement belongs to the
         // `LegendStack` this renders into, not here.
         "pointer-events-none w-full animate-fade-up",
-        "rounded-lg border border-border surface-glass glass-frost p-2.5 shadow-elevated"
+        "rounded-surface border border-border surface-glass glass-frost p-2.5 shadow-elevated"
       )}
     >
       <div className="flex items-center gap-1.5">
         {Icon && <Icon className="size-3 shrink-0 text-muted-foreground" />}
-        <span className="truncate text-meta font-medium tracking-tight text-foreground">
-          {title}
-        </span>
+        <span className="truncate text-meta font-semibold text-foreground/90">{title}</span>
       </div>
       {subtitle && (
         <div className="mt-0.5 truncate text-micro text-muted-foreground">{subtitle}</div>

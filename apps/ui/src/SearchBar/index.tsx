@@ -1,11 +1,18 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import type { POI, Road, Vehicle } from "@/types";
-import { Directions, POI as POIIcon, Road as RoadIcon } from "@/components/Icons";
+import {
+  CloseIcon,
+  Directions,
+  POI as POIIcon,
+  Road as RoadIcon,
+  Search,
+} from "@/components/Icons";
 import { isMappablePoi } from "@/Map/POI/categories";
 import { Button } from "@/components/Inputs";
 import { useRoadsContext } from "@/data/useData";
 import { usePois } from "@/hooks/usePois";
 import { shownSpeed, useVehicleStatus, VEHICLE_STATUS_TONE } from "@/hooks/vehicleStatus";
+import { Kbd } from "@/Dock/DockBarKit";
 import { toneFillClass } from "@/Dock/DockPanelKit";
 import { isRoad } from "@/utils/typeGuards";
 import { Tip } from "@/components/ui/tip";
@@ -46,7 +53,7 @@ const optionId = (index: number) => `map-search-option-${index}`;
  * controls, so the list never runs under the dock either.
  */
 const RESULTS_CLASS = cn(
-  "absolute inset-x-0 top-full mt-2 origin-top animate-scale-in rounded-lg border border-border",
+  "absolute inset-x-0 top-full mt-2 origin-top animate-scale-in rounded-surface border border-border",
   "surface-glass glass-frost shadow-floating text-popover-foreground",
   "max-h-[min(380px,calc(100dvh-var(--shell-top,5rem)-var(--shell-bottom,6rem)))] overflow-y-auto"
 );
@@ -265,24 +272,20 @@ export default function SearchBar({
       {/* ── Input row ── */}
       <div
         className={cn(
-          "flex h-[50px] items-stretch overflow-hidden rounded-lg border border-border",
+          "flex h-11 items-stretch overflow-hidden rounded-surface border border-border",
           "surface-glass glass-frost shadow-floating text-popover-foreground"
         )}
       >
         <div className="relative flex min-w-0 flex-1 items-center">
-          <svg
-            className="pointer-events-none absolute left-4 size-4 shrink-0 text-muted-foreground"
-            viewBox="0 0 16 16"
-            fill="none"
-          >
-            <circle cx="6.5" cy="6.5" r="4.5" stroke="currentColor" strokeWidth="1.5" />
-            <path d="M10 10L14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-          </svg>
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute left-3.5 size-4 shrink-0 text-muted-foreground"
+          />
           <input
             ref={inputRef}
             id={MAP_SEARCH_ID}
             role="combobox"
-            className="h-full w-full text-ellipsis bg-transparent pl-11 pr-14 text-sm text-foreground caret-accent outline-none placeholder:text-muted-foreground"
+            className="h-full w-full text-ellipsis bg-transparent pl-10 pr-14 text-label text-foreground caret-accent outline-none placeholder:text-muted-foreground"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -306,7 +309,7 @@ export default function SearchBar({
           />
           {query ? (
             <button
-              className="absolute right-4 flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground/10 p-0 text-muted-foreground transition-colors hover:bg-foreground/20 hover:text-foreground"
+              className="absolute right-3 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-fast ease-standard hover:bg-hover hover:text-foreground active:bg-press"
               onMouseDown={(e) => {
                 e.preventDefault();
                 clear();
@@ -314,25 +317,12 @@ export default function SearchBar({
               tabIndex={-1}
               aria-label="Clear"
             >
-              <svg className="size-2 fill-none" viewBox="0 0 12 12">
-                <path
-                  d="M2 2l8 8M10 2l-8 8"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
+              <CloseIcon className="size-3.5" />
             </button>
           ) : (
             !focused && (
-              <span
-                className={cn(
-                  "pointer-events-none absolute right-4 flex shrink-0 items-center rounded border border-border",
-                  "bg-foreground/[0.04] px-1 py-0.5 text-micro font-semibold text-muted-foreground"
-                )}
-                aria-hidden="true"
-              >
-                ⌘K
+              <span className="pointer-events-none absolute right-3.5 flex" aria-hidden="true">
+                <Kbd>⌘K</Kbd>
               </span>
             )
           )}
@@ -347,7 +337,7 @@ export default function SearchBar({
               variant="ghost"
               onClick={onDestinationClick}
               isDisabled={!selectedItem || !selectedVehicleName || sending}
-              className="h-full w-14 shrink-0 rounded-none border-0 border-l border-border text-muted-foreground hover:text-foreground disabled:cursor-not-allowed [&_svg]:size-[18px]"
+              className="h-full w-11 shrink-0 rounded-none border-0 border-l border-border text-muted-foreground hover:text-foreground disabled:cursor-not-allowed [&_svg]:size-4"
               aria-label={sendLabel}
             >
               <Directions />
@@ -361,7 +351,7 @@ export default function SearchBar({
         <div
           id={LIST_ID}
           role="listbox"
-          className={cn(RESULTS_CLASS, "p-2")}
+          className={cn(RESULTS_CLASS, "p-1.5")}
           aria-label="Search results"
         >
           {GROUP_ORDER.map((group) => {
@@ -372,7 +362,7 @@ export default function SearchBar({
               <div key={group} role="group" aria-labelledby={headingId}>
                 <div
                   id={headingId}
-                  className="px-4 pb-1 pt-2 text-micro font-semibold uppercase tracking-wider text-muted-foreground"
+                  className="px-2.5 pb-1 pt-2 text-meta font-medium text-muted-foreground"
                 >
                   {GROUP_LABEL[group]}
                 </div>
@@ -390,8 +380,8 @@ export default function SearchBar({
                       id={optionId(i)}
                       role="option"
                       className={cn(
-                        "flex h-9 min-h-9 cursor-pointer select-none items-center gap-3 rounded-sm px-4 text-foreground transition-colors duration-fast ease-standard",
-                        i === activeIdx && "bg-accent/10"
+                        "flex h-8 min-h-8 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-foreground transition-colors duration-fast ease-standard",
+                        i === activeIdx && "bg-press"
                       )}
                       aria-selected={i === activeIdx}
                       onMouseDown={(e) => {
@@ -401,37 +391,33 @@ export default function SearchBar({
                       onMouseEnter={() => setActiveIdx(i)}
                     >
                       {vehicle ? (
-                        <span
-                          className={cn(
-                            "size-1.5 shrink-0 rounded-full",
-                            toneFillClass(VEHICLE_STATUS_TONE[status])
-                          )}
-                        />
+                        <span className="flex size-3.5 shrink-0 items-center justify-center">
+                          <span
+                            className={cn(
+                              "size-1.5 rounded-full",
+                              toneFillClass(VEHICLE_STATUS_TONE[status])
+                            )}
+                          />
+                        </span>
                       ) : (
                         <span
                           className={cn(
                             "flex size-3.5 shrink-0 items-center justify-center text-muted-foreground transition-colors duration-fast ease-standard [&_svg]:size-3.5",
-                            i === activeIdx && "text-accent"
+                            i === activeIdx && "text-foreground"
                           )}
                         >
                           {road ? <RoadIcon /> : <POIIcon />}
                         </span>
                       )}
-                      <span className="min-w-0 flex-1 truncate text-body leading-tight text-muted-foreground">
+                      <span className="min-w-0 flex-1 truncate text-label leading-tight text-foreground">
                         <Highlight text={r.item.name ?? ""} positions={r.positions} />
                       </span>
-                      <span
-                        className={cn(
-                          "shrink-0 text-micro font-semibold uppercase tracking-wider text-muted-foreground",
-                          i === activeIdx && "text-accent"
-                        )}
-                      >
-                        {vehicle
-                          ? `${shownSpeed(vehicle.speed, status)} km/h`
-                          : road
-                            ? "road"
-                            : "place"}
-                      </span>
+                      {/* A road says it is one in the heading above it. */}
+                      {vehicle && (
+                        <span className="shrink-0 text-meta tabular-nums text-muted-foreground">
+                          {shownSpeed(vehicle.speed, status)} km/h
+                        </span>
+                      )}
                     </div>
                   );
                 })}
@@ -443,7 +429,7 @@ export default function SearchBar({
       {showEmptyState && (
         <p
           role="status"
-          className={cn(RESULTS_CLASS, "px-4 py-6 text-center text-sm text-muted-foreground")}
+          className={cn(RESULTS_CLASS, "px-4 py-6 text-center text-label text-muted-foreground")}
         >
           No matches for “{q}”
         </p>

@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { formatDuration } from "@/utils/duration";
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { List, useListRef, type RowComponentProps } from "react-window";
 import type {
@@ -23,7 +24,7 @@ import {
 } from "@/hooks/vehicleStatus";
 import { PanelBadge, PanelBody, PanelEmptyState, PanelHeader } from "./PanelPrimitives";
 import { StatusDot, mono } from "@/Dock/DockPanelKit";
-import { Search } from "@/components/Icons";
+import { CheckIcon, CloseIcon, Search } from "@/components/Icons";
 import { FAULT_KIND_LABEL } from "@/lib/faultPresets";
 import { Input } from "@/components/ui/input";
 
@@ -37,7 +38,7 @@ const COLUMNS_MIN_REM = 20;
 // Shared by the titles and every row so their columns stay aligned: Unit (flex),
 // Status, km/h, Route.
 const ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_4.25rem_2.5rem_minmax(5.5rem,auto)] items-center gap-x-2.5";
+  "grid grid-cols-[minmax(0,1fr)_4.75rem_2.5rem_minmax(4.5rem,auto)] items-center gap-x-3";
 /** The unit on a line of its own, everything else below it. */
 const ROW_STACK = "flex flex-wrap content-center items-center gap-x-2.5 overflow-hidden";
 
@@ -84,7 +85,7 @@ const VEHICLE_TYPE_LABELS: Record<string, string> = {
 function WaypointBadge({ assignment }: { assignment: DispatchAssignment }) {
   const count = assignment.waypoints.length;
   return (
-    <span className="inline-flex items-center whitespace-nowrap rounded-full border border-accent/20 bg-accent/10 px-2 py-px text-xs font-medium leading-snug text-accent">
+    <span className="whitespace-nowrap text-meta font-medium text-accent-ink">
       {count} {count === 1 ? "stop" : "stops"}
     </span>
   );
@@ -93,14 +94,11 @@ function WaypointBadge({ assignment }: { assignment: DispatchAssignment }) {
 function ResultBadge({ result }: { result: DirectionResult }) {
   if (result.status === "error") {
     return (
-      <span className="inline-flex items-center whitespace-nowrap text-xs font-medium leading-snug text-status-error">
-        No route
-      </span>
+      <span className="whitespace-nowrap text-meta font-medium text-status-error">No route</span>
     );
   }
 
-  const okClass =
-    "inline-flex items-center whitespace-nowrap text-xs font-medium leading-snug text-status-ok";
+  const okClass = "whitespace-nowrap text-meta font-medium text-status-ok";
 
   // Multi-stop result
   if (result.waypointCount && result.waypointCount > 1) {
@@ -116,7 +114,7 @@ function ResultBadge({ result }: { result: DirectionResult }) {
 
   // Single-stop with ETA
   if (result.eta !== undefined) {
-    return <span className={okClass}>ETA {Math.round(result.eta)}s</span>;
+    return <span className={okClass}>ETA {formatDuration(result.eta)}</span>;
   }
 
   // OK without ETA
@@ -241,31 +239,21 @@ const VehicleRow = memo(function VehicleRow({
       <WaypointBadge assignment={assignment} />
     ) : (
       <span className={cn(mono, "text-meta text-muted-foreground")}>
-        {routeDistance === undefined
-          ? "—"
-          : stacked
-            ? `${routeDistance.toFixed(1)} km`
-            : formatRouteDistance(routeDistance)}
+        {routeDistance === undefined ? "—" : `${routeDistance.toFixed(1)} km`}
       </span>
     );
 
   return (
-    <div
-      style={style}
-      className="px-1.5"
-      role="listitem"
-      aria-posinset={posInSet}
-      aria-setsize={setSize}
-    >
+    <div style={style} role="listitem" aria-posinset={posInSet} aria-setsize={setSize}>
       <button
         ref={buttonRef}
         className={cn(
           stacked ? ROW_STACK : ROW_GRID,
-          "h-full w-full cursor-pointer border-t border-border-soft px-2 text-left",
-          "transition-colors duration-fast ease-standard hover:bg-foreground/[0.035]",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
-          isSelected && "bg-accent/10 shadow-[inset_2px_0_0_var(--color-accent)]",
-          isDispatchSelected && "bg-accent/5 shadow-[inset_3px_0_0_var(--color-accent)]"
+          "h-full w-full cursor-pointer border-t border-border-soft px-4 text-left",
+          "transition-colors duration-fast ease-standard hover:bg-hover active:bg-press",
+          "focus-ring-inset",
+          isSelected && "bg-selected hover:bg-selected",
+          isDispatchSelected && "bg-selected hover:bg-selected"
         )}
         type="button"
         onClick={handleClick}
@@ -289,29 +277,38 @@ const VehicleRow = memo(function VehicleRow({
             <span
               aria-hidden="true"
               className={cn(
-                "size-3 flex-shrink-0 rounded-[3px] border border-foreground/25 transition-colors duration-fast ease-standard",
+                "grid size-3.5 shrink-0 place-items-center rounded-[4px] border border-foreground/30 text-white transition-colors duration-fast ease-standard",
                 isChecked && "border-accent bg-accent"
               )}
-            />
+            >
+              {isChecked && <CheckIcon className="size-2.5" strokeWidth={3.5} />}
+            </span>
           ) : (
-            <span
-              className="size-1.5 flex-shrink-0 rounded-full"
-              style={{ backgroundColor: fleetColor ?? "transparent" }}
-            />
+            fleetColor && (
+              <span
+                className="size-1.5 flex-shrink-0 rounded-full"
+                style={{ backgroundColor: fleetColor }}
+              />
+            )
           )}
-          <span className={cn(mono, "min-w-0 flex-auto truncate text-meta text-foreground")}>
+          <span
+            className={cn(
+              mono,
+              "min-w-0 flex-auto truncate text-label font-medium text-foreground"
+            )}
+          >
             {name}
           </span>
           {/* The badges give way first, and all the way: a unit is told from the
               next by its name. */}
           {type && type !== "car" && (
-            <span className="min-w-0 shrink-[9999] truncate rounded-sm bg-foreground/10 px-1 py-px text-micro font-medium uppercase tracking-wide text-muted-foreground">
+            <span className="min-w-0 shrink-[9999] truncate rounded-[4px] bg-foreground/[0.08] px-1 py-px text-micro font-medium text-muted-foreground">
               {VEHICLE_TYPE_LABELS[type] ?? type}
             </span>
           )}
           {faultSummary && (
             <span
-              className="min-w-0 shrink-[9999] truncate rounded-sm bg-status-warn/15 px-1 py-px text-micro font-medium uppercase tracking-wide text-status-warn"
+              className="min-w-0 shrink-[9999] truncate rounded-[4px] bg-status-warn/12 px-1 py-px text-micro font-medium text-status-warn"
               title={`Device fault: ${faultSummary}`}
             >
               {faultSummary}
@@ -423,7 +420,8 @@ function Row({
       speed={vehicle.speed}
       status={statusOf(vehicle)}
       routeDistance={routeDistance}
-      fleetColor={vehicleFleet?.color}
+      // With no fleets at all there is no column of dots to keep a place in.
+      fleetColor={vehicleFleet?.color ?? (vehicleFleetMap.size > 0 ? "transparent" : undefined)}
       isChecked={isChecked}
       isRowSelected={selectedId === vehicle.id}
       showCheckbox={showCheckbox}
@@ -568,11 +566,11 @@ export default function VehicleList({
       <PanelBody
         padded={false}
         scrollable={false}
-        className={cn("gap-1.5 p-3", isDispatch && "pointer-events-none opacity-60")}
+        className={cn("gap-0 p-0", isDispatch && "pointer-events-none opacity-60")}
       >
-        <div className="relative flex items-center">
+        <div className="relative mx-4 my-2.5 flex items-center">
           <Search
-            className="pointer-events-none absolute left-3 size-4 text-muted-foreground"
+            className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground"
             aria-hidden="true"
           />
           <Input
@@ -580,24 +578,17 @@ export default function VehicleList({
             value={filter}
             onChange={(e) => onFilterChange(e.target.value)}
             placeholder="Search vehicles…"
-            className="pl-9 pr-10"
+            className="h-8 pl-8 pr-9"
             aria-label="Search vehicles"
           />
           {filter && (
             <button
               type="button"
               onClick={() => onFilterChange("")}
-              className="absolute right-2 flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground/10 p-0 text-muted-foreground transition-colors hover:bg-foreground/20 hover:text-foreground"
+              className="absolute right-1.5 flex size-5 shrink-0 items-center justify-center rounded-[4px] text-muted-foreground transition-colors duration-fast ease-standard hover:bg-press hover:text-foreground focus-ring"
               aria-label="Clear search"
             >
-              <svg className="size-2 fill-none" viewBox="0 0 12 12">
-                <path
-                  d="M2 2l8 8M10 2l-8 8"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
+              <CloseIcon className="size-3.5" />
             </button>
           )}
         </div>
@@ -609,16 +600,11 @@ export default function VehicleList({
         />
         {/* The titles, over the columns they name. */}
         {visibleVehicles.length > 0 && !stacked && (
-          <div className="px-1.5" aria-hidden="true">
-            <div
-              className={cn(
-                ROW_GRID,
-                "h-6 px-2 text-micro font-bold uppercase tracking-[0.12em] text-muted-foreground"
-              )}
-            >
+          <div className="border-y border-border-soft bg-foreground/[0.02]" aria-hidden="true">
+            <div className={cn(ROW_GRID, "h-7 px-4 text-meta text-muted-foreground")}>
               <span>Unit</span>
               <span>Status</span>
-              <span className="justify-self-end normal-case tracking-normal">km/h</span>
+              <span className="justify-self-end">km/h</span>
               <span className="justify-self-end">Route</span>
             </div>
           </div>
@@ -626,10 +612,8 @@ export default function VehicleList({
         {/* Always drawn, because it is what gets measured. */}
         <div ref={listRef} className="min-h-0 flex-1">
           {visibleVehicles.length === 0 ? (
-            <PanelEmptyState>
-              {filter
-                ? `No vehicles match “${filter}”. Clear the search to see all ${vehicles.length}.`
-                : "No vehicles"}
+            <PanelEmptyState title={filter ? `No vehicles match “${filter}”` : "No vehicles"}>
+              {filter && `Clear the search to see all ${vehicles.length}.`}
             </PanelEmptyState>
           ) : (
             <List

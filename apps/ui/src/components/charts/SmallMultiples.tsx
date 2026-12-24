@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Eyebrow } from "@/Dock/DockPanelKit";
 import { cn } from "@/lib/utils";
-import { type ChartClock, formatTimeReadout, formatTimeTick } from "./geometry";
+import { type ChartClock, formatTimeReadout, formatTimeTicks } from "./geometry";
 import { FACET_INSETS, TimeSeriesFacet, type FacetSeries } from "./TimeSeriesFacet";
 import { useElementWidth } from "./useElementWidth";
 
@@ -47,7 +47,11 @@ export function SmallMultiples({
   const readIndex =
     activeIndex != null && activeIndex >= 0 && activeIndex < timestamps.length ? activeIndex : null;
 
-  const midIndex = Math.floor((timestamps.length - 1) / 2);
+  const last = timestamps.length - 1;
+  const ticks = formatTimeTicks(
+    (last > 1 ? [0, Math.floor(last / 2), last] : [0, last]).map((i) => timestamps[i]),
+    clock
+  );
 
   return (
     <section className={cn("flex flex-col", className)}>
@@ -55,12 +59,12 @@ export function SmallMultiples({
         {title ? <Eyebrow>{title}</Eyebrow> : <span />}
         <span
           aria-live="polite"
-          className="font-mono text-micro tabular-nums text-muted-foreground"
+          className="text-micro tabular-nums text-muted-foreground"
           data-testid="small-multiples-readout"
         >
           {readIndex != null
             ? formatTimeReadout(timestamps[readIndex], clock)
-            : `latest · ${formatTimeReadout(timestamps[timestamps.length - 1], clock)}`}
+            : `Latest, ${formatTimeReadout(timestamps[timestamps.length - 1], clock)}`}
         </span>
       </div>
 
@@ -85,13 +89,13 @@ export function SmallMultiples({
         style={{ marginLeft: FACET_INSETS.left, marginRight: FACET_INSETS.right }}
       />
       <div
-        className="flex justify-between pt-1 font-mono text-micro tabular-nums text-muted-foreground"
+        className="flex justify-between pt-1 text-micro tabular-nums text-muted-foreground"
         style={{ paddingLeft: FACET_INSETS.left, paddingRight: FACET_INSETS.right }}
         data-testid="shared-time-axis"
       >
-        <span>{formatTimeTick(timestamps[0], clock)}</span>
-        {timestamps.length > 2 ? <span>{formatTimeTick(timestamps[midIndex], clock)}</span> : null}
-        <span>{formatTimeTick(timestamps[timestamps.length - 1], clock)}</span>
+        {ticks.map((tick, i) => (
+          <span key={i}>{tick}</span>
+        ))}
       </div>
     </section>
   );

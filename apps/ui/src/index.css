@@ -12,6 +12,13 @@
    (`map-squat`). Container queries on the shell's middle row, in rem, so an
    open console, a two-line dock and enlarged text all count, not only the
    window (see `shell/ShellGrid`). */
+/* No room for the layer names beside their icons. Named rows are lower than bare
+   keys, so this comes later than `map-short` does for the keys. */
+@custom-variant map-low {
+  @container shellmid (height < 36rem) or (width < 40rem) {
+    @slot;
+  }
+}
 @custom-variant map-short {
   @container shellmid (height < 42rem) or ((width < 40rem) and (height < 48rem)) {
     @slot;
@@ -68,7 +75,15 @@
      definition against the near-black map/background. */
   --color-border-soft: oklch(1 0 0 / 6%);
   --color-input: oklch(1 0 0 / 16%);
+  /* A row under the pointer, a row that is chosen, a control held down. */
+  --color-hover: oklch(1 0 0 / 5%);
+  --color-press: oklch(1 0 0 / 9%);
+  --color-selected: oklch(0.62 0.15 250 / 14%);
+  /* The inside of a field, a step below the surface it sits on. */
+  --color-field: oklch(0.205 0.01 255);
   --color-ring: oklch(0.62 0.15 250);
+  /* The accent as a line that has to be seen: focus and the lit tab. */
+  --color-accent-ink: oklch(0.73 0.12 250);
 
   /* ── Map ground ────────────────────────────────────────────────────────
      The deck.gl canvas is transparent, so whatever sits behind it is the
@@ -84,24 +99,37 @@
   --color-status-error: oklch(0.65 0.2 22);
   --color-status-idle: oklch(0.7 0.02 255);
 
-  --font-sans: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+  /* Shipped with the app (see `main.tsx`), so that every machine draws the same
+     letters and the figures line up the same way. */
+  --font-sans: "Inter Variable", Inter, system-ui, Helvetica, Arial, sans-serif;
 
-  /* One type scale for every small label in the app, replacing the old
-     free-for-all of arbitrary px sizes. Five steps, each with its own
-     line-height: micro (badges, keycaps, lamp labels, column headers) <
-     meta (secondary rows, hints, eyebrows) < label (primary row text, tabs,
-     buttons) < body (search rows, inspector values) < title (panel titles).
-     Larger arbitrary sizes (tempo readout numerals) stay off this scale. */
-  --text-micro: 0.625rem; /* 10px */
-  --text-micro--line-height: 0.875rem;
-  --text-meta: 0.6875rem; /* 11px */
-  --text-meta--line-height: 1rem;
-  --text-label: 0.75rem; /* 12px */
-  --text-label--line-height: 1.0625rem;
-  --text-body: 0.8125rem; /* 13px */
-  --text-body--line-height: 1.125rem;
-  --text-title: 0.9375rem; /* 15px */
+  /* One type scale. Size says what a text is, weight and colour say how much it
+     matters, and nothing is set in capitals:
+       title  15px  the console's title, one per surface
+       body   13px  what a row is about: names, buttons, inputs, values
+       label  13px  the same size under the name controls use
+       meta   12px  what is said about a row, section headings, hints
+       micro  11px  tags, column headings, axis labels
+       badge  10px  a count on a key, nothing that has to be read as text
+     `text-xs` and `text-sm` are the primitives' names for meta and body, so
+     there is no second scale beside this one. Larger figures (the tempo and the
+     totals) stay off it. */
+  --text-badge: 0.625rem;
+  --text-badge--line-height: 0.75rem;
+  --text-micro: 0.6875rem;
+  --text-micro--line-height: 1rem;
+  --text-meta: 0.75rem;
+  --text-meta--line-height: 1.0625rem;
+  --text-label: 0.8125rem;
+  --text-label--line-height: 1.125rem;
+  --text-body: 0.8125rem;
+  --text-body--line-height: 1.1875rem;
+  --text-title: 0.9375rem;
   --text-title--line-height: 1.25rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.0625rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.1875rem;
 
   /* There are no layout tokens here any more. The shell used to carry eight —
      `--spacing-dock-row`, `--spacing-dock-bar` and `--spacing-above-dock` for
@@ -153,6 +181,10 @@
   --shadow-floating:
     inset 0 1px 0 0 oklch(1 0 0 / 0.06), 0 2px 6px -1px oklch(0 0 0 / 0.4),
     0 14px 34px -8px oklch(0 0 0 / 0.5);
+  /* Corners: a control, a surface that holds controls, a dock. */
+  --radius-control: 0.375rem;
+  --radius-surface: 0.625rem;
+
   --shadow-glow-accent:
     inset 0 1px 0 0 oklch(1 0 0 / 0.06), 0 0 0 1px oklch(0.62 0.15 250 / 0.3),
     0 4px 18px -4px oklch(0.62 0.15 250 / 0.32);
@@ -356,6 +388,65 @@
   background-image: linear-gradient(180deg, oklch(0.57 0.15 250), oklch(0.54 0.15 250));
 }
 
+/* One ring for whatever holds the keyboard. An outline, so it adds nothing to the
+   layout and is not cut by a shadow the element already has. `-inset` is for rows
+   and tabs whose parent clips. */
+@utility focus-ring {
+  outline: none;
+  &:focus-visible {
+    outline: 2px solid var(--color-accent-ink);
+    outline-offset: 1px;
+  }
+}
+@utility focus-ring-inset {
+  outline: none;
+  &:focus-visible {
+    outline: 2px solid var(--color-accent-ink);
+    outline-offset: -2px;
+  }
+}
+
+/* The arrow of a native select, drawn so that it matches the icons beside it. */
+@utility select-chevron {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239aa1ab' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 0.5rem center;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+}
+
+/* Menus, dialogs, popovers and tooltips open and close the same way. Radix keeps
+   the element until the closing animation has ended. `scale` is its own property,
+   so a dialog's centring transform is left alone. */
+@utility overlay-motion {
+  &:is([data-state="open"], [data-state="delayed-open"], [data-state="instant-open"]) {
+    animation: overlay-in 160ms var(--ease-emphasized);
+  }
+  &[data-state="closed"] {
+    animation: overlay-out 100ms var(--ease-exit) forwards;
+  }
+}
+@utility overlay-fade {
+  &[data-state="open"] {
+    animation: fade-in-fast 160ms var(--ease-emphasized);
+  }
+  &[data-state="closed"] {
+    animation: fade-in-fast 100ms var(--ease-exit) reverse forwards;
+  }
+}
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+@keyframes overlay-out {
+  to {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+
 @keyframes fade-up {
   from {
     opacity: 0;
@@ -396,8 +487,62 @@
   }
 }
 
+/* What the browser draws by itself. Without these a border with no colour of its
+   own was drawn in the text colour, and date pickers, checkboxes and scrollbars
+   came out in the light theme. */
+@layer base {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    border-color: var(--color-border);
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: oklch(1 0 0 / 18%) transparent;
+  }
+  ::selection {
+    background-color: oklch(0.62 0.15 250 / 40%);
+  }
+  button:not(:disabled),
+  [role="tab"]:not(:disabled),
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+  /* The one check box, the same as the tick in a dispatch row. */
+  input[type="checkbox"] {
+    appearance: none;
+    flex-shrink: 0;
+    width: 0.875rem;
+    height: 0.875rem;
+    border: 1px solid oklch(1 0 0 / 30%);
+    border-radius: 0.25rem;
+    background: center / 0.625rem no-repeat;
+    transition:
+      background-color var(--transition-duration-fast) var(--ease-standard),
+      border-color var(--transition-duration-fast) var(--ease-standard);
+  }
+  input[type="checkbox"]:checked {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  }
+  input[type="checkbox"]:focus-visible {
+    outline: 2px solid var(--color-accent-ink);
+    outline-offset: 1px;
+  }
+  input[type="checkbox"]:disabled {
+    opacity: 0.4;
+  }
+}
+
 :root {
+  color-scheme: dark;
+  accent-color: var(--color-accent-solid);
   font-family: var(--font-sans);
+  /* Without the slashed zero and the wide "1" of a code font, but with a lower
+     case l that is not a capital I: names here are codes such as "AL-01". */
+  font-feature-settings: "cv05", "cv08", "ss03";
   line-height: 1.5;
   font-weight: 400;
 

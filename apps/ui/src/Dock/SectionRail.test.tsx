@@ -53,14 +53,15 @@ function renderDock(overrides: Partial<DockShellProps> = {}) {
   return renderDockShell(overrides);
 }
 
-const pill = (name: string) => screen.getByRole("button", { name });
+/** By the start of its name: a key with a count goes on to say what it counts. */
+const pill = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) });
 const expanded = (name: string) => pill(name).getAttribute("aria-expanded") === "true";
 const tabNames = () => screen.queryAllByRole("tab").map((t) => t.textContent?.trim());
 
 const wingColumn = () => document.querySelector("[data-dock-wing='sections']") as HTMLElement;
 const wingKeys = () =>
   Array.from(document.querySelectorAll("[data-dock='sections'] button")).map((b) =>
-    b.getAttribute("aria-label")
+    b.textContent?.trim()
   );
 
 describe("the section wing's place on the row", () => {
@@ -169,7 +170,7 @@ describe("dock section row", () => {
     const names = () =>
       within(wing)
         .getAllByRole("button")
-        .map((b) => `${b.getAttribute("aria-label")}:${b.getAttribute("aria-expanded")}`);
+        .map((b) => `${b.textContent?.trim()}:${b.getAttribute("aria-expanded")}`);
 
     expect(names()).toEqual(["Fleet:false", "Monitor:false", "Session:false", "Settings:false"]);
 

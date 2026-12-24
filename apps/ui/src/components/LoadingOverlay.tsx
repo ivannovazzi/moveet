@@ -59,7 +59,7 @@ export default function LoadingOverlay({ visible, problem = null, onRetry }: Loa
   return (
     <div
       className={cn(
-        "fixed inset-0 z-50 grid place-items-center gap-4 bg-background/70 p-4 backdrop-blur transition-opacity duration-500",
+        "fixed inset-0 z-50 grid place-items-center gap-4 bg-background/70 p-4 backdrop-blur transition-opacity duration-slow",
         // The blank spinner lets the pointer through; once there is something
         // to press, the overlay is the page.
         !(visible && problem) && "pointer-events-none",
@@ -70,7 +70,7 @@ export default function LoadingOverlay({ visible, problem = null, onRetry }: Loa
       aria-hidden={!visible}
     >
       <div className="flex max-w-sm flex-col items-center gap-4 text-center">
-        <div className="size-10 animate-spin rounded-full border-[3px] border-border border-t-accent" />
+        <div className="size-6 animate-spin rounded-full border-2 border-border border-t-accent" />
         {visible && problem ? (
           <>
             <div className="flex flex-col gap-1">
@@ -89,7 +89,7 @@ export default function LoadingOverlay({ visible, problem = null, onRetry }: Loa
             )}
           </>
         ) : (
-          <span className="text-sm tracking-wide text-muted-foreground">Loading…</span>
+          <span className="text-label text-muted-foreground">Loading…</span>
         )}
       </div>
     </div>

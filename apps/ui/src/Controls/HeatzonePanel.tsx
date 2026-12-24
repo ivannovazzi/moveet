@@ -4,7 +4,10 @@ import { useHeatzones } from "@/hooks/useHeatzones";
 import { useHeatzoneEditorContext } from "@/data/HeatzoneEditorContext";
 import { useModeEntry } from "@/data/ModeEntryContext";
 import { HeatZone as HeatZoneIcon, TrashIcon } from "@/components/Icons";
-import { PanelBody, PanelEmptyState } from "./PanelPrimitives";
+import { Button, SquaredButton } from "@/components/Inputs";
+import { LList, LRow, Tag, mono } from "@/Dock/DockPanelKit";
+import { count } from "@/lib/plural";
+import { CreateButton, PanelBody, PanelEmptyState, PanelToolbar } from "./PanelPrimitives";
 
 /**
  * Heat Zones section (a Monitor tab). Authoring lives here rather than in the
@@ -27,101 +30,76 @@ export default function HeatzonePanel() {
 
   return (
     <PanelBody className="gap-3">
-      {/* Draw control */}
-      {editor.isDrawing ? (
-        <div className="flex flex-col gap-2 rounded-md border border-accent/30 bg-accent/10 p-3">
-          <span className="text-xs leading-snug text-muted-foreground">
-            Drag on the map to lasso a zone. The map is locked while drawing.
-          </span>
-          <button
-            type="button"
-            className="rounded-md border border-border bg-transparent px-3 py-2 text-sm text-muted-foreground transition-colors duration-fast ease-standard hover:border-accent/40 hover:bg-accent/10 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
-            onClick={editor.stopDraw}
-            title="Stop drawing"
-          >
+      <PanelToolbar
+        summary={
+          editor.isDrawing
+            ? "Drag on the map to draw one"
+            : zones.length === 0
+              ? "No heat zones"
+              : count(zones.length, "heat zone")
+        }
+      >
+        {editor.isDrawing ? (
+          <Button onClick={editor.stopDraw} title="Stop drawing">
             Done
-          </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          id="draw-heat-zone"
-          className="w-full rounded-md surface-accent px-3 py-2 text-left text-sm font-medium text-primary-foreground shadow-raised transition-[transform,background-color,box-shadow,color] duration-fast ease-standard hover:shadow-glow-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent active:scale-[0.98]"
-          onClick={() => modeEntry.start("draw-heatzone")}
-          title="Draw a heat zone on the map (freehand lasso)"
-        >
-          + Draw heat zone
-        </button>
-      )}
-
-      {/* Bulk actions */}
-      <div className={cn("grid gap-2", zones.length > 0 && "grid-cols-2")}>
-        <button
-          type="button"
-          className="rounded-md border border-border bg-transparent px-3 py-2 text-sm text-muted-foreground transition-colors duration-fast ease-standard hover:border-accent/30 hover:bg-accent/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
-          onClick={() => editor.seed()}
-          title="Append randomly generated zones"
-        >
-          Seed random
-        </button>
-        {zones.length > 0 && (
-          <button
-            type="button"
-            className="rounded-md border border-border bg-transparent px-3 py-2 text-sm text-muted-foreground transition-colors duration-fast ease-standard hover:border-status-error/30 hover:bg-status-error/10 hover:text-status-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
-            onClick={handleClear}
-            title="Remove all heat zones"
-          >
-            Clear all
-          </button>
+          </Button>
+        ) : (
+          <>
+            {zones.length > 0 && (
+              <Button variant="ghost" onClick={handleClear} title="Remove all heat zones">
+                Clear all
+              </Button>
+            )}
+            <Button onClick={() => editor.seed()} title="Append randomly generated heat zones">
+              Seed random
+            </Button>
+            <CreateButton
+              id="draw-heat-zone"
+              onClick={() => modeEntry.start("draw-heatzone")}
+              title="Draw a heat zone on the map (freehand lasso)"
+            >
+              Draw heat zone
+            </CreateButton>
+          </>
         )}
-      </div>
+      </PanelToolbar>
 
       {/* Zone list */}
       {zones.length === 0 ? (
-        <PanelEmptyState icon={<HeatZoneIcon />}>
-          No heat zones. Draw one on the map, or seed random zones.
+        <PanelEmptyState icon={<HeatZoneIcon />} title="No heat zones">
+          Vehicles slow down inside one. Draw it on the map, or seed a few at random.
         </PanelEmptyState>
       ) : (
-        <ul className="rounded-md border border-border-soft">
+        <LList className="-mt-3">
           {zones.map((z, i) => {
             const selected = z.properties.id === editor.selectedId;
+            const name = `Heat zone ${i + 1}`;
             return (
-              <li
+              <LRow
                 key={z.properties.id}
-                className="grid grid-cols-[1fr_auto] items-center gap-2 border-t border-border-soft px-2 first:border-t-0"
-              >
-                <button
-                  type="button"
-                  className="min-w-0 py-[9px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
-                  onClick={() => editor.select(z.properties.id)}
-                  title="Select this zone on the map"
-                >
-                  <div
-                    className={cn(
-                      "truncate text-label font-medium",
-                      selected ? "text-accent" : "text-foreground"
-                    )}
-                  >
-                    {`Heat zone ${i + 1}`}
-                    {selected && " · editing"}
-                  </div>
-                  <div className="mt-0.5 truncate font-mono text-micro tabular-nums text-muted-foreground">
-                    {Math.round(z.properties.intensity * 100)}% intensity
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-fast ease-standard hover:bg-status-error/10 hover:text-status-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent [&_svg]:size-[15px]"
-                  onClick={() => editor.remove(z.properties.id)}
-                  aria-label={`Delete heat zone ${i + 1}`}
-                  title="Delete zone"
-                >
-                  <TrashIcon />
-                </button>
-              </li>
+                selected={selected}
+                onSelect={() => editor.select(z.properties.id)}
+                primary={name}
+                badge={selected && <Tag tone="accent">Editing</Tag>}
+                meta={
+                  <>
+                    <span className={cn(mono, "text-meta text-muted-foreground")}>
+                      {Math.round(z.properties.intensity * 100)}% intensity
+                    </span>
+                    <SquaredButton
+                      icon={<TrashIcon />}
+                      variant="ghost"
+                      tone="danger"
+                      aria-label={`Delete heat zone ${i + 1}`}
+                      title={`Delete heat zone ${i + 1}`}
+                      onClick={() => editor.remove(z.properties.id)}
+                    />
+                  </>
+                }
+              />
             );
           })}
-        </ul>
+        </LList>
       )}
     </PanelBody>
   );

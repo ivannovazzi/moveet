@@ -184,7 +184,7 @@ export default function LegendStack({ children, ref }: LegendStackProps) {
         // region (see `ShellGrid`), so the search band above it and the dock
         // below it are grid tracks. `min-h-0` is what lets the inner scroller
         // shrink inside that.
-        "flex min-h-0 w-[10.25rem] flex-col map-tiny:hidden",
+        "flex min-h-0 w-44 flex-col map-tiny:hidden",
         // Click-through, always: this box covers a tall strip of the map even
         // when it holds one short legend, and the map underneath has to stay
         // draggable.

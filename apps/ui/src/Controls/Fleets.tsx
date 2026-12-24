@@ -4,19 +4,17 @@ import { cn } from "@/lib/utils";
 import type { Fleet, Vehicle } from "@/types";
 import { Button, SquaredButton } from "@/components/Inputs";
 import { Input } from "@/components/ui/input";
-import { LayersIcon } from "@/components/Icons";
+import { CloseIcon, LayersIcon, PlusIcon, TrashIcon } from "@/components/Icons";
 import {
+  CreateButton,
   PanelBadge,
   PanelBody,
   PanelEmptyState,
   PanelErrorState,
   PanelHeader,
+  PanelToolbar,
 } from "./PanelPrimitives";
 import { Chip, LList, LRow, Tag, mono } from "@/Dock/DockPanelKit";
-
-// App focus-ring recipe for the custom (non-primitive) buttons in this panel.
-const FOCUS_RING =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent";
 
 interface FleetsProps {
   fleets: Fleet[];
@@ -83,18 +81,38 @@ export default function Fleets({
 
       <PanelBody className="gap-3">
         {error ? <PanelErrorState>{error}</PanelErrorState> : null}
-        {fleets.length < 10 ? (
-          <div className="flex justify-end">
-            <Button size="sm" variant="default" onClick={() => setIsAdding(true)} type="button">
-              + New
-            </Button>
-          </div>
+        <PanelToolbar
+          summary={
+            fleets.length === 0
+              ? `${count(unassigned.length, "vehicle")} in no fleet`
+              : `${count(fleets.length, "fleet")}, ${count(unassigned.length, "vehicle")} in none`
+          }
+        >
+          {fleets.length < 10 ? (
+            <CreateButton onClick={() => setIsAdding(true)}>New fleet</CreateButton>
+          ) : null}
+        </PanelToolbar>
+        {isAdding ? (
+          <Input
+            type="text"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onBlur={() => {
+              if (!newName.trim()) setIsAdding(false);
+            }}
+            placeholder="Name, then Enter"
+            aria-label="New fleet name"
+            autoFocus
+          />
         ) : null}
         {fleets.length === 0 && !isAdding && !error ? (
-          <PanelEmptyState icon={<LayersIcon />}>No fleets defined</PanelEmptyState>
+          <PanelEmptyState icon={<LayersIcon />} title="No fleets defined">
+            Group vehicles into a fleet to colour them, filter them and compare how they do.
+          </PanelEmptyState>
         ) : null}
 
-        <LList className="px-0">
+        <LList className={cn(!isAdding && !error && "-mt-3")}>
           {fleets.map((fleet) => {
             const isExpanded = expandedFleetId === fleet.id;
             const memberVehicles = vehicles.filter((v) => fleet.vehicleIds.includes(v.id));
@@ -102,24 +120,25 @@ export default function Fleets({
             return (
               <Fragment key={fleet.id}>
                 <LRow
-                  tone="idle"
-                  className={cn(isExpanded && "bg-foreground/[0.035]")}
+                  className={cn("hover:bg-hover", isExpanded && "bg-hover")}
+                  lead={
+                    <span
+                      className="size-2.5 rounded-full"
+                      style={{ backgroundColor: fleet.color }}
+                    />
+                  }
                   primary={
                     <button
                       type="button"
                       className={cn(
-                        "flex w-full items-center gap-2 rounded-sm text-left",
-                        FOCUS_RING
+                        "block w-full truncate text-left outline-none after:absolute after:inset-0",
+                        "focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent-ink"
                       )}
                       onClick={() => toggleExpanded(fleet.id)}
                       aria-expanded={isExpanded}
                       aria-label={`${fleet.name}, ${count(fleet.vehicleIds.length, "vehicle")}`}
                     >
-                      <span
-                        className="size-2 flex-shrink-0 rounded-full"
-                        style={{ backgroundColor: fleet.color }}
-                      />
-                      <span className="min-w-0 flex-1 truncate">{fleet.name}</span>
+                      {fleet.name}
                     </button>
                   }
                   meta={
@@ -128,11 +147,11 @@ export default function Fleets({
                         {fleet.vehicleIds.length}
                       </span>
                       {fleet.source === "external" ? (
-                        <Tag tone="idle">ext</Tag>
+                        <Tag tone="idle">External</Tag>
                       ) : (
                         <SquaredButton
                           className="flex-shrink-0"
-                          icon={<span aria-hidden="true">&times;</span>}
+                          icon={<TrashIcon />}
                           variant="ghost"
                           tone="danger"
                           aria-label={`Delete fleet ${fleet.name}`}
@@ -145,31 +164,28 @@ export default function Fleets({
                 />
 
                 {isExpanded ? (
-                  <div className="flex flex-col gap-3 border-t border-border-soft px-2 py-2.5">
+                  <div className="flex flex-col gap-3 border-t border-border-soft bg-foreground/[0.03] px-4 py-3">
                     {memberVehicles.length > 0 ? (
                       <div className="flex flex-col gap-1">
-                        <span className="pb-1 text-micro font-medium uppercase tracking-wide text-muted-foreground">
+                        <span className="pb-1 text-meta font-medium text-muted-foreground">
                           Assigned
                         </span>
                         {memberVehicles.map((v) => (
                           <div
                             key={v.id}
-                            className="flex items-center justify-between rounded-sm px-2 py-1 transition-colors duration-fast ease-standard hover:bg-foreground/[0.06]"
+                            className="flex items-center justify-between rounded-sm px-2 py-1 transition-colors duration-fast ease-standard hover:bg-hover"
                           >
                             <span className="min-w-0 truncate text-label text-foreground">
                               {v.name}
                             </span>
                             <button
                               type="button"
-                              className={cn(
-                                "flex size-[22px] flex-shrink-0 items-center justify-center rounded-sm border border-transparent text-muted-foreground transition-colors duration-fast ease-standard hover:border-status-error/30 hover:bg-status-error/10 hover:text-status-error",
-                                FOCUS_RING
-                              )}
+                              className="flex size-6 flex-shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-fast ease-standard hover:bg-status-error/10 hover:text-status-error focus-ring"
                               onClick={() => onUnassignVehicle(fleet.id, v.id)}
                               aria-label={`Remove ${v.name}`}
                               title={`Remove ${v.name} from fleet`}
                             >
-                              &minus;
+                              <CloseIcon className="size-3.5" />
                             </button>
                           </div>
                         ))}
@@ -186,21 +202,6 @@ export default function Fleets({
             );
           })}
         </LList>
-
-        {isAdding ? (
-          <Input
-            type="text"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={handleKeyDown}
-            onBlur={() => {
-              if (!newName.trim()) setIsAdding(false);
-            }}
-            placeholder="Fleet name..."
-            aria-label="New fleet name"
-            autoFocus
-          />
-        ) : null}
       </PanelBody>
     </>
   );
@@ -252,13 +253,11 @@ function AddVehicles({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-micro font-medium uppercase tracking-wide text-muted-foreground">
-        Add vehicles
-      </span>
+      <span className="text-meta font-medium text-muted-foreground">Add vehicles</span>
       {candidates.length > 6 ? (
         <Input
           type="text"
-          className="h-8 text-sm"
+          className="h-7"
           placeholder="Filter vehicles..."
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
@@ -284,11 +283,11 @@ function AddVehicles({
         </span>
       ) : (
         <>
-          <div className="flex items-center justify-between gap-2 px-2">
+          <div className="flex items-center justify-between gap-2">
             <label className="flex min-w-0 cursor-pointer items-center gap-2 text-meta text-muted-foreground">
               <input
                 type="checkbox"
-                className="size-3.5 accent-accent"
+                className="size-3.5"
                 checked={chosen.length === matches.length}
                 ref={(el) => {
                   if (el) el.indeterminate = chosen.length > 0 && chosen.length < matches.length;
@@ -312,7 +311,7 @@ function AddVehicles({
             {matches.slice(0, MAX_ROWS).map((v) => (
               <div
                 key={v.id}
-                className="flex shrink-0 items-center justify-between rounded-sm px-2 py-0.5 transition-colors duration-fast ease-standard hover:bg-foreground/[0.06]"
+                className="flex shrink-0 items-center justify-between -mx-2 rounded-md px-2 py-0.5 transition-colors duration-fast ease-standard hover:bg-hover"
               >
                 <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
                   <input
@@ -325,21 +324,18 @@ function AddVehicles({
                 </label>
                 <button
                   type="button"
-                  className={cn(
-                    "flex size-[22px] flex-shrink-0 items-center justify-center rounded-sm border border-transparent text-muted-foreground transition-colors duration-fast ease-standard hover:border-status-ok/30 hover:bg-status-ok/10 hover:text-status-ok",
-                    FOCUS_RING
-                  )}
+                  className="flex size-6 flex-shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-fast ease-standard hover:bg-press hover:text-foreground focus-ring"
                   onClick={() => void onAdd([v.id])}
                   aria-label={`Add ${v.name}`}
                   title={`Add ${v.name} to fleet`}
                 >
-                  +
+                  <PlusIcon className="size-3.5" />
                 </button>
               </div>
             ))}
           </div>
           {matches.length > MAX_ROWS ? (
-            <p className="px-2 text-micro text-muted-foreground">
+            <p className="px-2 text-meta text-muted-foreground">
               {`Showing ${MAX_ROWS} of ${matches.length}. Filter to see the rest.`}
             </p>
           ) : null}

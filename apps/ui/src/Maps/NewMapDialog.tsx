@@ -42,7 +42,7 @@ export default function NewMapDialog({
           {canDrawMap() ? (
             <Suspense
               fallback={
-                <p className="p-4 text-micro text-muted-foreground">Loading the world map…</p>
+                <p className="p-4 text-meta text-muted-foreground">Loading the world map…</p>
               }
             >
               <PickerMap
@@ -52,7 +52,7 @@ export default function NewMapDialog({
               />
             </Suspense>
           ) : (
-            <p className="p-4 text-micro text-muted-foreground">
+            <p className="p-4 text-meta text-muted-foreground">
               This browser cannot draw the world map (no WebGL2). The search still works.
             </p>
           )}

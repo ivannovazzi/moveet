@@ -7,8 +7,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Eyebrow, LList, LRow, mono, Tag } from "@/Dock/DockPanelKit";
-import { cn } from "@/lib/utils";
+import { TrashIcon } from "@/components/Icons";
+import { CreateButton, PanelEmptyState, PanelToolbar } from "@/Controls/PanelPrimitives";
+import { Eyebrow, LList, LRow, Tag } from "@/Dock/DockPanelKit";
+import { count } from "@/lib/plural";
 import type { HealthResponse, ConfigResponse } from "./adapterClient";
 import ConfigForm from "./ConfigForm";
 
@@ -48,18 +50,19 @@ export default function SinksTab({ health, config, loading, onAdd, onRemove }: S
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-2 px-[15px] pb-0.5 pt-1">
-        <Eyebrow>Active sinks</Eyebrow>
-        <span className={cn(mono, "text-micro text-muted-foreground")}>{activeSinks.length}</span>
-      </div>
+      <PanelToolbar
+        summary={activeSinks.length === 0 ? "No sinks" : count(activeSinks.length, "active sink")}
+      >
+        {availableToAdd.length > 0 && !showAdd && (
+          <CreateButton onClick={() => setShowAdd(true)}>Add sink</CreateButton>
+        )}
+      </PanelToolbar>
 
       <LList>
-        {activeSinks.length === 0 && (
-          <LRow
-            tone="idle"
-            primary="No active sinks"
-            secondary="attach a downstream target below"
-          />
+        {activeSinks.length === 0 && !showAdd && (
+          <PanelEmptyState className="my-2" title="No active sinks">
+            A sink receives the position reports. Add one to publish them.
+          </PanelEmptyState>
         )}
 
         {activeSinks.map((sink) => {
@@ -93,13 +96,13 @@ export default function SinksTab({ health, config, loading, onAdd, onRemove }: S
                       onClick={() => onRemove(sink.type)}
                       aria-label={`Remove ${sink.type}`}
                     >
-                      &times;
+                      <TrashIcon />
                     </Button>
                   </>
                 }
               />
               {isEditing && schema.length > 0 && (
-                <div className="px-2 pb-2.5 pl-[calc(3px+0.625rem)]">
+                <div className="px-4 pb-3 pt-1">
                   <ConfigForm
                     key={`edit-${sink.type}`}
                     fields={schema}
@@ -116,22 +119,10 @@ export default function SinksTab({ health, config, loading, onAdd, onRemove }: S
             </Fragment>
           );
         })}
-
-        {availableToAdd.length > 0 &&
-          (showAdd ? null : (
-            <button
-              type="button"
-              onClick={() => setShowAdd(true)}
-              className="grid grid-cols-[3px_1fr] items-center gap-2.5 border-t border-border-soft px-2 py-[9px] text-left transition-colors duration-fast ease-standard hover:bg-foreground/[0.035]"
-            >
-              <span className="h-[26px] w-[3px] rounded-[2px] bg-border" />
-              <span className="text-label font-medium text-muted-foreground">+ Add sink…</span>
-            </button>
-          ))}
       </LList>
 
       {availableToAdd.length > 0 && showAdd && (
-        <div className="flex flex-col gap-2.5 px-[15px] pb-4 pt-1">
+        <div className="flex flex-col gap-3 border-t border-border-soft px-4 py-3 first:border-t-0">
           <div className="flex items-center justify-between">
             <Eyebrow>Add sink</Eyebrow>
             <Button
@@ -146,8 +137,8 @@ export default function SinksTab({ health, config, loading, onAdd, onRemove }: S
             </Button>
           </div>
           <Select value={addingType} onValueChange={(key) => setAddingType(String(key))}>
-            <SelectTrigger className="h-8 w-full" aria-label="Sink Type">
-              <SelectValue placeholder="-- select type --" />
+            <SelectTrigger className="h-8 w-full" aria-label="Sink type">
+              <SelectValue placeholder="Pick a type" />
             </SelectTrigger>
             <SelectContent>
               {availableToAdd.map((s) => (

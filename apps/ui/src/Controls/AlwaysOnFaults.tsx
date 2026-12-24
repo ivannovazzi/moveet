@@ -26,9 +26,9 @@ export default function AlwaysOnFaults(props: FaultsPanelProps) {
         aria-controls={id}
         onClick={() => setChosen(!open)}
         className={cn(
-          "flex w-full items-center gap-2 px-[15px] py-2.5 text-left text-label font-medium text-foreground",
-          "transition-colors duration-fast ease-standard hover:bg-foreground/[0.035]",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          "flex w-full items-center gap-2 px-4 py-2.5 text-left text-label font-medium text-foreground",
+          "transition-colors duration-fast ease-standard hover:bg-hover",
+          "focus-ring-inset"
         )}
       >
         <ChevronDown
@@ -39,13 +39,13 @@ export default function AlwaysOnFaults(props: FaultsPanelProps) {
           )}
         />
         Always-on faults
-        <span className="ml-auto text-micro font-normal text-muted-foreground">
+        <span className="ml-auto text-meta font-normal text-muted-foreground">
           {!armed ? "Off" : misbehaving > 0 ? `Armed · ${count(misbehaving, "device")}` : "Armed"}
         </span>
       </button>
       {open && (
         <div id={id}>
-          <p className="px-[15px] pb-2 text-meta text-muted-foreground">
+          <p className="px-4 pb-2 text-meta text-muted-foreground">
             Part of the setup rather than a situation: they stay until you switch them off, and a
             condition goes on top of them.
           </p>

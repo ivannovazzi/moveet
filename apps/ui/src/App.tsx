@@ -50,7 +50,7 @@ import {
   type InteractionMode,
   type InteractionModeKind,
 } from "./hooks/useInteractionMode";
-import { useModeGuard } from "./hooks/useModeGuard";
+import { useGuardedExit, useModeGuard } from "./hooks/useModeGuard";
 import { describeMode, type ModeContext } from "./Dock/modeDescriptors";
 import { ModeEntryProvider } from "./data/ModeEntryContext";
 import { useSimulationConnection } from "./hooks/useSimulationConnection";
@@ -784,7 +784,11 @@ export default function App() {
   // A bare D/J/G/H starts a mode from browse. Every other Escape listener
   // (dispatch shortcuts, the draw tool, DockPanel, Inspector, DeckGLMap) was
   // removed so one press unwinds exactly one thing.
-  const exitActiveMode = useCallback(() => modeDescriptor?.exit(), [modeDescriptor]);
+  const exitActiveMode = useGuardedExit(modeDescriptor, guard.request);
+  const dockMode = useMemo(
+    () => modeDescriptor && { ...modeDescriptor, exit: exitActiveMode },
+    [modeDescriptor, exitActiveMode]
+  );
   const confirmActiveMode = useCallback(() => modeDescriptor?.primary?.run(), [modeDescriptor]);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const showShortcuts = useCallback(() => setShortcutsOpen(true), []);
@@ -1122,7 +1126,8 @@ export default function App() {
                           // severed socket is the state an operator must not be
                           // able to miss, so it changes shape as well as tone.
                           icon: connected ? Wifi : WifiOff,
-                          tone: connected ? "ok" : "idle",
+                          tone: connected ? "ok" : "error",
+                          text: connected ? undefined : "Offline",
                           title: connected ? "Live socket connected" : "Live socket disconnected",
                         },
                         {
@@ -1131,6 +1136,7 @@ export default function App() {
                           // not a reading.
                           icon: !connected ? CircleQuestionMark : status.running ? Play : Pause,
                           tone: connected && status.running ? "ok" : "idle",
+                          text: !connected ? undefined : status.running ? "Running" : "Paused",
                           title: !connected
                             ? "Simulation state unknown"
                             : status.running
@@ -1144,6 +1150,9 @@ export default function App() {
                           // read as a second wifi lamp next to the socket one.
                           icon: Rss,
                           tone: FEED_HEALTH_TONE[feedHealth(adapter)],
+                          text: ["warn", "error"].includes(FEED_HEALTH_TONE[feedHealth(adapter)])
+                            ? "Adapter"
+                            : undefined,
                           title: `Adapter: ${feedHealth(adapter).toLowerCase()}`,
                         },
                         {
@@ -1157,6 +1166,7 @@ export default function App() {
                             ? WEATHER_CONDITION_ICON[weather.condition]
                             : WEATHER_UNKNOWN_ICON,
                           tone: !weather ? "idle" : weather.speedFactor < 1 ? "warn" : "ok",
+                          text: weather ? WEATHER_CONDITION_LABEL[weather.condition] : undefined,
                           title: weather
                             ? `Weather: ${WEATHER_CONDITION_LABEL[weather.condition]} · ${
                                 weather.speedFactor < 1
@@ -1224,7 +1234,7 @@ export default function App() {
                     status={status}
                     options={options}
                     connected={connected}
-                    modeDescriptor={modeDescriptor}
+                    modeDescriptor={dockMode}
                     guard={guard}
                     onStartMode={startMode}
                     isRecording={recording.isRecording}
@@ -1353,9 +1363,11 @@ export default function App() {
                 summary: analytics.summary,
                 fleetHistory: analytics.fleetHistory,
                 summaryHistory: analytics.summaryHistory,
+                fleets,
               }}
               recordings={{
                 recordings: recording.recordings,
+                adapterMissing: adapter.missing,
                 replayStatus: replay.replayStatus,
                 onStartReplay: replay.startReplay,
                 onRefreshRecordings: recording.refreshRecordings,

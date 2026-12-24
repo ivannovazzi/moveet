@@ -70,10 +70,10 @@ describe("Fleets", () => {
     expect(screen.getByRole("button", { name: "Delete fleet Fleet Alpha" })).toBeInTheDocument();
   });
 
-  it("shows 'ext' label for external fleets", () => {
+  it("shows an External tag for external fleets", () => {
     const fleets = [mockFleet({ source: "external" })];
     render(<Fleets {...defaultProps} fleets={fleets} />);
-    expect(screen.getByText("ext")).toBeInTheDocument();
+    expect(screen.getByText("External")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Delete fleet/ })).not.toBeInTheDocument();
   });
 
@@ -86,19 +86,19 @@ describe("Fleets", () => {
     expect(onDelete).toHaveBeenCalledWith("fleet-42");
   });
 
-  it("shows input when '+ New' clicked", async () => {
+  it("shows input when New fleet clicked", async () => {
     render(<Fleets {...defaultProps} />);
 
-    await userEvent.click(screen.getByRole("button", { name: "+ New" }));
-    expect(screen.getByPlaceholderText("Fleet name...")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "New fleet" }));
+    expect(screen.getByPlaceholderText("Name, then Enter")).toBeInTheDocument();
   });
 
   it("calls onCreateFleet on Enter", async () => {
     const onCreate = vi.fn(() => Promise.resolve());
     render(<Fleets {...defaultProps} onCreateFleet={onCreate} />);
 
-    await userEvent.click(screen.getByRole("button", { name: "+ New" }));
-    const input = screen.getByPlaceholderText("Fleet name...");
+    await userEvent.click(screen.getByRole("button", { name: "New fleet" }));
+    const input = screen.getByPlaceholderText("Name, then Enter");
     await userEvent.type(input, "Alpha{Enter}");
     expect(onCreate).toHaveBeenCalledWith("Alpha");
   });
@@ -106,20 +106,20 @@ describe("Fleets", () => {
   it("hides input on Escape", async () => {
     render(<Fleets {...defaultProps} />);
 
-    await userEvent.click(screen.getByRole("button", { name: "+ New" }));
-    const input = screen.getByPlaceholderText("Fleet name...");
+    await userEvent.click(screen.getByRole("button", { name: "New fleet" }));
+    const input = screen.getByPlaceholderText("Name, then Enter");
     expect(input).toBeInTheDocument();
 
     await userEvent.keyboard("{Escape}");
-    expect(screen.queryByPlaceholderText("Fleet name...")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Name, then Enter")).not.toBeInTheDocument();
   });
 
-  it("hides '+ New' button when 10 fleets exist", () => {
+  it("hides New fleet button when 10 fleets exist", () => {
     const fleets = Array.from({ length: 10 }, (_, i) =>
       mockFleet({ id: `fleet-${i}`, name: `Fleet ${i}` })
     );
     render(<Fleets {...defaultProps} fleets={fleets} />);
-    expect(screen.queryByRole("button", { name: "+ New" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New fleet" })).not.toBeInTheDocument();
   });
 
   // ─── Vehicle assignment tests ──────────────────────────────────────

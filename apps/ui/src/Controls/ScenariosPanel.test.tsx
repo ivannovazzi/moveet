@@ -212,7 +212,7 @@ describe("ScenariosPanel", () => {
     expect(good).toHaveTextContent("Morning peak on the ring road");
     expect(good).toHaveTextContent("variables have no effect");
     expect(good).toBeEnabled();
-    expect(good).toHaveTextContent("rush-hour.json1m 30s7 events1 assertion");
+    expect(good).toHaveTextContent("rush-hour.json1 min 30 s7 events1 assertion");
     const bad = screen.getByLabelText("Load scenario night-shift.json");
     expect(bad).toBeDisabled();
     expect(bad).toHaveTextContent("duration: Required");
@@ -395,7 +395,7 @@ describe("ScenariosPanel", () => {
       mockGetScenarioStatus.mockResolvedValue(withRun(gradedRun));
       act(() => mockOnScenarioEvent.mock.calls[0][0]({ type: "scenario:completed", elapsed: 120 }));
       expect(await screen.findByRole("region", { name: "Run result" })).toBeInTheDocument();
-      expect(screen.getByTestId("event-log")).toHaveTextContent("2m 0sRun completed");
+      expect(screen.getByTestId("event-log")).toHaveTextContent("2:00Run completed");
     });
   });
 
@@ -411,7 +411,7 @@ describe("ScenariosPanel", () => {
       emit({ type: "scenario:paused", elapsed: 7000 });
     });
     expect(screen.getByTestId("event-log")).toHaveTextContent(
-      "7sRun paused6sDispatch gone5sCreate job"
+      "0:07Run paused0:06Dispatch gone0:05Create job"
     );
   });
 
@@ -421,7 +421,7 @@ describe("ScenariosPanel", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Could not load the scenarios: the simulator does not answer.");
     expect(screen.queryByText(/No scenarios found/)).not.toBeInTheDocument();
-    await userEvent.setup().click(within(alert).getByRole("button", { name: "Try again" }));
+    await userEvent.setup().click(within(alert).getByRole("button", { name: "Retry" }));
     expect(mockGetScenarios).toHaveBeenCalledTimes(2);
 
     mockGetScenarios.mockResolvedValue({ data: mockScenarios });

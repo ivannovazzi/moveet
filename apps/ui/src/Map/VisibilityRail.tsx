@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useId, useState } from "react";
-import { ZoomOut } from "@/components/Icons";
+import { HideNamesIcon, ShowNamesIcon, ZoomOut } from "@/components/Icons";
 import { Range } from "@/components/Inputs";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
+import { useLayerNames } from "@/hooks/useLayerNames";
 import { TRAIL_LENGTH_RANGE, useTrailLength } from "@/hooks/useTrailLength";
 import { DENSITY_MIN_VEHICLES } from "./Vehicle/densityView";
 import type { Modifiers, VehicleType } from "@/types";
@@ -10,6 +11,7 @@ import VehicleTypeKey from "./VehicleTypeKey";
 import { useBuildingsStatus } from "./Buildings/buildingsStatus";
 import { useSignalsStatus, type SignalsStatus } from "./Signals/signalsStore";
 import { useDensityTooClose } from "./Vehicle/densityGate";
+import { RAIL_KEY, RAIL_KEY_NAMED, RailName, railKeyState } from "./railKey";
 import { isLayerOn, VISIBILITY_LAYERS } from "./visibilityLayers";
 
 /**
@@ -20,7 +22,13 @@ import { isLayerOn, VISIBILITY_LAYERS } from "./visibilityLayers";
 const BADGE_CLASS = cn(
   "absolute -right-0.5 -top-0.5 flex h-[14px] min-w-[14px] items-center justify-center",
   "rounded-full border-[1.5px] border-glass-bot px-[3px]",
-  "font-mono text-micro font-bold leading-none tabular-nums"
+  "text-badge font-semibold leading-none tabular-nums"
+);
+
+/** Beside a name there is room at the end of the row for it. */
+const BADGE_NAMED = cn(
+  "right-1.5 top-1/2 -translate-y-1/2 border-0",
+  "map-low:-right-0.5 map-low:-top-0.5 map-low:translate-y-0 map-low:border-[1.5px]"
 );
 
 /**
@@ -82,7 +90,8 @@ export interface VisibilityRailProps {
 /**
  * What the map draws, as one column of lit keys on the left edge.
  *
- * Icons only. Ten labelled switches in a panel three clicks away is a lot of
+ * Icon keys, with their names beside them until those are switched off (see
+ * `useLayerNames`). Ten labelled switches in a panel three clicks away is a lot of
  * furniture for ten booleans the operator flips while watching the map — as keys
  * they are one press each, always in the same place, and the lit/unlit column
  * reads as the current state of the map at a glance. This is why the Settings
@@ -120,6 +129,8 @@ export default function VisibilityRail({
   const buildingsStatus = useBuildingsStatus();
   const signalsStatus = useSignalsStatus();
   const densityTooClose = useDensityTooClose();
+  const [named, toggleNames] = useLayerNames();
+  const badge = named ? cn(BADGE_CLASS, BADGE_NAMED) : BADGE_CLASS;
   const [trailOpen, setTrailOpen] = useState(false);
   const trailsOn = modifiers.showBreadcrumbs;
 
@@ -133,10 +144,39 @@ export default function VisibilityRail({
     <div
       role="group"
       aria-label="Layer visibility"
-      className="flex animate-fade-up flex-col gap-0.5 map-short:grid map-short:grid-cols-2 map-squat:grid-cols-4 rounded-lg border border-border surface-glass glass-frost p-1 shadow-elevated"
+      className={cn(
+        "flex animate-fade-up flex-col gap-0.5 rounded-surface border border-border surface-glass glass-frost p-1 shadow-elevated",
+        named
+          ? "w-40 map-low:w-auto map-low:map-short:grid map-low:map-short:grid-cols-2 map-low:map-squat:grid-cols-4"
+          : "map-short:grid map-short:grid-cols-2 map-squat:grid-cols-4"
+      )}
     >
-      {VISIBILITY_LAYERS.map((layer) => {
-        const { key, label, icon } = layer;
+      <Tip label={named ? "Hide layer names" : "Show layer names"} side="right">
+        <button
+          type="button"
+          aria-label={named ? "Layers: hide names" : "Show layer names"}
+          onClick={toggleNames}
+          className={cn(
+            RAIL_KEY,
+            "text-muted-foreground map-low:hidden",
+            named ? "h-7 w-full px-2" : "size-[2.125rem] justify-center map-short:hidden"
+          )}
+        >
+          {named ? (
+            <>
+              <span aria-hidden className="mr-auto text-meta font-semibold text-foreground/90">
+                Layers
+              </span>
+              <HideNamesIcon />
+            </>
+          ) : (
+            <ShowNamesIcon />
+          )}
+        </button>
+      </Tip>
+      {VISIBILITY_LAYERS.map((layer, i) => {
+        const { key, label, icon, group } = layer;
+        const startsGroup = i > 0 && VISIBILITY_LAYERS[i - 1].group !== group;
         const isTrails = key === "showBreadcrumbs";
         const isDensity = key === "showDensity";
         const densityMode = modifiers.showDensity;
@@ -178,6 +218,15 @@ export default function VisibilityRail({
         };
         return (
           <Fragment key={key}>
+            {startsGroup && (
+              <div
+                aria-hidden
+                className={cn(
+                  "mx-1 my-0.5 h-px bg-border-soft",
+                  named ? "map-low:map-short:hidden" : "map-short:hidden"
+                )}
+              />
+            )}
             <div className="group/key relative flex flex-col items-center">
               <Tip label={title} side="right">
                 <button
@@ -194,24 +243,15 @@ export default function VisibilityRail({
                   aria-describedby={hintId}
                   onClick={press}
                   className={cn(
-                    "relative flex size-[2.125rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
-                    "transition-[background-color,color] duration-fast ease-standard",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    "[&_svg]:relative [&_svg]:size-4",
-                    on
-                      ? "bg-accent/[0.10] text-accent"
-                      : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
+                    RAIL_KEY,
+                    named ? RAIL_KEY_NAMED : "size-[2.125rem] justify-center",
+                    railKeyState(on, named),
                     (densityStarved || note) && "opacity-55",
                     buildingsMissing && "cursor-not-allowed"
                   )}
                 >
-                  {on && (
-                    <span
-                      aria-hidden
-                      className="absolute inset-1.5 rounded-full bg-accent/25 blur-[8px]"
-                    />
-                  )}
                   {icon}
+                  {named && <RailName>{label}</RailName>}
                 </button>
               </Tip>
 
@@ -224,7 +264,7 @@ export default function VisibilityRail({
                 <span
                   id={densityHintId}
                   data-testid="density-threshold-chip"
-                  className={cn(BADGE_CLASS, "bg-muted-foreground text-background")}
+                  className={cn(badge, "bg-muted-foreground text-background")}
                 >
                   <span aria-hidden>{`${DENSITY_MIN_VEHICLES}+`}</span>
                   <span className="sr-only">
@@ -238,7 +278,7 @@ export default function VisibilityRail({
                   id={autoHintId}
                   data-testid="density-auto-badge"
                   className={cn(
-                    BADGE_CLASS,
+                    badge,
                     "pointer-events-none",
                     on ? "bg-accent text-white" : "bg-muted-foreground text-background"
                   )}
@@ -256,7 +296,7 @@ export default function VisibilityRail({
                     <span
                       aria-hidden
                       className={cn(
-                        BADGE_CLASS,
+                        badge,
                         "pointer-events-none bg-muted-foreground px-0 text-background"
                       )}
                     >
@@ -282,9 +322,9 @@ export default function VisibilityRail({
                       aria-expanded={trailOpen}
                       onClick={() => setTrailOpen((open) => !open)}
                       className={cn(
-                        BADGE_CLASS,
+                        badge,
                         "cursor-pointer transition-colors duration-fast ease-standard",
-                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "focus-ring",
                         trailOpen
                           ? "bg-accent-solid text-white"
                           : "bg-muted-foreground text-background hover:bg-foreground"
@@ -294,9 +334,9 @@ export default function VisibilityRail({
                     </button>
                   </Tip>
                   {trailOpen && (
-                    <div className="absolute left-full top-0 z-10 ml-2 w-[184px] animate-fade-in-fast rounded-lg border border-border surface-glass glass-frost p-3 shadow-elevated">
+                    <div className="absolute left-full top-0 z-10 ml-2 w-[184px] animate-fade-in-fast rounded-surface border border-border surface-glass glass-frost p-3 shadow-elevated">
                       <Range
-                        label="Trail Length"
+                        label="Trail length"
                         value={trail.value}
                         min={TRAIL_LENGTH_RANGE.min}
                         max={TRAIL_LENGTH_RANGE.max}
@@ -314,6 +354,7 @@ export default function VisibilityRail({
                 overlays below it. */}
             {key === "showVehicles" && (
               <VehicleTypeKey
+                named={named}
                 hiddenVehicleTypes={hiddenVehicleTypes}
                 onToggle={onToggleVehicleType}
               />

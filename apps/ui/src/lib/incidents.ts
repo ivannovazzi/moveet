@@ -1,4 +1,5 @@
 import type { IncidentDTO, IncidentType } from "@/types";
+import { formatDuration } from "@/utils/duration";
 import { formatSimulatedTime } from "./simulatedTime";
 
 export const INCIDENT_TYPES: { value: IncidentType; label: string }[] = [
@@ -31,8 +32,8 @@ export const DURATIONS: IncidentDuration[] = [
 
 export const SEVERITIES = [
   { value: 0.2, label: "Minor" },
-  { value: 0.5, label: "Moderate" },
-  { value: 0.8, label: "Severe" },
+  { value: 0.5, label: "Elevated" },
+  { value: 0.8, label: "Critical" },
 ];
 
 /** What the next incident placed by hand gets. */
@@ -52,21 +53,21 @@ export function durationFor(type: IncidentType, settings: IncidentSettings): Inc
 export const hasSeverity = (type: IncidentType) => type !== "closure";
 
 /** `30 min`, `4 h`, `Until removed`. */
-export function formatDuration(duration: IncidentDuration): string {
-  if (duration === null) return "Until removed";
-  return duration < HOUR ? `${duration / MINUTE} min` : `${duration / HOUR} h`;
+export function durationLabel(duration: IncidentDuration): string {
+  return duration === null ? "Until removed" : formatDuration(duration / 1000);
 }
 
+/** The word for it: a bare "42%" did not say of what. */
 export function severityName(severity: number): string {
-  if (severity >= 0.66) return "Severe";
-  return severity >= 0.33 ? "Moderate" : "Minor";
+  if (severity >= 0.66) return "Critical";
+  return severity >= 0.33 ? "Elevated" : "Minor";
 }
 
 export function incidentName(type: IncidentType): string {
   return INCIDENT_TYPES.find((known) => known.value === type)?.label ?? type;
 }
 
-/** `Accident, moderate, ends 14:32`. */
+/** `Accident, elevated, ends 14:32`. */
 export function describeIncident({ type, severity, expiresAt }: IncidentDTO): string {
   return [
     incidentName(type),

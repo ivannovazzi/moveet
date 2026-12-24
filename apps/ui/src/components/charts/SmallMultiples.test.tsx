@@ -73,7 +73,7 @@ describe("SmallMultiples", () => {
     // Exactly one axis for the whole stack, not one per facet.
     const axes = screen.getAllByTestId("shared-time-axis");
     expect(axes).toHaveLength(1);
-    expect(axes[0].textContent).toMatch(/^\d{2}:\d{2}\d{2}:\d{2}\d{2}:\d{2}$/);
+    expect(axes[0].textContent).toMatch(/^(\d{2}:\d{2}:\d{2}){3}$/);
 
     // Both facets project onto the identical x positions, which is what makes
     // them readable against each other.
@@ -85,7 +85,7 @@ describe("SmallMultiples", () => {
   it("shows the latest value in each facet until a sample is selected", () => {
     render(<SmallMultiples timestamps={timestamps} series={[speed]} />);
     expect(screen.getByTestId("facet-speed")).toHaveTextContent("40.0");
-    expect(screen.getByTestId("small-multiples-readout")).toHaveTextContent(/^latest ·/);
+    expect(screen.getByTestId("small-multiples-readout")).toHaveTextContent(/^Latest, /);
   });
 
   it("moves the crosshair in every facet from the keyboard", async () => {

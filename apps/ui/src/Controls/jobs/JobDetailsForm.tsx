@@ -99,7 +99,7 @@ export default function JobDetailsForm({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex min-h-5 items-center gap-2 text-micro text-muted-foreground">
+      <div className="flex min-h-5 items-center gap-2 text-meta text-muted-foreground">
         <button
           type="button"
           aria-expanded={open}
@@ -108,7 +108,7 @@ export default function JobDetailsForm({
           className={cn(
             "-ml-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 font-medium",
             "transition-colors duration-fast ease-standard hover:text-foreground",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            "focus-ring"
           )}
         >
           <ChevronDown
@@ -125,7 +125,7 @@ export default function JobDetailsForm({
           <button
             type="button"
             onClick={() => onChange(NO_JOB_DETAILS)}
-            className="ml-auto shrink-0 rounded-md px-1 py-0.5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="ml-auto shrink-0 rounded-md px-1 py-0.5 hover:text-foreground focus-ring"
           >
             Clear
           </button>
@@ -133,7 +133,7 @@ export default function JobDetailsForm({
       </div>
 
       {open && (
-        <div id={id} className="flex flex-col gap-2 text-micro text-muted-foreground">
+        <div id={id} className="flex flex-col gap-2 text-meta text-muted-foreground">
           <div className="grid grid-cols-[minmax(0,1fr)_4.5rem_4.5rem] items-center gap-x-2 gap-y-1.5">
             <label htmlFor={`${id}-load`}>Load</label>
             <Input
@@ -178,7 +178,7 @@ export default function JobDetailsForm({
         </div>
       )}
       {error && (
-        <p role="alert" className="text-micro text-status-error">
+        <p role="alert" className="text-meta text-status-error">
           {error}
         </p>
       )}

@@ -4,3 +4,4 @@ export { Input } from "./Input";
 export { Range } from "./Range";
 export { Switch } from "./Switch";
 export { Typeahead } from "./Typeahead";
+export { NativeSelect } from "./NativeSelect";

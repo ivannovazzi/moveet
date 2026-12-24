@@ -20,6 +20,7 @@ window.setTimeout(() => window.removeEventListener("error", suppressInitGlRace),
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import "@fontsource-variable/inter";
 import "./index.css";
 import App from "./App";
 import DataProvider from "./data";

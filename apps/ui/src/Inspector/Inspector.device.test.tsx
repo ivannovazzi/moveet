@@ -103,7 +103,7 @@ describe("Inspector device section", () => {
       />
     );
 
-    expect(screen.getByText("-45s")).toBeInTheDocument();
+    expect(screen.getByText("−45 s")).toBeInTheDocument();
     expect(screen.getByText("Clock skew")).toBeInTheDocument();
     expect(screen.getByText("Device time")).toBeInTheDocument();
   });

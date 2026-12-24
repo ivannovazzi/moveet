@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import type { VehicleType } from "@/types";
+import { RAIL_KEY, RAIL_KEY_NAMED, RailName, railKeyState } from "./railKey";
 import {
   AmbulanceIcon,
   Bus,
@@ -40,6 +41,8 @@ const VEHICLE_TYPES: { type: VehicleType; label: string; icon: ReactNode; color:
 export interface VehicleTypeKeyProps {
   hiddenVehicleTypes: Set<VehicleType>;
   onToggle: (type: VehicleType) => void;
+  /** Its name stands beside the icon, like the layer keys around it. */
+  named?: boolean;
 }
 
 /**
@@ -61,7 +64,11 @@ export interface VehicleTypeKeyProps {
  * key itself, or vehicles go missing from the map with nothing on screen saying
  * why (the legend box used to carry that by being permanently visible).
  */
-export default function VehicleTypeKey({ hiddenVehicleTypes, onToggle }: VehicleTypeKeyProps) {
+export default function VehicleTypeKey({
+  hiddenVehicleTypes,
+  onToggle,
+  named = false,
+}: VehicleTypeKeyProps) {
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const hiddenCount = hiddenVehicleTypes.size;
@@ -100,7 +107,7 @@ export default function VehicleTypeKey({ hiddenVehicleTypes, onToggle }: Vehicle
   return (
     <div ref={wrapperRef} className="relative flex flex-col items-center" onBlur={onBlur}>
       <Tip
-        label={filtering ? `Vehicle types — ${hiddenCount} hidden` : "Vehicle types — all shown"}
+        label={filtering ? `Vehicle types: ${hiddenCount} hidden` : "Vehicle types: all shown"}
         side="right"
       >
         <button
@@ -109,25 +116,20 @@ export default function VehicleTypeKey({ hiddenVehicleTypes, onToggle }: Vehicle
           aria-label="Vehicle types"
           onClick={() => setOpen((wasOpen) => !wasOpen)}
           className={cn(
-            "relative flex size-[2.125rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
-            "transition-[background-color,color] duration-fast ease-standard",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            "[&_svg]:relative [&_svg]:size-4",
-            filtering || open
-              ? "bg-accent/[0.10] text-accent"
-              : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
+            RAIL_KEY,
+            named ? RAIL_KEY_NAMED : "size-[2.125rem] justify-center",
+            railKeyState(filtering || open, named)
           )}
         >
-          {(filtering || open) && (
-            <span aria-hidden className="absolute inset-1.5 rounded-full bg-accent/25 blur-[8px]" />
-          )}
           <FilterIcon />
+          {named && <RailName>Vehicle types</RailName>}
           {filtering && (
             <span
               className={cn(
                 "absolute -right-0.5 -top-0.5 flex h-[14px] min-w-[14px] items-center justify-center",
                 "rounded-full border-[1.5px] border-glass-bot bg-accent-solid px-[3px]",
-                "font-mono text-micro font-bold leading-none tabular-nums text-white"
+                "text-badge font-semibold leading-none tabular-nums text-white",
+                named && "right-1.5 top-1.5 map-low:-right-0.5 map-low:-top-0.5"
               )}
             >
               {hiddenCount}
@@ -144,7 +146,7 @@ export default function VehicleTypeKey({ hiddenVehicleTypes, onToggle }: Vehicle
           <div
             role="group"
             aria-label="Vehicle type filters"
-            className="flex animate-fade-in-fast gap-0.5 rounded-lg border border-border surface-glass glass-frost p-1 shadow-elevated"
+            className="flex animate-fade-in-fast gap-0.5 rounded-surface border border-border surface-glass glass-frost p-1 shadow-elevated"
           >
             {VEHICLE_TYPES.map(({ type, label, icon, color }) => {
               const hidden = hiddenVehicleTypes.has(type);
@@ -159,11 +161,11 @@ export default function VehicleTypeKey({ hiddenVehicleTypes, onToggle }: Vehicle
                     className={cn(
                       "flex size-[1.875rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
                       "transition-[background-color,color,opacity] duration-fast ease-standard",
-                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "focus-ring",
                       "[&_svg]:size-4",
                       hidden
-                        ? "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
-                        : "bg-foreground/[0.04] hover:bg-foreground/[0.08]"
+                        ? "text-muted-foreground hover:bg-hover hover:text-foreground"
+                        : "bg-hover hover:bg-press"
                     )}
                   >
                     {icon}

@@ -2,6 +2,7 @@ import { formatTimeOfDay } from "@/lib/simulatedTime";
 import { cn } from "@/lib/utils";
 import type { Fleet, JobDTO, POI, Position, Road, Vehicle } from "@/types";
 import { invertLatLng, toMapPosition } from "@/utils/coordinates";
+import { formatExactDuration } from "@/utils/duration";
 import { roadLengthKm } from "@/utils/roadLength";
 import { Eyebrow, StatusDot, Tag, mono } from "@/Dock/DockPanelKit";
 import {
@@ -67,17 +68,43 @@ export interface InspectorProps {
   conditions?: VehicleConditionsProps;
 }
 
-/** One key/value detail line: muted uppercase label left, mono-ish value right. */
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+/**
+ * What is known about the selection, a quiet label over each value. They sit
+ * beside each other as the width allows: one full-width line per value pushed
+ * the analysis below them off the screen.
+ */
+function Facts({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 border-t border-border-soft px-[15px] py-[9px] first:border-t-0">
-      <Eyebrow className="shrink-0">{label}</Eyebrow>
-      <div className="min-w-0 truncate text-right text-label text-foreground">{children}</div>
+    <dl className="grid grid-cols-[repeat(auto-fit,minmax(6.75rem,1fr))] gap-x-4 gap-y-2.5 px-4 py-3">
+      {children}
+    </dl>
+  );
+}
+
+function Fact({
+  label,
+  wide,
+  children,
+}: {
+  label: string;
+  /** Takes two places: coordinates do not fit in one. */
+  wide?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={cn("min-w-0", wide && "col-span-2")}>
+      <dt className="text-meta text-muted-foreground">{label}</dt>
+      <dd
+        className="truncate text-label font-medium text-foreground first-letter:uppercase"
+        title={typeof children === "string" ? children : undefined}
+      >
+        {children}
+      </dd>
     </div>
   );
 }
 
-/** Format a [lng, lat] position as a monospace `lat, lng` pair. */
+/** Format a [lng, lat] position as a `lat, lng` pair. */
 function formatCoords([lng, lat]: Position): string {
   return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
 }
@@ -97,8 +124,8 @@ function DeviceFaults({ faults, timestamp }: { faults?: DeviceFaultInfo; timesta
   const skewSeconds = faults.skewMs != null ? Math.round(faults.skewMs / 1000) : undefined;
 
   return (
-    <div className="shrink-0 border-t border-border-soft pt-2">
-      <div className="flex items-center justify-between gap-2 px-[15px] pb-1.5">
+    <div className="shrink-0 border-t border-border-soft pt-3">
+      <div className="flex items-center justify-between gap-2 px-4">
         <Eyebrow>Device</Eyebrow>
         {active.length === 0 ? (
           <Tag tone="ok">Reporting clean</Tag>
@@ -112,27 +139,30 @@ function DeviceFaults({ faults, timestamp }: { faults?: DeviceFaultInfo; timesta
           </span>
         )}
       </div>
-      {battery != null && (
-        <Field label="Battery">
-          <span
-            className={cn(mono, battery <= 10 ? "text-status-error" : undefined)}
-          >{`${Math.round(battery)}%`}</span>
-        </Field>
-      )}
-      {skewSeconds != null && skewSeconds !== 0 && (
-        <Field label="Clock skew">
-          <span className={cn(mono, "text-status-warn")}>
-            {skewSeconds > 0 ? `+${skewSeconds}s` : `${skewSeconds}s`}
-          </span>
-        </Field>
-      )}
-      {timestamp != null && (
-        <Field label="Device time">
-          <span className={mono} title="Real time, which is what devices report">
-            {formatTimeOfDay(timestamp, { seconds: true })}
-          </span>
-        </Field>
-      )}
+      <Facts>
+        {battery != null && (
+          <Fact label="Battery">
+            <span className={cn(mono, battery <= 10 && "text-status-error")}>
+              {`${Math.round(battery)}%`}
+            </span>
+          </Fact>
+        )}
+        {skewSeconds != null && skewSeconds !== 0 && (
+          <Fact label="Clock skew">
+            <span className={cn(mono, "text-status-warn")}>
+              {skewSeconds > 0 ? "+" : "−"}
+              {formatExactDuration(Math.abs(skewSeconds))}
+            </span>
+          </Fact>
+        )}
+        {timestamp != null && (
+          <Fact label="Device time">
+            <span className={mono} title="Real time, which is what devices report">
+              {formatTimeOfDay(timestamp, { seconds: true })}
+            </span>
+          </Fact>
+        )}
+      </Facts>
     </div>
   );
 }
@@ -147,22 +177,20 @@ function RoadSummary({ road }: { road: Road }) {
   const points = road.streets.flat();
   const middle = points[Math.floor(points.length / 2)];
   return (
-    <div className="flex flex-col pb-1">
-      <Field label="Type">
-        <Tag tone="accent">Road</Tag>
-      </Field>
-      <Field label="Length">
+    <Facts>
+      <Fact label="Type">Road</Fact>
+      <Fact label="Length">
         <span className={mono}>{formatLength(roadLengthKm(road))}</span>
-      </Field>
-      <Field label="Segments">
+      </Fact>
+      <Fact label="Segments">
         <span className={mono}>{road.streets.length}</span>
-      </Field>
+      </Fact>
       {middle && (
-        <Field label="Midpoint">
+        <Fact label="Midpoint" wide>
           <span className={mono}>{formatCoords(middle)}</span>
-        </Field>
+        </Fact>
       )}
-    </div>
+    </Facts>
   );
 }
 
@@ -186,36 +214,38 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
         <div className="flex min-h-0 flex-1 flex-col">
           {/* Identity stays pinned; the analysis sections below it scroll. */}
           <div className="shrink-0">
-            <Field label="ID">
-              <span className={mono}>{vehicle.id}</span>
-            </Field>
-            <Field label="Status">
-              <span className="inline-flex items-center gap-1.5">
-                <StatusDot tone={VEHICLE_STATUS_TONE[status]} />
-                {VEHICLE_STATUS_LABEL[status]}
-              </span>
-            </Field>
-            {job && (
-              <Field label="Job">
-                <span className="inline-flex items-center gap-1.5">
-                  {job.slaBreached && <Tag tone="error">Late</Tag>}
-                  <span className={mono}>{job.reference}</span>
+            <Facts>
+              <Fact label="Status">
+                <span className="flex items-center gap-1.5">
+                  <StatusDot tone={VEHICLE_STATUS_TONE[status]} />
+                  {VEHICLE_STATUS_LABEL[status]}
                 </span>
-              </Field>
-            )}
-            <Field label="Type">
-              <Tag tone="accent">{vehicle.type}</Tag>
-            </Field>
-            <Field label="Speed">
-              <span className={mono}>{shownSpeed(vehicle.speed, status)} km/h</span>
-            </Field>
-            <Field label="Heading">
-              <span className={mono}>{Math.round(vehicle.heading)}°</span>
-            </Field>
-            <Field label="Fleet">{fleet?.name ?? vehicle.fleetId ?? "—"}</Field>
-            <Field label="Coordinates">
-              <span className={mono}>{formatCoords(vehicle.position)}</span>
-            </Field>
+              </Fact>
+              <Fact label="Speed">
+                <span className={mono}>{shownSpeed(vehicle.speed, status)} km/h</span>
+              </Fact>
+              <Fact label="Heading">
+                <span className={mono}>{Math.round(vehicle.heading)}°</span>
+              </Fact>
+              <Fact label="Type">{vehicle.type}</Fact>
+              <Fact label="Fleet">{fleet?.name ?? vehicle.fleetId ?? "None"}</Fact>
+              {job && (
+                <Fact label="Job">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className={mono}>{job.reference}</span>
+                    {job.slaBreached && <Tag tone="error">Late</Tag>}
+                  </span>
+                </Fact>
+              )}
+              <Fact label="ID">
+                <span className={mono} title={vehicle.id}>
+                  {vehicle.id}
+                </span>
+              </Fact>
+              <Fact label="Coordinates" wide>
+                <span className={mono}>{formatCoords(vehicle.position)}</span>
+              </Fact>
+            </Facts>
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
             {conditions && conditions.vehicleId === vehicle.id && (
@@ -238,17 +268,17 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
       )}
 
       {poi && !vehicle && (
-        <div className="flex flex-col pb-1">
-          <Field label="ID">
-            <span className={mono}>{poi.id}</span>
-          </Field>
-          <Field label="Type">
-            <Tag tone="accent">{poi.type}</Tag>
-          </Field>
-          <Field label="Coordinates">
+        <Facts>
+          <Fact label="Type">{poi.type}</Fact>
+          <Fact label="ID">
+            <span className={mono} title={poi.id}>
+              {poi.id}
+            </span>
+          </Fact>
+          <Fact label="Coordinates" wide>
             <span className={mono}>{formatCoords(toMapPosition(poi.coordinates))}</span>
-          </Field>
-        </div>
+          </Fact>
+        </Facts>
       )}
 
       {road && !vehicle && !poi && <RoadSummary road={road} />}

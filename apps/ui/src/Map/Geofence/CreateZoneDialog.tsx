@@ -7,7 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/Inputs";
+import { Input, NativeSelect } from "@/components/Inputs";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { isSelfIntersecting } from "./polygonValidation";
@@ -35,12 +35,12 @@ export default function CreateZoneDialog({ polygon, onSubmit, onClose }: CreateZ
     if (!name.trim()) return;
 
     if (polygon.length < 3) {
-      setValidationError("Polygon must have at least 3 vertices.");
+      setValidationError("A geofence needs at least 3 points.");
       return;
     }
 
     if (isSelfIntersecting(polygon)) {
-      setValidationError("Polygon edges must not cross each other.");
+      setValidationError("The outline must not cross itself.");
       return;
     }
 
@@ -62,13 +62,14 @@ export default function CreateZoneDialog({ polygon, onSubmit, onClose }: CreateZ
       <DialogContent
         aria-label="Create geofence"
         aria-describedby={undefined}
-        className="w-[clamp(280px,90vw,360px)] gap-0 p-0"
+        className="sm:max-w-[22.5rem]"
       >
-        <DialogHeader className="border-b border-border px-4 py-3">
+        <DialogHeader>
           <DialogTitle>Create geofence</DialogTitle>
+          <p className="text-meta text-muted-foreground">{polygon.length} points drawn</p>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4 px-4 py-3">
-          <div className="flex flex-col gap-1">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="zone-name">
               Name <span className="text-status-error">*</span>
             </Label>
@@ -82,11 +83,11 @@ export default function CreateZoneDialog({ polygon, onSubmit, onClose }: CreateZ
               autoFocus
             />
           </div>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="zone-type">Type</Label>
-            <select
+            <NativeSelect
               id="zone-type"
-              className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
+              className="h-8 w-full"
               value={type}
               onChange={(e) => setType(e.target.value as GeoFenceType)}
             >
@@ -95,24 +96,24 @@ export default function CreateZoneDialog({ polygon, onSubmit, onClose }: CreateZ
                   {t.charAt(0).toUpperCase() + t.slice(1)}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="zone-color">
-              Color <span className="text-xs text-muted-foreground">(optional)</span>
+              Colour <span className="font-normal text-muted-foreground">(optional)</span>
             </Label>
             <div className="flex items-center gap-3">
               <input
                 id="zone-color"
                 type="color"
-                className="h-8 w-9 cursor-pointer rounded-md border border-input bg-transparent p-0.5 dark:bg-input/30"
+                className="h-8 w-9 cursor-pointer rounded-md border border-input bg-field p-0.5 focus-ring"
                 value={color || "#3b82f6"}
                 onChange={(e) => setColor(e.target.value)}
               />
               {color && (
                 <button
                   type="button"
-                  className="cursor-pointer text-xs text-muted-foreground underline hover:text-foreground"
+                  className="cursor-pointer rounded-sm text-meta text-muted-foreground underline-offset-2 focus-ring hover:text-foreground hover:underline"
                   onClick={() => setColor("")}
                 >
                   Use default
@@ -120,19 +121,16 @@ export default function CreateZoneDialog({ polygon, onSubmit, onClose }: CreateZ
               )}
             </div>
           </div>
-          <div className="text-xs text-muted-foreground">
-            Polygon: <span>{polygon.length} vertices</span>
-          </div>
           {validationError && (
-            <p className="m-0 text-xs leading-relaxed text-status-error" role="alert">
+            <p className="text-meta text-status-error" role="alert">
               {validationError}
             </p>
           )}
-          <DialogFooter className="border-t border-border pt-2">
-            <Button type="button" variant="outline" onClick={onClose}>
+          <DialogFooter>
+            <Button type="button" size="sm" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!name.trim()}>
+            <Button type="submit" size="sm" disabled={!name.trim()}>
               Create geofence
             </Button>
           </DialogFooter>
