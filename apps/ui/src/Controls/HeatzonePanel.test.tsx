@@ -26,7 +26,7 @@ let startMode: ReturnType<typeof vi.fn>;
  */
 function renderPanel() {
   return render(
-    <ModeEntryProvider value={{ start: startMode }}>
+    <ModeEntryProvider value={{ start: startMode, switchMap: vi.fn() }}>
       <HeatzonePanel />
     </ModeEntryProvider>
   );

@@ -292,6 +292,12 @@ export interface RecordingEvent {
 
 export interface VehicleSnapshot {
   id: string;
+  /**
+   * What the vehicle is called and what it is. A recording says so once per
+   * vehicle, on its first snapshot, and again only when it changes. Recordings
+   * made before names were kept have neither.
+   */
+  name?: string;
   type?: VehicleType;
   position: [number, number];
   speed: number;

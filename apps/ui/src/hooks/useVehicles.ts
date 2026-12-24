@@ -17,6 +17,8 @@ export interface FiltersActions {
 
 export function useFilters(): {
   filters: Filters;
+  /** Unselects the selected vehicle when `isGone` says so. */
+  onDropSelection: (isGone: (id: string) => boolean) => void;
 } & FiltersActions {
   const [filters, setFilters] = useState<Filters>({
     filter: "",
@@ -35,6 +37,12 @@ export function useFilters(): {
     setFilters((prev) => ({ ...prev, selected: undefined }));
   }, []);
 
+  const onDropSelection = useCallback((isGone: (id: string) => boolean) => {
+    setFilters((prev) =>
+      prev.selected !== undefined && isGone(prev.selected) ? { ...prev, selected: undefined } : prev
+    );
+  }, []);
+
   const onFilterChange = useCallback((value: string) => {
     setFilters((prev) => ({ ...prev, filter: value }));
   }, []);
@@ -43,6 +51,7 @@ export function useFilters(): {
     filters,
     onSelectVehicle,
     onUnselectVehicle,
+    onDropSelection,
     onFilterChange,
   };
 }
@@ -143,8 +152,15 @@ interface UseVehicle extends FiltersActions {
 }
 
 export function useVehicles(): UseVehicle {
-  const [version, setVehicles] = useVehicleChanges();
-  const { filters, ...actions } = useFilters();
+  const [version, replaceVehicles] = useVehicleChanges();
+  const { filters, onDropSelection, ...actions } = useFilters();
+  const setVehicles = useCallback(
+    (vehicles: VehicleDTO[]) => {
+      replaceVehicles(vehicles);
+      onDropSelection((id) => vehicleStore.slotOf(id) === undefined);
+    },
+    [replaceVehicles, onDropSelection]
+  );
   const [modifiers, setModifiers] = useState<Modifiers>({
     showDirections: true,
     showHeatzones: false,

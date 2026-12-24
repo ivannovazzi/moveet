@@ -1,12 +1,33 @@
 import * as fs from "fs";
 import * as readline from "readline";
 import { EventEmitter } from "events";
-import type { RecordingHeader, RecordingEvent, ReplayStatus } from "../types";
+import type { RecordingHeader, RecordingEvent, ReplayStatus, VehicleSnapshot } from "../types";
 import {
   KeyframeStateAccumulator,
   type KeyframeState,
   type RecordingKeyframe,
 } from "./RecordingManager";
+
+/** What a recording has said so far about each vehicle, by vehicle id. */
+type Roster = Map<string, Pick<VehicleSnapshot, "name" | "type">>;
+
+/**
+ * A recording names a vehicle on its first snapshot only. This puts the name
+ * and type on the later ones as well, so that playback can start anywhere.
+ * Snapshots from recordings without names stay as they are.
+ */
+function describeVehicles(roster: Roster, vehicles: unknown): void {
+  if (!Array.isArray(vehicles)) return;
+  for (const v of vehicles as (VehicleSnapshot | null)[]) {
+    if (!v) continue;
+    const known = roster.get(v.id);
+    const name = v.name ?? known?.name;
+    const type = v.type ?? known?.type;
+    if (name !== undefined) v.name = name;
+    if (type !== undefined) v.type = type;
+    if (name !== known?.name || type !== known?.type) roster.set(v.id, { name, type });
+  }
+}
 
 type ReplayState = "idle" | "playing" | "paused";
 
@@ -114,6 +135,7 @@ export class ReplayManager extends EventEmitter<ReplayEventMap> {
     const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
 
     let isFirstLine = true;
+    const roster: Roster = new Map();
 
     for await (const line of rl) {
       const trimmed = line.trim();
@@ -138,6 +160,7 @@ export class ReplayManager extends EventEmitter<ReplayEventMap> {
       // before this feature simply contain none.
       if (parsed?.type === "keyframe") {
         const kf = parsed as RecordingKeyframe;
+        describeVehicles(roster, kf.state?.vehicles);
         this.keyframes.push({
           timestamp: kf.timestamp,
           eventIndex: this.events.length,
@@ -146,6 +169,7 @@ export class ReplayManager extends EventEmitter<ReplayEventMap> {
         continue;
       }
 
+      if (parsed?.type === "vehicle") describeVehicles(roster, parsed.data?.vehicles);
       this.events.push(parsed as RecordingEvent);
     }
 

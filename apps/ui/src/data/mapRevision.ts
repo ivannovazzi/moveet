@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { MapStatusPayload } from "@/utils/wsTypes";
+import { announceWorldChange } from "./worldChange";
 
 /**
  * Which simulator map the loaded network belongs to, as a tiny module store.
@@ -35,6 +36,7 @@ export function handleMapStatus(payload: MapStatusPayload): boolean {
   if (first) return false;
   revision += 1;
   for (const listener of listeners) listener();
+  announceWorldChange("map");
   return true;
 }
 

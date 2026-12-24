@@ -1,9 +1,11 @@
+import { onWorldChange } from "@/data/worldChange";
 import client from "./client";
 
 /**
  * Runs `load` now, and again on every later connection: what the simulator
  * holds in memory (jobs, fleets, incidents) is gone after a restart, and no
- * message says so.
+ * message says so. The same goes for a switch to another map and for the end of
+ * a replay, so it runs `load` after those too.
  *
  * The first connection comes right after the first load, so it only loads again
  * when that one failed, e.g. because the page was open before the simulator.
@@ -19,5 +21,9 @@ export function loadAndResync(load: () => Promise<boolean>): () => void {
     current = false;
   };
   client.onConnect(onConnect);
-  return () => client.offConnect(onConnect);
+  const stopWatching = onWorldChange(() => void load());
+  return () => {
+    client.offConnect(onConnect);
+    stopWatching();
+  };
 }

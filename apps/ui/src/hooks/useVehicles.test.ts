@@ -58,6 +58,17 @@ describe("useVehicles", () => {
     expect(result.current.vehicles[0].position).toEqual([36.8219, -1.2921]);
   });
 
+  it("drops the selection when the selected vehicle is not in the new fleet", () => {
+    const { result } = renderHook(() => useVehicles());
+    act(() => result.current.setVehicles([createVehicleDTO({ id: "v1" })]));
+    act(() => result.current.onSelectVehicle("v1"));
+
+    act(() => result.current.setVehicles([createVehicleDTO({ id: "v1" })]));
+    expect(result.current.filters.selected).toBe("v1");
+    act(() => result.current.setVehicles([createVehicleDTO({ id: "v2" })]));
+    expect(result.current.filters.selected).toBeUndefined();
+  });
+
   it("exposes visibility on the array and selection as a scalar filter", () => {
     const { result } = renderHook(() => useVehicles());
     const v1 = createVehicleDTO({ id: "v1", name: "Alpha" });

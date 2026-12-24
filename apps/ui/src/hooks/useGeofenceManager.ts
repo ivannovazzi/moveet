@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import client from "@/utils/client";
+import { onWorldChange } from "@/data/worldChange";
 import { loadAndResync } from "@/utils/loadAndResync";
 import { toast } from "@/lib/toast";
 import { useFallingEdge } from "./useFallingEdge";
@@ -51,6 +52,29 @@ export function useGeofenceManager({
     []
   );
 
+  // Every change arrives as the whole list, whoever made it.
+  useEffect(() => {
+    client.onGeofences(setFences);
+    return () => client.offGeofences(setFences);
+  }, []);
+
+  // Zones, crossings and a half-drawn polygon belong to the map they were made
+  // on. The list itself is read again by `loadAndResync`.
+  const cancelDrawingRef = useRef<(() => void) | null>(null);
+  cancelDrawingRef.current = drawingActive ? onExitDrawing : null;
+  useEffect(
+    () =>
+      onWorldChange((change) => {
+        if (change !== "map") return;
+        setFences([]);
+        setAlerts([]);
+        setSelectedFenceId(undefined);
+        setPendingPolygon(null);
+        cancelDrawingRef.current?.();
+      }),
+    []
+  );
+
   // ─── Live alerts ──────────────────────────────────────────────────
   useEffect(() => {
     // Named handler so cleanup removes exactly this handler — offGeofenceEvent
@@ -91,7 +115,8 @@ export function useGeofenceManager({
       setSelectedFenceId((sel) => (sel === id ? undefined : sel));
       try {
         const res = await client.deleteGeofence(id);
-        if (res.error) throw new Error(res.error);
+        // Not there any more is what was asked for.
+        if (res.error && res.status !== 404) throw new Error(res.error);
       } catch {
         setFences(prev);
         console.warn("Failed to delete geofence");
@@ -148,8 +173,10 @@ export function useGeofenceManager({
       if (response.error) {
         toast.error(`Failed to create zone: ${response.error}`);
       } else if (response.data) {
-        setFences((prev) => [...prev, response.data!]);
-        toast.success(`Zone "${response.data.name}" created`);
+        const created = response.data;
+        // The simulator's list may have brought it already.
+        setFences((prev) => (prev.some((f) => f.id === created.id) ? prev : [...prev, created]));
+        toast.success(`Zone "${created.name}" created`);
       }
       setPendingPolygon(null);
     });

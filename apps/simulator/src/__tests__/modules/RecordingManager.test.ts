@@ -243,6 +243,28 @@ describe("RecordingManager", () => {
       expect(event.data.vehicles[0].fleetId).toBe("fleet-1");
     });
 
+    it("writes a vehicle's name and type once, and again when they change", () => {
+      const filePath = path.join(tmpDir, "test.ndjson");
+      manager.startRecording(defaultOptions, 1, filePath);
+
+      const at = (lat: number, name: string) =>
+        ({ id: "v1", position: [lat, 36.8], speed: 40, heading: 90, name, type: "truck" }) as any;
+      manager.captureVehicleSnapshot([at(-1.3, "Truck 1")]);
+      manager.captureVehicleSnapshot([at(-1.31, "Truck 1")]);
+      manager.captureVehicleSnapshot([at(-1.31, "Truck One")]); // renamed where it stands
+      manager.stopRecording();
+
+      const written = fs
+        .readFileSync(filePath, "utf-8")
+        .trim()
+        .split("\n")
+        .slice(1)
+        .map((line) => JSON.parse(line).data.vehicles[0]);
+      expect(written.map((v) => v.name)).toEqual(["Truck 1", undefined, "Truck One"]);
+      expect(written.map((v) => v.type)).toEqual(["truck", undefined, "truck"]);
+      expect(written[1]).not.toHaveProperty("name");
+    });
+
     it("should not record when not recording", () => {
       manager.captureVehicleSnapshot([
         {

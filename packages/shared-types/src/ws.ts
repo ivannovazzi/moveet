@@ -14,6 +14,7 @@ import type {
   ReplayStatus,
   ClockState,
   AnalyticsSnapshot,
+  GeoFence,
   GeoFenceEvent,
   JobDTO,
   Route,
@@ -309,6 +310,8 @@ export interface WsMessageMap {
   traffic: TrafficEdge[];
   analytics: AnalyticsSnapshot;
   "geofence:event": GeoFenceEvent;
+  /** The set of geofences changed (created, edited, removed, or cleared). The whole list. */
+  geofences: GeoFence[];
   "scenario:started": ScenarioEventPayload;
   "scenario:event": ScenarioEventPayload;
   /** A scenario action threw or was rejected. The run goes on, but it cannot pass. */
@@ -393,6 +396,7 @@ const DATA_MESSAGE_TYPES: ReadonlySet<string> = new Set<WsDataMessageType>([
   "traffic",
   "analytics",
   "geofence:event",
+  "geofences",
   "scenario:started",
   "scenario:event",
   "scenario:event-error",

@@ -12,6 +12,8 @@ import type { InteractionModeKind } from "@/hooks/useInteractionMode";
  */
 export interface ModeEntry {
   start: (kind: InteractionModeKind) => void;
+  /** Runs `activate`, after asking when the switch would lose something. */
+  switchMap: (activate: () => void) => void;
 }
 
 const ModeEntryContext = createContext<ModeEntry | null>(null);

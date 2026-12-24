@@ -24,6 +24,12 @@ type Listener = () => void;
 /** What a vehicle is, as opposed to where it is. Replaced on change, never mutated. */
 export type VehicleInfo = Pick<VehicleDTO, "id" | "name" | "type" | "fleetId">;
 
+/** A vehicle as it arrives: recordings made before names were kept have none. */
+type IncomingInfo = Pick<VehicleDTO, "id" | "fleetId"> & Partial<Pick<VehicleDTO, "name" | "type">>;
+
+/** What a vehicle is drawn as when nothing says what it is. */
+const DEFAULT_TYPE: VehicleDTO["type"] = "car";
+
 /** Fields only vehicles with a device-fault profile report. */
 type VehicleSample = Pick<VehicleDTO, "timestamp" | "faults">;
 
@@ -220,17 +226,19 @@ class VehicleStore {
     return slot;
   }
 
-  /** Seat a vehicle and note what it is. */
-  private place(info: VehicleInfo): number {
-    const slot = this.slotFor(info.id);
-    const known = this.infos[slot];
-    if (
-      known?.id !== info.id ||
-      known.name !== info.name ||
-      known.type !== info.type ||
-      known.fleetId !== info.fleetId
-    ) {
-      const { id, name, type, fleetId } = info;
+  /**
+   * Seat a vehicle and note what it is. An update without a name or a type, as
+   * replayed from an older recording, leaves what is known alone; a vehicle
+   * nobody has named goes by its id.
+   */
+  private place(info: IncomingInfo): number {
+    const { id, fleetId } = info;
+    const slot = this.slotFor(id);
+    const held = this.infos[slot];
+    const known = held?.id === id ? held : undefined;
+    const name = info.name ?? known?.name ?? id;
+    const type = info.type ?? known?.type ?? DEFAULT_TYPE;
+    if (known?.name !== name || known.type !== type || known.fleetId !== fleetId) {
       this.infos[slot] = { id, name, type, fleetId };
     }
     return slot;
@@ -257,8 +265,10 @@ class VehicleStore {
     this.eta[slot] = etaSeconds ?? Number.NaN;
     if (timestamp !== undefined || faults) this.samples.set(slot, { timestamp, faults });
     else this.samples.delete(slot);
-    this.dtos[slot] = vehicle;
-    this.dtoById.set(id, vehicle);
+    const { name, type } = this.infos[slot] as VehicleInfo;
+    const dto = vehicle.name && vehicle.type ? vehicle : { ...vehicle, name, type };
+    this.dtos[slot] = dto;
+    this.dtoById.set(id, dto);
   }
 
   private grow(): void {

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { MapStatusPayload } from "@/utils/wsTypes";
+import { ModeEntryProvider } from "@/data/ModeEntryContext";
 import { libraryBody, makeMap, mockMapsServer, type Reply } from "@/test/mocks/mapsServer";
 
 const { toast, wsHandlers } = vi.hoisted(() => ({
@@ -35,9 +36,20 @@ vi.mock("@/utils/client", async () => {
 import MapsPanel from "./MapsPanel";
 import { resetMapsStore, useMapsSync } from "./mapsStore";
 
-function Harness() {
+type SwitchMap = (activate: () => void) => void;
+const atOnce: SwitchMap = (activate) => activate();
+
+function Panel({ switchMap = atOnce }: { switchMap?: SwitchMap }) {
+  return (
+    <ModeEntryProvider value={{ start: vi.fn(), switchMap }}>
+      <MapsPanel />
+    </ModeEntryProvider>
+  );
+}
+
+function Harness({ switchMap }: { switchMap?: SwitchMap }) {
   useMapsSync();
-  return <MapsPanel />;
+  return <Panel switchMap={switchMap} />;
 }
 
 const NAIROBI = makeMap();
@@ -144,6 +156,24 @@ describe("map library", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Switched to Lisbon"));
     expect(screen.queryByText("Switching to Lisbon…")).toBeNull();
     expect(calls.some((c) => c.method === "POST" && c.path === "/maps/lisbon/activate")).toBe(true);
+  });
+
+  it("leaves it to the guard whether the switch goes ahead", async () => {
+    const { calls } = server({
+      "POST /maps/lisbon/activate": {
+        body: { map: LISBON, previousId: "nairobi", changed: true, durationMs: 900 },
+      },
+    });
+    const switches = () => calls.filter((c) => c.path === "/maps/lisbon/activate").length;
+    const switchMap = vi.fn<SwitchMap>();
+    const user = userEvent.setup();
+    render(<Harness switchMap={switchMap} />);
+    await user.click(await screen.findByRole("button", { name: "Activate Lisbon" }));
+    expect(switchMap).toHaveBeenCalledOnce();
+    expect(switches()).toBe(0);
+
+    await act(async () => switchMap.mock.calls[0][0]());
+    expect(switches()).toBe(1);
   });
 
   it("surfaces the adapter warning returned by a switch", async () => {
@@ -380,7 +410,7 @@ describe("build progress", () => {
     const { unmount } = render(<Harness />);
     await screen.findByRole("progressbar", { name: "Porto build progress" });
     unmount();
-    render(<MapsPanel />);
+    render(<Panel />);
     expect(screen.getByRole("progressbar", { name: "Porto build progress" })).toBeInTheDocument();
   });
 });

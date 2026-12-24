@@ -90,6 +90,20 @@ describe("wireEvents", () => {
     clearInterval(result.recordingBatchInterval);
   });
 
+  it("broadcasts the geofences whenever they change", () => {
+    const zone = {
+      id: "z1",
+      name: "Depot",
+      type: "monitoring",
+      polygon: [],
+      active: true,
+    } as const;
+    geoFenceManager.addZone({ ...zone, polygon: [] });
+    expect(broadcaster.broadcast).toHaveBeenCalledWith("geofences", [zone]);
+    geoFenceManager.clear();
+    expect(broadcaster.broadcast).toHaveBeenLastCalledWith("geofences", []);
+  });
+
   // ─── Weather → repriced ETAs ────────────────────────────────────────
 
   describe("weather changes", () => {

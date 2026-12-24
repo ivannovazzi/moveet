@@ -4,6 +4,7 @@ import { Button } from "@/components/Inputs";
 import { TrashIcon } from "@/components/Icons";
 import { PanelEmptyState, PanelErrorState, PanelLoadingState } from "@/Controls/PanelPrimitives";
 import { Eyebrow, Tag, mono } from "@/Dock/DockPanelKit";
+import { useModeEntry } from "@/data/ModeEntryContext";
 import { cn } from "@/lib/utils";
 import { bboxSpanKm, formatBytes, formatCentre } from "./bbox";
 import { MapJobs } from "./MapJobs";
@@ -216,6 +217,7 @@ function MapRow({
   switchingHere: boolean;
   busy: boolean;
 }) {
+  const { switchMap } = useModeEntry();
   const [confirming, setConfirming] = useState(false);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const deleteRef = useRef<HTMLButtonElement>(null);
@@ -297,7 +299,7 @@ function MapRow({
             {!active && (
               <Button
                 size="xs"
-                onClick={() => void activate(map.id)}
+                onClick={() => switchMap(() => void activate(map.id))}
                 disabled={busy}
                 aria-label={`Activate ${map.label}`}
               >
