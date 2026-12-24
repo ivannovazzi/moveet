@@ -38,6 +38,7 @@ import { useAutoDensity } from "./Vehicle/densityGate";
 import { isVehicleLayer } from "./Vehicle/vehicleLayers";
 import Direction from "./Direction";
 import RoadRenderer from "./Road";
+import RoadNames from "./RoadNames";
 import PendingDispatch from "./PendingDispatch";
 import IncidentMarkers from "./IncidentMarkers";
 import { isPOI, isRoad } from "@/utils/typeGuards";
@@ -78,6 +79,7 @@ const SpeedLimitSigns = lazy(() => import("./SpeedLimitSigns"));
 // Pulls in @deck.gl/aggregation-layers — lazy so the hexagon binning code
 // isn't in the main deck chunk for the (default) non-density case.
 const VehicleDensityLayer = lazy(() => import("./Vehicle/VehicleDensityLayer"));
+const SignalsLayer = lazy(() => import("./Signals/SignalsLayer"));
 const JobsLayer = lazy(() => import("./Jobs/JobsLayer"));
 const StartPointsLayer = lazy(() => import("./StartPoints/StartPointsLayer"));
 // Optional 3D buildings: lazy and only mounted while toggled on, so the off
@@ -244,9 +246,8 @@ export default function Map({
       <Suspense fallback={null}>
         <DeckGLMap
           data={network}
-          strokeOpacity={modifiers.showDirections ? 0.4 : 0}
-          strokeColor="#5b6575"
-          strokeWidth={1.5}
+          strokeOpacity={modifiers.showDirections ? 0.5 : 0}
+          strokeColor="#667184"
           onClick={onMapClick}
           onContextClick={onMapContextClick}
           cursor={cursor}
@@ -260,6 +261,12 @@ export default function Map({
           {modifiers.showBuildings && (
             <Suspense fallback={null}>
               <BuildingsLayer />
+            </Suspense>
+          )}
+          {modifiers.showDirections && <RoadNames network={network} />}
+          {(modifiers.showSignals ?? true) && (
+            <Suspense fallback={null}>
+              <SignalsLayer />
             </Suspense>
           )}
           {/* POIs & speed-limit signs — GPU-rendered via IconLayer */}

@@ -38,7 +38,6 @@ import { MESH_PITCHED_MIN_ZOOM } from "./vehicleRenderMode";
 import { densityGate } from "./densityGate";
 import {
   AUTO_DENSITY_ENTER_VEHICLES,
-  AUTO_DENSITY_ENTER_ZOOM,
   DENSITY_MIN_VEHICLES,
   DENSITY_ZOOM_THRESHOLD,
 } from "./densityView";
@@ -57,6 +56,9 @@ function pumpFrames(count = 3) {
     });
   }
 }
+
+/** The seeded vehicles stand about 100 m apart: 3 px at this zoom. */
+const PILED_UP_ZOOM = 11;
 
 function seedVehicles(count: number, offset = 0) {
   vehicleStore.replace(
@@ -132,7 +134,7 @@ describe("VehiclesLayer density mode", () => {
 
   it("stands down by itself for a large fleet, once the plate is up, and comes back", () => {
     seedVehicles(AUTO_DENSITY_ENTER_VEHICLES);
-    ctx.zoom = AUTO_DENSITY_ENTER_ZOOM - 1;
+    ctx.zoom = PILED_UP_ZOOM;
     const { unmount } = renderLayer();
     pumpFrames();
     expect(densityGate.isEngaged()).toBe(true);
@@ -147,7 +149,7 @@ describe("VehiclesLayer density mode", () => {
     expect(densityGate.isEngaged()).toBe(false);
     expect(iconLayerData()).toHaveLength(AUTO_DENSITY_ENTER_VEHICLES);
 
-    ctx.zoom = AUTO_DENSITY_ENTER_ZOOM - 1;
+    ctx.zoom = PILED_UP_ZOOM;
     pumpFrames();
     expect(densityGate.isEngaged()).toBe(true);
     densityGate.setCovered(false);
@@ -155,9 +157,17 @@ describe("VehiclesLayer density mode", () => {
     expect(densityGate.isEngaged()).toBe(false);
   });
 
+  it("leaves a large fleet alone while its vehicles stand clear of each other", () => {
+    seedVehicles(AUTO_DENSITY_ENTER_VEHICLES);
+    ctx.zoom = 14.4; // about 34 px apart
+    renderLayer();
+    pumpFrames();
+    expect(densityGate.isEngaged()).toBe(false);
+  });
+
   it("keeps a large fleet as sprites when the user has switched density off", () => {
     seedVehicles(AUTO_DENSITY_ENTER_VEHICLES);
-    ctx.zoom = AUTO_DENSITY_ENTER_ZOOM - 1;
+    ctx.zoom = PILED_UP_ZOOM;
     renderLayer({ densityMode: false });
     densityGate.setCovered(true);
     pumpFrames();

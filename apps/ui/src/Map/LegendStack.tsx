@@ -7,10 +7,9 @@
  * of the vertically-centred visibility rail at a 1000px window.
  *
  * So legends no longer place themselves. They render into this column, which
- * owns the top-left slot under the search bar and grows *down*. The visibility
- * rail is anchored to the bottom-left and grows *up* (see `VisibilityRail`),
- * and the stack's `max-height` reserves that band, so the two can never meet
- * however many overlays are on.
+ * stands beside the visibility rail and has the full height between the search
+ * bar and the dock. (It used to be stacked above the rail, which left it 100px
+ * on a laptop screen and nothing at 768px.)
  *
  * Overlay components must stay children of `DeckGLMap` (that is where they
  * register their deck.gl layers), so they can't be moved into this subtree.
@@ -123,7 +122,9 @@ export function renderInSlot(
 ): ReactNode {
   const positioned = (
     <div
-      className="pointer-events-none"
+      // Full height or scrolled to, never squeezed: a legend shrunk to a sliver
+      // still had its buttons in the tab order.
+      className="pointer-events-none shrink-0"
       style={{ order: LEGEND_ORDER[slotKey] }}
       data-legend-slot={slotKey}
     >
@@ -179,12 +180,10 @@ export default function LegendStack({ children, ref }: LegendStackProps) {
       role="group"
       aria-label="Map legends"
       className={[
-        // No height budget any more. The stack is the top half of the shell's
-        // left column (see `ShellGrid`), so the search band above it and the
-        // dock below it are grid tracks rather than three clearance tokens
-        // this had to subtract by hand, and the visibility rail it shares the
-        // column with takes its own half. `min-h-0` is what lets the inner
-        // scroller shrink inside that half.
+        // No height budget of its own. The stack is as tall as the shell's left
+        // region (see `ShellGrid`), so the search band above it and the dock
+        // below it are grid tracks. `min-h-0` is what lets the inner scroller
+        // shrink inside that.
         "flex min-h-0 w-[164px] flex-col",
         // Click-through, always: this box covers a tall strip of the map even
         // when it holds one short legend, and the map underneath has to stay
@@ -196,10 +195,10 @@ export default function LegendStack({ children, ref }: LegendStackProps) {
         ref={attach}
         className={[
           "flex max-h-full min-h-0 flex-col gap-2",
-          // That budget leaves room for roughly one legend on a 700px-tall map,
-          // so the column scrolls rather than clipping the third one away — and
-          // only then does it need the pointer, to catch the wheel and the
-          // scrollbar. Below that it stays click-through like its parent.
+          // Every legend at once can outgrow a small window, so the column
+          // scrolls rather than clipping the last one away. Only then does it
+          // need the pointer, to catch the wheel and the scrollbar. Below that
+          // it stays click-through like its parent.
           overflowing
             ? "pointer-events-auto overflow-y-auto overscroll-contain [scrollbar-width:thin]"
             : "overflow-hidden",

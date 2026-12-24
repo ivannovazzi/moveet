@@ -1,11 +1,15 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { signalsSubscribed, useSignalsWanted } from "@/Map/Signals/signalsStore";
 import client from "@/utils/client";
+import { useReconnect } from "./useReconnect";
 import type { VehicleType } from "@/types";
 import type { BoundingBox, SubscribeFilter } from "@moveet/shared-types";
 
 /**
- * Centralizes all subscribe filter dimensions (fleet, type, bbox) into a
- * single WebSocket subscribe call. Debounces to coalesce rapid changes.
+ * Centralizes all subscribe filter dimensions (fleet, type, bbox, and the
+ * opt-in signal channel) into a single WebSocket subscribe call. Debounces to
+ * coalesce rapid changes, and sends the filter again on every reconnect, which
+ * the server starts without one.
  */
 export function useSubscribeFilter(
   fleets: { id: string }[],
@@ -14,19 +18,29 @@ export function useSubscribeFilter(
   bbox?: BoundingBox | null
 ): void {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const signals = useSignalsWanted();
+  const [connects, setConnects] = useState(0);
+  /** The connection the signal channel was last opened on; null while closed. */
+  const signalsOpenOn = useRef<number | null>(null);
+
+  useReconnect(() => setConnects((count) => count + 1));
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
     debounceRef.current = setTimeout(() => {
       const filter = buildFilter(fleets, hiddenFleetIds, hiddenVehicleTypes, bbox ?? null);
-      client.subscribe(filter);
+      client.subscribe(signals ? { ...filter, signals } : filter);
+      // Only when the channel opens: it covers the whole map, so moving the
+      // view leaves nothing to catch up on.
+      if (signals && signalsOpenOn.current !== connects) signalsSubscribed();
+      signalsOpenOn.current = signals ? connects : null;
     }, 150);
 
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [hiddenFleetIds, hiddenVehicleTypes, fleets, bbox]);
+  }, [hiddenFleetIds, hiddenVehicleTypes, fleets, bbox, signals, connects]);
 }
 
 const ALL_VEHICLE_TYPES: VehicleType[] = ["car", "truck", "motorcycle", "ambulance", "bus"];

@@ -33,6 +33,7 @@ vi.mock("@/components/Map/hooks", () => ({
   }),
 }));
 
+import { WebMercatorViewport } from "@deck.gl/core";
 import { vehicleStore } from "@/hooks/vehicleStore";
 import VehiclesLayer, { MIN_MESH_PX, MESH_PAINTS } from "./VehiclesLayer";
 import type { BinaryData } from "./vehicleInstances";
@@ -424,7 +425,9 @@ describe("VehiclesLayer 3D meshes", () => {
 
   describe("sizing", () => {
     /** Ground resolution at the mocked latitude 0. */
-    const metersPerPixel = (zoom: number) => 156543.03392 / 2 ** zoom;
+    const metersPerPixel = (zoom: number) =>
+      new WebMercatorViewport({ width: 1, height: 1, longitude: 0, latitude: 0, zoom })
+        .metersPerPixel;
 
     function sizeScaleAt(zoom: number): number {
       seed([{ id: "v1", type: "car" }]);
@@ -450,7 +453,8 @@ describe("VehiclesLayer 3D meshes", () => {
       const zoom = MESH_PITCHED_MIN_ZOOM;
       const sizeScale = sizeScaleAt(zoom);
       const onScreenPx = (sizeScale * MESH_REFERENCE_LENGTH_M) / metersPerPixel(zoom);
-      expect(onScreenPx).toBeCloseTo(MIN_MESH_PX, 4);
+      // To a tenth of a pixel: deck.gl's earth is 0.1% smaller than the projection's.
+      expect(onScreenPx).toBeCloseTo(MIN_MESH_PX, 1);
       // Confirms this zoom really is in the floored regime, not at true scale.
       expect(sizeScale).toBeGreaterThan(1);
     });

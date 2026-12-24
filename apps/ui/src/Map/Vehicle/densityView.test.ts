@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import { WebMercatorViewport } from "@deck.gl/core";
 import {
   DENSITY_MIN_VEHICLES,
   DENSITY_ZOOM_THRESHOLD,
@@ -45,6 +46,19 @@ describe("shouldAggregate", () => {
 });
 
 describe("hexRadiusMetersForZoom", () => {
+  it("draws bins of about 36 px radius on the map as deck.gl projects it", () => {
+    for (const zoom of [10, 12, 14]) {
+      const { metersPerPixel } = new WebMercatorViewport({
+        width: 800,
+        height: 600,
+        longitude: 0,
+        latitude: 0,
+        zoom,
+      });
+      expect(hexRadiusMetersForZoom(zoom) / metersPerPixel).toBeCloseTo(36, 0);
+    }
+  });
+
   it("halves the bin radius for each zoom level in", () => {
     const wide = hexRadiusMetersForZoom(10);
     const close = hexRadiusMetersForZoom(11);

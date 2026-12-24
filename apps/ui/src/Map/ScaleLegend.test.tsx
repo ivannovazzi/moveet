@@ -68,6 +68,19 @@ describe("ScaleLegend", () => {
     expect(rows[5].textContent).toBe("Step 6 of 6: 50 to 60");
   });
 
+  it("reads out a named band once, and never as a range from itself to itself", () => {
+    const bands = (value: number) => (value < 20 ? "Low" : value < 45 ? "Medium" : "High");
+    render(<ScaleLegend title="Traffic" colorRange={RAMP} domain={[0, 60]} formatValue={bands} />);
+    const rows = [...screen.getByTestId("scale-legend-table").querySelectorAll("li")];
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Step 1 of 6: Low",
+      "Step 2 of 6: Low to Medium",
+      "Steps 3 to 4 of 6: Medium",
+      "Step 5 of 6: Medium to High",
+      "Step 6 of 6: High",
+    ]);
+  });
+
   it("omits the number row entirely when there is no domain", () => {
     render(<ScaleLegend title="Vehicle heat" colorRange={RAMP} domain={null} />);
     // Not dashes: an overlay with no countable domain would be promising a

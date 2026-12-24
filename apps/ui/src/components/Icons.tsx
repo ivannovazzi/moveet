@@ -46,6 +46,7 @@ import {
   Building2 as Building2Base,
   Flag as FlagBase,
   Timer as TimerBase,
+  createLucideIcon,
   type LucideIcon,
   type LucideProps,
 } from "lucide-react";
@@ -108,6 +109,15 @@ export const MotorcycleIcon = aliasIcon(BikeBase);
 export const FilterIcon = aliasIcon(FunnelBase);
 export const FitIcon = aliasIcon(MaximizeBase);
 export const TiltIcon = aliasIcon(Rotate3dBase);
+/** Lucide has a traffic cone but no traffic light. */
+export const SignalIcon = aliasIcon(
+  createLucideIcon("TrafficLight", [
+    ["rect", { x: "7", y: "2", width: "10", height: "20", rx: "3", key: "case" }],
+    ["circle", { cx: "12", cy: "7", r: "1.5", key: "red" }],
+    ["circle", { cx: "12", cy: "12", r: "1.5", key: "amber" }],
+    ["circle", { cx: "12", cy: "17", r: "1.5", key: "green" }],
+  ])
+);
 export const BuildingIcon = aliasIcon(Building2Base);
 export const InspectIcon = aliasIcon(CrosshairBase);
 export const FlagIcon = aliasIcon(FlagBase);

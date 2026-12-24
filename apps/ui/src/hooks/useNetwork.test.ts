@@ -8,6 +8,7 @@ import client from "@/utils/client";
 import type { RoadNetwork } from "@/types";
 import type { MapStatusPayload } from "@/utils/wsTypes";
 import { resetMapRevision } from "@/data/mapRevision";
+import { getBuildingsStatus, setBuildingsStatus } from "@/Map/Buildings/buildingsStatus";
 
 vi.mock("@/utils/client", () => ({
   default: {
@@ -48,6 +49,22 @@ beforeEach(() => {
 });
 
 describe("useNetwork", () => {
+  it("knows from the active map whether there are buildings, before anyone asks for them", () => {
+    setBuildingsStatus("idle");
+    renderHook(() => useNetwork(), { wrapper: createWrapper() });
+    const onMap = vi.mocked(client.onMap).mock.lastCall?.[0];
+    const active = (id: string, hasBuildings: boolean) =>
+      act(() => onMap?.({ status: "active", map: { id, hasBuildings } } as MapStatusPayload));
+
+    active("a", false);
+    expect(getBuildingsStatus()).toBe("unavailable");
+    active("b", true);
+    expect(getBuildingsStatus()).toBe("idle");
+    active("c", false);
+    expect(getBuildingsStatus()).toBe("unavailable");
+    setBuildingsStatus("idle");
+  });
+
   it("initial loading state is true", () => {
     const { result } = renderHook(() => useNetwork(), {
       wrapper: createWrapper(),
