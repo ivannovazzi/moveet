@@ -31,7 +31,7 @@ export function createVehicleRoutes(ctx: RouteContext): Router {
   );
 
   router.get("/directions", validateQuery(directionsQuerySchema), (req, res, next) => {
-    const edges = req.query.edges !== "false";
+    const edges = req.query.edges === "true";
     const replayed = simulationController.getReplayDirections();
     if (edges) {
       const directions = replayed ? [...replayed.values()] : vehicleManager.eachDirection();

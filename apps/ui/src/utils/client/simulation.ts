@@ -136,9 +136,9 @@ export class SimulationSegment {
     return this.deps.http.post<StartOptions, void>("/options", options);
   }
 
-  /** Every active route. Without `edges`, only its distance and ETA. */
-  async getDirections({ edges = true } = {}): Promise<ApiResponse<Direction[]>> {
-    return this.deps.http.get<Direction[]>(edges ? "/directions" : "/directions?edges=false");
+  /** Every active route, with its distance and ETA but without its edges. */
+  async getDirections(): Promise<ApiResponse<Direction[]>> {
+    return this.deps.http.get<Direction[]>("/directions");
   }
 
   /** One vehicle's whole trip; an error when it has no route. */

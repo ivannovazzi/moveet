@@ -302,9 +302,9 @@ describe("useDirections route edges", () => {
   const edgeIds = (directions: DirectionMap, id: string) =>
     directions.get(id)?.route.edges.map((edge) => edge.id);
 
-  it("asks for the list without edges, and for no route while nothing is selected", async () => {
+  it("asks for the list, and for no route while nothing is selected", async () => {
     await mount();
-    expect(client.getDirections).toHaveBeenCalledWith({ edges: false });
+    expect(client.getDirections).toHaveBeenCalledOnce();
     expect(client.getDirection).not.toHaveBeenCalled();
   });
 
