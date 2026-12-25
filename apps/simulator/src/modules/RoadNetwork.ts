@@ -18,6 +18,7 @@ import { GraphBuilder, type BuiltNetwork, type SpeedLimitSign } from "./roadnetw
 import { buildGraphOffThread, type BuildOffThreadOptions } from "./roadnetwork/buildOffThread";
 import { driveSideOf } from "./roadnetwork/driveSide";
 import { SpatialIndex, type NearestEdge } from "./roadnetwork/SpatialIndex";
+import { findClosurePockets, NO_POCKETS, type ClosurePockets } from "./roadnetwork/closurePockets";
 import { PathfindingEngine } from "./roadnetwork/PathfindingEngine";
 import type { Road } from "./roadnetwork/types";
 import type { PathfindingKernel } from "./pathfinding/routeKernel";
@@ -163,6 +164,8 @@ export class RoadNetwork extends EventEmitter {
   /** Incident factors as of {@link incidentSnapshotVersion}, never mutated once handed out. */
   private incidentSnapshot: Map<string, number> | undefined;
   private incidentSnapshotOf: { engine: PathfindingEngine; version: number } | null = null;
+  /** What the closed roads cut off, as of an incident version. */
+  private pocketsOf: { version: number; pockets: ClosurePockets } | null = null;
   /** Called before every route request so a profile can follow the sim clock. */
   private routeRequestHook: (() => void) | null = null;
 
@@ -527,6 +530,38 @@ export class RoadNetwork extends EventEmitter {
   /** Whether an incident closes this edge: only a vehicle already on it may drive there. */
   public isClosed(edgeId: string): boolean {
     return this.pathfinding.incidents.get(edgeId) === 0;
+  }
+
+  /**
+   * Whether a vehicle at `node` cannot get away while the roads are closed that
+   * are now, see {@link findClosurePockets}.
+   */
+  public hasNoWayOut(node: Node): boolean {
+    return this.pockets().noWayOut.has(node);
+  }
+
+  /** Whether the closed roads cut `node` off: it cannot be reached, or not be left again. */
+  public isCutOffByClosure(node: Node): boolean {
+    const { noWayOut, noWayIn } = this.pockets();
+    return noWayOut.has(node) || noWayIn.has(node);
+  }
+
+  private pockets(): ClosurePockets {
+    const { incidents, incidentVersion } = this.pathfinding;
+    if (incidents.size === 0) return NO_POCKETS;
+    if (this.pocketsOf?.version !== incidentVersion) {
+      const closed = new Map<string, Edge>();
+      for (const [id, factor] of incidents) {
+        const edge = factor === 0 ? this.edges.get(id) : undefined;
+        if (edge) closed.set(id, edge);
+      }
+      const pockets = findClosurePockets(closed, {
+        nodeCount: this.nodes.size,
+        roadsInto: (node) => this.pathfinding.getRoadsInto(node),
+      });
+      this.pocketsOf = { version: incidentVersion, pockets };
+    }
+    return this.pocketsOf.pockets;
   }
 
   /** Speed multiplier of every edge with an incident; 0 is a closure. */

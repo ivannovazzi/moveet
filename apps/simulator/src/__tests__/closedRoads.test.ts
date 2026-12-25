@@ -1,9 +1,9 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import fs from "fs";
 import path from "path";
 import { Simulation } from "../simulation/Simulation";
 import type { Edge, Vehicle } from "../types";
-import { writeMap } from "./fixtures/trafficWorld";
+import { writeMap, type Way } from "./fixtures/trafficWorld";
 
 const DEG = 1 / 111_195;
 
@@ -93,5 +93,117 @@ describe("a closure with no way round it", () => {
       if (i > 600) visited.add(vehicle.currentEdge.id);
     }
     expect(visited.size).toBeGreaterThanOrEqual(4);
+  });
+});
+
+/**
+ * A ladder of two-way streets, and a one-way road past it on the south side:
+ * in at p0, past o1 to o4 and back at p5.
+ */
+const LADDER: Record<string, [number, number]> = {
+  ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((i) => [`p${i}`, [i * 200, 0]])),
+  ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((i) => [`q${i}`, [i * 200, 200]])),
+  ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((i) => [`r${i}`, [i * 200, 400]])),
+  o1: [200, -150],
+  o2: [400, -150],
+  o3: [600, -150],
+  o4: [800, -150],
+};
+const LADDER_WAYS: Way[] = [
+  [["p0", "p1", "p2", "p3", "p4", "p5"]],
+  [["q0", "q1", "q2", "q3", "q4", "q5"]],
+  [["r0", "r1", "r2", "r3", "r4", "r5"]],
+  ...[0, 1, 2, 3, 4, 5].map((i): Way => [[`p${i}`, `q${i}`, `r${i}`]]),
+  [["p0", "o1", "o2", "o3", "o4", "p5"], { oneway: "yes" }],
+];
+
+describe.each(["realistic", "simple"] as const)("a closed one-way road, %s traffic", (model) => {
+  let geojsonPath: string;
+  let simulation: Simulation;
+
+  beforeAll(() => {
+    geojsonPath = writeMap({ at: LADDER, ways: LADDER_WAYS });
+  });
+  afterAll(() => fs.rmSync(path.dirname(geojsonPath), { recursive: true }));
+  afterEach(() => simulation.dispose());
+
+  const place = (name: string): [number, number] => [LADDER[name][1] * DEG, LADDER[name][0] * DEG];
+  const node = (name: string) => simulation.network.findNearestNode(place(name));
+  const road = (from: string, to: string) =>
+    node(from).connections.find((edge) => edge.end === node(to)) as Edge;
+  const fleet = () => [...simulation.vehicles.registry.getAll().values()];
+  const close = () => simulation.incidents.createIncident([road("o3", "o4").id], "closure", null);
+  /** On the one-way road before the closed part, where nothing leads away. */
+  const trapped = (vehicle: Vehicle) =>
+    [node("o1"), node("o2"), node("o3")].includes(vehicle.currentEdge.end);
+  const wrongWay = (vehicle: Vehicle) => {
+    const real = simulation.network.getEdge(vehicle.currentEdge.id) as Edge;
+    return real.oneway && real.start !== vehicle.currentEdge.start;
+  };
+
+  async function build(vehicleCount: number): Promise<void> {
+    simulation = new Simulation({
+      geojsonPath,
+      seed: 3,
+      lockstep: true,
+      config: { vehicleCount, vehicleTypes: undefined, adapterURL: "", trafficModel: model },
+    });
+    await simulation.ready();
+  }
+
+  it("makes a vehicle that cannot leave wait at the barrier until it opens", async () => {
+    await build(1);
+    const [vehicle] = fleet();
+    const sent = simulation.vehicles.routeManager.findAndSetRoutes(vehicle.id, place("o2"));
+    await simulation.settle();
+    await sent;
+    for (let i = 0; i < 600 && vehicle.currentEdge.end !== node("o2"); i++) {
+      await simulation.advance(1_000);
+    }
+    expect(vehicle.currentEdge.end).toBe(node("o2"));
+
+    const incident = close();
+    for (let i = 0; i < 900; i++) {
+      await simulation.advance(1_000);
+      expect(wrongWay(vehicle)).toBe(false);
+    }
+    expect(vehicle.currentEdge).toBe(road("o2", "o3"));
+    expect(vehicle.speed).toBeLessThan(0.5);
+    if (model === "realistic") {
+      expect(simulation.vehicles.routeManager.standingReason(vehicle)).toBe("closure");
+    }
+
+    simulation.incidents.removeIncident(incident.id);
+    for (let i = 0; i < 90; i++) await simulation.advance(1_000);
+    expect(trapped(vehicle)).toBe(false);
+  });
+
+  it("gives up a destination cut off while the way there was searched", async () => {
+    await build(1);
+    await simulation.settle();
+    const [vehicle] = fleet();
+    const { network, vehicles } = simulation;
+    vi.spyOn(network, "getRandomPOINode").mockReturnValue(null);
+    vi.spyOn(network, "getRandomNode").mockReturnValue(node("r5")).mockReturnValueOnce(node("o2"));
+    vehicles.routeManager.setRandomDestination(vehicle.id);
+    close();
+    for (let i = 0; i < 3; i++) await simulation.settle();
+    expect(vehicles.routeManager.getRoute(vehicle.id)?.edges.at(-1)?.end.id).toBe(node("r5").id);
+  });
+
+  it("keeps vehicles nobody sent there from driving up to the barrier", async () => {
+    await build(12);
+    close();
+    await simulation.settle();
+    const inside = new Set(fleet().filter(trapped));
+    const came = new Set<string>();
+    for (let i = 0; i < 1_800; i++) {
+      await simulation.advance(1_000);
+      for (const vehicle of fleet()) {
+        expect(wrongWay(vehicle)).toBe(false);
+        if (trapped(vehicle) && !inside.has(vehicle)) came.add(vehicle.id);
+      }
+    }
+    expect([...came]).toEqual([]);
   });
 });
