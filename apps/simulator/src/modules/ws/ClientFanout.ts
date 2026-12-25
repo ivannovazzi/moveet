@@ -4,6 +4,7 @@ import {
   BINARY_VEHICLES_PROTOCOL,
   encodeVehicleFrame,
   isSilentDevice,
+  STANDING_REASONS,
   type VehicleDefinition,
   type WsDataMessageType,
   type WsMessageMap,
@@ -105,6 +106,10 @@ interface Selection {
 const METERS_PER_DEGREE = 111_320;
 /** Sideways moves smaller than this wait: offsets come in steps of 0.1 m. */
 const LANE_DELTA_M = 0.15;
+
+function standingCode({ standing }: VehicleDTO): number {
+  return standing ? STANDING_REASONS.indexOf(standing) + 1 : 0;
+}
 
 /** Whether several audiences take JSON, and can share what is serialized. */
 function shareJson(audiences: Iterable<Audience>): boolean {
@@ -536,6 +541,7 @@ export class ClientFanout {
       const { laneOffset } = batch.vehicles[i];
       sent.east[handle] = laneOffset?.[0] ?? 0;
       sent.north[handle] = laneOffset?.[1] ?? 0;
+      sent.standing[handle] = standingCode(batch.vehicles[i]);
       sent.silent[handle] = isSilentDevice(batch.vehicles[i].faults) ? 1 : 0;
       if (binary) sent.revision[handle] = this.handles.revision(handle);
     }
@@ -549,8 +555,8 @@ export class ClientFanout {
   }
 
   /**
-   * The vehicles that pass the filter and moved, changed speed, or whose device
-   * went silent or came back, since they were last sent. One that is not sent is
+   * The vehicles that pass the filter and moved, changed speed, stand for another
+   * reason, or whose device went silent or came back, since they were last sent. One that is not sent is
    * therefore one that stands still, and clients draw it as such: the thresholds
    * must stay too small to see.
    *
@@ -587,6 +593,7 @@ export class ClientFanout {
       const isSilenceNew = isSilentDevice(faults) !== (sent.silent[handle] === 1);
       const isUnchanged =
         !isSilenceNew &&
+        standingCode(vehicles[i]) === sent.standing[handle] &&
         dLat < threshold &&
         dLng < threshold &&
         Math.abs(speed - sent.speed[handle]) < WS_BROADCASTER.SPEED_DELTA_THRESHOLD &&

@@ -141,7 +141,7 @@ export class SimulationSegment {
     return this.deps.http.get<Direction[]>("/directions");
   }
 
-  /** One vehicle's whole trip; an error when it has no route. */
+  /** One vehicle's whole trip; neither data nor an error when it has no route. */
   async getDirection(vehicleId: string): Promise<ApiResponse<Direction>> {
     return this.deps.http.get<Direction>(`/directions/${encodeURIComponent(vehicleId)}`);
   }

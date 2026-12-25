@@ -173,33 +173,61 @@ export function buildDirectionSteps(edges: Edge[]): DirectionStep[] {
   return steps;
 }
 
-/** Squared planar distance between two [lat, lng] points (ranking only). */
-function distanceSquared(a: Position, b: Position): number {
-  const dLat = a[0] - b[0];
-  const dLng = a[1] - b[1];
-  return dLat * dLat + dLng * dLng;
+/** Where a vehicle is on its route. */
+export interface RoutePlace {
+  /** The edge it is on. */
+  edgeIndex: number;
+  /** Km from there to the end of the route, along the road. */
+  leftKm: number;
 }
 
+const KM_PER_DEGREE = 111.32;
+
 /**
- * Index of the edge whose midpoint is closest to `position` ([lat, lng], the
- * same order edge coordinates use). Returns -1 when there are no edges. Used to
- * mark how far along the route the vehicle has progressed.
+ * Km added to an edge that runs against the vehicle's heading. A route that goes
+ * down a road and comes back lies on top of itself, and only the heading tells
+ * the way there from the way back.
  */
-export function findActiveEdgeIndex(edges: Edge[], position: Position | undefined): number {
-  if (!position || edges.length === 0) return -1;
-  let best = -1;
-  let bestDist = Infinity;
+const WRONG_WAY_KM = 0.03;
+
+/**
+ * The place on the route nearest to `position` ([lat, lng], the order edge
+ * coordinates use), or null when either is missing. Measured to the edges
+ * themselves: on a long edge the middle of a side street is often nearer than
+ * its own middle.
+ */
+export function placeOnRoute(
+  edges: Edge[],
+  position: Position | undefined,
+  heading?: number
+): RoutePlace | null {
+  if (!position || edges.length === 0) return null;
+  const kmPerLng = KM_PER_DEGREE * Math.cos((position[0] * Math.PI) / 180);
+  let edgeIndex = -1;
+  let along = 0;
+  let nearest = Infinity;
   for (let i = 0; i < edges.length; i++) {
     const start = edges[i].start.coordinates;
     const end = edges[i].end.coordinates;
-    const mid: Position = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2];
-    const d = distanceSquared(mid, position);
-    if (d < bestDist) {
-      bestDist = d;
-      best = i;
+    const x = (position[1] - start[1]) * kmPerLng;
+    const y = (position[0] - start[0]) * KM_PER_DEGREE;
+    const dx = (end[1] - start[1]) * kmPerLng;
+    const dy = (end[0] - start[0]) * KM_PER_DEGREE;
+    const length2 = dx * dx + dy * dy;
+    const t = length2 > 0 ? Math.min(1, Math.max(0, (x * dx + y * dy) / length2)) : 0;
+    let km = Math.hypot(x - dx * t, y - dy * t);
+    if (heading !== undefined && Math.abs(bearingDelta(edges[i].bearing, heading)) > 90) {
+      km += WRONG_WAY_KM;
+    }
+    if (km < nearest) {
+      nearest = km;
+      edgeIndex = i;
+      along = t;
     }
   }
-  return best;
+  let leftKm = edges[edgeIndex].distance * (1 - along);
+  for (let i = edgeIndex + 1; i < edges.length; i++) leftKm += edges[i].distance;
+  return { edgeIndex, leftKm };
 }
 
 /** Step index containing `edgeIndex`, or -1 if none does. */

@@ -49,7 +49,7 @@ import {
 import logger from "../utils/logger";
 import { SimulationRandom } from "../utils/simulationRandom";
 import type { Timers } from "../utils/timers";
-import type { TrafficSnapshot } from "@moveet/shared-types";
+import type { StandingReason, TrafficSnapshot } from "@moveet/shared-types";
 
 /** What one simulation is built from. Everything defaults to the live server's setup. */
 export interface VehicleManagerOptions {
@@ -259,6 +259,9 @@ export class VehicleManager extends EventEmitter {
     const etaProvider = (vehicle: Vehicle) => this.routeManager.etaSecondsFor(vehicle);
     this.gameLoop.etaProvider = etaProvider;
     this.registry.etaProvider = etaProvider;
+    const standingReason = (vehicle: Vehicle) => this.standingReason(vehicle);
+    this.gameLoop.standingReason = standingReason;
+    this.registry.standingReason = standingReason;
 
     // Forward events from sub-managers to this facade
     this.routeManager.on("direction", (data) => {
@@ -905,9 +908,16 @@ export class VehicleManager extends EventEmitter {
       vehicle,
       undefined,
       this.routeManager.etaSecondsFor(vehicle),
-      this.lanes.offsetOf(vehicle)
+      this.lanes.offsetOf(vehicle),
+      this.standingReason(vehicle)
     );
     return this.faults.isActive() ? this.faults.view(dto, this.now()) : dto;
+  }
+
+  /** Why a vehicle stands still. A parked one is told by its condition. */
+  private standingReason(vehicle: Vehicle): StandingReason | undefined {
+    if (this.conditions.hasAny() && this.isParked(vehicle.id)) return undefined;
+    return this.routeManager.standingReason(vehicle);
   }
 
   /** A faulted device does not report where its vehicle really drove. */

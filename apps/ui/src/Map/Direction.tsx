@@ -6,7 +6,7 @@ import type { Position } from "@/types";
 import { useDirections, type DirectionState } from "@/hooks/useDirections";
 import { useDirectionHighlight } from "@/hooks/directionHighlightStore";
 import { vehicleStore } from "@/hooks/vehicleStore";
-import { findActiveEdgeIndex } from "@/utils/directionSteps";
+import { placeOnRoute } from "@/utils/directionSteps";
 import { invertLatLng } from "@/utils/coordinates";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
 import { useMapContext } from "@/components/Map/hooks";
@@ -152,6 +152,8 @@ interface Progress {
   edgeIndex: number;
   /** Vehicle position, [lng, lat]. */
   position: LngLat;
+  /** Km from the vehicle to the end of the route. */
+  leftKm: number;
 }
 
 interface DirectionProps {
@@ -174,7 +176,7 @@ function routePath(direction: DirectionState): LngLat[] {
  */
 export function splitRoute(
   path: LngLat[],
-  progress: Progress | null
+  progress: Pick<Progress, "edgeIndex" | "position"> | null
 ): { travelled: LngLat[]; remaining: LngLat[] } {
   if (!progress || progress.edgeIndex < 0 || path.length < 2) {
     return { travelled: [], remaining: path };
@@ -239,7 +241,13 @@ function useRouteProgress(
         return;
       }
       // Store and edge coordinates are both [lat, lng].
-      const edgeIndex = findActiveEdgeIndex(direction.route.edges, drawn);
+      const heading = vehicleStore.get(vehicleId)?.heading;
+      const place = placeOnRoute(direction.route.edges, drawn, heading);
+      if (!place) {
+        setProgress(null);
+        return;
+      }
+      const { edgeIndex } = place;
       const position = invertLatLng(drawn) as LngLat;
       setProgress((prev) =>
         prev &&
@@ -247,7 +255,7 @@ function useRouteProgress(
         prev.position[0] === position[0] &&
         prev.position[1] === position[1]
           ? prev
-          : { edgeIndex, position }
+          : { ...place, position }
       );
     };
     update();
@@ -279,12 +287,9 @@ export default function DirectionMap({ selected, hovered }: DirectionProps) {
     if (!selectedDirection) return null;
     const full = routePath(selectedDirection);
     const { travelled, remaining } = splitRoute(full, progress);
-    const edges = selectedDirection.route.edges;
-    const from = progress && progress.edgeIndex >= 0 ? progress.edgeIndex : 0;
-    const remainingKm =
-      edges.length > 0
-        ? edges.slice(from).reduce((km, e) => km + e.distance, 0)
-        : selectedDirection.route.distance;
+    const { edges, distance } = selectedDirection.route;
+    const wholeKm = edges.length > 0 ? edges.reduce((km, e) => km + e.distance, 0) : distance;
+    const remainingKm = progress ? progress.leftKm : wholeKm;
     return {
       travelled,
       remaining,

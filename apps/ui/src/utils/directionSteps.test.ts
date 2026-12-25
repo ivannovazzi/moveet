@@ -4,7 +4,7 @@ import {
   bearingToCompass,
   buildDirectionSteps,
   classifyManeuver,
-  findActiveEdgeIndex,
+  placeOnRoute,
   remainingDistanceKm,
   stepIndexForEdge,
   totalDistanceKm,
@@ -126,25 +126,47 @@ describe("buildDirectionSteps", () => {
   });
 });
 
-describe("findActiveEdgeIndex / stepIndexForEdge", () => {
+describe("placeOnRoute / stepIndexForEdge", () => {
   const edges = [
     edge({ name: "A", bearing: 0, distance: 1 }),
     edge({ name: "B", bearing: 90, distance: 1 }),
   ];
-  // Position edge midpoints deterministically.
   edges[0].start.coordinates = [0, 0];
-  edges[0].end.coordinates = [0, 2]; // mid [0,1]
+  edges[0].end.coordinates = [0, 2];
   edges[1].start.coordinates = [0, 10];
-  edges[1].end.coordinates = [0, 12]; // mid [0,11]
+  edges[1].end.coordinates = [0, 12];
 
-  it("returns -1 when position is missing or there are no edges", () => {
-    expect(findActiveEdgeIndex(edges, undefined)).toBe(-1);
-    expect(findActiveEdgeIndex([], [0, 0])).toBe(-1);
+  it("has no place without a position or without edges", () => {
+    expect(placeOnRoute(edges, undefined)).toBeNull();
+    expect(placeOnRoute([], [0, 0])).toBeNull();
   });
 
-  it("finds the nearest edge by midpoint", () => {
-    expect(findActiveEdgeIndex(edges, [0, 1.2])).toBe(0);
-    expect(findActiveEdgeIndex(edges, [0, 10.5])).toBe(1);
+  it("counts what is left down along the edge, not edge by edge", () => {
+    expect(placeOnRoute(edges, [0, 0.5])).toMatchObject({ edgeIndex: 0 });
+    expect(placeOnRoute(edges, [0, 0.5])?.leftKm).toBeCloseTo(1.75);
+    expect(placeOnRoute(edges, [0, 1.2])?.leftKm).toBeCloseTo(1.4);
+    expect(placeOnRoute(edges, [0, 10.5])).toMatchObject({ edgeIndex: 1 });
+    expect(placeOnRoute(edges, [0, 10.5])?.leftKm).toBeCloseTo(0.75);
+    expect(placeOnRoute(edges, [0, 13])?.leftKm).toBeCloseTo(0);
+  });
+
+  it("stays on a long edge where the middle of a short one is nearer", () => {
+    const long = edge({ bearing: 90, distance: 10 });
+    long.start.coordinates = [0, 0];
+    long.end.coordinates = [0, 0.1];
+    const side = edge({ bearing: 0, distance: 0.2 });
+    side.start.coordinates = [0, 0.1];
+    side.end.coordinates = [0.002, 0.1];
+    expect(placeOnRoute([long, side], [0, 0.09])?.edgeIndex).toBe(0);
+  });
+
+  it("tells the way back from the way there by the heading", () => {
+    const there = edge({ bearing: 90, distance: 1 });
+    there.end.coordinates = [0, 0.01];
+    const back = edge({ bearing: 270, distance: 1 });
+    back.start.coordinates = [0, 0.01];
+    expect(placeOnRoute([there, back], [0, 0.004], 88)?.edgeIndex).toBe(0);
+    expect(placeOnRoute([there, back], [0, 0.004], 271)).toMatchObject({ edgeIndex: 1 });
   });
 
   it("maps an edge index back to the step that contains it", () => {

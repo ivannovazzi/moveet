@@ -8,8 +8,8 @@ import { Eyebrow, StatusDot, Tag, mono } from "@/Dock/DockPanelKit";
 import {
   shownFaults,
   shownSpeed,
+  statusLabel,
   useVehicleStatus,
-  VEHICLE_STATUS_LABEL,
   VEHICLE_STATUS_TONE,
 } from "@/hooks/vehicleStatus";
 import VehicleDirections from "./VehicleDirections";
@@ -228,7 +228,7 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
               <Fact label="Status">
                 <span className="flex items-center gap-1.5">
                   <StatusDot tone={VEHICLE_STATUS_TONE[status]} />
-                  {VEHICLE_STATUS_LABEL[status]}
+                  {statusLabel(vehicle, status)}
                 </span>
               </Fact>
               <Fact label="Speed">
@@ -273,7 +273,11 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
             <VehicleTelemetry vehicleId={vehicle.id} />
             {/* Vehicle positions are [lng, lat] here; edge coords are [lat, lng].
                 Invert so the active-step lookup compares matching axes. */}
-            <VehicleDirections vehicleId={vehicle.id} position={invertLatLng(vehicle.position)} />
+            <VehicleDirections
+              vehicleId={vehicle.id}
+              position={invertLatLng(vehicle.position)}
+              heading={vehicle.heading}
+            />
             <VehicleEventTimeline vehicleId={vehicle.id} />
           </div>
         </div>

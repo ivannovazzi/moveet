@@ -388,7 +388,7 @@ export const MODE_LAUNCH_ITEMS: ModeLaunchItem[] = [
   {
     kind: "draw-geofence",
     label: "Draw geofence",
-    description: "Outline an area that raises enter/exit alerts",
+    description: "Outline an area with enter and exit alerts",
     icon: <GeofenceIcon />,
     shortcut: "G",
   },

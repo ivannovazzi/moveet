@@ -24,6 +24,8 @@ export class SentState {
   /** Lane offset sent with it, m. */
   east = new Float32Array(0);
   north = new Float32Array(0);
+  /** Why it stood still, as its place in `STANDING_REASONS` plus one; 0 = not said. */
+  standing = new Uint8Array(0);
   /** 1 where that was the last fix of a silent device. */
   silent = new Uint8Array(0);
   /** Whether the client keeps up with the vehicle: one of {@link Following}. */
@@ -46,6 +48,7 @@ export class SentState {
     const speed = new Float32Array(capacity);
     const east = new Float32Array(capacity);
     const north = new Float32Array(capacity);
+    const standing = new Uint8Array(capacity);
     const silent = new Uint8Array(capacity);
     const following = new Uint8Array(capacity);
     const revision = new Uint32Array(capacity);
@@ -54,6 +57,7 @@ export class SentState {
     speed.set(this.speed);
     east.set(this.east);
     north.set(this.north);
+    standing.set(this.standing);
     silent.set(this.silent);
     following.set(this.following);
     revision.set(this.revision);
@@ -62,6 +66,7 @@ export class SentState {
     this.speed = speed;
     this.east = east;
     this.north = north;
+    this.standing = standing;
     this.silent = silent;
     this.following = following;
     this.revision = revision;
@@ -74,6 +79,7 @@ export class SentState {
     copy.speed = this.speed.slice();
     copy.east = this.east.slice();
     copy.north = this.north.slice();
+    copy.standing = this.standing.slice();
     copy.silent = this.silent.slice();
     copy.following = this.following.slice();
     copy.at = this.at;
@@ -95,6 +101,7 @@ export class SentState {
         this.lng[i] !== other.lng[i] ||
         this.east[i] !== other.east[i] ||
         this.north[i] !== other.north[i] ||
+        this.standing[i] !== other.standing[i] ||
         this.silent[i] !== other.silent[i]
       ) {
         this.lat[i] = Number.NaN;

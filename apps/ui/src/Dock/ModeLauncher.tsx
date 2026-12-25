@@ -83,7 +83,7 @@ export default function ModeLauncher({
                     <span className="block truncate text-label font-medium text-foreground">
                       {item.label}
                     </span>
-                    <span className="block truncate text-meta text-muted-foreground">
+                    <span className="block text-meta text-muted-foreground">
                       {item.description}
                     </span>
                   </span>

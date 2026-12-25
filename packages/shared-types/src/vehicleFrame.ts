@@ -22,13 +22,20 @@
 // The tail also says how the vehicles got where the columns put them: over what
 // time, around which corners, and which of them were not followed on the way.
 // And it says how far off the middle of the road, where every position is, they
-// are to be drawn.
+// are to be drawn, and why those that stand still do.
 // A client that ignores all of that still has every position.
 //
 // Columns rather than records: every column is naturally aligned, so a client
 // reads the frame through typed-array views without copying or parsing it.
 
-import type { DeviceFaultInfo, LaneOffset, Position, VehicleDTO, VehicleType } from "./index";
+import {
+  STANDING_REASONS,
+  type DeviceFaultInfo,
+  type LaneOffset,
+  type Position,
+  type VehicleDTO,
+  type VehicleType,
+} from "./index";
 
 /** WebSocket subprotocol a client offers to receive binary vehicle frames. */
 export const BINARY_VEHICLES_PROTOCOL = "moveet.vehicles.v1";
@@ -100,6 +107,11 @@ export interface VehicleFrameTail extends Partial<VehicleFrameTimes> {
    * The corners in `paths` already have it.
    */
   lanes?: string;
+  /**
+   * `VehicleDTO.standing` of the vehicles that have one, two numbers each: the
+   * index in the columns and the place of the reason in `STANDING_REASONS`.
+   */
+  standing?: number[];
   /** Indexes of vehicles that did not drive here from where they were last sent. */
   jumps?: number[];
   /** Handles of vehicles this client no longer gets every move of. */
@@ -137,6 +149,8 @@ export interface VehicleFrame {
   times?: VehicleFrameTimes;
   /** Lane offsets as sent, see {@link VehicleFrameTail.lanes}; absent when no vehicle has one. */
   lanes?: Int8Array;
+  /** As sent, see {@link VehicleFrameTail.standing}. */
+  standing: number[];
   paths: number[];
   jumps: number[];
   gone: number[];
@@ -182,8 +196,10 @@ export function encodeVehicleFrame(
 
   const n = vehicles.length;
   const samples: VehicleFrameSample[] = [];
+  const standing: number[] = [];
   for (let i = 0; i < n; i++) {
-    const { timestamp, faults } = vehicles[i];
+    const { timestamp, faults, standing: reason } = vehicles[i];
+    if (reason) standing.push(i, STANDING_REASONS.indexOf(reason));
     if (timestamp !== undefined || faults) samples.push({ index: i, timestamp, faults });
   }
   const tail: VehicleFrameTail = { ...motion.times };
@@ -191,6 +207,7 @@ export function encodeVehicleFrame(
   if (paths.length > 0) tail.paths = paths;
   const lanes = encodeLanes(vehicles, n - (motion.outside ?? 0));
   if (lanes) tail.lanes = lanes;
+  if (standing.length > 0) tail.standing = standing;
   if (motion.jumps?.length) tail.jumps = [...motion.jumps];
   if (motion.gone?.length) tail.gone = [...motion.gone];
   if (motion.outside) tail.outside = motion.outside;
@@ -335,6 +352,7 @@ export function decodeVehicleFrame(data: ArrayBuffer | Uint8Array): VehicleFrame
         ? { at: tail.at, from: tail.from }
         : undefined,
     lanes,
+    standing: tail.standing ?? [],
     paths: tail.paths ?? [],
     jumps: tail.jumps ?? [],
     gone: tail.gone ?? [],
@@ -358,6 +376,10 @@ export class VehicleFrameReader {
     for (const definition of frame.definitions) this.roster.set(definition.handle, definition);
 
     const samples = new Map(frame.samples.map((sample) => [sample.index, sample]));
+    const standing = new Map<number, number>();
+    for (let k = 0; k < frame.standing.length; k += 2) {
+      standing.set(frame.standing[k], frame.standing[k + 1]);
+    }
     const vehicles: VehicleDTO[] = [];
     for (let i = 0; i < frame.count; i++) {
       const definition = this.roster.get(frame.handles[i]);
@@ -378,6 +400,8 @@ export class VehicleFrameReader {
       const laneOffset = laneOffsetAt(frame, i);
       if (laneOffset) vehicle.laneOffset = laneOffset;
       if (!Number.isNaN(frame.eta[i])) vehicle.etaSeconds = frame.eta[i];
+      const reason = STANDING_REASONS[standing.get(i) ?? -1];
+      if (reason) vehicle.standing = reason;
       const sample = samples.get(i);
       if (sample?.timestamp !== undefined) vehicle.timestamp = sample.timestamp;
       if (sample?.faults) vehicle.faults = sample.faults;

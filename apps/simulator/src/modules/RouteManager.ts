@@ -1,3 +1,4 @@
+import type { StandingReason } from "@moveet/shared-types";
 import type {
   Vehicle,
   Edge,
@@ -40,6 +41,9 @@ import {
   type EtaPricingInputs,
   type RoutePricing,
 } from "./eta";
+
+/** Slower than this a vehicle stands: the last centimetres in a queue take it long, km/h. */
+const STANDING_KMH = 0.5;
 
 /**
  * After the first "vehicle still unrouted" warning is logged for a vehicle,
@@ -488,6 +492,17 @@ export class RouteManager extends EventEmitter {
     // the whole route — the trip has not started, not "no ETA".
     if (edgeIndex < 0) return pricing.totalSeconds;
     return remainingEtaSeconds(pricing, edgeIndex, vehicle.progress ?? 0);
+  }
+
+  /** Why the vehicle stands still, or `undefined` while it drives. */
+  standingReason(vehicle: Vehicle): StandingReason | undefined {
+    if (vehicle.speed >= STANDING_KMH) return undefined;
+    if (vehicle.dwellUntil) return "destination";
+    const hasRoute = this.routes.has(vehicle.id);
+    if (this.waiting.has(vehicle.id) || (!hasRoute && this.holdIdle)) return "no_route";
+    return (
+      this.activeFlow?.heldBy(vehicle) ?? (hasRoute || vehicle.speed > 0 ? undefined : "no_route")
+    );
   }
 
   /** Kilometres left on the active route, or `undefined`. See {@link etaSecondsFor}. */
