@@ -276,7 +276,11 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
             <VehicleTelemetry vehicleId={vehicle.id} />
             {/* Vehicle positions are [lng, lat] here; edge coords are [lat, lng].
                 Invert so the active-step lookup compares matching axes. */}
-            <VehicleDirections vehicleId={vehicle.id} position={invertLatLng(vehicle.position)} />
+            <VehicleDirections
+              vehicleId={vehicle.id}
+              position={invertLatLng(vehicle.position)}
+              heading={vehicle.heading}
+            />
             <VehicleEventTimeline vehicleId={vehicle.id} />
           </div>
         </div>
