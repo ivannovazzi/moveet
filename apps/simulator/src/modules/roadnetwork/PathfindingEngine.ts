@@ -108,6 +108,8 @@ export class PathfindingEngine {
    */
   private searchBaseCost = new Float64Array(0);
   private indexed = false;
+  /** Every searchable edge's index, grouped by end node; built on first use. */
+  private inbound: { from: Int32Array; edges: Int32Array } | null = null;
   private scratch: EdgeSearchScratch | null = null;
 
   /** Clamped learned speed (km/h) by `searchIndex`; 0 = none. Allocated on first table. */
@@ -349,6 +351,29 @@ export class PathfindingEngine {
     this.searchEdges = edges;
     this.searchBaseCost = baseCost;
     this.indexed = true;
+  }
+
+  /** Roads that end at `node`. The table behind it takes one pass over the graph, once. */
+  public getRoadsInto(node: Node): Edge[] {
+    this.ensureIndexed();
+    this.inbound ??= this.groupByEnd();
+    const { from, edges } = this.inbound;
+    const index = (node as Node & SearchIndexed).searchIndex ?? -1;
+    const roads: Edge[] = [];
+    for (let i = from[index]; i < from[index + 1]; i++) roads.push(this.searchEdges[edges[i]]);
+    return roads;
+  }
+
+  private groupByEnd() {
+    const { searchEdges } = this;
+    const from = new Int32Array(this.nodes.size + 1);
+    const endOf = (edge: Edge) => (edge.end as Node & SearchIndexed).searchIndex as number;
+    for (const edge of searchEdges) from[endOf(edge)]++;
+    for (let i = 1; i < from.length; i++) from[i] += from[i - 1];
+    // Filled from the back, which moves each entry to the start of its group.
+    const edges = new Int32Array(searchEdges.length);
+    for (let i = searchEdges.length - 1; i >= 0; i--) edges[--from[endOf(searchEdges[i])]] = i;
+    return { from, edges };
   }
 
   // ─── Learned speed profiles (fleetsim-all-1ajn.4) ─────────────────
