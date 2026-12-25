@@ -55,6 +55,9 @@
   --color-traffic-slow: oklch(0.78 0.165 65);
   --color-traffic-heavy: oklch(0.62 0.2 29);
   --color-traffic-jam: oklch(0.48 0.16 26);
+  /* A closed road: bands of these two, told from the levels by the pattern. */
+  --color-traffic-closed: oklch(0.55 0.21 27);
+  --color-traffic-closed-gap: oklch(0.95 0.01 80);
 
   /* Heatzones — vehicle-density metric, deliberately a different hue family
      from --color-overlay-danger so stacked overlays stay visually distinct. */

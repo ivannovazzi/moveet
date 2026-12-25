@@ -1007,10 +1007,12 @@ Route choice still uses the average delay per signal it always did.
 `GET /traffic` returns how traffic runs on the roads (`src/modules/traffic/RoadState.ts`), in stretches of
 some 250 m per direction. The level compares the speed of the vehicles there over the last two minutes
 with free flow: free, slow below 67%, heavy below 50%, jammed below 30%, the limits the Highway Capacity
-Manual sets for urban streets. A level changes only once the speed is 4 points past a limit. Waiting for a
-signal counts only once it takes longer than a whole cycle, and fewer than three vehicles do not decide a
-road on their own: the less there is to see, the more the time of day, heat zones, weather and incidents
-do. Main roads (tertiary and up) are always listed, smaller ones only while they are slow. `traffic`
+Manual sets for urban streets. A level changes only once the speed is 4 points past a limit. It gets worse
+at once, but better only after two minutes, longer than a signal cycle. Waiting for a signal counts only
+once it takes longer than a whole cycle, but five vehicles or more in the queue make the road slow where
+they stand. Fewer than three vehicles do not decide a road on their own: the less there is to see, the
+more the time of day, heat zones, weather and incidents do. A closed road has a level of its own, from
+the junction before the closure to the one after it. Main roads (tertiary and up) are always listed, smaller ones only while they are slow or closed. `traffic`
 messages then carry the roads that changed. Each has a `seq` one higher than the last; when one is
 missing, read `GET /traffic` again.
 
