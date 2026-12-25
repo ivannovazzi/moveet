@@ -179,6 +179,7 @@ export class VehicleManager extends EventEmitter {
       hasDestination: (vehicle) => this.routeManager.hasRoute(vehicle.id),
     });
     this.gameLoop.lanes = this.lanes;
+    this.gameLoop.overdue = () => this.routeManager.searchesOverdue();
     this.engine.addSystem(this.trafficFlow);
     this.roadState = new RoadState({
       network,

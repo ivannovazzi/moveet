@@ -114,6 +114,13 @@ const MAX_RETRY_DOUBLINGS = 6;
 /** Simulated ms between searches for a way round for a vehicle standing at a closed road. */
 const WAY_ROUND_RETRY_MS = 60_000;
 
+/**
+ * Simulated ms a route search may take before the simulation waits for it. A
+ * driver knows where to go next; one without a route drives about at random and,
+ * after some minutes, ends up at the edge of the map or in a dead end.
+ */
+const MAX_SEARCH_MS = 10_000;
+
 /** What came of the routes asked for since the last reset. */
 export interface RoutingStats {
   /** Routes asked for, by anyone. */
@@ -168,6 +175,8 @@ interface RouteTicket {
   incidentSeq: number;
   /** Answers that came too late: the vehicle had driven past where they start. */
   misses: number;
+  /** When it was asked for, on the {@link RouteManager.now} clock. */
+  askedAt: number;
 }
 
 /** A found route and where on it the vehicle is. */
@@ -245,8 +254,10 @@ export class RouteManager extends EventEmitter {
    */
   private routePricing: Map<string, { pricing: RoutePricing; arrivalEdge?: Edge }> = new Map();
 
-  /** The route search each vehicle has under way, if any. */
+  /** The route search each vehicle has under way, if any. The oldest one comes first. */
   private tickets: Map<string, RouteTicket> = new Map();
+  /** Settled once no search takes too long any more; see {@link searchesOverdue}. */
+  private caughtUp: { promise: Promise<void>; resolve: () => void } | null = null;
   /** Vehicles standing still until the search they kept outrunning lands. */
   private waiting: Map<string, RouteTicket> = new Map();
 
@@ -668,7 +679,10 @@ export class RouteManager extends EventEmitter {
       abort: new AbortController(),
       incidentSeq: this.incidentSeq,
       misses: 0,
+      askedAt: this.now(),
     };
+    // Deleted first, so that it goes to the end.
+    this.tickets.delete(vehicle.id);
     this.tickets.set(vehicle.id, ticket);
     current?.abort.abort();
     return ticket;
@@ -685,6 +699,32 @@ export class RouteManager extends EventEmitter {
 
   private release(ticket: RouteTicket): void {
     if (this.tickets.get(ticket.vehicle.id) === ticket) this.tickets.delete(ticket.vehicle.id);
+    if (this.caughtUp && !this.isSearchOverdue()) {
+      this.caughtUp.resolve();
+      this.caughtUp = null;
+    }
+  }
+
+  private isSearchOverdue(): boolean {
+    for (const { askedAt } of this.tickets.values()) return this.now() - askedAt >= MAX_SEARCH_MS;
+    return false;
+  }
+
+  /**
+   * Searches run in real time. At a high clock speed an answer can take many
+   * simulated minutes, if time does not wait for it. This resolves once every
+   * search asked for too long ago has its answer; null when there is none.
+   */
+  searchesOverdue(): Promise<void> | null {
+    if (!this.isSearchOverdue()) return null;
+    if (!this.caughtUp) {
+      let resolve = () => {};
+      const promise = new Promise<void>((done) => {
+        resolve = done;
+      });
+      this.caughtUp = { promise, resolve };
+    }
+    return this.caughtUp.promise;
   }
 
   /** Withdraws a reroute under way: the route it was meant to replace is over. */
