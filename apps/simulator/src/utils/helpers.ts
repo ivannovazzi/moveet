@@ -1,3 +1,4 @@
+import type { Edge } from "../types";
 import { bearingDegrees } from "../modules/pathfinding/turns";
 
 /**
@@ -12,6 +13,15 @@ export function interpolatePosition(
   fraction: number
 ): [number, number] {
   return [start[0] + (end[0] - start[0]) * fraction, start[1] + (end[1] - start[1]) * fraction];
+}
+
+/**
+ * Whether two edges are the same road in the same direction. The id does not
+ * tell: a vehicle that turns round in a dead end drives back on an edge with the
+ * id of the one it came on.
+ */
+export function isSameWay(a: Edge, b: Edge): boolean {
+  return a === b || (a.id === b.id && a.start.id === b.start.id);
 }
 
 export function calculateDistance(p1: [number, number], p2: [number, number]): number {

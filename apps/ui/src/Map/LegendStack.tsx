@@ -102,7 +102,7 @@ export function useLegendSlot(): LegendSlot {
  * `order` fixes the column regardless, and it works across portalled children
  * because they are all real children of the flex container.
  */
-export const LEGEND_ORDER = { density: 0, traffic: 1, heat: 2, fleets: 3 } as const;
+export const LEGEND_ORDER = { density: 0, vehicles: 1, traffic: 2, heat: 3, fleets: 4 } as const;
 
 export type LegendKey = keyof typeof LEGEND_ORDER;
 

@@ -2,17 +2,21 @@ import { EventEmitter } from "events";
 import { randomUUID } from "crypto";
 import type { Fleet } from "../types";
 
-const PALETTE = [
-  "#e6194b",
-  "#3cb44b",
-  "#4363d8",
-  "#f58231",
-  "#911eb4",
-  "#42d4f4",
-  "#f032e6",
-  "#bfef45",
-  "#fabed4",
-  "#dcbeff",
+/**
+ * What new fleets are coloured with, in turn. No green, amber or red: on the map
+ * those say how the traffic runs.
+ */
+export const FLEET_PALETTE = [
+  "#1c4dfb",
+  "#fbacea",
+  "#8e6ffb",
+  "#0a8fd1",
+  "#f63dee",
+  "#5759a6",
+  "#c18dd8",
+  "#9701ec",
+  "#c344ae",
+  "#927786",
 ];
 
 export class FleetManager extends EventEmitter {
@@ -24,7 +28,7 @@ export class FleetManager extends EventEmitter {
     const fleet: Fleet = {
       id: randomUUID(),
       name,
-      color: PALETTE[this.colorIndex % PALETTE.length],
+      color: FLEET_PALETTE[this.colorIndex % FLEET_PALETTE.length],
       source,
       vehicleIds: [],
     };
