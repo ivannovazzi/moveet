@@ -136,8 +136,10 @@ export interface VehicleDirection {
 /**
  * How a road runs compared with its free-flow speed: 1 free, 2 slow, 3 heavy,
  * 4 jammed. 0 is a road nothing is known about, and takes back an earlier level.
+ * 5 is a road an incident closes: a piece from the junction before the closure to
+ * the one after it, on top of the longer one it lies in.
  */
-export type TrafficLevel = 0 | 1 | 2 | 3 | 4;
+export type TrafficLevel = 0 | 1 | 2 | 3 | 4 | 5;
 
 /**
  * The traffic on a piece of road in one direction. `way` is the place of the

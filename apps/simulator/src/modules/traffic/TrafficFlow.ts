@@ -541,6 +541,12 @@ export class TrafficFlow implements SimulationSystem {
     return fv.holdSince === null || now - fv.holdSince > PATIENCE_S * 1000;
   }
 
+  /** How many vehicles the signal queue the vehicle stands in has; 0 if it stands in none. */
+  queueOf(vehicle: Vehicle): number {
+    const fv = this.vehicles.get(vehicle.id);
+    return fv?.inLane && fv.standing && fv.queue ? fv.queue.queue : 0;
+  }
+
   // ─── Looking ahead ──────────────────────────────────────────────────
 
   private look(fv: FlowVehicle, dt: number, now: number): void {
