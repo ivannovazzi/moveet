@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import Inspector from "./Inspector";
 import { createVehicle } from "@/test/mocks/types";
 import { vehicleEventStore } from "./vehicleEventStore";
 import type { JobDTO } from "@/types";
+import { anchorSimulatedTime, resetSimulatedTime } from "@/lib/simulatedTime";
 
 beforeEach(() => vehicleEventStore.clear());
 
@@ -52,6 +53,23 @@ describe("Inspector job field", () => {
 });
 
 describe("Inspector device section", () => {
+  /** A run that began at 07:00 in the simulated world, at two in the morning outside it. */
+  const TIMELINE = new Date(2026, 0, 1, 2, 0, 0).getTime();
+  const at = (minutes: number) => TIMELINE + minutes * 60_000;
+  beforeEach(() =>
+    anchorSimulatedTime(
+      {
+        currentTime: new Date(2026, 0, 1, 7, 0, 0).toISOString(),
+        speedMultiplier: 1,
+        hour: 7,
+        timeOfDay: "morning_rush",
+        timeline: TIMELINE,
+      },
+      false
+    )
+  );
+  afterEach(resetSimulatedTime);
+
   it("renders nothing for a device with no fault profile", () => {
     render(<Inspector vehicle={createVehicle({ id: "v1" })} onClose={vi.fn()} />);
 
@@ -84,14 +102,14 @@ describe("Inspector device section", () => {
     const vehicle = createVehicle({
       id: "v1",
       speed: 0,
-      timestamp: new Date(2026, 0, 1, 9, 30, 15).getTime(),
-      faults: { active: ["signal_loss"] },
+      timestamp: at(1.5),
+      faults: { active: ["signal_loss"], reportedAt: at(15) },
     });
     render(<Inspector vehicle={vehicle} onClose={vi.fn()} />);
 
     expect(screen.getByText("Offline")).toBeInTheDocument();
     expect(screen.queryByText("0 km/h")).not.toBeInTheDocument();
-    expect(screen.getByText("Last report").parentElement).toHaveTextContent("09:30:15");
+    expect(screen.getByText("Last report").parentElement).toHaveTextContent("07:15:00");
     expect(screen.queryByText("Device time")).not.toBeInTheDocument();
   });
 
@@ -111,8 +129,8 @@ describe("Inspector device section", () => {
       <Inspector
         vehicle={createVehicle({
           id: "v1",
-          faults: { active: ["clock_skew"], skewMs: -45_000 },
-          timestamp: Date.UTC(2026, 0, 1, 12, 0, 0),
+          faults: { active: ["clock_skew"], skewMs: -45_000, reportedAt: at(15) },
+          timestamp: at(1.5) - 45_000,
         })}
         onClose={vi.fn()}
       />
@@ -120,7 +138,17 @@ describe("Inspector device section", () => {
 
     expect(screen.getByText("−45 s")).toBeInTheDocument();
     expect(screen.getByText("Clock skew")).toBeInTheDocument();
-    expect(screen.getByText("Device time")).toBeInTheDocument();
+    // The device's wrong clock, as it would read in the simulated world.
+    expect(screen.getByText("Device time").parentElement).toHaveTextContent("07:14:15");
+  });
+
+  it("gives no time for a sample that says none, as in an old recording", () => {
+    const vehicle = (active: ("signal_loss" | "frozen_gps")[]) =>
+      createVehicle({ id: "v1", timestamp: at(1.5), faults: { active } });
+    const { rerender } = render(<Inspector vehicle={vehicle(["signal_loss"])} onClose={vi.fn()} />);
+    expect(screen.queryByText("Last report")).not.toBeInTheDocument();
+    rerender(<Inspector vehicle={vehicle(["frozen_gps"])} onClose={vi.fn()} />);
+    expect(screen.queryByText("Device time")).not.toBeInTheDocument();
   });
 
   it("omits a zero skew rather than reporting 0s", () => {

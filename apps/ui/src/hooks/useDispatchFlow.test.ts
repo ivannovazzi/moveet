@@ -107,6 +107,25 @@ describe("useDispatchFlow", () => {
     expect(result.current.selectedForDispatch).toEqual(["v2"]);
   });
 
+  it("takes a removed vehicle's stops along, and leaves the others'", () => {
+    const { result } = renderHook(() => useDispatchFlowHarness());
+    const vehicles = ["v1", "v2"].map((id) => createVehicle({ id }));
+    act(() => result.current.toggleDispatchMode());
+    act(() => {
+      result.current.onToggleVehicleForDispatch("v1");
+      result.current.onToggleVehicleForDispatch("v2");
+    });
+    act(() => result.current.addWaypointForSelected([36.8, -1.3], vehicles));
+    expect(result.current.assignments).toHaveLength(2);
+
+    act(() => result.current.onToggleVehicleForDispatch("v1"));
+    expect(result.current.assignments.map((a) => a.vehicleId)).toEqual(["v2"]);
+
+    act(() => result.current.onToggleVehicleForDispatch("v2"));
+    expect(result.current.assignments).toEqual([]);
+    expect(result.current.dispatchState).toBe(DispatchState.SELECT);
+  });
+
   it("transitions to ROUTE state when vehicles are selected", () => {
     const { result } = renderHook(() => useDispatchFlowHarness());
 

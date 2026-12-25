@@ -272,10 +272,10 @@ paths:
       operationId: getDirections
       summary: Get all active vehicle directions/routes
       description: >-
-        While a recording plays, the routes the replay has announced. A route is mostly its
-        edges: some 50 kB of JSON on a small map, 340 kB on that of a large city. With a large
-        fleet ask for `edges=false` and read the routes you need one by one from
-        `/directions/{vehicleId}`. With edges, the answer is streamed: it has no
+        While a recording plays, the routes the replay has announced. Each route's `edges` are
+        empty unless you ask for them: they are 50 kB of JSON a route on a small map, 340 kB on
+        that of a large city. Read the routes you need one by one from
+        `/directions/{vehicleId}`. With `edges=true`, the answer is streamed: it has no
         `Content-Length`, each route is as it was when it was sent, and the whole can run to
         gigabytes, which is more than most clients can parse in one piece. An answer that breaks
         off is not valid JSON.
@@ -284,10 +284,10 @@ paths:
         - name: edges
           in: query
           required: false
-          description: Pass `false` to leave each route's `edges` empty.
+          description: Pass `true` to get each route's `edges` too.
           schema:
             type: boolean
-            default: true
+            default: false
       responses:
         "200":
           description: Array of active directions
@@ -331,8 +331,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Direction"
+        "204":
+          description: The vehicle has no route, as between two trips
         "404":
-          description: The vehicle has no route
+          description: No such vehicle
           content:
             application/json:
               schema:
@@ -4230,6 +4232,17 @@ components:
             model (learned or free-flow edge speeds capped by the vehicle
             profile, node control delays, turn manoeuvres, weather), so it does
             not swing with the vehicle's instantaneous speed.
+        standing:
+          type: string
+          enum: [signal, queue, give_way, turning, closure, joining, destination, no_route]
+          description: >
+            Why the vehicle stands still, which includes creeping up in a queue at less
+            than 0.5 km/h. Absent while it drives, and while a condition parks it. `signal`: a red light, at the stop line or in the queue behind it.
+            `queue`: other vehicles that stand, or no room beyond the junction.
+            `give_way`: a stop or give-way sign. `turning`: turns round in the road.
+            `closure`: a closed road ahead. `joining`: at the kerb, until there is a gap
+            in the traffic. `destination`: arrived at a stop of its trip, or at the end of
+            it. `no_route`: has nowhere to go, or no way there yet.
 
     # ─── Simulation ──────────────────────────────────────────────────
     SimulationStatus:

@@ -1,10 +1,13 @@
 import { useState, useCallback, useRef, useEffect } from "react";
+import { flushSync } from "react-dom";
 import { WebMercatorViewport, FlyToInterpolator } from "@deck.gl/core";
 import type { InteractionState, MapViewState } from "@deck.gl/core";
 import type { RoadNetwork, Position } from "@/types";
 import { networkBounds } from "@/utils/coordinates";
 import type { PanToOptions, DeckViewStateControls } from "../providers/types";
+import { vehicleStore } from "@/hooks/vehicleStore";
 import { announceMapTarget, fitPadding, getInsets, visibleCentre } from "../mapInsets";
+import { stopFollowing, useFollowing } from "../follow";
 
 export type { DeckViewStateControls };
 
@@ -45,8 +48,12 @@ export function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 }
 
-/** How near the edge of the visible map a followed vehicle may get. */
-const EDGE_PX = 32;
+/** How long the camera takes to get to the vehicle it is told to follow. */
+const FOLLOW_FLY_MS = 500;
+/** How quickly it then makes up for what is left between them. */
+const FOLLOW_EASE_MS = 180;
+/** Closer than this it is there. */
+const FOLLOW_REST_PX = 0.1;
 
 /** The pitch the tilt key and the `t` shortcut lean to from flat. */
 const TILT_PITCH = 45;
@@ -67,7 +74,7 @@ const TILT_PITCH = 45;
 function centreForTarget(
   lng: number,
   lat: number,
-  zoom: number,
+  { zoom, pitch = 0, bearing = 0 }: Pick<MapViewState, "zoom" | "pitch" | "bearing">,
   width: number,
   height: number
 ): { longitude: number; latitude: number } {
@@ -79,10 +86,49 @@ function centreForTarget(
     longitude: lng,
     latitude: lat,
     zoom,
+    pitch,
+    bearing,
   });
   const panned = vp.panByPosition([lng, lat], centre);
   if (panned.longitude == null || panned.latitude == null) return { longitude: lng, latitude: lat };
   return { longitude: panned.longitude, latitude: panned.latitude };
+}
+
+/**
+ * The camera one frame on, behind a vehicle that was at `from` in the last frame
+ * and is at `to` in this one. It takes the vehicle's own step in full, so that
+ * the vehicle stands still on screen at any speed, and closes a part of whatever
+ * lies between the two. Zoom, tilt and bearing stay the operator's.
+ */
+export function followCamera(
+  camera: MapViewState,
+  from: Position | null,
+  to: Position,
+  elapsedMs: number,
+  width: number,
+  height: number
+): MapViewState {
+  const pxPerDegree = (512 * 2 ** camera.zoom) / 360;
+  const pxBetween = (a: Pick<MapViewState, "longitude" | "latitude">, b: typeof a) =>
+    Math.max(Math.abs(a.longitude - b.longitude), Math.abs(a.latitude - b.latitude)) * pxPerDegree;
+
+  const goal = centreForTarget(to[0], to[1], camera, width, height);
+  // Nothing to do, and no render for it.
+  if (pxBetween(goal, camera) < FOLLOW_REST_PX) return camera;
+  const last = from ? centreForTarget(from[0], from[1], camera, width, height) : goal;
+  // A vehicle set down somewhere else did not drive there: go after it instead.
+  const jumped = pxBetween(goal, last) > width / 2;
+  const start = jumped ? goal : last;
+  const left = Math.exp(-elapsedMs / FOLLOW_EASE_MS);
+  const longitude = goal.longitude + (camera.longitude - start.longitude) * left;
+  const latitude = goal.latitude + (camera.latitude - start.latitude) * left;
+  return {
+    ...camera,
+    longitude,
+    latitude,
+    transitionDuration: 0,
+    transitionInterpolator: undefined,
+  };
 }
 
 /**
@@ -150,6 +196,11 @@ function isCameraMoving(state: InteractionState): boolean {
   );
 }
 
+/** Whether a hand (or an arrow key) is moving the map along, and not only zooming. */
+function isPanned({ isPanning, isZooming }: InteractionState): boolean {
+  return Boolean(isPanning && !isZooming);
+}
+
 interface UseDeckViewStateOptions {
   data: RoadNetwork | null;
   width: number;
@@ -180,8 +231,8 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
 
   const boundsRef = useRef<Bounds | null>(null);
   const movingRef = useRef(false);
-  // Whether the camera is still where a fly with `follow` left it.
-  const followingRef = useRef(false);
+  // Until when a move started from here runs. Deck reports it a frame late.
+  const flightEndsRef = useRef(0);
 
   /** Bring a camera that has come to rest far from the network back to it. */
   const recoverCamera = useCallback(() => {
@@ -249,7 +300,8 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
       if (interactionState) {
         movingRef.current = isCameraMoving(interactionState);
         if (!movingRef.current) return;
-        if (!interactionState.inTransition) followingRef.current = false;
+        // Where the map is moved to by hand is where the operator wants to look.
+        if (isPanned(interactionState)) stopFollowing();
       }
       setViewState(newViewState);
     },
@@ -268,6 +320,7 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
   // FlyToInterpolator as panTo/focusOn (200ms — short enough to feel like a
   // direct response, long enough not to snap) instead of jumping instantly.
   const zoomIn = useCallback(() => {
+    flightEndsRef.current = performance.now() + 200;
     setViewState((prev) => ({
       ...prev,
       zoom: Math.min((prev.zoom ?? 1) + ZOOM_STEP, prev.maxZoom ?? 20),
@@ -277,6 +330,7 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
   }, []);
 
   const zoomOut = useCallback(() => {
+    flightEndsRef.current = performance.now() + 200;
     setViewState((prev) => ({
       ...prev,
       zoom: Math.max((prev.zoom ?? 1) - ZOOM_STEP, prev.minZoom ?? 1),
@@ -287,11 +341,11 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
 
   const panTo = useCallback((lng: number, lat: number, options: PanToOptions) => {
     announceMapTarget();
-    followingRef.current = options?.follow === true;
+    stopFollowing();
     const { width, height } = sizeRef.current;
     setViewState((prev) => ({
       ...prev,
-      ...centreForTarget(lng, lat, prev.zoom ?? DEFAULT_ZOOM, width, height),
+      ...centreForTarget(lng, lat, prev, width, height),
       transitionDuration: options?.duration ?? 300,
       transitionInterpolator: new FlyToInterpolator(),
       transitionEasing: easeInOutCubic,
@@ -309,6 +363,7 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
    * allowed to reach so the key and the drag cannot disagree about the ceiling.
    */
   const setPitch = useCallback((pitch: number) => {
+    flightEndsRef.current = performance.now() + 200;
     setViewState((prev) => ({
       ...prev,
       pitch: Math.min(Math.max(pitch, 0), MAX_PITCH),
@@ -333,7 +388,7 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
     const { width, height } = sizeRef.current;
     if (!width || !height) return;
     announceMapTarget();
-    followingRef.current = false;
+    stopFollowing();
     const [[x0, y0], [x1, y1]] = bounds;
     const vp = new WebMercatorViewport({ width, height });
     const fit = vp.fitBounds(
@@ -355,38 +410,70 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
 
   const focusOn = useCallback((lng: number, lat: number, zoom: number, options: PanToOptions) => {
     announceMapTarget();
-    followingRef.current = options?.follow === true;
+    stopFollowing();
     const { width, height } = sizeRef.current;
+    const duration = options?.duration ?? 500;
+    flightEndsRef.current = performance.now() + duration;
     setViewState((prev) => ({
       ...prev,
-      ...centreForTarget(lng, lat, zoom, width, height),
+      ...centreForTarget(lng, lat, { ...prev, zoom }, width, height),
       zoom,
-      transitionDuration: options?.duration ?? 500,
+      transitionDuration: duration,
       transitionInterpolator: new FlyToInterpolator(),
       transitionEasing: easeInOutCubic,
     }));
   }, []);
 
-  const keepInView = useCallback((lng: number, lat: number) => {
+  // ── Following a vehicle ─────────────────────────────────────────
+  const following = useFollowing();
+  useEffect(() => {
+    if (following === null) return;
+    let frame = 0;
+    let from: Position | null = null;
+    let last = performance.now();
+
+    const locate = (): Position | null => {
+      const drawn = vehicleStore.getDrawnPosition(following);
+      return drawn ? [drawn[1], drawn[0]] : null;
+    };
+
+    const step = () => {
+      frame = requestAnimationFrame(step);
+      const now = performance.now();
+      const elapsed = now - last;
+      last = now;
+      const { width, height } = sizeRef.current;
+      const to = locate();
+      if (!to || !width || !height) return;
+      const before = from;
+      from = to;
+      // A zoom or a tilt goes first. What the vehicle drove meanwhile is made up
+      // for afterwards.
+      if (movingRef.current || now < flightEndsRef.current) return;
+      // In this frame, with the vehicles that were moved in it. A frame later the
+      // vehicle would twitch, by as much as it drives in one.
+      flushSync(() =>
+        setViewState((prev) => followCamera(prev, before, to, elapsed, width, height))
+      );
+    };
+
+    // Unless a fly to the vehicle is what started it, the way there is one.
     const { width, height } = sizeRef.current;
-    if (!followingRef.current || movingRef.current || !width || !height) return;
-    const camera = viewStateRef.current;
-    const [x, y] = new WebMercatorViewport({ ...camera, width, height }).project([lng, lat]);
-    const { top, right, bottom, left } = getInsets();
-    const inside =
-      x >= left + EDGE_PX &&
-      x <= width - right - EDGE_PX &&
-      y >= top + EDGE_PX &&
-      y <= height - bottom - EDGE_PX;
-    if (inside) return;
-    setViewState((prev) => ({
-      ...prev,
-      ...centreForTarget(lng, lat, prev.zoom ?? DEFAULT_ZOOM, width, height),
-      transitionDuration: 500,
-      transitionInterpolator: new FlyToInterpolator(),
-      transitionEasing: easeInOutCubic,
-    }));
-  }, []);
+    const at = locate();
+    if (at && width && height && last >= flightEndsRef.current) {
+      announceMapTarget();
+      flightEndsRef.current = last + FOLLOW_FLY_MS;
+      setViewState((prev) => ({
+        ...prev,
+        ...centreForTarget(at[0], at[1], prev, width, height),
+        transitionDuration: FOLLOW_FLY_MS,
+        transitionInterpolator: new FlyToInterpolator(),
+        transitionEasing: easeInOutCubic,
+      }));
+    }
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [following]);
 
   const controls: DeckViewStateControls = {
     zoomIn,
@@ -399,7 +486,6 @@ export function useDeckViewState({ data, width, height }: UseDeckViewStateOption
     setPitch,
     getPitch,
     toggleTilt,
-    keepInView,
   };
 
   return { viewState, onViewStateChange, onInteractionStateChange, controls, fitted };

@@ -41,6 +41,8 @@ import {
   Bike as BikeBase,
   Funnel as FunnelBase,
   Crosshair as CrosshairBase,
+  Locate as LocateBase,
+  LocateFixed as LocateFixedBase,
   Maximize as MaximizeBase,
   Rotate3d as Rotate3dBase,
   Building2 as Building2Base,
@@ -130,6 +132,8 @@ export const SignalIcon = aliasIcon(
 );
 export const BuildingIcon = aliasIcon(Building2Base);
 export const InspectIcon = aliasIcon(CrosshairBase);
+export const FollowIcon = aliasIcon(LocateBase);
+export const FollowingIcon = aliasIcon(LocateFixedBase);
 export const FlagIcon = aliasIcon(FlagBase);
 export const TimerIcon = aliasIcon(TimerBase);
 export const PlusIcon = aliasIcon(PlusBase);

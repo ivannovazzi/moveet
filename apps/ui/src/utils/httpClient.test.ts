@@ -39,6 +39,15 @@ describe("HttpClient", () => {
       expect(result.status).toBe(404);
     });
 
+    it("takes 204 as an answer without data, not as a failure", async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 204,
+        json: () => Promise.reject(new SyntaxError("Unexpected end of JSON input")),
+      });
+      expect(await client.get("/directions/v1")).toEqual({ data: undefined });
+    });
+
     it("carries the status of a refusal so a caller can tell 400 from 409", async () => {
       mockFetch.mockResolvedValue({
         ok: false,

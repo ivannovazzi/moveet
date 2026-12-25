@@ -327,6 +327,20 @@ describe("useInteractionKeyboard", () => {
     expect(handlers.onFitNetwork).toHaveBeenCalledOnce();
   });
 
+  it("toggles following in any mode, and does nothing with no vehicle to follow", () => {
+    const onToggleFollow = vi.fn();
+    const { rerender } = renderHook(
+      ({ handlers }: { handlers: GlobalKeyHandlers }) => useInteractionKeyboard(baseCtx, handlers),
+      { initialProps: { handlers: { ...makeHandlers(), onToggleFollow } as GlobalKeyHandlers } }
+    );
+    fireEvent.keyDown(window, { key: "f" });
+    expect(onToggleFollow).toHaveBeenCalledOnce();
+
+    rerender({ handlers: makeHandlers() });
+    fireEvent.keyDown(window, { key: "f" });
+    expect(onToggleFollow).toHaveBeenCalledOnce();
+  });
+
   it("falls back to the map's own controls when no camera handler is passed", () => {
     const controls = { ...controlsRef, zoomIn: vi.fn(), zoomOut: vi.fn() };
     setMapControlsRef(controls);

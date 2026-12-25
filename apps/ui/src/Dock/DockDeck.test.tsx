@@ -33,7 +33,7 @@ vi.mock("@/Controls/Adapter/adapterClient", () => ({
 import Dock from "./Dock";
 import { useDockNavigation } from "@/hooks/useDockNavigation";
 import { createDockProps, DockShell, passthroughGuard, renderDockShell } from "@/test/dockProps";
-import type { ModeDescriptor } from "./modeDescriptors";
+import { MODE_LAUNCH_ITEMS, type ModeDescriptor } from "./modeDescriptors";
 import type { ModeGuard } from "@/hooks/useModeGuard";
 import type { ReplayStatus } from "@/types";
 
@@ -148,6 +148,10 @@ describe("dock deck", () => {
 
       for (const label of ["Dispatch vehicles", "New job", "Draw geofence", "Draw heat zone"]) {
         expect(screen.getByRole("button", { name: new RegExp(label) })).toBeInTheDocument();
+      }
+      // What each one does is said in full, on a second line if it must be.
+      for (const { description } of MODE_LAUNCH_ITEMS) {
+        expect(screen.getByText(description)).not.toHaveClass("truncate");
       }
     });
 

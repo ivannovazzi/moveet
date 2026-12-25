@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import VehicleDirections from "./VehicleDirections";
 import { DirectionContext, type DirectionMap } from "@/data/context";
@@ -113,7 +113,7 @@ describe("VehicleDirections", () => {
           distance: 2,
         },
       },
-      [0, 10.5] // nearest Second St's midpoint [0, 11]
+      [0, 10.5]
     );
 
     const current = document.querySelector('[aria-current="step"]');
@@ -122,8 +122,8 @@ describe("VehicleDirections", () => {
   });
 
   it("reports route progress from the vehicle's position along the steps", () => {
-    // Three equal 1 km steps; sitting on the second one means one of three
-    // steps (33%) is behind us and "Step 2 of 4" (incl. the arrive pseudo-step).
+    // Three equal 1 km steps; halfway along the second one means half the route
+    // is behind us, on "Step 2 of 4" (incl. the arrive pseudo-step).
     const { unmount } = renderWithDirection(
       "v1",
       {
@@ -140,7 +140,8 @@ describe("VehicleDirections", () => {
     );
 
     const bar = screen.getByRole("progressbar", { name: "Route progress" });
-    expect(bar).toHaveAttribute("aria-valuenow", "33");
+    expect(bar).toHaveAttribute("aria-valuenow", "50");
+    expect(screen.getByText("1.5 km")).toBeInTheDocument();
     expect(screen.getByText("Step 2 of 4")).toBeInTheDocument();
     unmount();
   });
@@ -189,5 +190,65 @@ describe("VehicleDirections", () => {
       name: /Arrive at your destination/,
     });
     expect(arrive).toBeDisabled();
+  });
+
+  describe("keeping the list at the current step", () => {
+    const ROW = 50;
+    const VIEW = 100;
+    const route = {
+      edges: Array.from({ length: 8 }, (_, i) =>
+        edge({ name: `Road ${i}`, bearing: 90, distance: 1, start: [0, i], end: [0, i + 1] })
+      ),
+      distance: 8,
+    };
+    const directions: DirectionMap = new Map([["v1", { route }]]);
+    const at = (step: number) => (
+      <DirectionContext.Provider value={{ directions, setDirections: vi.fn() }}>
+        <VehicleDirections vehicleId="v1" position={[0, step + 0.5]} />
+      </DirectionContext.Provider>
+    );
+    const list = () => screen.getByRole("list", { name: "Turn-by-turn directions" });
+
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
+        this: HTMLElement
+      ) {
+        return this.tagName === "LI" ? [...this.parentElement!.children].indexOf(this) * ROW : 0;
+      });
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(ROW);
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(VIEW);
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it("opens at it and goes on with the vehicle", () => {
+      const { rerender } = render(at(2));
+      expect(list().scrollTop).toBe(2 * ROW);
+      rerender(at(3));
+      expect(list().scrollTop).toBe(3 * ROW);
+    });
+
+    it("stays where the reader scrolled, until the current step is back in view", () => {
+      const { rerender } = render(at(2));
+      list().scrollTop = 6 * ROW;
+      fireEvent.scroll(list());
+      rerender(at(3));
+      expect(list().scrollTop).toBe(6 * ROW);
+
+      list().scrollTop = 2 * ROW;
+      fireEvent.scroll(list());
+      rerender(at(4));
+      expect(list().scrollTop).toBe(4 * ROW);
+    });
+
+    it("waits while the pointer is on it and catches up when it leaves", () => {
+      const { rerender } = render(at(2));
+      const ol = list();
+      const over = vi.spyOn(ol, "matches").mockReturnValue(true);
+      rerender(at(3));
+      expect(ol.scrollTop).toBe(2 * ROW);
+      over.mockReturnValue(false);
+      fireEvent.pointerLeave(ol);
+      expect(ol.scrollTop).toBe(3 * ROW);
+    });
   });
 });

@@ -30,6 +30,32 @@ export const VEHICLE_LENGTH_M: Record<VehicleType, number> = {
  */
 export type LaneOffset = [east: number, north: number, turn: number];
 
+/**
+ * What keeps a vehicle standing. Binary frames send the place in this list, so
+ * new reasons go at the end.
+ *
+ * - `signal`: a red light, at the stop line or in the queue behind it
+ * - `queue`: other vehicles that stand, or no room for it beyond the junction
+ * - `give_way`: a stop or give-way sign
+ * - `turning`: turns round in the road
+ * - `closure`: a closed road ahead
+ * - `joining`: at the kerb, until there is a gap in the traffic
+ * - `destination`: arrived at a stop of its trip, or at the end of it
+ * - `no_route`: has nowhere to go, or no way there yet
+ */
+export const STANDING_REASONS = [
+  "signal",
+  "queue",
+  "give_way",
+  "turning",
+  "closure",
+  "joining",
+  "destination",
+  "no_route",
+] as const;
+
+export type StandingReason = (typeof STANDING_REASONS)[number];
+
 export interface VehicleDTO {
   id: string;
   name: string;
@@ -57,6 +83,12 @@ export interface VehicleDTO {
    * once per route on the `direction` channel; this is the live remainder.
    */
   etaSeconds?: number;
+  /**
+   * Why the vehicle stands still, which includes creeping up in a queue at less
+   * than 0.5 km/h. Absent while it drives, while a condition parks it, and in
+   * recordings.
+   */
+  standing?: StandingReason;
   /**
    * Device fix timestamp (epoch ms), as reported by the simulated device.
    * Present only for a vehicle whose device has a fault profile — a skewed
@@ -97,6 +129,12 @@ export interface DeviceFaultInfo {
   battery?: number;
   /** Applied clock offset (ms): sample timestamp minus true emit time. */
   skewMs?: number;
+  /**
+   * When the device took this sample, as a simulated timestamp (comparable with
+   * `ClockState.timeline`). `VehicleDTO.timestamp` is the device's own, real
+   * time, which says nothing about the time of day in the simulated world.
+   */
+  reportedAt?: number;
 }
 
 /**

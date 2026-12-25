@@ -91,7 +91,7 @@ interface DeviceState {
   bornAt: number;
   /** Wall-clock end of the current frozen-GPS window; 0 = not frozen. */
   frozenUntil: number;
-  frozenFix: { position: Position; speed: number; heading: number } | null;
+  frozenFix: Pick<VehicleDTO, "position" | "speed" | "heading" | "standing"> | null;
   /** Wall-clock end of the current teleport window; 0 = not teleporting. */
   teleportUntil: number;
   teleportOffset: { dLat: number; dLon: number } | null;
@@ -472,7 +472,11 @@ export class DeviceFaultManager extends EventEmitter {
       // A battery that is flat from the start has no last report: the fix the
       // device held then stands in for it.
       if (!device.lastSample || device.batteryOrigin === now) {
-        device.lastSample = { ...dto, timestamp: this.stampTime(now), faults: { active: [] } };
+        device.lastSample = {
+          ...dto,
+          timestamp: this.stampTime(now),
+          faults: { active: [], reportedAt: now },
+        };
       }
       this.uplinkDown.add(dto.id);
       if (device.silence === "none") device.silence = "due";
@@ -708,6 +712,7 @@ export class DeviceFaultManager extends EventEmitter {
     let position: Position = dto.position;
     let speed = dto.speed;
     let heading = dto.heading;
+    let standing = dto.standing;
 
     // ── GPS drift: correlated error around the truth ──
     // Applied first, so a frozen window latches the drifted fix the device
@@ -729,6 +734,7 @@ export class DeviceFaultManager extends EventEmitter {
         position = device.frozenFix.position;
         speed = device.frozenFix.speed;
         heading = device.frozenFix.heading;
+        standing = device.frozenFix.standing;
         // The latched fix is replayed exactly: no fresh drift on top of it.
         const drifted = active.indexOf("gps_drift");
         if (drifted !== -1) active.splice(drifted, 1);
@@ -740,7 +746,7 @@ export class DeviceFaultManager extends EventEmitter {
           const { minDurationMs, maxDurationMs } = profile.frozenGps;
           const duration = minDurationMs + device.rng.next() * (maxDurationMs - minDurationMs);
           device.frozenUntil = now + duration;
-          device.frozenFix = { position, speed, heading };
+          device.frozenFix = { position, speed, heading, standing };
           active.push("frozen_gps");
           this.counts.frozen_gps++;
         }
@@ -791,11 +797,20 @@ export class DeviceFaultManager extends EventEmitter {
       active,
       ...(battery !== undefined ? { battery: Math.round(battery * 10) / 10 } : {}),
       ...(skewMs !== undefined ? { skewMs } : {}),
+      reportedAt: now,
     };
 
     // It is drawn where it says it is, not in the lane it is really in.
-    const { laneOffset: _laneOffset, ...reported } = dto;
-    return { ...reported, position, speed, heading, timestamp, faults };
+    const { laneOffset: _laneOffset, standing: _standing, ...reported } = dto;
+    return {
+      ...reported,
+      position,
+      speed,
+      heading,
+      ...(standing && { standing }),
+      timestamp,
+      faults,
+    };
   }
 
   /**
