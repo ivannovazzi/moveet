@@ -3,6 +3,13 @@ import { PolygonLayer, ScatterplotLayer, PathLayer } from "@deck.gl/layers";
 import { PathStyleExtension, type PathStyleExtensionProps } from "@deck.gl/extensions";
 import { useMapContext, useOverlay } from "@/components/Map/hooks";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
+import {
+  clickSlop,
+  createClickSuppressor,
+  followPointer,
+  hitRadius,
+  isMainPress,
+} from "@/components/Map/pointerDrag";
 import { resolveMapColor } from "@/lib/mapColor";
 import { LABEL_TOKEN } from "@/lib/mapLabels";
 
@@ -136,6 +143,9 @@ export default function GeofenceDrawTool({
   useEffect(() => {
     if (!active || !mapHTMLElement) return;
 
+    /** What the last press was made with: a click does not say it everywhere. */
+    let pointerType = "mouse";
+
     const getMouse = (e: MouseEvent): { px: [number, number]; geo: [number, number] } | null => {
       const vp = viewportRef.current;
       if (!vp) return null;
@@ -152,13 +162,15 @@ export default function GeofenceDrawTool({
       const verts = verticesRef.current;
       if (verts.length === 0) return null;
 
+      const reach = hitRadius(pointerType, VERTEX_HIT_PX);
+
       // Closest vertex within threshold
       let bestVi = -1;
       let bestVd = Infinity;
       for (let i = 0; i < verts.length; i++) {
         const p = vp.project([verts[i][0], verts[i][1]]);
         const d = pixDist(px[0], px[1], p[0], p[1]);
-        if (d <= VERTEX_HIT_PX && d < bestVd) {
+        if (d <= reach && d < bestVd) {
           bestVd = d;
           bestVi = i;
         }
@@ -203,67 +215,78 @@ export default function GeofenceDrawTool({
     };
 
     // ── Vertex drag (intercepts deck.gl pan) ───────────────────────────
-    // Mousedown on a vertex/first-vertex starts a potential drag and prevents
-    // deck.gl from panning. Mousemove/mouseup are attached to window so the
+    // A press on a vertex/first-vertex starts a potential drag and prevents
+    // deck.gl from panning. The pointer is followed on the window so the
     // drag continues even if the cursor leaves the map element.
     let downPx: [number, number] | null = null;
     let downVertexIndex: number | null = null;
+    let stopFollowing: (() => void) | null = null;
+    const clickSuppressor = createClickSuppressor();
 
-    const handleWindowMouseMove = (e: MouseEvent) => {
+    const moveVertex = (idx: number, geo: [number, number]) =>
+      setVertices((prev) => {
+        if (idx >= prev.length) return prev;
+        const next = [...prev];
+        next[idx] = geo;
+        return next;
+      });
+
+    const handleDragMove = (e: PointerEvent) => {
       const m = getMouse(e);
       if (!m || downPx === null || downVertexIndex === null) return;
 
       if (draggingRef.current === null) {
         const d = pixDist(downPx[0], downPx[1], m.px[0], m.px[1]);
-        if (d <= DRAG_THRESHOLD_PX) return; // still a click
+        if (d <= clickSlop(e.pointerType, DRAG_THRESHOLD_PX)) return; // still a click
         setDragging(downVertexIndex);
       }
 
-      const idx = downVertexIndex;
-      setVertices((prev) => {
-        if (idx >= prev.length) return prev;
-        const next = [...prev];
-        next[idx] = m.geo;
-        return next;
-      });
+      moveVertex(downVertexIndex, m.geo);
     };
 
-    const handleWindowMouseUp = (e: MouseEvent) => {
-      if (e.button !== 0) return;
-      window.removeEventListener("mousemove", handleWindowMouseMove, true);
-      window.removeEventListener("mouseup", handleWindowMouseUp, true);
-
-      if (draggingRef.current !== null) {
-        // End of a true drag — suppress the synthetic "click" that the
-        // browser is about to dispatch so we don't accidentally append/close.
-        const suppress = (ev: Event) => {
-          ev.stopPropagation();
-          ev.preventDefault();
-        };
-        window.addEventListener("click", suppress, {
-          capture: true,
-          once: true,
-        });
-        setDragging(null);
-      }
+    const endDrag = () => {
+      setDragging(null);
       downPx = null;
       downVertexIndex = null;
+      stopFollowing = null;
     };
 
-    const handleMouseDown = (e: MouseEvent) => {
-      if (e.button !== 0) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      pointerType = e.pointerType;
+      if (!isMainPress(e)) return;
       const m = getMouse(e);
       if (!m) return;
       const target = findHover(m.px);
       if (target?.kind === "vertex" || target?.kind === "first") {
         // Lock this event so deck.gl doesn't start panning the map.
         e.stopPropagation();
-        e.preventDefault();
+        const index = target.kind === "first" ? 0 : target.index;
+        const startGeo = verticesRef.current[index];
         downPx = m.px;
-        downVertexIndex = target.kind === "first" ? 0 : target.index;
-        window.addEventListener("mousemove", handleWindowMouseMove, true);
-        window.addEventListener("mouseup", handleWindowMouseUp, true);
+        downVertexIndex = index;
+        stopFollowing?.();
+        stopFollowing = followPointer(e, {
+          onMove: handleDragMove,
+          onEnd: () => {
+            // End of a true drag — suppress the synthetic "click" that the
+            // browser is about to dispatch so we don't accidentally append/close.
+            if (draggingRef.current !== null) clickSuppressor.arm();
+            endDrag();
+          },
+          onCancel: () => {
+            moveVertex(index, startGeo);
+            endDrag();
+          },
+        });
       }
+    };
+
+    // The mouse event that follows the press of a drag: without a default, it
+    // neither selects text nor moves the focus.
+    const handleMouseDown = (e: MouseEvent) => {
+      if (downVertexIndex === null) return;
+      e.stopPropagation();
+      e.preventDefault();
     };
 
     // ── Hover tracking (for layer highlights + cursor preview line) ────
@@ -305,6 +328,12 @@ export default function GeofenceDrawTool({
       } else {
         setVertices((prev) => [...prev, m.geo]);
       }
+
+      // A finger points at nothing once it is lifted.
+      if (pointerType === "touch") {
+        setCursorGeo(null);
+        setHover(null);
+      }
     };
 
     const handleContextMenu = (e: MouseEvent) => {
@@ -320,8 +349,9 @@ export default function GeofenceDrawTool({
       }
     };
 
-    // Use capture phase for mousedown so we can stopPropagation before
+    // Use capture phase for the press so we can stopPropagation before
     // deck.gl's controller starts handling the pan.
+    mapHTMLElement.addEventListener("pointerdown", handlePointerDown, true);
     mapHTMLElement.addEventListener("mousedown", handleMouseDown, true);
     mapHTMLElement.addEventListener("mousemove", handleMouseMove);
     mapHTMLElement.addEventListener("mouseleave", handleMouseLeave);
@@ -329,13 +359,14 @@ export default function GeofenceDrawTool({
     mapHTMLElement.addEventListener("contextmenu", handleContextMenu);
 
     return () => {
+      mapHTMLElement.removeEventListener("pointerdown", handlePointerDown, true);
       mapHTMLElement.removeEventListener("mousedown", handleMouseDown, true);
       mapHTMLElement.removeEventListener("mousemove", handleMouseMove);
       mapHTMLElement.removeEventListener("mouseleave", handleMouseLeave);
       mapHTMLElement.removeEventListener("click", handleClick);
       mapHTMLElement.removeEventListener("contextmenu", handleContextMenu);
-      window.removeEventListener("mousemove", handleWindowMouseMove, true);
-      window.removeEventListener("mouseup", handleWindowMouseUp, true);
+      stopFollowing?.();
+      clickSuppressor.clear();
     };
   }, [active, mapHTMLElement]);
 

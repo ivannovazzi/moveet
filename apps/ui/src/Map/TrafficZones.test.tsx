@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, act } from "@testing-library/react";
 import type { Heatzone, Position } from "@/types";
 import type { HeatzoneEditor } from "@/hooks/useHeatzoneEditor";
+import { firePointer } from "@/test/pointer";
 
 // ── Capture registered layers by id ────────────────────────────────
 const { registeredLayers } = vi.hoisted(() => ({
@@ -17,6 +18,7 @@ vi.mock("@/components/Map/hooks/useDeckLayers", () => ({
 // ── Mock viewport / overlay ────────────────────────────────────────
 // project: [lng,lat] -> [lng*100, lat*100]; unproject inverts it.
 const mapEl = document.createElement("div");
+document.body.append(mapEl);
 const viewport = {
   project: ([lng, lat]: [number, number]) => [lng * 100, lat * 100],
   unproject: ([x, y]: [number, number]) => [x / 100, y / 100],
@@ -80,28 +82,16 @@ const ZONE: Heatzone = {
   },
 };
 
-function down(x: number, y: number) {
-  mapEl.dispatchEvent(
-    new MouseEvent("mousedown", {
-      clientX: x,
-      clientY: y,
-      button: 0,
-      bubbles: true,
-    })
-  );
-}
-function move(x: number, y: number) {
-  window.dispatchEvent(new MouseEvent("mousemove", { clientX: x, clientY: y, bubbles: true }));
-}
-function up(x: number, y: number) {
-  window.dispatchEvent(
-    new MouseEvent("mouseup", {
-      clientX: x,
-      clientY: y,
-      button: 0,
-      bubbles: true,
-    })
-  );
+const down = (x: number, y: number) => firePointer(mapEl, "pointerdown", x, y);
+const move = (x: number, y: number) => firePointer(window, "pointermove", x, y);
+const up = (x: number, y: number) => firePointer(window, "pointerup", x, y);
+
+const FINGER = { pointerType: "touch", pointerId: 7 } as const;
+const SECOND_FINGER = { pointerType: "touch", pointerId: 8, isPrimary: false } as const;
+/** A finger put down at the first point and dragged through the others. */
+function dragFinger([first, ...rest]: [number, number][]) {
+  firePointer(mapEl, "pointerdown", ...first, FINGER);
+  for (const point of rest) firePointer(mapEl, "pointermove", ...point, FINGER);
 }
 function clickAt(x: number, y: number) {
   mapEl.dispatchEvent(
@@ -237,6 +227,53 @@ describe("Heatzones lasso draw", () => {
   });
 });
 
+describe("Heatzones drawn with a finger", () => {
+  const STROKE: [number, number][] = [
+    [10, 10],
+    [40, 10],
+    [40, 40],
+    [10, 40],
+  ];
+  const preview = () => registeredLayers.get("heatzone-draw");
+
+  beforeEach(() => {
+    editor = makeEditor({ mode: "draw", isDrawing: true });
+    render(<Heatzones visible />);
+  });
+
+  it("draws the zone the finger goes around", () => {
+    act(() => dragFinger(STROKE));
+    expect(preview()).toHaveLength(3);
+    act(() => void firePointer(mapEl, "pointerup", 10, 40, FINGER));
+    expect(editor.createFromLasso).toHaveBeenCalledTimes(1);
+    expect(preview()).toEqual([]);
+  });
+
+  it("drops the stroke when a second finger comes down, and starts none for it", () => {
+    act(() => dragFinger(STROKE));
+    act(() => void firePointer(mapEl, "pointerdown", 90, 90, SECOND_FINGER));
+    expect(preview()).toEqual([]);
+    act(() => {
+      firePointer(mapEl, "pointermove", 95, 95, SECOND_FINGER);
+      firePointer(mapEl, "pointermove", 12, 60, FINGER);
+      firePointer(mapEl, "pointerup", 95, 95, SECOND_FINGER);
+      firePointer(mapEl, "pointerup", 12, 60, FINGER);
+    });
+    expect(preview()).toEqual([]);
+    expect(editor.createFromLasso).not.toHaveBeenCalled();
+  });
+
+  it("drops the stroke when the touch is taken away, and draws the next one", () => {
+    act(() => dragFinger(STROKE));
+    act(() => void firePointer(mapEl, "pointercancel", 0, 0, FINGER));
+    expect(preview()).toEqual([]);
+    expect(editor.createFromLasso).not.toHaveBeenCalled();
+    act(() => dragFinger(STROKE));
+    act(() => void firePointer(mapEl, "pointerup", 10, 40, FINGER));
+    expect(editor.createFromLasso).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Heatzones lasso preview shape", () => {
   it("draws only the stroke until the lasso has three points", () => {
     editor = makeEditor({ mode: "draw", isDrawing: true });
@@ -349,6 +386,38 @@ describe("Heatzones reshape", () => {
     expect(id).toBe("hz-1");
     // dragged vertex 0 moved to unproject(18,18) = [0.18,0.18]
     expect(coords[0]).toEqual([0.18, 0.18]);
+  });
+});
+
+describe("Heatzones reshaped with a finger", () => {
+  beforeEach(() => {
+    heatzones = [ZONE];
+    editor = makeEditor({ mode: "selected", selectedId: "hz-1" });
+    render(<Heatzones visible />);
+  });
+
+  it("takes a handle from beside it, and moves it", () => {
+    act(() =>
+      dragFinger([
+        [0, 0],
+        [30, 30],
+      ])
+    );
+    act(() => void firePointer(mapEl, "pointerup", 30, 30, FINGER));
+    expect(vi.mocked(editor.commitGeometry).mock.calls[0][1][0]).toEqual([0.3, 0.3]);
+  });
+
+  it("puts the zone back when a second finger comes down", () => {
+    act(() =>
+      dragFinger([
+        [10, 10],
+        [30, 30],
+      ])
+    );
+    act(() => void firePointer(mapEl, "pointerdown", 90, 90, SECOND_FINGER));
+    act(() => void firePointer(mapEl, "pointerup", 30, 30, FINGER));
+    expect(editor.clearDraft).toHaveBeenCalled();
+    expect(editor.commitGeometry).not.toHaveBeenCalled();
   });
 });
 
