@@ -601,6 +601,7 @@ export class TrafficFlow implements SimulationSystem {
       const closed = next !== null && this.closesAhead(on, next);
       if (closed && !fv.route) {
         // Chosen before the road closed: a vehicle without a route picks again.
+        // It gets the closed road itself when there is no other way to go.
         fv.wander.length = k;
         next = this.edgeAhead(fv, k);
       }

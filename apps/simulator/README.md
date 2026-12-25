@@ -1003,6 +1003,9 @@ How the realistic model works (`src/modules/traffic`):
   behind the stop line and at the kerb while it stands. Vehicles with a device fault profile have none.
 - **Standing vehicles** say why in `standing`, next to `laneOffset`: a signal, a queue, a sign, a
   closed road, no gap to join the traffic, a stop at the destination, or no route.
+- **Closed roads** can leave no way out of the stretch before them, on a one-way road back to the last
+  junction. Vehicles caught there wait in line at the closure until it is lifted. Others do not turn
+  into it, unless they were dispatched there.
 - **Load**: far more vehicles than the roads can carry still jam. 2000 vehicles on the demo map keep
   moving, but trips take over three times their ETA, and a vehicle at the kerb can wait half an hour.
 

@@ -113,6 +113,9 @@ export const SUPERSEDED_ROUTE_ERROR = "Superseded by a newer route request for t
  */
 const MAX_ONWARD_SEARCHES = 3;
 
+/** Draws for a random destination that no closed road cuts off, before any will do. */
+const MAX_DESTINATION_DRAWS = 5;
+
 /** Limit on the growing retry wait of a cut-off vehicle: 64 times the usual one. */
 const MAX_RETRY_DOUBLINGS = 6;
 
@@ -655,6 +658,15 @@ export class RouteManager extends EventEmitter {
   // ─── Random destination ───────────────────────────────────────────
 
   private pickDestination(): Node {
+    let node = this.drawDestination();
+    if (this.activeIncidents.size === 0) return node;
+    for (let i = 1; i < MAX_DESTINATION_DRAWS && this.network.isCutOffByClosure(node); i++) {
+      node = this.drawDestination();
+    }
+    return node;
+  }
+
+  private drawDestination(): Node {
     if (this.random.next() < 0.6) {
       const poiNode = this.network.getRandomPOINode(this.random);
       if (poiNode) return poiNode;
@@ -687,6 +699,8 @@ export class RouteManager extends EventEmitter {
           etaBreakdown: this.etaBreakdownFor(vehicleId),
           reason: "random",
         });
+        // Released first: this search must not stand in the way of the next one.
+        this.release(ticket);
         this.avoidNewIncidents(vehicleId, ticket.incidentSeq);
       })
       .catch((error) => this.reportSearchFailure(vehicleId, error))
@@ -996,7 +1010,7 @@ export class RouteManager extends EventEmitter {
   getNextEdge(vehicle: Vehicle, currentEdge: Edge = vehicle.currentEdge): Edge {
     let possibleEdges = this.network.getWanderEdges(currentEdge);
     if (this.activeIncidents.size > 0) {
-      possibleEdges = possibleEdges.filter((edge) => !this.network.isClosed(edge.id));
+      possibleEdges = this.besidesClosures(currentEdge, possibleEdges);
     }
     if (possibleEdges.length === 0) {
       return this.network.getFallbackEdge(currentEdge);
@@ -1009,6 +1023,25 @@ export class RouteManager extends EventEmitter {
       return nextEdge;
     }
     return possibleEdges[Math.floor(this.random.next() * possibleEdges.length)];
+  }
+
+  /**
+   * Of the roads at the end of `from`, those to take while others are closed: not
+   * one that only leads up to a closure, rather back the way the vehicle came.
+   * Where there is no way out any more it is the closed road itself, so that the
+   * vehicle waits at the barrier until it opens. On a one-way road it must not
+   * turn round.
+   */
+  private besidesClosures(from: Edge, roads: Edge[]): Edge[] {
+    const { network } = this;
+    const open = roads.filter((edge) => !network.isClosed(edge.id));
+    if (roads.length > 0 && !network.hasNoWayOut(from.end)) {
+      const leadingOn = open.filter((edge) => !network.hasNoWayOut(edge.end));
+      if (leadingOn.length > 0) return leadingOn;
+      const back = network.getOppositeEdge(from);
+      if (back && !network.isClosed(back.id)) return [back];
+    }
+    return open.length > 0 ? open : roads.slice(0, 1);
   }
 
   /**
@@ -1812,8 +1845,33 @@ export class RouteManager extends EventEmitter {
     const edgeIds = new Set(incident.edgeIds);
     this.activeIncidents.set(incident.id, { seq: ++this.incidentSeq, edgeIds });
     for (const vehicleId of [...this.routes.keys()]) {
-      if (this.liesAhead(vehicleId, edgeIds)) this.reroute(vehicleId, incident.id);
+      this.avoid(vehicleId, incident.id, edgeIds);
     }
+  }
+
+  /**
+   * Has the vehicle change its route if the incident affects it. One that nobody
+   * sent anywhere gives up a destination that a closure cut off.
+   *
+   * @returns Whether it does.
+   */
+  private avoid(vehicleId: string, incidentId: string, edgeIds: Set<string>): boolean {
+    if (this.isHeadingForPocket(vehicleId)) this.setRandomDestination(vehicleId);
+    else if (this.liesAhead(vehicleId, edgeIds)) this.reroute(vehicleId, incidentId);
+    else return false;
+    return true;
+  }
+
+  private isHeadingForPocket(vehicleId: string): boolean {
+    const vehicle = this.registry.get(vehicleId);
+    const route = this.routes.get(vehicleId);
+    if (!vehicle || !route || !this.wanderRoutes.has(route)) return false;
+    const destination = route.edges.at(-1)?.end;
+    return (
+      destination !== undefined &&
+      this.network.isCutOffByClosure(destination) &&
+      !this.network.hasNoWayOut(vehicle.currentEdge.end)
+    );
   }
 
   handleIncidentCleared(incidentId: string): void {
@@ -1841,10 +1899,7 @@ export class RouteManager extends EventEmitter {
   private avoidNewIncidents(vehicleId: string, searchedAt: number): void {
     if (searchedAt === this.incidentSeq) return;
     for (const [incidentId, { seq, edgeIds }] of this.activeIncidents) {
-      if (seq > searchedAt && this.liesAhead(vehicleId, edgeIds)) {
-        this.reroute(vehicleId, incidentId);
-        return;
-      }
+      if (seq > searchedAt && this.avoid(vehicleId, incidentId, edgeIds)) return;
     }
   }
 
