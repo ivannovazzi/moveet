@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { DispatchState } from "@/hooks/useDispatchState";
 import type { InteractionModeKind } from "@/hooks/useInteractionMode";
-import { cursorForMode, placesPointOnClick } from "./modeCursor";
+import { cursorForMode, picksVehicles, placesPointOnClick } from "./modeCursor";
 
 describe("cursorForMode", () => {
   const table: [InteractionModeKind, string][] = [
@@ -36,7 +36,7 @@ describe("cursorForMode", () => {
 });
 
 describe("placesPointOnClick", () => {
-  it("is true while dispatch is placing stops, so a vehicle under the pointer is not picked", () => {
+  it("is true while dispatch is placing stops", () => {
     expect(placesPointOnClick("dispatch", DispatchState.ROUTE)).toBe(true);
   });
 
@@ -51,5 +51,19 @@ describe("placesPointOnClick", () => {
     expect(placesPointOnClick("edit-heatzone")).toBe(false);
     expect(placesPointOnClick("dispatch", DispatchState.SELECT)).toBe(false);
     expect(placesPointOnClick("dispatch", DispatchState.RESULTS)).toBe(false);
+  });
+});
+
+describe("picksVehicles", () => {
+  it("is true for as long as a dispatch is put together, stops included", () => {
+    expect(picksVehicles("dispatch", DispatchState.SELECT)).toBe(true);
+    expect(picksVehicles("dispatch", DispatchState.ROUTE)).toBe(true);
+  });
+
+  it("is false once it is sent, and in every other mode", () => {
+    expect(picksVehicles("dispatch", DispatchState.DISPATCH)).toBe(false);
+    expect(picksVehicles("dispatch", DispatchState.RESULTS)).toBe(false);
+    expect(picksVehicles("browse", DispatchState.BROWSE)).toBe(false);
+    expect(picksVehicles("place-job", DispatchState.SELECT)).toBe(false);
   });
 });

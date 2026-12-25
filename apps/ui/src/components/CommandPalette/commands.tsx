@@ -14,6 +14,7 @@ import {
   Directions,
   FastForward,
   FitIcon,
+  FollowIcon,
   Pause,
   Play,
   Record,
@@ -99,6 +100,9 @@ export interface CommandDeps {
   hasBuildings: boolean;
   onChangeModifiers: <T extends keyof Modifiers>(name: T) => (value: Modifiers[T]) => void;
 
+  /** The selected vehicle, and whether the camera is staying with it. */
+  follow?: { name: string; on: boolean; onToggle: () => void };
+
   /** Clears the current vehicle/POI/road selection (map Escape equivalent). */
   onClearSelection: () => void;
 
@@ -144,6 +148,7 @@ export function buildCommands(deps: CommandDeps): PaletteAction[] {
     modifiers,
     hasBuildings,
     onChangeModifiers,
+    follow,
     onClearSelection,
     onShowShortcuts,
   } = deps;
@@ -400,6 +405,16 @@ export function buildCommands(deps: CommandDeps): PaletteAction[] {
       run: () => controlsRef.toggleTilt(),
     }
   );
+  if (follow) {
+    actions.push({
+      id: "camera-follow",
+      label: follow.on ? `Stop following ${follow.name}` : `Follow ${follow.name}`,
+      keywords: "track vehicle camera keep in view",
+      hint: "Camera",
+      icon: <FollowIcon />,
+      run: follow.onToggle,
+    });
+  }
 
   // ── Replay transport (only while a recording is playing back) ──────
   if (replaying) {

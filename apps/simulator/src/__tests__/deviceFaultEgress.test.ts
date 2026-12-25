@@ -293,6 +293,14 @@ describe("device fault egress — adapter push", () => {
     });
   });
 
+  it("keeps the simulated time of a sample to itself", async () => {
+    const payload = await pushOnce(() => [
+      sample({ faults: { active: ["frozen_gps"], reportedAt: 123 } }),
+    ]);
+
+    expect(payload!.vehicles[0].metadata.faults).toEqual({ active: ["frozen_gps"] });
+  });
+
   it("preserves duplicates and out-of-order samples instead of coalescing them", async () => {
     const payload = await pushOnce(() => [
       sample({ timestamp: 2000 }),

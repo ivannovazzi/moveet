@@ -27,6 +27,7 @@ import {
   DOTS_LAYER_ID,
   VEHICLES_LAYER_ID,
   conditionLayers,
+  dispatchLayers,
   highlightLayers,
   meshLayer,
   resolveMarkColors,
@@ -69,6 +70,8 @@ interface VehiclesLayerProps {
    * the loop and a re-publish, never a restart of it.
    */
   conditionMarks?: ReadonlyMap<string, VehicleMark>;
+  /** The vehicles picked for the dispatch that is being put together. */
+  dispatchIds?: ReadonlySet<string>;
   /** Buildings are shown: outline the vehicles they hide. */
   seeThrough?: boolean;
 }
@@ -212,6 +215,7 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
     let lastNorth = 0;
     let lastSelected: string | undefined;
     let lastHovered: string | undefined;
+    let lastPicked: ReadonlySet<string> | undefined;
     let lastInputs: StyleInputs | undefined;
     let lastAggregated = false;
     let crowding: Crowding = { vehicles: 0, perSpot: 0 };
@@ -229,7 +233,14 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
     const render = (frame: number) => {
       rafId = requestAnimationFrame(render);
       const now = performance.now();
-      const { selectedId, hoveredId, densityMode, seeThrough = false, ...rest } = propsRef.current;
+      const {
+        selectedId,
+        hoveredId,
+        dispatchIds,
+        densityMode,
+        seeThrough = false,
+        ...rest
+      } = propsRef.current;
       const zoom = mapRef.current.getZoom();
       const version = vehicleStore.getVersion();
 
@@ -287,6 +298,7 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
         north !== lastNorth ||
         selectedId !== lastSelected ||
         hoveredId !== lastHovered ||
+        dispatchIds !== lastPicked ||
         aggregated !== lastAggregated ||
         light !== lastLight ||
         seeThrough !== lastSeeThrough ||
@@ -313,6 +325,7 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
       lastNorth = north;
       lastSelected = selectedId;
       lastHovered = hoveredId;
+      lastPicked = dispatchIds;
       lastAggregated = aggregated;
       lastLight = light;
       lastSeeThrough = seeThrough;
@@ -324,6 +337,8 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
       const hoveredSlot = hoveredId === undefined ? -1 : vehicleStore.slotOf(hoveredId);
       const highlighted: MarkedVehicle[] = [];
       const marked: MarkedVehicle[] = [];
+      const picked: MarkedVehicle[] = [];
+      const hasPicked = dispatchIds !== undefined && dispatchIds.size > 0;
 
       // Viewport culling: skip rotation/projection work for vehicles
       // well outside the current viewport. A 25% margin keeps vehicles near
@@ -405,7 +420,8 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
         if (asMeshes) meshes[type].add(slot, drawnLng, drawnLat, -heading, scale);
 
         const mark = styles.mark[slot] as VehicleMark;
-        if (isSelected || isHovered || mark !== 0) {
+        const isPicked = hasPicked && dispatchIds.has(info.id);
+        if (isSelected || isHovered || isPicked || mark !== 0) {
           const datum: MarkedVehicle = {
             id: info.id,
             position: [drawnLng, drawnLat],
@@ -416,6 +432,7 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
           };
           if (isSelected || isHovered) highlighted.push(datum);
           if (mark !== 0) marked.push(datum);
+          if (isPicked) picked.push(datum);
         }
       }
 
@@ -432,6 +449,7 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
       // Resolved on the first publish, when the stylesheet is applied.
       markColors ??= resolveMarkColors();
       const layers = [
+        ...dispatchLayers(picked, markColors),
         ...highlightLayers(highlighted, markColors),
         ...conditionLayers(marked, markColors),
       ];

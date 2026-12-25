@@ -22,7 +22,8 @@ export interface ModeRailProps {
  * bar of keys: it read as the widest thing in the dock, said the same sentence
  * for minutes at a time, and every state it described is already legible from
  * the tone, the status readout, the spinner, the Pan-off flag and whether the
- * primary button is live.
+ * primary button is live. The exception is a mode still waiting for its first
+ * clicks: it has little to read out, so the readout names what to click.
  */
 export default function ModeRail({ descriptor }: ModeRailProps) {
   const { label, icon, tone, status, control, actions, primary, exit, exitLabel, busy, locksPan } =

@@ -3,7 +3,7 @@ import { Sparkline, type SparkPoint } from "@/components/charts";
 import { cn } from "@/lib/utils";
 import { Eyebrow, Hairline, mono } from "@/Dock/DockPanelKit";
 import { formatDuration } from "@/utils/duration";
-import { TELEMETRY_CAPACITY, TELEMETRY_SAMPLE_MS, useVehicleTelemetry } from "./telemetry";
+import { spanSeconds, useVehicleTelemetry } from "./telemetry";
 
 /**
  * Live speed + ETA sparklines for the selected vehicle.
@@ -15,8 +15,6 @@ import { TELEMETRY_CAPACITY, TELEMETRY_SAMPLE_MS, useVehicleTelemetry } from "./
 export interface VehicleTelemetryProps {
   vehicleId: string;
 }
-
-const WINDOW_SECONDS = Math.round((TELEMETRY_CAPACITY * TELEMETRY_SAMPLE_MS) / 1000);
 
 function Row({ label, chart, value }: { label: string; chart: React.ReactNode; value: string }) {
   return (
@@ -45,15 +43,16 @@ export default function VehicleTelemetry({ vehicleId }: VehicleTelemetryProps) {
 
   const latest = samples[samples.length - 1];
   const hasSeries = samples.length >= 2;
+  const span = formatDuration(spanSeconds(samples));
 
   return (
     <div className="shrink-0">
       <Hairline />
       <div className="flex items-baseline justify-between gap-3 px-4 pb-1.5 pt-3">
         <Eyebrow>Telemetry</Eyebrow>
-        <span className={cn(mono, "text-meta text-muted-foreground")}>
-          Last {formatDuration(WINDOW_SECONDS)}
-        </span>
+        {hasSeries && (
+          <span className={cn(mono, "text-meta text-muted-foreground")}>Last {span}</span>
+        )}
       </div>
 
       {!hasSeries ? (
@@ -65,7 +64,7 @@ export default function VehicleTelemetry({ vehicleId }: VehicleTelemetryProps) {
             chart={
               <Sparkline
                 data={speedSeries}
-                label="Speed over the last minute"
+                label={`Speed, last ${span}`}
                 color="var(--color-status-ok)"
                 height={26}
                 floor={0}
@@ -78,7 +77,7 @@ export default function VehicleTelemetry({ vehicleId }: VehicleTelemetryProps) {
             chart={
               <Sparkline
                 data={etaSeries}
-                label="Remaining time to destination over the last minute"
+                label={`Remaining time to destination, last ${span}`}
                 height={26}
               />
             }

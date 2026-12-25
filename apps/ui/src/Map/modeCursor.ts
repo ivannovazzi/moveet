@@ -1,4 +1,4 @@
-import { cursorForDispatchState, type DispatchState } from "@/hooks/useDispatchState";
+import { cursorForDispatchState, DispatchState } from "@/hooks/useDispatchState";
 import type { InteractionModeKind } from "@/hooks/useInteractionMode";
 
 /** Every cursor a mode can ask for. `default` and `grab` are the idle pair
@@ -42,11 +42,23 @@ export function cursorForMode(kind: InteractionModeKind, dispatchState?: Dispatc
 /**
  * Whether the next click places a point, wherever it lands. That is exactly what
  * the crosshair promises, so a vehicle or a place under it must not take the
- * click for itself.
+ * click for itself. The exception is `picksVehicles`.
  */
 export function placesPointOnClick(
   kind: InteractionModeKind,
   dispatchState?: DispatchState
 ): boolean {
   return cursorForMode(kind, dispatchState) === "crosshair";
+}
+
+/**
+ * Whether a click on a vehicle puts it in the dispatch, or takes it out again.
+ * Also once stops are being placed: the first vehicle picked is what starts that,
+ * and the second one would otherwise get a stop put on it.
+ */
+export function picksVehicles(kind: InteractionModeKind, dispatchState?: DispatchState): boolean {
+  return (
+    kind === "dispatch" &&
+    (dispatchState === DispatchState.SELECT || dispatchState === DispatchState.ROUTE)
+  );
 }

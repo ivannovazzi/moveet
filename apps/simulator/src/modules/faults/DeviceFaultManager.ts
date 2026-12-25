@@ -472,7 +472,11 @@ export class DeviceFaultManager extends EventEmitter {
       // A battery that is flat from the start has no last report: the fix the
       // device held then stands in for it.
       if (!device.lastSample || device.batteryOrigin === now) {
-        device.lastSample = { ...dto, timestamp: this.stampTime(now), faults: { active: [] } };
+        device.lastSample = {
+          ...dto,
+          timestamp: this.stampTime(now),
+          faults: { active: [], reportedAt: now },
+        };
       }
       this.uplinkDown.add(dto.id);
       if (device.silence === "none") device.silence = "due";
@@ -791,6 +795,7 @@ export class DeviceFaultManager extends EventEmitter {
       active,
       ...(battery !== undefined ? { battery: Math.round(battery * 10) / 10 } : {}),
       ...(skewMs !== undefined ? { skewMs } : {}),
+      reportedAt: now,
     };
 
     // It is drawn where it says it is, not in the lane it is really in.

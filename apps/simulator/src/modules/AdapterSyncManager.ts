@@ -36,9 +36,12 @@ export function buildFaultedPayload(samples: VehicleDTO[], vehicles: Vehicle[]):
   }
   return samples.map((s) => {
     const source = sourceMetadata.get(s.id);
+    // The simulated time of a sample is the dashboard's business: outside the
+    // simulator there is one clock, and `timestamp` is on it.
+    const { reportedAt: _reportedAt, ...faults } = s.faults ?? { active: [] };
     const metadata =
       source !== undefined || s.faults !== undefined
-        ? { ...(source ?? {}), ...(s.faults !== undefined ? { faults: s.faults } : {}) }
+        ? { ...(source ?? {}), ...(s.faults !== undefined ? { faults } : {}) }
         : undefined;
     return {
       id: s.id,

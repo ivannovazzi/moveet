@@ -5,6 +5,7 @@ import { toast } from "@/lib/toast";
 import useContextMenu from "./useContextMenu";
 import { DispatchState } from "./useDispatchState";
 import type { DispatchFlow } from "./useDispatchFlow";
+import { picksVehicles } from "@/Map/modeCursor";
 import { isRoad } from "@/utils/typeGuards";
 import { toLatLng, toMapPosition } from "@/utils/coordinates";
 import type { IncidentType, POI, Position, Road, Vehicle } from "@/types";
@@ -14,6 +15,7 @@ interface UseMapInteractionsOptions {
   vehicles: Vehicle[];
   /** Currently selected vehicle id (filters.selected). */
   selectedVehicleId?: string;
+  onSelectVehicle: (id: string) => void;
   onUnselectVehicle: () => void;
   /** Stable callback from useIncidents. */
   createIncidentAtPosition: (lat: number, lng: number, type: IncidentType) => void;
@@ -33,6 +35,7 @@ export function useMapInteractions({
   dispatch,
   vehicles,
   selectedVehicleId,
+  onSelectVehicle,
   onUnselectVehicle,
   createIncidentAtPosition,
   onJobPlacementClick,
@@ -72,6 +75,21 @@ export function useMapInteractions({
       clearMap();
     },
     [clearMap, dispatch, vehicles, onJobPlacementClick]
+  );
+
+  const { dispatchState, onToggleVehicleForDispatch } = dispatch;
+  /**
+   * A click on a vehicle. While a dispatch is put together that is a choice of
+   * who goes, not a wish to look closer: it is not selected, and the camera stays
+   * where the operator is picking.
+   */
+  const onVehicleClick = useCallback(
+    (id: string) => {
+      if (picksVehicles("dispatch", dispatchState)) onToggleVehicleForDispatch(id);
+      // On its way to the simulator: too late to change, and too early to look.
+      else if (dispatchState !== DispatchState.DISPATCH) onSelectVehicle(id);
+    },
+    [dispatchState, onToggleVehicleForDispatch, onSelectVehicle]
   );
 
   const assignments = dispatch.assignments;
@@ -214,6 +232,7 @@ export function useMapInteractions({
     // Actions
     resetSelection,
     onMapClick,
+    onVehicleClick,
     onMapContextClick,
     onContextMenuAddWaypoint,
     onCreateIncident,

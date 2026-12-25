@@ -19,18 +19,22 @@ const findNode = vi.mocked(client.findNode);
 const batchDirection = vi.mocked(client.batchDirection);
 const HERE = [36.8, -1.3] as [number, number];
 
-function setup(selectedVehicleId?: string) {
+function setup(selectedVehicleId?: string, dispatchState = DispatchState.BROWSE) {
   const onUnselectVehicle = vi.fn();
+  const onSelectVehicle = vi.fn();
+  const onToggleVehicleForDispatch = vi.fn();
   const vehicles = ["v1", "v2", "v3"].map((id, i) => createVehicle({ id, name: `Truck-${i + 1}` }));
   const { result } = renderHook(() =>
     useMapInteractions({
       dispatch: {
-        dispatchState: DispatchState.BROWSE,
+        dispatchState,
+        onToggleVehicleForDispatch,
         assignments: [],
         selectedForDispatch: [],
       } as unknown as DispatchFlow,
       vehicles,
       selectedVehicleId,
+      onSelectVehicle,
       onUnselectVehicle,
       createIncidentAtPosition: vi.fn(),
     })
@@ -42,7 +46,7 @@ function setup(selectedVehicleId?: string) {
         HERE
       )
     );
-  return { result, onUnselectVehicle, rightClick };
+  return { result, onSelectVehicle, onToggleVehicleForDispatch, onUnselectVehicle, rightClick };
 }
 
 const sentIds = () => batchDirection.mock.calls.flatMap(([body]) => body.map((b) => b.id));
@@ -59,6 +63,36 @@ beforeEach(() => {
         },
       }) as never
   );
+});
+
+describe("clicking a vehicle", () => {
+  it("selects it while browsing, and among the results of a dispatch", () => {
+    for (const state of [DispatchState.BROWSE, DispatchState.RESULTS]) {
+      const { result, onSelectVehicle, onToggleVehicleForDispatch } = setup(undefined, state);
+      act(() => result.current.onVehicleClick("v2"));
+      expect(onSelectVehicle).toHaveBeenCalledWith("v2");
+      expect(onToggleVehicleForDispatch).not.toHaveBeenCalled();
+    }
+  });
+
+  it("puts it in the dispatch that is being made, without selecting it", () => {
+    for (const state of [DispatchState.SELECT, DispatchState.ROUTE]) {
+      const { result, onSelectVehicle, onToggleVehicleForDispatch } = setup(undefined, state);
+      act(() => result.current.onVehicleClick("v2"));
+      expect(onToggleVehicleForDispatch).toHaveBeenCalledWith("v2");
+      expect(onSelectVehicle).not.toHaveBeenCalled();
+    }
+  });
+
+  it("does nothing while the dispatch is on its way", () => {
+    const { result, onSelectVehicle, onToggleVehicleForDispatch } = setup(
+      undefined,
+      DispatchState.DISPATCH
+    );
+    act(() => result.current.onVehicleClick("v2"));
+    expect(onSelectVehicle).not.toHaveBeenCalled();
+    expect(onToggleVehicleForDispatch).not.toHaveBeenCalled();
+  });
 });
 
 describe("sending a vehicle to a point", () => {

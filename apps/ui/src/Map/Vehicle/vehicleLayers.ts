@@ -37,6 +37,8 @@ const HOVER_BG_ALPHA = 34;
 const CONDITION_TOKEN = "var(--color-overlay-warning)";
 const CONDITION_RING_ALPHA = 230;
 const PARKED_BADGE_ALPHA = 235;
+/** Picked for a dispatch: the colour its stops are drawn in. */
+const DISPATCH_TOKEN = "var(--color-overlay-draw)";
 
 /** The sprites' layer id, and the prefix of the dots' and the per-type mesh layers'. */
 export const VEHICLES_LAYER_ID = "vehicles";
@@ -148,6 +150,8 @@ export function resolveMarkColors() {
     hoverBg: resolveMapColor(HOVER_TOKEN, HOVER_BG_ALPHA),
     condition: resolveMapColor(CONDITION_TOKEN, CONDITION_RING_ALPHA),
     parkedBadge: resolveMapColor(CONDITION_TOKEN, PARKED_BADGE_ALPHA),
+    dispatchRing: resolveMapColor(DISPATCH_TOKEN),
+    dispatchFill: resolveMapColor("var(--color-map-casing)", SELECTED_FILL_ALPHA),
     badgeInk: resolveMapColor("var(--color-map-casing)"),
     label: resolveMapColor(LABEL_TOKEN),
   };
@@ -191,6 +195,31 @@ export function highlightLayers(highlighted: MarkedVehicle[], colors: MarkColors
       },
       // No colour or radius transitions: with new data every frame they would
       // start over each time, and never get to the end on a moving vehicle.
+    }),
+  ];
+}
+
+/**
+ * A ring round every vehicle picked for the dispatch.
+ */
+export function dispatchLayers(picked: MarkedVehicle[], colors: MarkColors): Layer[] {
+  if (picked.length === 0) return [];
+  return [
+    new ScatterplotLayer<MarkedVehicle>({
+      id: "vehicle-dispatch-ring",
+      data: picked,
+      getPosition: (d) => d.position,
+      // Round the selection's or the hover's ring, not under it: the pointer is
+      // still on the vehicle when a click has added it.
+      getRadius: (d) => ringRadius(d) + (d.isHovered || d.isSelected ? 4 : 0),
+      radiusUnits: "pixels",
+      // A dark disc, as under the selection: the ring's blue is also a bus's.
+      getFillColor: colors.dispatchFill,
+      getLineColor: colors.dispatchRing,
+      getLineWidth: 2.5,
+      lineWidthUnits: "pixels",
+      stroked: true,
+      pickable: false,
     }),
   ];
 }

@@ -67,7 +67,7 @@ function layer(id: string): LayerLike | undefined {
   return layers.find((l) => l.id === id);
 }
 
-function element(marks?: ReadonlyMap<string, VehicleMark>) {
+function element(marks?: ReadonlyMap<string, VehicleMark>, dispatchIds?: ReadonlySet<string>) {
   return (
     <VehiclesLayer
       vehicleFleetMap={new Map<string, Fleet>()}
@@ -75,6 +75,7 @@ function element(marks?: ReadonlyMap<string, VehicleMark>) {
       hiddenVehicleTypes={new Set<VehicleType>()}
       onClick={vi.fn()}
       conditionMarks={marks}
+      dispatchIds={dispatchIds}
     />
   );
 }
@@ -92,6 +93,30 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("VehiclesLayer dispatch rings", () => {
+  const ringed = () =>
+    ((layer("vehicle-dispatch-ring")?.props.data ?? []) as { id: string }[]).map((d) => d.id);
+
+  it("rings the vehicles picked for a dispatch, and follows the picks", () => {
+    seed(["a", "b", "c"]);
+    const { rerender } = render(element(undefined, new Set()));
+    pumpFrames();
+    expect(layer("vehicle-dispatch-ring")).toBeUndefined();
+
+    rerender(element(undefined, new Set(["a", "c"])));
+    pumpFrames();
+    expect(ringed().sort()).toEqual(["a", "c"]);
+
+    rerender(element(undefined, new Set(["c"])));
+    pumpFrames();
+    expect(ringed()).toEqual(["c"]);
+
+    rerender(element());
+    pumpFrames();
+    expect(layer("vehicle-dispatch-ring")).toBeUndefined();
+  });
 });
 
 describe("VehiclesLayer condition marks", () => {

@@ -29,6 +29,13 @@ describe("resolveCursor", () => {
     }
   });
 
+  it("points at what takes the click itself, also under a crosshair", () => {
+    expect(resolveCursor("crosshair", { ...IDLE, isTarget: true })).toBe("pointer");
+    expect(resolveCursor("crosshair", { isDragging: true, isHovering: true, isTarget: true })).toBe(
+      "crosshair"
+    );
+  });
+
   it("prefers the drag state over the hover state", () => {
     expect(resolveCursor("grab", { isDragging: true, isHovering: true })).toBe("grabbing");
   });

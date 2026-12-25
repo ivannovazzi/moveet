@@ -14,6 +14,8 @@ import Region from "./shell/Region";
 import LegendStackView from "./Map/LegendStack";
 import ViewportSubscription, { setViewport } from "./Map/ViewportSubscription";
 import Attribution from "./Map/Attribution";
+import FollowKeyView from "./Map/FollowKey";
+import { startFollowing, stopFollowing, useFollowing } from "./components/Map/follow";
 import MapInstruments from "./Map/MapInstruments";
 import CreateZoneDialog from "./Map/Geofence/CreateZoneDialog";
 import { useHeatzoneEditorContext } from "./data/HeatzoneEditorContext";
@@ -64,6 +66,7 @@ import { useLoadProblem } from "./hooks/useLoadProblem";
 import { useStaleSince, useTrackStaleData } from "./hooks/staleData";
 import { useTrackFleetState } from "./hooks/vehicleStatus";
 import { useFocusReturn } from "./lib/focusReturn";
+import { usePhone } from "./hooks/usePhone";
 import { useAppRestart } from "./data/AppRestart";
 import ErrorBoundary, { SectionErrorFallback } from "./components/ErrorBoundary";
 import { useAnalytics } from "./hooks/useAnalytics";
@@ -106,6 +109,7 @@ const VisibilityRail = memoProps(VisibilityRailView);
 const SearchBar = memoProps(SearchBarView);
 const ConsoleSections = memoProps(ConsoleSectionsView);
 const LegendStack = memoProps(LegendStackView);
+const FollowKey = memoProps(FollowKeyView);
 const CommandPalette = memoProps(CommandPaletteView);
 const StatusLeds = memoProps(StatusLedsView, { arrays: true });
 const Toaster = memoProps(ToasterView);
@@ -314,6 +318,27 @@ export default function App() {
   // off while a zone stays selected. See useHeatzoneAutoReveal.
   useHeatzoneAutoReveal(heatzoneEditor.mode, heatzoneEditor.seedNonce, setModifiers);
 
+  // ─── Revealing what was selected ────────────────────────────────
+  // Selecting something is a request to look at it, so it opens the console on
+  // the Inspect view — but only when the operator asked for it in words: from
+  // the fleet list, from search, from the palette.
+  //
+  // A click on the *map* deliberately does not open the console. It would take
+  // 420px of map away on every click, including the ones that were only meant
+  // to pick a dispatch target; so a map click switches the view when the
+  // console is already open and otherwise leaves the screen alone.
+  const revealInspector = useCallback(() => dockNavigation.open("inspect"), [dockNavigation]);
+  const revealInspectorIfOpen = useCallback(() => {
+    if (dockNavigation.expanded !== null) dockNavigation.open("inspect");
+  }, [dockNavigation]);
+  const onSelectVehicleFromMap = useCallback(
+    (id: string) => {
+      onSelectVehicle(id);
+      revealInspectorIfOpen();
+    },
+    [onSelectVehicle, revealInspectorIfOpen]
+  );
+
   // ─── Map / context-menu interactions ────────────────────────────
   const {
     contextMenuXY,
@@ -322,6 +347,7 @@ export default function App() {
     setSelectedItem,
     resetSelection,
     onMapClick,
+    onVehicleClick,
     onMapContextClick,
     onContextMenuAddWaypoint,
     onCreateIncident,
@@ -337,24 +363,11 @@ export default function App() {
     dispatch,
     vehicles,
     selectedVehicleId: filters.selected,
+    onSelectVehicle: onSelectVehicleFromMap,
     onUnselectVehicle,
     createIncidentAtPosition: incidents.createAtPosition,
     onJobPlacementClick: handlePlacementClick,
   });
-
-  // ─── Revealing what was selected ────────────────────────────────
-  // Selecting something is a request to look at it, so it opens the console on
-  // the Inspect view — but only when the operator asked for it in words: from
-  // the fleet list, from search, from the palette.
-  //
-  // A click on the *map* deliberately does not open the console. It would take
-  // 420px of map away on every click, including the ones that were only meant
-  // to pick a dispatch target; so a map click switches the view when the
-  // console is already open and otherwise leaves the screen alone.
-  const revealInspector = useCallback(() => dockNavigation.open("inspect"), [dockNavigation]);
-  const revealInspectorIfOpen = useCallback(() => {
-    if (dockNavigation.expanded !== null) dockNavigation.open("inspect");
-  }, [dockNavigation]);
 
   // Closing Inspect goes back to where it was opened from. The vehicle list
   // sees to its own rows (see `useInspectFocus`).
@@ -370,13 +383,6 @@ export default function App() {
       revealInspector();
     },
     [onSelectVehicle, revealInspector, rememberInspectOpener]
-  );
-  const onSelectVehicleFromMap = useCallback(
-    (id: string) => {
-      onSelectVehicle(id);
-      revealInspectorIfOpen();
-    },
-    [onSelectVehicle, revealInspectorIfOpen]
   );
   const unselectItem = useCallback(() => setSelectedItem(null), [setSelectedItem]);
   const onSelectItemFromList = useCallback(
@@ -444,6 +450,13 @@ export default function App() {
     const now = Math.max(conditions.clock, simulatedNow());
     return conditions.conditions.filter((c) => conditionPhase(c, now) === "active").length;
   }, [conditions.conditions, conditions.clock]);
+
+  // The vehicles picked for the dispatch, for their rings on the map.
+  const { dispatchMode, selectedForDispatch } = dispatch;
+  const dispatchIds = useMemo(
+    () => (dispatchMode ? new Set(selectedForDispatch) : undefined),
+    [dispatchMode, selectedForDispatch]
+  );
 
   // ─── Inspector selection ────────────────────────────────────────
   // Resolve the selected vehicle / POI objects from the existing selection
@@ -692,6 +705,17 @@ export default function App() {
 
   const selectedId = selectedVehicle?.id;
   const selectedName = selectedVehicle?.name;
+
+  // ─── Following the selected vehicle ─────────────────────────────
+  const isFollowing = useFollowing() === selectedId && selectedId !== undefined;
+  const toggleFollow = useCallback(() => {
+    if (isFollowing) stopFollowing();
+    else if (selectedId) startFollowing(selectedId);
+  }, [isFollowing, selectedId]);
+  // On a phone an open console leaves no room under the search band.
+  const phone = usePhone();
+  const followsInBand = phone && selectedName !== undefined;
+
   const parkSelected = useCallback(
     async (durationMs?: number) => {
       if (!selectedId) return;
@@ -830,6 +854,7 @@ export default function App() {
             void (recording.isRecording ? recording.stopRecording() : recording.startRecording())
         : undefined,
       onShortcuts: showShortcuts,
+      onToggleFollow: selectedId ? toggleFollow : undefined,
     }
   );
 
@@ -868,6 +893,9 @@ export default function App() {
         modifiers: shownModifiers,
         hasBuildings,
         onChangeModifiers,
+        follow: selectedName
+          ? { name: selectedName, on: isFollowing, onToggle: toggleFollow }
+          : undefined,
         onClearSelection: resetSelection,
         onShowShortcuts: showShortcuts,
       }),
@@ -900,6 +928,9 @@ export default function App() {
       shownModifiers,
       hasBuildings,
       onChangeModifiers,
+      selectedName,
+      isFollowing,
+      toggleFollow,
       resetSelection,
     ]
   );
@@ -1053,7 +1084,7 @@ export default function App() {
                 nameSelectedRoad={
                   dockNavigation.expanded === null || dockNavigation.expanded === "inspect"
                 }
-                onClick={onSelectVehicleFromMap}
+                onClick={onVehicleClick}
                 onMapClick={onMapClick}
                 onMapContextClick={onMapContextClick}
                 onPOIClick={onPOIClick}
@@ -1064,6 +1095,7 @@ export default function App() {
                 onToggleFleet={toggleFleetVisibility}
                 hiddenVehicleTypes={hiddenVehicleTypes}
                 dispatchState={dispatch.dispatchState}
+                dispatchIds={dispatchIds}
                 assignments={dispatch.assignments}
                 dispatchResults={dispatch.results}
                 onMoveWaypointGroup={dispatch.moveWaypointGroup}
@@ -1119,7 +1151,24 @@ export default function App() {
                    centred on the search band rather than hung off the top
                    edge. */
                 topRight={
-                  <Region justify="end" align="center">
+                  <Region
+                    justify={followsInBand ? "stretch" : "end"}
+                    align="center"
+                    interactive={!followsInBand}
+                    className={
+                      followsInBand
+                        ? "flex items-center justify-between gap-2 [&>*]:pointer-events-auto"
+                        : undefined
+                    }
+                  >
+                    {followsInBand && (
+                      <FollowKey
+                        name={selectedName ?? ""}
+                        on={isFollowing}
+                        onToggle={toggleFollow}
+                        inBand
+                      />
+                    )}
                     <StatusLeds
                       leds={[
                         {
@@ -1227,12 +1276,21 @@ export default function App() {
                   </Region>
                 }
                 center={
-                  <Region justify="center" align="start">
+                  <Region
+                    justify="center"
+                    align="start"
+                    interactive={false}
+                    className="flex flex-col items-center gap-2"
+                  >
                     <StartHint
                       running={status.running}
                       ready={!mapLoading && connected}
                       onStart={onStartFromHint}
+                      className="pointer-events-auto"
                     />
+                    {selectedName !== undefined && !phone && (
+                      <FollowKey name={selectedName} on={isFollowing} onToggle={toggleFollow} />
+                    )}
                   </Region>
                 }
                 bottom={
