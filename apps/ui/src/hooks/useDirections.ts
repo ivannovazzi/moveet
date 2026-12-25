@@ -68,9 +68,17 @@ export function useDirections({ selected, hovered }: { selected?: string; hovere
     (vehicleId: string, announced?: VehicleDirection) => {
       const request = {};
       requests.current.set(vehicleId, request);
-      client.getDirection(vehicleId).then(({ data }) => {
+      client.getDirection(vehicleId).then(({ data, error }) => {
         if (requests.current.get(vehicleId) !== request) return;
         requests.current.delete(vehicleId);
+        if (!data && !error) {
+          // The trip ended, which the simulator does not announce for every one.
+          setDirections((prev) => {
+            const updated = new Map(prev);
+            return updated.delete(vehicleId) ? updated : prev;
+          });
+          return;
+        }
         const direction = data ?? announced;
         if (!direction) return;
         setDirections((prev) => new Map(prev).set(vehicleId, toState(direction)));

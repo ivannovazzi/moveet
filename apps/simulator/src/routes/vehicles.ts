@@ -50,7 +50,11 @@ export function createVehicleRoutes(ctx: RouteContext): Router {
     const replayed = simulationController.getReplayDirections();
     const direction = replayed ? replayed.get(vehicleId) : vehicleManager.getDirection(vehicleId);
     if (!direction) {
-      res.status(404).json({ error: `Vehicle '${vehicleId}' has no route` });
+      // Between two trips a vehicle has no route, and a client cannot know when:
+      // that is an answer, not an error. A recording does not say which vehicles
+      // it has, so any it has no route for gets the same one.
+      if (replayed || vehicleManager.hasVehicle(vehicleId)) res.status(204).end();
+      else res.status(404).json({ error: `Vehicle '${vehicleId}' not found` });
       return;
     }
     res.json(direction);

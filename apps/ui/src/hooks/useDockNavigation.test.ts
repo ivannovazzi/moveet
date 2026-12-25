@@ -36,6 +36,28 @@ describe("useDockNavigation", () => {
     expect(result.current.tempoOpen).toBe(true);
   });
 
+  it("shows Dispatch while a dispatch is being made, and the view before it afterwards", () => {
+    const { result, rerender } = renderHook(useDockNavigation, {
+      initialProps: { dispatching: false },
+    });
+    act(() => result.current.open("fleet", "jobs"));
+    rerender({ dispatching: true });
+    expect(result.current.tab).toBe("dispatch");
+    // The dispatch ends while the console is closed, or shows something else.
+    act(() => result.current.close());
+    rerender({ dispatching: false });
+    act(() => result.current.open("fleet"));
+    expect(result.current.tab).toBe("jobs");
+  });
+
+  it("does not open the Dispatch view without a dispatch", () => {
+    const { result } = setup();
+    act(() => result.current.open("fleet", "dispatch"));
+    expect(result.current.tab).toBe("list");
+    act(() => result.current.selectTab("dispatch"));
+    expect(result.current.tab).toBe("list");
+  });
+
   it("closes one thing per Escape, what floats on top first", () => {
     const { result } = setup();
     act(() => result.current.open("fleet"));

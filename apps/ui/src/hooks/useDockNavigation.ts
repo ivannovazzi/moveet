@@ -80,7 +80,16 @@ function writeStoredSection(section: DockSectionId | null): void {
   }
 }
 
-export function useDockNavigation(): DockNavigation {
+/**
+ * `dispatching` lights Fleet's Dispatch tab for as long as a dispatch is being
+ * made, wherever it was started. That tab is never the remembered one: it has
+ * nothing to show without a dispatch, and Fleet goes back to the view before it.
+ */
+export function useDockNavigation({
+  dispatching = false,
+}: {
+  dispatching?: boolean;
+} = {}): DockNavigation {
   const [expanded, setExpanded] = useState<DockSectionId | null>(readStoredSection);
   const [tempoOpen, setTempoOpen] = useState(false);
   const [launcherOpen, setLauncher] = useState(false);
@@ -95,7 +104,7 @@ export function useDockNavigation(): DockNavigation {
   const open = useCallback((section: DockSectionId, tab?: DockTabId) => {
     setLauncher(false);
     setExpanded(section);
-    if (tab && sectionHasTab(section, tab)) {
+    if (tab && tab !== "dispatch" && sectionHasTab(section, tab)) {
       setLastTab((prev) => ({ ...prev, [section]: tab }));
     }
   }, []);
@@ -123,7 +132,7 @@ export function useDockNavigation(): DockNavigation {
 
   const selectTab = useCallback((tab: DockTabId) => {
     const section = expandedRef.current;
-    if (!section || !sectionHasTab(section, tab)) return;
+    if (!section || tab === "dispatch" || !sectionHasTab(section, tab)) return;
     setLastTab((prev) => ({ ...prev, [section]: tab }));
   }, []);
 
@@ -158,7 +167,8 @@ export function useDockNavigation(): DockNavigation {
 
   const isExpanded = useCallback((section: DockSectionId) => expanded === section, [expanded]);
 
-  const tab = expanded ? (lastTab[expanded] ?? defaultTab(expanded)) : null;
+  const remembered = expanded ? (lastTab[expanded] ?? defaultTab(expanded)) : null;
+  const tab = expanded === "fleet" && dispatching ? "dispatch" : remembered;
 
   return useMemo(
     () => ({

@@ -280,6 +280,7 @@ describe("useDirections route edges", () => {
     route: createRoute({ edges: edges(edgeId), distance }),
   });
   const answers: Record<string, (direction?: VehicleDirection) => Promise<void>> = {};
+  const failures: Record<string, (error: string) => Promise<void>> = {};
 
   async function mount(selected?: string, hovered?: string) {
     vi.mocked(client.getDirections).mockResolvedValue({
@@ -289,6 +290,7 @@ describe("useDirections route edges", () => {
       (id) =>
         new Promise((resolve) => {
           answers[id] = (data) => act(async () => resolve({ data }));
+          failures[id] = (error) => act(async () => resolve({ data: undefined, error }));
         })
     );
     const hook = renderHook((props) => useDirections(props), {
@@ -389,9 +391,18 @@ describe("useDirections route edges", () => {
     expect(edgeIds(result.current, "v1")).toEqual(["live"]);
   });
 
+  it("lets go of a route that is no longer there, and does not ask again", async () => {
+    const { result, rerender } = await mount("v1");
+    await answers.v1(undefined);
+    expect(result.current.has("v1")).toBe(false);
+    rerender({ selected: undefined });
+    rerender({ selected: "v1" });
+    expect(client.getDirection).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps what it knows when the route cannot be loaded", async () => {
     const { result } = await mount("v1");
-    await answers.v1(undefined);
+    await failures.v1("offline");
     expect(result.current.get("v1")?.route.distance).toBe(5);
     expect(client.getDirection).toHaveBeenCalledTimes(1);
   });

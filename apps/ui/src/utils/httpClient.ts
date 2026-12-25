@@ -54,6 +54,8 @@ export class HttpClient {
           error: await readErrorMessage(res, `GET ${path}`),
           status: res.status,
         };
+      // 204: there is nothing to return, and that is the answer.
+      if (res.status === 204) return { data: undefined };
       const data = await res.json();
       return { data };
     } catch (error: unknown) {

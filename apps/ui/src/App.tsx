@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import client from "./utils/client";
 import DockView from "./Dock/Dock";
 import useTracking from "./Controls/useTracking";
@@ -42,7 +42,7 @@ import { conditionPhase, conditionsForVehicle, isSoleVehicleCondition } from "./
 import { useRecording } from "./hooks/useRecording";
 import { useReplay } from "./hooks/useReplay";
 import { useDispatchFlow } from "./hooks/useDispatchFlow";
-import { useDockNavigation } from "./hooks/useDockNavigation";
+import { useDockNavigation, type DockNavigation } from "./hooks/useDockNavigation";
 import { useEmptyInspectorClose } from "./hooks/useEmptyInspectorClose";
 import { useGeofenceManager } from "./hooks/useGeofenceManager";
 import { useScenarioNotices } from "./hooks/useScenarioNotices";
@@ -82,9 +82,10 @@ import CommandPaletteView, {
 import ShortcutsDialog from "./components/ShortcutsDialog";
 import { useMapSwitchRequest, useResetRequest } from "./hooks/useResetRequest";
 import { pauseSimulation, startSimulation } from "./lib/transport";
-import { CircleQuestionMark, Pause, Play, Rss, Wifi, WifiOff } from "lucide-react";
+import { Rss, Wifi, WifiOff } from "lucide-react";
 import StatusLedsView from "./Dock/StatusLeds";
 import { routingLeds } from "./Dock/routingLed";
+import { simulationLed } from "./Dock/simulationLed";
 import { useAdapterConfig } from "./Controls/Adapter/useAdapterConfig";
 import { FEED_HEALTH_TONE, feedHealth } from "./Dock/FeedsSection";
 import { useWeather } from "./hooks/useWeather";
@@ -227,7 +228,7 @@ export default function App() {
   // dispatcher, and so the command palette can open/close the same panels by
   // calling this contract rather than looking up the dock's cluster buttons by
   // aria-label and clicking them.
-  const dockNavigation = useDockNavigation();
+  const dockNavigation = useDockNavigation({ dispatching: dispatch.dispatchMode });
   useScenarioNotices(dockNavigation.open);
 
   const {
@@ -863,10 +864,21 @@ export default function App() {
   // the individual fields (not the `dispatch`/`recording` objects, which are
   // fresh literals each render) so this list only rebuilds when it changes.
   const hasFailedDispatches = dispatch.results.some((r) => r.status === "error");
+  // The Dispatch view is there while a dispatch is, so opening it starts one.
+  const paletteDock = useMemo<DockNavigation>(
+    () => ({
+      ...dockNavigation,
+      open: (section, tab) => {
+        dockNavigation.open(section, tab);
+        if (tab === "dispatch") enterDispatchGuarded();
+      },
+    }),
+    [dockNavigation, enterDispatchGuarded]
+  );
   const paletteActions = useMemo(
     () =>
       buildCommands({
-        dock: dockNavigation,
+        dock: paletteDock,
         running: status.running,
         options,
         onReset: requestReset,
@@ -900,7 +912,7 @@ export default function App() {
         onShowShortcuts: showShortcuts,
       }),
     [
-      dockNavigation,
+      paletteDock,
       status.running,
       options,
       requestReset,
@@ -1016,18 +1028,6 @@ export default function App() {
     },
     [dockNavigation, dispatch.dispatchMode, enterDispatchGuarded, handleDone]
   );
-
-  // Dispatch started elsewhere (the launcher, D, the palette): light the tab
-  // that owns it so the console never contradicts the mode rail.
-  useEffect(() => {
-    if (
-      dispatch.dispatchMode &&
-      dockNavigation.expanded === "fleet" &&
-      dockNavigation.tab !== "dispatch"
-    ) {
-      dockNavigation.selectTab("dispatch");
-    }
-  }, [dispatch.dispatchMode, dockNavigation]);
 
   return (
     // Panels several levels down (the heat-zone tab, the geofence tab, the job
@@ -1181,19 +1181,7 @@ export default function App() {
                           text: connected ? undefined : "Offline",
                           title: connected ? "Live socket connected" : "Live socket disconnected",
                         },
-                        {
-                          key: "sim",
-                          // Without a connection the last status is a memory,
-                          // not a reading.
-                          icon: !connected ? CircleQuestionMark : status.running ? Play : Pause,
-                          tone: connected && status.running ? "ok" : "idle",
-                          text: !connected ? undefined : status.running ? "Running" : "Paused",
-                          title: !connected
-                            ? "Simulation state unknown"
-                            : status.running
-                              ? "Simulation running"
-                              : "Simulation paused",
-                        },
+                        simulationLed(connected, status.running, replay.replayStatus),
                         // Next to the state of the simulation, whose fault it is.
                         ...(connected ? routingLeds(status) : []),
                         {
