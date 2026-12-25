@@ -107,6 +107,8 @@ const COURTESY_PAUSE_S = 10;
 /** A lane change must gain this much room, and is considered this often. */
 const LANE_GAIN_M = 10;
 const LANE_CHANGE_MS = 4_000;
+/** Vehicles in other lanes further ahead than this do not matter to it, m. */
+const LANE_CHANGE_M = 25;
 
 /** How far back a vehicle joining a lane looks. */
 const MERGE_LOOKBACK_M = 40;
@@ -515,6 +517,33 @@ export class TrafficFlow implements SimulationSystem {
   laneOf(vehicle: Vehicle): number | null {
     const fv = this.vehicles.get(vehicle.id);
     return fv?.inLane ? fv.lane : null;
+  }
+
+  /**
+   * How far the vehicle can drive until it is next to one in a lane closer to the
+   * kerb, or further from it: 0 when it is already, Infinity when nobody is near.
+   */
+  roomBeside(vehicle: Vehicle, atKerbSide: boolean): number {
+    const fv = this.vehicles.get(vehicle.id);
+    if (!fv?.inLane) return Infinity;
+    let { on, lane } = fv;
+    let start = 0;
+    for (let k = 0; start - fv.x < LANE_CHANGE_M; k++) {
+      let room = Infinity;
+      for (let i = 0; i < on.lanes.length; i++) {
+        if (atKerbSide ? i >= lane : i <= lane) continue;
+        const next = on.lanes[i].findLast((other) => start + other.x >= fv.x - fv.length);
+        if (next) room = Math.min(room, Math.max(0, start + next.x - next.length - fv.x));
+      }
+      if (room !== Infinity) return room;
+      // Only what is decided: asking must not make a vehicle choose its way.
+      const ahead = fv.route ? fv.path[(vehicle.edgeIndex ?? fv.index) + 1 + k] : fv.wander[k];
+      if (!ahead) return Infinity;
+      start += on.length;
+      lane = laneOnto(ahead, on, lane);
+      on = ahead;
+    }
+    return Infinity;
   }
 
   /** The `k`-th edge a vehicle without a route takes after its own, if it has chosen one. */

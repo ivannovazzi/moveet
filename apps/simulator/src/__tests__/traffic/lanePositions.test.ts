@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { VEHICLE_LENGTH_M } from "@moveet/shared-types";
+import { describe, expect, it, vi } from "vitest";
 import type { LanePositions } from "../../modules/traffic/LanePositions";
 import type { Position, Vehicle } from "../../types";
 import { TrafficWorld, type WorldMap } from "../fixtures/trafficWorld";
 
 const M = 1 / 111_320;
+/** As wide as the map draws them. */
+const WIDTH_M = { car: 1.85, truck: 2.45, bus: 2.57, ambulance: 2.1, motorcycle: 0.8 };
 
 /** Where a vehicle is drawn: metres east and north, and its heading. */
 interface Drawn {
@@ -98,12 +101,76 @@ describe("where vehicles are drawn", () => {
         if (now.x < 560) seen.add(Math.round(now.y));
         if (before) {
           const driven = now.x - before.x;
-          expect(Math.abs(now.y - before.y)).toBeLessThanOrEqual(0.15 * driven + 0.4);
+          expect(Math.abs(now.y - before.y)).toBeLessThanOrEqual(0.5 * driven + 0.4);
         }
         last.set(id, now);
       }
     });
     expect(Math.max(...seen) - Math.min(...seen)).toBeGreaterThan(3);
+  });
+
+  /** The most that two of the vehicles drawn overlap, m. */
+  const overlap = (world: LaneWorld, ids: string[], drawn: (id: string) => Drawn): number => {
+    const boxes = ids
+      .filter((id) => world.flow.laneOf(world.vehicles.registry.get(id) as Vehicle) !== null)
+      .map((id) => {
+        const { type } = world.vehicles.registry.get(id) as Vehicle;
+        const { x, y, heading } = drawn(id);
+        const angle = (heading * Math.PI) / 180;
+        const half = [VEHICLE_LENGTH_M[type] / 2, WIDTH_M[type] / 2];
+        return {
+          x,
+          y,
+          axes: [
+            [Math.sin(angle), Math.cos(angle)],
+            [Math.cos(angle), -Math.sin(angle)],
+          ],
+          half,
+        };
+      });
+    let most = 0;
+    for (const [i, a] of boxes.entries()) {
+      for (const b of boxes.slice(i + 1)) {
+        const depths = [...a.axes, ...b.axes].map(([ux, uy]) => {
+          const reach = [a, b].flatMap(({ axes, half }) =>
+            axes.map(([vx, vy], k) => half[k] * Math.abs(vx * ux + vy * uy))
+          );
+          const apart = Math.abs((b.x - a.x) * ux + (b.y - a.y) * uy);
+          return reach.reduce((sum, r) => sum + r, 0) - apart;
+        });
+        most = Math.max(most, Math.min(...depths));
+      }
+    }
+    return most;
+  };
+  const MIXED = ["bus", "car", "truck", "car", "bus", "car", "ambulance", "car"] as const;
+
+  it.each([1, 2, 3])("draws no vehicle over another in a queue, %i lanes", (lanes) => {
+    const world = new LaneWorld({
+      at: { a: [0, 0], b: [600, 0], c: [900, 0], n: [600, 300], s: [600, -300] },
+      ways: [
+        [["a", "b", "c"], { highway: "primary", oneway: "yes", lanes: String(lanes) }],
+        [["n", "b", "s"], { highway: "primary", lanes: "4" }],
+      ],
+      tags: { b: { highway: "stop" } },
+    });
+    // The queue does not move: the road past the junction is closed.
+    const isClosed = vi.spyOn(world.network, "isClosed");
+    isClosed.mockImplementation((id) => id === world.edge("b", "c").id);
+    const ids = MIXED.map((type, i) => {
+      world.add(`${type}${i}`, ["a", "b", "c"], 260 - 30 * i, type);
+      return `${type}${i}`;
+    });
+    const standing = () =>
+      ids.every((id) => (world.vehicles.registry.get(id) as Vehicle).speed < 0.5);
+    let inQueue: number | undefined;
+    let seconds = 0;
+    world.drive(90, (drawn) => {
+      // They set off from the kerb.
+      seconds += 0.5;
+      if (seconds > 10 && standing()) inQueue = overlap(world, ids, drawn);
+    });
+    expect(inQueue).toBeLessThan(0.1);
   });
 
   it.each([

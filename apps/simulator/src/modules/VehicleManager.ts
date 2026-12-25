@@ -176,6 +176,7 @@ export class VehicleManager extends EventEmitter {
         this.routeManager.hasRoute(vehicle.id)
           ? this.routeManager.edgeAhead(vehicle, k)
           : this.trafficFlow.wanderEdge(vehicle, k),
+      roomBeside: (vehicle, atKerbSide) => this.trafficFlow.roomBeside(vehicle, atKerbSide),
       hasDestination: (vehicle) => this.routeManager.hasRoute(vehicle.id),
     });
     this.gameLoop.lanes = this.lanes;
