@@ -22,7 +22,7 @@ import { isLayerOn, VISIBILITY_LAYERS } from "./visibilityLayers";
  * a key growing something to say never moves the keys below it.
  */
 const BADGE_CLASS = cn(
-  "absolute -right-0.5 -top-0.5 flex h-[14px] min-w-[14px] items-center justify-center",
+  "absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center",
   "rounded-full border-[1.5px] border-glass-bot px-[3px]",
   "text-badge font-semibold leading-none tabular-nums"
 );

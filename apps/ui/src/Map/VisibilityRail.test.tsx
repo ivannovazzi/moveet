@@ -248,6 +248,12 @@ describe("VisibilityRail", () => {
     expect(screen.queryByTestId("density-auto-badge")).toBeNull();
   });
 
+  it("lets its badges grow with the text in them", () => {
+    renderRail({ showDensity: undefined }, undefined, 5000);
+    // A height in pixels cut the letter off once the browser's text was larger.
+    expect(screen.getByTestId("density-auto-badge").className).not.toMatch(/\bh-\[[\d.]+px\]/);
+  });
+
   it("says to zoom out when Density is on and the camera is too close for it", () => {
     renderRail({ showDensity: true }, undefined, 5000);
     expect(screen.queryByTestId("rail-note")).toBeNull();

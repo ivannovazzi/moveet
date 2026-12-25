@@ -46,15 +46,18 @@ interface LayerLike {
     onClick?: (info: { object?: GeoFence }) => boolean;
     updateTriggers?: Record<string, unknown>;
     getLineWidth: (d: GeoFence) => number;
+    getLineColor: (d: GeoFence) => number[];
+    getColor: (d: GeoFence) => number[];
     getSize?: number;
     fontSettings?: { sdf?: boolean; radius?: number; buffer?: number };
+    parameters?: Record<string, unknown>;
     outlineWidth?: number;
     outlineColor?: number[];
   };
 }
 
 function getLayer(id: string): LayerLike {
-  const layers = (registeredLayers.get("geofences") ?? []) as LayerLike[];
+  const layers = Array.from(registeredLayers.values()).flat() as LayerLike[];
   const layer = layers.find((l) => l.props.id === id);
   if (!layer) throw new Error(`layer ${id} not registered`);
   return layer;
@@ -152,6 +155,28 @@ describe("GeofenceLayer", () => {
     // ...and it has to survive the atlas → screen downscale.
     const haloScreenPx = haloAtlasPx * ((getSize ?? 0) / atlasFontSize);
     expect(haloScreenPx).toBeGreaterThanOrEqual(1);
+  });
+
+  it("registers its names apart from its areas, which the traffic is drawn over", () => {
+    render(<GeofenceLayer fences={[makeFence()]} />);
+    const ids = (group: string) =>
+      ((registeredLayers.get(group) ?? []) as LayerLike[]).map((l) => l.props.id);
+    expect(ids("geofences")).toEqual(["geofences"]);
+    expect(ids("geofence-labels")).toEqual(["geofence-labels"]);
+  });
+
+  it("leaves names whole on a tilted map", () => {
+    render(<GeofenceLayer fences={[makeFence()]} />);
+    expect(getLayer("geofences").props.parameters).toEqual({ depthWriteEnabled: false });
+    expect(getLayer("geofence-labels").props.parameters).toMatchObject({ depthCompare: "always" });
+  });
+
+  it("writes every name in the same ink, whatever colour the fence has", () => {
+    const fence = makeFence({ color: "#000040" });
+    render(<GeofenceLayer fences={[fence]} />);
+    // jsdom resolves no token, so mapColor's fallback grey stands in for the ink.
+    expect(getLayer("geofence-labels").props.getColor(fence)).toEqual([128, 128, 128, 255]);
+    expect(getLayer("geofences").props.getLineColor(fence)).toEqual([0, 0, 64, 255]);
   });
 
   it("draws the selected fence with a thicker outline and pins it via updateTriggers", () => {
