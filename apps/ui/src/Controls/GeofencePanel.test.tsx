@@ -78,8 +78,8 @@ describe("GeofencePanel", () => {
       fence({ id: "f3", name: "Own", color: "#aa00ff" }),
     ]);
     const swatch = (id: string) => screen.getByTestId(`swatch-${id}`).style.backgroundColor;
-    expect(swatch("f1")).toBe("var(--color-status-ok)");
-    expect(swatch("f2")).toBe("var(--color-status-error)");
+    expect(swatch("f1")).toBe("rgb(59, 130, 246)");
+    expect(swatch("f2")).toBe("rgb(203, 54, 214)");
     expect(swatch("f3")).toBe("rgb(170, 0, 255)");
   });
 

@@ -62,6 +62,9 @@ const LAYER_ORDER: Record<string, number> = {
   directions: 50,
   "selected-road": 55,
   "pending-dispatch": 60,
+  // Names of geofences, apart from their areas (10): over the traffic, trails
+  // and routes that cross them, or they cannot be read. Under what moves.
+  "geofence-labels": 61,
   // Start points: configuration authored on the map, under live jobs and
   // vehicles so a unit spawning on one is never hidden by it.
   "start-points": 62,

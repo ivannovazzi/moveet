@@ -10,6 +10,7 @@ import {
 import { Input, NativeSelect } from "@/components/Inputs";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { GEOFENCE_COLORS } from "./geofenceColors";
 import { isSelfIntersecting } from "./polygonValidation";
 
 interface CreateZoneDialogProps {
@@ -23,7 +24,9 @@ const FENCE_TYPES: GeoFenceType[] = ["restricted", "delivery", "monitoring"];
 export default function CreateZoneDialog({ polygon, onSubmit, onClose }: CreateZoneDialogProps) {
   const [name, setName] = useState("");
   const [type, setType] = useState<GeoFenceType>("monitoring");
-  const [color, setColor] = useState("");
+  /** Empty while the geofence has the colour of its type. */
+  const [ownColor, setOwnColor] = useState("");
+  const color = ownColor || GEOFENCE_COLORS[type];
   const [validationError, setValidationError] = useState<string | null>(null);
 
   if (polygon === null) return null;
@@ -48,12 +51,12 @@ export default function CreateZoneDialog({ polygon, onSubmit, onClose }: CreateZ
       name: name.trim(),
       type,
       polygon,
-      ...(color ? { color } : {}),
+      color,
     };
     onSubmit(req);
     setName("");
     setType("monitoring");
-    setColor("");
+    setOwnColor("");
     setValidationError(null);
   };
 
@@ -99,22 +102,20 @@ export default function CreateZoneDialog({ polygon, onSubmit, onClose }: CreateZ
             </NativeSelect>
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="zone-color">
-              Colour <span className="font-normal text-muted-foreground">(optional)</span>
-            </Label>
+            <Label htmlFor="zone-color">Colour</Label>
             <div className="flex items-center gap-3">
               <input
                 id="zone-color"
                 type="color"
                 className="h-8 w-9 cursor-pointer rounded-md border border-input bg-field p-0.5 focus-ring"
-                value={color || "#3b82f6"}
-                onChange={(e) => setColor(e.target.value)}
+                value={color}
+                onChange={(e) => setOwnColor(e.target.value)}
               />
-              {color && (
+              {ownColor && (
                 <button
                   type="button"
                   className="cursor-pointer rounded-sm text-meta text-muted-foreground underline-offset-2 focus-ring hover:text-foreground hover:underline"
-                  onClick={() => setColor("")}
+                  onClick={() => setOwnColor("")}
                 >
                   Use default
                 </button>

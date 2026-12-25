@@ -23,6 +23,7 @@ vi.mock("@/components/Map/hooks", () => ({
   useOverlay: () => ({ mapHTMLElement: mapEl }),
 }));
 
+import { firePointer } from "@/test/pointer";
 import GeofenceDrawTool from "./GeofenceDrawTool";
 
 function clickAt(x: number, y: number) {
@@ -107,5 +108,75 @@ describe("GeofenceDrawTool layers", () => {
     // accessor shape rather than the bytes.)
     expect(typeof verts.getFillColor).toBe("function");
     expect(verts.stroked).toBe(true);
+  });
+});
+
+describe("GeofenceDrawTool corners", () => {
+  const FINGER = { pointerType: "touch", pointerId: 7 } as const;
+  const corners = () =>
+    (layersById().get("geofence-draw-vertices")!.data as { position: number[] }[]).map(
+      ({ position }) => position
+    );
+  /** What deck.gl, inside the map, is told of a press. It pans on that. */
+  const deckPress = vi.fn();
+  const canvas = document.createElement("div");
+
+  beforeEach(() => {
+    deckPress.mockClear();
+    document.body.append(mapEl);
+    mapEl.replaceChildren(canvas);
+    canvas.addEventListener("pointerdown", deckPress);
+  });
+
+  it.each(["mouse", "touch"] as const)("moves a corner by %s and leaves the map", (pointerType) => {
+    render(<GeofenceDrawTool active onComplete={vi.fn()} />);
+    drawTriangle();
+    act(() => {
+      firePointer(canvas, "pointerdown", 100, 0, { pointerType });
+      firePointer(canvas, "pointermove", 140, 0, { pointerType });
+      firePointer(canvas, "pointerup", 140, 0, { pointerType });
+    });
+    expect(corners()[1]).toEqual(viewport.unproject([140, 0]));
+    expect(deckPress).not.toHaveBeenCalled();
+    act(() => void firePointer(canvas, "pointerdown", 50, 300, { pointerType }));
+    expect(deckPress).toHaveBeenCalledOnce();
+  });
+
+  it("closes the outline with a finger beside its first point", () => {
+    const onComplete = vi.fn();
+    render(<GeofenceDrawTool active onComplete={onComplete} />);
+    drawTriangle();
+    act(() => {
+      firePointer(canvas, "pointerdown", -12, -12, FINGER);
+      firePointer(canvas, "pointerup", -12, -12, FINGER);
+      clickAt(-12, -12);
+    });
+    expect(onComplete).toHaveBeenCalledOnce();
+  });
+
+  it("puts a corner back when the touch is taken away", () => {
+    render(<GeofenceDrawTool active onComplete={vi.fn()} />);
+    drawTriangle();
+    const before = corners();
+    act(() => {
+      firePointer(canvas, "pointerdown", 100, 0, FINGER);
+      firePointer(canvas, "pointermove", 160, 40, FINGER);
+    });
+    expect(corners()).not.toEqual(before);
+    act(() => void firePointer(canvas, "pointercancel", 0, 0, FINGER));
+    expect(corners()).toEqual(before);
+  });
+
+  it("takes the tap after a finger's drag, which had no click of its own", () => {
+    vi.useFakeTimers();
+    render(<GeofenceDrawTool active onComplete={vi.fn()} />);
+    drawTriangle();
+    act(() => void firePointer(canvas, "pointerdown", 100, 0, FINGER));
+    act(() => void firePointer(canvas, "pointermove", 160, 0, FINGER));
+    act(() => void firePointer(canvas, "pointerup", 160, 0, FINGER));
+    act(() => void vi.runAllTimers());
+    act(() => clickAt(40, 300));
+    expect(corners()).toHaveLength(4);
+    vi.useRealTimers();
   });
 });

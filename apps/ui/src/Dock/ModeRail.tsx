@@ -58,7 +58,13 @@ export default function ModeRail({ descriptor }: ModeRailProps) {
       {/* Now the only thing in the rail that isn't a key or a count — and it
           earns it: with no hint text left, this is what says panning is off. */}
       {locksPan && (
-        <span className="flex shrink-0 items-center gap-1 text-meta text-muted-foreground">
+        <span
+          className={cn(
+            "flex shrink-0 items-center gap-1 text-meta text-muted-foreground",
+            // A phone has one row for all of it, and what a drag does says enough.
+            status && "phone:hidden"
+          )}
+        >
           <LockGlyph />
           Pan off
         </span>

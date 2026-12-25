@@ -1,13 +1,21 @@
 import { useMemo } from "react";
 import { PolygonLayer, TextLayer } from "@deck.gl/layers";
 import type { Layer } from "@deck.gl/core";
-import type { GeoFence, GeoFenceType } from "@moveet/shared-types";
+import type { GeoFence } from "@moveet/shared-types";
 import { useMapContext } from "@/components/Map/hooks";
+import { FLAT_ON_GROUND } from "@/components/Map/flatOnGround";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
 import { isPlainClick } from "@/components/Map/pointerPress";
 import { useSettledZoom } from "../hooks/useSettledZoom";
 import { resolveMapColor } from "@/lib/mapColor";
-import { LABEL_PRIORITY, mapLabelProps, useVisibleLabels, type LabelItem } from "@/lib/mapLabels";
+import {
+  LABEL_PRIORITY,
+  LABEL_TOKEN,
+  mapLabelProps,
+  useVisibleLabels,
+  type LabelItem,
+} from "@/lib/mapLabels";
+import { geofenceColor } from "./geofenceColors";
 
 type RGBA = [number, number, number, number];
 
@@ -23,35 +31,6 @@ const LABEL_SIZE = 11;
 /** A fence the operator selected outranks the rest of the fence names. */
 const SELECTED_LABEL_BOOST = 5;
 
-/** The two token reads behind every fence colour. */
-const DANGER_TOKEN = "var(--color-overlay-danger)";
-const OK_TOKEN = "var(--color-overlay-ok)";
-
-interface FencePalette {
-  fill: Record<GeoFenceType, RGBA>;
-  stroke: Record<GeoFenceType, RGBA>;
-}
-
-/**
- * Resolved on first render, not at module load: `resolveMapColor` caches its
- * first answer per token, and at module-eval time the stylesheet may not be
- * applied yet — a pre-stylesheet read would be cached and handed to every
- * layer that later asks for the same token.
- *
- * restricted = off-limits (danger); delivery/monitoring are both
- * permitted-access zone types, so they share the "ok" hue.
- */
-function buildPalette(): FencePalette {
-  const dangerFill = resolveMapColor(DANGER_TOKEN, 64);
-  const okFill = resolveMapColor(OK_TOKEN, 64);
-  const dangerStroke = resolveMapColor(DANGER_TOKEN, 255);
-  const okStroke = resolveMapColor(OK_TOKEN, 255);
-  return {
-    fill: { restricted: dangerFill, delivery: okFill, monitoring: okFill },
-    stroke: { restricted: dangerStroke, delivery: okStroke, monitoring: okStroke },
-  };
-}
-
 function hexToRgba(hex: string, alpha: number): RGBA {
   const clean = hex.replace("#", "");
   const r = parseInt(clean.slice(0, 2), 16);
@@ -65,14 +44,12 @@ function dimmed(base: RGBA, active: boolean): RGBA {
   return active ? base : [base[0], base[1], base[2], Math.round(base[3] * 0.4)];
 }
 
-function getFillRgba(fence: GeoFence, palette: FencePalette): RGBA {
-  if (fence.color) return hexToRgba(fence.color, 0.25);
-  return dimmed(palette.fill[fence.type], fence.active);
+function getFillRgba(fence: GeoFence): RGBA {
+  return dimmed(hexToRgba(geofenceColor(fence), 0.25), fence.active);
 }
 
-function getStrokeRgba(fence: GeoFence, palette: FencePalette): RGBA {
-  if (fence.color) return dimmed(hexToRgba(fence.color, 1), fence.active);
-  return dimmed(palette.stroke[fence.type], fence.active);
+function getStrokeRgba(fence: GeoFence): RGBA {
+  return dimmed(hexToRgba(geofenceColor(fence), 1), fence.active);
 }
 
 function centroid(points: [number, number][]): [number, number] {
@@ -109,9 +86,6 @@ export default function GeofenceLayer({
   const { viewport, getZoom } = useMapContext();
   const { settledZoom } = useSettledZoom(getZoom());
 
-  /** Resolved once per mount — see `buildPalette`. */
-  const palette = useMemo(buildPalette, []);
-
   // Fence names compete with every other map label, not just each other: a
   // zone name that buries a route's distance readout is the wrong trade.
   const labelItems = useMemo<LabelItem[]>(
@@ -137,11 +111,12 @@ export default function GeofenceLayer({
 
     return [
       new PolygonLayer<GeoFence>({
+        ...FLAT_ON_GROUND,
         id: "geofences",
         data: fences,
         getPolygon: (d: GeoFence) => d.polygon,
-        getFillColor: (d: GeoFence) => getFillRgba(d, palette),
-        getLineColor: (d: GeoFence) => getStrokeRgba(d, palette),
+        getFillColor: (d: GeoFence) => getFillRgba(d),
+        getLineColor: (d: GeoFence) => getStrokeRgba(d),
         getLineWidth: (d: GeoFence) => (d.id === selectedFenceId ? 2 : 1),
         lineWidthUnits: "pixels",
         filled: true,
@@ -173,11 +148,14 @@ export default function GeofenceLayer({
         },
       }),
     ];
-  }, [fences, selectedFenceId, onSelectFence, selectable, palette]);
+  }, [fences, selectedFenceId, onSelectFence, selectable]);
 
   const labelLayers = useMemo<Layer[]>(() => {
     const labelled = fences.filter((fence) => visibleLabels.has(fence.id));
     if (labelled.length === 0) return NO_LAYERS;
+    // The ink of every other name: a fence can have any colour, also one that
+    // cannot be read, and its outline already shows it.
+    const ink = resolveMapColor(LABEL_TOKEN);
     return [
       new TextLayer<GeoFence>({
         ...mapLabelProps(LABEL_SIZE),
@@ -185,10 +163,13 @@ export default function GeofenceLayer({
         data: labelled,
         getPosition: (d: GeoFence) => centroid(d.polygon),
         getText: (d: GeoFence) => d.name,
-        getColor: (d: GeoFence) => getStrokeRgba(d, palette),
+        getColor: (d: GeoFence) => dimmed(ink, d.active),
         getTextAnchor: "middle",
         getAlignmentBaseline: "center",
         pickable: false,
+        // Text stands upright on the map: tilted, its lower half is beneath the
+        // ground, and was cut off by whatever had drawn that ground.
+        parameters: { depthCompare: "always", depthWriteEnabled: false },
         transitions: {
           getColor: {
             duration: FADE_DURATION_MS,
@@ -197,14 +178,11 @@ export default function GeofenceLayer({
         },
       }),
     ];
-  }, [fences, visibleLabels, palette]);
+  }, [fences, visibleLabels]);
 
-  const layers = useMemo(
-    () => (labelLayers.length === 0 ? geometryLayers : [...geometryLayers, ...labelLayers]),
-    [geometryLayers, labelLayers]
-  );
-
-  useRegisterLayers("geofences", layers);
+  // Two groups: the areas lie under the traffic on the roads, the names over it.
+  useRegisterLayers("geofences", geometryLayers);
+  useRegisterLayers("geofence-labels", labelLayers);
 
   return null;
 }

@@ -66,6 +66,31 @@ describe("useDeckLayerManager", () => {
     ]);
   });
 
+  it("lays the names of geofences over the lines that cross them, under the vehicles", async () => {
+    const { result } = renderHook(() => useDeckLayerManager());
+
+    act(() => {
+      for (const id of [
+        "geofence-labels",
+        "vehicles",
+        "directions",
+        "traffic-overlay",
+        "geofences",
+      ]) {
+        result.current.contextValue.registerLayers(id, [layer(id)]);
+      }
+    });
+    await flush();
+
+    expect(ids(result.current.registeredLayers.over)).toEqual([
+      "geofences",
+      "traffic-overlay",
+      "directions",
+      "geofence-labels",
+      "vehicles",
+    ]);
+  });
+
   it("keeps each band sorted by order, not by registration sequence", async () => {
     const { result } = renderHook(() => useDeckLayerManager());
 

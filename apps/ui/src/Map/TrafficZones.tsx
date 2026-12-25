@@ -5,6 +5,13 @@ import { useHeatzones } from "@/hooks/useHeatzones";
 import { useHeatzoneEditorContext } from "@/data/HeatzoneEditorContext";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
 import { FLAT_ON_GROUND } from "@/components/Map/flatOnGround";
+import {
+  clickSlop,
+  createClickSuppressor,
+  followPointer,
+  hitRadius,
+  isMainPress,
+} from "@/components/Map/pointerDrag";
 import { useMapContext, useOverlay } from "@/components/Map/hooks";
 import { resolveMapColor } from "@/lib/mapColor";
 import { LABEL_TOKEN } from "@/lib/mapLabels";
@@ -93,8 +100,8 @@ function openRing(ring: Position[]): Position[] {
 /**
  * Manual-heatzone layer: renders committed zones (intensity → fill alpha),
  * highlights the selected one, and hosts the lasso-draw / reshape / move
- * interactions. Interaction is done with native pointer handlers that intercept
- * mousedown in the capture phase to suppress deck.gl's pan - the same approach
+ * interactions. Interaction is done with native pointer handlers in the capture
+ * phase (deck.gl's pan is locked in both modes, see `panLocked`) - the same approach
  * as `GeofenceDrawTool` / `PendingDispatch` (deck.gl 9 has no editable-layers).
  */
 export default function Heatzones({
@@ -138,12 +145,14 @@ export default function Heatzones({
   }, [editor.mode, drawPoints.length]);
 
   // ── Native pointer interactions ────────────────────────────────────
-  // These handlers only ever *intercept* (stopPropagation) on an explicit
+  // These handlers only ever act on an explicit
   // target: a lasso stroke while drawing, or a vertex / center handle of the
   // SELECTED zone. Everywhere else - including the body of a selected zone and
   // all of an unselected zone - the event falls through to deck.gl, so normal
   // map click / right-click / pan behave exactly as without heatzones. This
   // mirrors GeofenceDrawTool, which likewise intercepts only on its handles.
+  // Deck.gl still sees the presses: with the pan locked one finger moves
+  // nothing, and two fingers go on to zoom.
   useEffect(() => {
     if (!mapHTMLElement) return;
 
@@ -163,8 +172,8 @@ export default function Heatzones({
       return heatzonesRef.current.find((z) => z.properties.id === id);
     };
 
-    /** Closest handle index of the selected zone within threshold, else -1. */
-    const findHandle = (px: [number, number]): number => {
+    /** Closest handle index of the selected zone within `reach`, else -1. */
+    const findHandle = (px: [number, number], reach: number): number => {
       const vp = viewportRef.current;
       const zone = selectedZone();
       if (!vp || !zone) return -1;
@@ -178,7 +187,7 @@ export default function Heatzones({
       for (let i = 0; i < verts.length; i++) {
         const p = vp.project(verts[i]);
         const d = pixDist(px[0], px[1], p[0], p[1]);
-        if (d <= VERTEX_HIT_PX && d < bestD) {
+        if (d <= reach && d < bestD) {
           bestD = d;
           best = i;
         }
@@ -207,36 +216,17 @@ export default function Heatzones({
     // the click is for is settled when the button goes down.
     let isPressForZones = true;
 
-    // Swallow the one synthetic click a drag/draw gesture emits on release.
-    // Guard against a gesture that produces no click (pointer released outside
-    // the window, or a moved-drag whose click the browser drops): the listener
-    // auto-expires on the next tick so it can't linger and eat the user's next
-    // unrelated click. Re-arming clears any still-pending suppressor first, so
-    // repeated gestures never stack listeners or timers.
-    let suppressTimer: ReturnType<typeof setTimeout> | undefined;
-    let removeSuppressor: (() => void) | null = null;
-    const suppressNextClick = () => {
-      removeSuppressor?.();
-      const suppress = (ev: Event) => {
-        ev.stopPropagation();
-        ev.preventDefault();
-        removeSuppressor?.();
-      };
-      removeSuppressor = () => {
-        clearTimeout(suppressTimer);
-        window.removeEventListener("click", suppress, true);
-        removeSuppressor = null;
-      };
-      window.addEventListener("click", suppress, true);
-      suppressTimer = setTimeout(() => removeSuppressor?.(), 0);
-    };
+    const clickSuppressor = createClickSuppressor();
+    /** Stops following the pointer of the gesture in progress. */
+    let stopFollowing: (() => void) | null = null;
 
-    const handleWindowMouseMove = (e: MouseEvent) => {
+    const handleDragMove = (e: PointerEvent) => {
       const m = getMouse(e);
       if (!m || dragKind === null) return;
 
       if (!moved && downPx) {
-        if (pixDist(downPx[0], downPx[1], m.px[0], m.px[1]) <= DRAG_THRESHOLD_PX) {
+        const slop = clickSlop(e.pointerType, DRAG_THRESHOLD_PX);
+        if (pixDist(downPx[0], downPx[1], m.px[0], m.px[1]) <= slop) {
           if (dragKind !== "draw") return; // still a click for select/reshape
         }
         moved = true;
@@ -260,21 +250,19 @@ export default function Heatzones({
       editorRef.current.setDraft(id, dragCoords);
     };
 
-    const handleWindowMouseUp = (e: MouseEvent) => {
-      if (e.button !== 0) return;
-      window.removeEventListener("mousemove", handleWindowMouseMove, true);
-      window.removeEventListener("mouseup", handleWindowMouseUp, true);
-
+    const handleDragEnd = () => {
       const kind = dragKind;
       const id = editorRef.current.selectedId;
       dragKind = null;
       downPx = null;
+      stopFollowing = null;
 
       if (kind === "draw") {
         const vp = viewportRef.current;
         const pts = drawPointsRef.current;
         setDrawPoints([]);
-        if (vp && pts.length >= 3) {
+        // The mode can have ended under the stroke, by a key.
+        if (vp && pts.length >= 3 && editorRef.current.mode === "draw") {
           const px = pts.map((p) => vp.project(p) as [number, number]);
           const simplified = simplifyPath(px, DRAW_SIMPLIFY_PX);
           const geo = simplified.map((p) => {
@@ -283,18 +271,36 @@ export default function Heatzones({
           });
           editorRef.current.createFromLasso(geo);
         }
-        suppressNextClick();
+        clickSuppressor.arm();
         return;
       }
 
       if (moved && id && (kind === "vertex" || kind === "body")) {
         editorRef.current.commitGeometry(id, dragCoords);
-        suppressNextClick();
+        clickSuppressor.arm();
       }
     };
 
-    const handleMouseDown = (e: MouseEvent) => {
-      if (e.button !== 0) return;
+    const handleDragCancel = () => {
+      const kind = dragKind;
+      dragKind = null;
+      downPx = null;
+      stopFollowing = null;
+      if (kind === "draw") setDrawPoints([]);
+      else if (moved) editorRef.current.clearDraft();
+    };
+
+    const follow = (e: PointerEvent) => {
+      stopFollowing?.();
+      stopFollowing = followPointer(e, {
+        onMove: handleDragMove,
+        onEnd: handleDragEnd,
+        onCancel: handleDragCancel,
+      });
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (!isMainPress(e)) return;
       isPressForZones = selectableRef.current;
       const mode = editorRef.current.mode;
       const m = getMouse(e);
@@ -303,12 +309,9 @@ export default function Heatzones({
       downPx = m.px;
 
       if (mode === "draw") {
-        e.stopPropagation();
-        e.preventDefault();
         dragKind = "draw";
         setDrawPoints([m.geo]);
-        window.addEventListener("mousemove", handleWindowMouseMove, true);
-        window.addEventListener("mouseup", handleWindowMouseUp, true);
+        follow(e);
         return;
       }
 
@@ -320,16 +323,13 @@ export default function Heatzones({
             ? editorRef.current.draft.coordinates
             : (zone.geometry.coordinates as Position[])
         );
-        const handleIdx = findHandle(m.px);
+        const handleIdx = findHandle(m.px, hitRadius(e.pointerType, VERTEX_HIT_PX));
         if (handleIdx >= 0) {
-          e.stopPropagation();
-          e.preventDefault();
           dragKind = "vertex";
           dragVertexIndex = handleIdx;
           dragBaseCoords = base;
           dragCoords = base;
-          window.addEventListener("mousemove", handleWindowMouseMove, true);
-          window.addEventListener("mouseup", handleWindowMouseUp, true);
+          follow(e);
           return;
         }
         // Moving the whole zone is grabbed from the small center handle only -
@@ -340,21 +340,27 @@ export default function Heatzones({
         const vp = viewportRef.current;
         if (vp) {
           const c = vp.project(ringCentroid(base));
-          if (pixDist(m.px[0], m.px[1], c[0], c[1]) <= MOVE_HANDLE_HIT_PX) {
-            e.stopPropagation();
-            e.preventDefault();
+          const reach = hitRadius(e.pointerType, MOVE_HANDLE_HIT_PX);
+          if (pixDist(m.px[0], m.px[1], c[0], c[1]) <= reach) {
             dragKind = "body";
             dragBaseCoords = base;
             dragCoords = base;
             dragDownGeo = m.geo;
-            window.addEventListener("mousemove", handleWindowMouseMove, true);
-            window.addEventListener("mouseup", handleWindowMouseUp, true);
+            follow(e);
             return;
           }
         }
         // Anywhere else on a selected zone: do not capture - let deck.gl handle
         // it (pan, or re-pick the zone / a vehicle on top of it).
       }
+    };
+
+    // The mouse event that follows the press of a drag: without a default, it
+    // neither selects text nor moves the focus.
+    const handleMouseDown = (e: MouseEvent) => {
+      if (dragKind === null) return;
+      e.stopPropagation();
+      e.preventDefault();
     };
 
     // Plain click (no drag) selects the zone under the cursor, or deselects on
@@ -375,14 +381,15 @@ export default function Heatzones({
       }
     };
 
+    mapHTMLElement.addEventListener("pointerdown", handlePointerDown, true);
     mapHTMLElement.addEventListener("mousedown", handleMouseDown, true);
     mapHTMLElement.addEventListener("click", handleClick);
     return () => {
+      mapHTMLElement.removeEventListener("pointerdown", handlePointerDown, true);
       mapHTMLElement.removeEventListener("mousedown", handleMouseDown, true);
       mapHTMLElement.removeEventListener("click", handleClick);
-      window.removeEventListener("mousemove", handleWindowMouseMove, true);
-      window.removeEventListener("mouseup", handleWindowMouseUp, true);
-      removeSuppressor?.();
+      stopFollowing?.();
+      clickSuppressor.clear();
     };
   }, [mapHTMLElement]);
 

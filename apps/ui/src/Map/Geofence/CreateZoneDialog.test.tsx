@@ -71,8 +71,25 @@ describe("CreateZoneDialog", () => {
       name: "Warehouse Zone",
       type: "monitoring",
       polygon: validPolygon,
+      color: "#3b82f6",
     });
   });
+
+  it.each(["restricted", "delivery", "monitoring"])(
+    "saves the colour it shows for a %s geofence, untouched",
+    async (type) => {
+      const onSubmit = vi.fn();
+      const user = userEvent.setup();
+      render(<CreateZoneDialog {...defaultProps} onSubmit={onSubmit} />);
+
+      await user.type(screen.getByLabelText(/Name/), "Yard");
+      await user.selectOptions(screen.getByLabelText(/Type/), type);
+      const shown = (screen.getByLabelText(/Colour/) as HTMLInputElement).value;
+      await user.click(screen.getByRole("button", { name: /Create geofence/i }));
+
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ type, color: shown }));
+    }
+  );
 
   it("shows self-intersection validation error for a bowtie polygon", async () => {
     const selfIntersectingPolygon: [number, number][] = [

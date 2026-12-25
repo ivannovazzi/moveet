@@ -22,6 +22,7 @@ import { useResizeObserver } from "@/hooks/useResizeObserver";
 import { isPlainClick, noteContextMenu, notePress } from "../pointerPress";
 import { resolveCursor, type DeckCursorState } from "../resolveCursor";
 import { useDeckViewState } from "../hooks/useDeckViewState";
+import { useLiveTooltip } from "../hooks/useLiveTooltip";
 import { useDeckLayerManager, DeckLayersContext } from "../hooks/useDeckLayers";
 import { DeckMapContextProvider } from "../providers/MapContextProvider";
 import { DeckControlsProvider } from "../providers/ControlsContextProvider";
@@ -94,6 +95,7 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
 }) => {
   const [containerRef, size] = useResizeObserver();
   const deckContainerRef = useRef<HTMLDivElement>(null);
+  const getLiveTooltip = useLiveTooltip(deckContainerRef, getTooltip);
   const [mapError, setMapError] = useState<Error | null>(null);
 
   // Surface deck/WebGL failures instead of freezing silently. Layer-scoped
@@ -314,7 +316,7 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
                     pickingRadius={5}
                     style={{ position: "relative" }}
                     getCursor={getCursor}
-                    getTooltip={getTooltip}
+                    getTooltip={getLiveTooltip}
                     deviceProps={{ adapters: [webgl2Adapter] }}
                   >
                     {/* HTML overlay — children rendered as absolute-positioned elements */}

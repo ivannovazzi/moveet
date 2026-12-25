@@ -265,7 +265,8 @@ function describeHeatzoneDraw(ctx: ModeContext["heatzone"]): ModeDescriptor {
     label: "Draw heat zone",
     icon: <DrawIcon />,
     tone: "warn",
-    status: null,
+    // The one mode that is drawn and not clicked, so it has to say so.
+    status: "Drag to draw",
     primary: { label: "Done", run: ctx.onStopDraw, enabled: true },
     exit: ctx.onStopDraw,
     exitLabel: "Done",
@@ -395,7 +396,7 @@ export const MODE_LAUNCH_ITEMS: ModeLaunchItem[] = [
   {
     kind: "draw-heatzone",
     label: "Draw heat zone",
-    description: "Lasso an area of higher demand",
+    description: "Drag around an area of higher demand",
     icon: <DrawIcon />,
     shortcut: "H",
   },

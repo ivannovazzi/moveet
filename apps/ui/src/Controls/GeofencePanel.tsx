@@ -7,6 +7,7 @@ import { formatSimulatedTime } from "@/lib/simulatedTime";
 import { toLatLng } from "@/utils/coordinates";
 import { cn } from "@/lib/utils";
 import { MAX_GEOFENCE_ALERTS } from "@/hooks/useGeofenceManager";
+import { geofenceColor } from "@/Map/Geofence/geofenceColors";
 import { GeofenceIcon, TrashIcon } from "@/components/Icons";
 import {
   CreateButton,
@@ -17,7 +18,7 @@ import {
   PanelSectionLabel,
   PanelToolbar,
 } from "./PanelPrimitives";
-import { LRow, LList, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
+import { LRow, LList, Tag, mono } from "@/Dock/DockPanelKit";
 
 interface GeofencePanelProps {
   fences: GeoFence[];
@@ -29,19 +30,6 @@ interface GeofencePanelProps {
   onStartDrawing: () => void;
   onCancelDrawing: () => void;
   onConfirmDrawing: () => void;
-}
-
-/**
- * The hue of a zone type, the same one the map draws it in (`GeofenceLayer`):
- * restricted is danger, the two that vehicles may enter share the "ok" hue.
- */
-function typeTone(type: GeoFence["type"]): SevTone {
-  return type === "restricted" ? "error" : "ok";
-}
-
-/** What the zone looks like on the map: its own colour, or its type's. */
-function zoneColor({ color, type }: GeoFence): string {
-  return color ?? `var(--color-status-${typeTone(type)})`;
 }
 
 const RECENT_ALERTS = 5;
@@ -125,14 +113,14 @@ export default function GeofencePanel({
                     aria-hidden="true"
                     data-testid={`swatch-${fence.id}`}
                     className={cn("size-2.5 rounded-[3px]", !fence.active && "opacity-40")}
-                    style={{ backgroundColor: zoneColor(fence) }}
+                    style={{ backgroundColor: geofenceColor(fence) }}
                   />
                 }
                 onSelect={() => showOnMap(...fence.polygon.map(toLatLng))}
                 selectLabel={`Show ${fence.name} on the map`}
                 primary={fence.name}
                 badge={
-                  <Tag tone={fence.color ? "idle" : typeTone(fence.type)}>
+                  <Tag tone="idle">
                     <span className="capitalize">{fence.type}</span>
                   </Tag>
                 }

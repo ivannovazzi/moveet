@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@testing-library/react";
 import type { RoadNetwork } from "@/types";
 
@@ -98,6 +98,60 @@ describe("DeckGLMap pointer", () => {
     expect(onPointerLeave).not.toHaveBeenCalled();
     fireEvent.pointerOut(getByTestId("canvas"), { relatedTarget: document.body });
     expect(onPointerLeave).toHaveBeenCalledOnce();
+  });
+});
+
+describe("DeckGLMap tooltip", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  /** The map with a vehicle under the pointer, and the moves deck hears of after that. */
+  function hover() {
+    let isThere = true;
+    const { getByTestId, unmount } = render(
+      <DeckGLMap data={NETWORK} getTooltip={() => (isThere ? "KBX 101" : null)} />
+    );
+    const canvas = getByTestId("canvas");
+    const pick = () =>
+      (deck.props as { getTooltip: (info: object) => unknown }).getTooltip({ layer: null });
+    fireEvent.mouseMove(canvas, { clientX: 120, clientY: 80 });
+    pick();
+    const moves: MouseEvent[] = [];
+    canvas.addEventListener("mousemove", (event) => {
+      moves.push(event);
+      pick();
+    });
+    const drivesOff = () => {
+      isThere = false;
+    };
+    return { canvas, moves, drivesOff, unmount };
+  }
+
+  it("looks again under a resting pointer, until the vehicle has left", () => {
+    const { moves, drivesOff } = hover();
+    vi.advanceTimersByTime(1000);
+    expect(moves.length).toBeGreaterThanOrEqual(3);
+    expect(moves[0]).toMatchObject({ clientX: 120, clientY: 80, buttons: 0, bubbles: false });
+
+    drivesOff();
+    vi.advanceTimersByTime(500);
+    const seen = moves.length;
+    vi.advanceTimersByTime(5000);
+    expect(moves).toHaveLength(seen);
+  });
+
+  it("leaves a drag alone, and a pointer that is off the map", () => {
+    const { canvas, moves } = hover();
+    fireEvent.mouseDown(canvas, { clientX: 120, clientY: 80, buttons: 1 });
+    vi.advanceTimersByTime(1000);
+    expect(moves).toHaveLength(0);
+    fireEvent.mouseUp(canvas, { clientX: 120, clientY: 80, buttons: 0 });
+    vi.advanceTimersByTime(1000);
+    const seen = moves.length;
+    expect(seen).toBeGreaterThan(0);
+    fireEvent.mouseLeave(canvas.parentElement as HTMLElement);
+    vi.advanceTimersByTime(1000);
+    expect(moves).toHaveLength(seen);
   });
 });
 
