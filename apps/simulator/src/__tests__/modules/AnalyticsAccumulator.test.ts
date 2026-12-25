@@ -154,7 +154,7 @@ describe("AnalyticsAccumulator", () => {
       const vehicle = makeVehicle({ id: "v1", speed: 60 });
       accumulator.updateVehicleStats(vehicle, 1000);
 
-      accumulator.onDirectionSet("v1", 5.0);
+      accumulator.onDirectionSet("v1", 5.0, { freeFlowSeconds: 300 });
 
       const stats = accumulator.getStats("v1");
       expect(stats!.optimalDistance).toBe(5.0);
@@ -194,31 +194,32 @@ describe("AnalyticsAccumulator", () => {
       fleetManager._addFleet("fleet-1", ["v1"]);
       const v1 = makeVehicle({ id: "v1", speed: 60 });
       registry._set("v1", v1);
-      const metres = (m: number) => {
-        v1.progress += m / 1000;
-        accumulator.updateVehicleStats(v1, 60_000);
+      const seconds = (s: number, speed = 60) => {
+        v1.speed = speed;
+        v1.progress += (speed * s) / 3600;
+        accumulator.updateVehicleStats(v1, s * 1000);
       };
       const efficiency = () => accumulator.getFleetStats("fleet-1").routeEfficiency;
-      metres(0);
+      seconds(0);
 
       // Halfway through the first trip there is nothing to say yet.
-      accumulator.onDirectionSet("v1", 0.08);
-      metres(40);
+      accumulator.onDirectionSet("v1", 1, { freeFlowSeconds: 80 });
+      seconds(40);
       expect(efficiency()).toBeNull();
 
       // A closed road: the detour counts against the way first planned.
-      accumulator.onDirectionSet("v1", 0.06, { sameTrip: true });
-      metres(50);
+      accumulator.onDirectionSet("v1", 1, { freeFlowSeconds: 60, sameTrip: true });
+      seconds(50);
       accumulator.onTripFinished("v1");
-      metres(10);
+      seconds(10);
       expect(efficiency()).toBeCloseTo(0.8, 6);
 
       // The next trip changes nothing until it is finished.
-      accumulator.onDirectionSet("v1", 0.08, { approach: 0.02 });
-      metres(100);
+      accumulator.onDirectionSet("v1", 1, { freeFlowSeconds: 100 });
+      seconds(100);
       expect(efficiency()).toBeCloseTo(0.8, 6);
       accumulator.onTripFinished("v1");
-      metres(0);
+      seconds(0);
       expect(efficiency()).toBeCloseTo(0.9, 6);
     });
 
@@ -226,10 +227,10 @@ describe("AnalyticsAccumulator", () => {
       const v1 = makeVehicle({ id: "v1", speed: 60 });
       registry._set("v1", v1);
       accumulator.updateVehicleStats(v1, 60_000);
-      accumulator.onDirectionSet("v1", 0.1);
+      accumulator.onDirectionSet("v1", 0.1, { freeFlowSeconds: 1 });
       v1.progress = 0.3;
       accumulator.updateVehicleStats(v1, 60_000);
-      accumulator.onDirectionSet("v1", 0.2);
+      accumulator.onDirectionSet("v1", 0.2, { freeFlowSeconds: 60 });
       v1.progress = 0.5;
       accumulator.onTripFinished("v1");
       accumulator.updateVehicleStats(v1, 60_000);

@@ -685,7 +685,10 @@ export interface AnalyticsSummary {
   /** km/h right now, mean of the vehicles on their way. Absent in history stored before it existed. */
   currentSpeed?: number;
   totalIdleTime: number; // seconds
-  /** Planned length of the finished trips / distance driven on them, 1.0 = no detours. Null before the first arrival. */
+  /**
+   * Time the finished trips would take on empty roads / time they took, without the stops.
+   * Null before the first arrival.
+   */
   avgRouteEfficiency: number | null;
   timestamp: number; // simulated epoch ms; in the stored history, real
 }

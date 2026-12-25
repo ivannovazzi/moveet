@@ -227,6 +227,18 @@ export function priceRoute(
 }
 
 /**
+ * Seconds a way takes at free flow: no other traffic, no signals, no turns to
+ * slow down for, dry roads.
+ */
+export function freeFlowSeconds(edges: Iterable<Edge>, profileMaxSpeed: number): number {
+  let hours = 0;
+  for (const { distance, freeFlowSpeed, maxSpeed } of edges) {
+    hours += distance / Math.min(profileMaxSpeed, freeFlowSpeed ?? maxSpeed);
+  }
+  return hours * 3600;
+}
+
+/**
  * Seconds left from a vehicle's current place on its route.
  *
  * `edgeIndex` indexes `route.edges`; `progress` is the fraction [0, 1] already

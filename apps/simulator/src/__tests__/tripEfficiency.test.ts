@@ -23,7 +23,7 @@ const efficiency = (world: TrafficWorld) =>
   world.vehicles.analytics.getSummary().avgRouteEfficiency;
 
 describe("route efficiency of a drive", () => {
-  it("is 1 for a trip driven as planned, the rest of the first road included", () => {
+  it("is nearly 1 on an empty road, the rest of the first road included", () => {
     const world = new TrafficWorld(BLOCK);
     world.add("v", ["a", "b"], 100);
     world.run(1);
@@ -31,7 +31,22 @@ describe("route efficiency of a drive", () => {
     world.run(20);
     expect(efficiency(world)).toBeNull();
     world.run(100);
-    expect(efficiency(world)).toBeCloseTo(1, 2);
+    // It has to get up to speed first.
+    expect(efficiency(world)).toBeCloseTo(0.93, 2);
+  });
+
+  it("drops with the time a red light costs", () => {
+    const world = new TrafficWorld({ ...BLOCK, tags: { b: { highway: "traffic_signals" } } });
+    const vehicle = world.add("v", ["a", "b"], 100);
+    world.run(15);
+    world.put("v", ["a", "b"], 100);
+    trip(world, "random", "b", "c");
+    let waited = 0;
+    world.run(200, () => {
+      if (vehicle.speed < 1 && efficiency(world) === null) waited++;
+    });
+    expect(waited).toBeGreaterThan(20);
+    expect(efficiency(world)).toBeLessThan(0.7);
   });
 
   it("drops with the detour a closed road forces", () => {
@@ -42,7 +57,8 @@ describe("route efficiency of a drive", () => {
     world.run(5);
     trip(world, "reroute", "b", "d", "e", "c");
     world.run(300);
-    // 500 m planned, 1300 m driven.
-    expect(efficiency(world)).toBeCloseTo(500 / 1300, 2);
+    // 500 m planned, 1300 m driven, with four corners to slow down for.
+    expect(efficiency(world)).toBeLessThan(500 / 1300);
+    expect(efficiency(world)).toBeGreaterThan(0.9 * (500 / 1300));
   });
 });

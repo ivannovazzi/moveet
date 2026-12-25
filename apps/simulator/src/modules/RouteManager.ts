@@ -34,6 +34,7 @@ import {
 import type { TraversalRecorder } from "./speedprofiles/TraversalRecorder";
 import type { TrafficFlow } from "./traffic/TrafficFlow";
 import {
+  freeFlowSeconds,
   priceRoute,
   remainingDistanceKm,
   remainingEtaSeconds,
@@ -608,6 +609,25 @@ export class RouteManager extends EventEmitter {
       waypoints,
       currentWaypointIndex,
     };
+  }
+
+  /**
+   * Seconds from where a vehicle is to the end of its trip, all stops included,
+   * if the roads were empty.
+   */
+  freeFlowSecondsToGo(vehicleId: string): number {
+    const vehicle = this.registry.get(vehicleId);
+    const route = this.routes.get(vehicleId);
+    if (!vehicle || !route || route.edges.length === 0) return 0;
+    const { currentEdge, progress } = vehicle;
+    const { maxSpeed } = getProfile(vehicle.type);
+    const legs = (vehicle.waypoints && this.waypointRoutes.get(vehicleId)?.legs) || [route];
+    // A route starts at the end of the road the vehicle is on, or with that road.
+    const toRoute = route.edges[0].start.id === currentEdge.start.id ? 0 : 1;
+    return (
+      (toRoute - progress) * freeFlowSeconds([currentEdge], maxSpeed) +
+      legs.reduce((sum, leg) => sum + freeFlowSeconds(leg.edges, maxSpeed), 0)
+    );
   }
 
   /**

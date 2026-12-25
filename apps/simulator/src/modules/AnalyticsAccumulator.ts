@@ -5,14 +5,15 @@ import { Odometer } from "./Odometer";
 
 /** A trip under way: from being sent off to arriving, however often it is rerouted. */
 interface Trip {
-  /** Length of the way as first planned, km. */
-  planned: number;
-  driven: number;
+  /** Seconds the way first planned would take on empty roads. */
+  freeFlow: number;
+  /** Seconds under way so far, held up by traffic or not. */
+  taken: number;
   arrived: boolean;
 }
 
-/** What the trips a vehicle finished add up to, km. */
-type FinishedTrips = Pick<Trip, "planned" | "driven">;
+/** What the trips a vehicle finished add up to, seconds. */
+type FinishedTrips = Pick<Trip, "freeFlow" | "taken">;
 
 /**
  * Incrementally accumulates per-vehicle analytics stats each game loop tick.
@@ -54,11 +55,13 @@ export class AnalyticsAccumulator {
     const distanceDelta = this.odometer.read(vehicle, deltaMs) ?? 0; // km
     stats.distanceTraveled += distanceDelta;
     stats.actualDistance += distanceDelta;
-    this.followTrip(vehicle.id, distanceDelta);
 
     // A vehicle held at a stop keeps its last speed, so that alone does not
     // make it a moving one. In the step it arrives in, it did move.
-    if (distanceDelta > 0 || (this.isDriving(vehicle) && vehicle.dwellUntil === undefined)) {
+    const isUnderWay =
+      distanceDelta > 0 || (this.isDriving(vehicle) && vehicle.dwellUntil === undefined);
+    this.followTrip(vehicle.id, isUnderWay ? deltaSec : 0);
+    if (isUnderWay) {
       stats.activeTime += deltaSec;
 
       // Update rolling average speed
@@ -86,61 +89,64 @@ export class AnalyticsAccumulator {
 
   /**
    * Called when a direction/route is set for a vehicle.
-   * Records the optimal (shortest-path) distance for efficiency tracking.
+   * Records the optimal (shortest-path) distance, and what the trip would take on
+   * empty roads for efficiency tracking.
    *
-   * `approach`: km the vehicle still drives before the route begins.
+   * `freeFlowSeconds`: from where the vehicle is to the destination.
    * `sameTrip`: a new way to the same destination, so what the trip was planned
    * as stands and the detour counts against it.
    */
   onDirectionSet(
     vehicleId: string,
     routeDistance: number,
-    { approach = 0, sameTrip = false }: { approach?: number; sameTrip?: boolean } = {}
+    { freeFlowSeconds, sameTrip = false }: { freeFlowSeconds: number; sameTrip?: boolean }
   ): void {
     const stats = this.getOrCreateStats(vehicleId);
     stats.optimalDistance = routeDistance;
     // Reset actual distance for the new route segment
     stats.actualDistance = 0;
     if (sameTrip && this.trips.has(vehicleId)) return;
-    this.trips.set(vehicleId, { planned: routeDistance + approach, driven: 0, arrived: false });
+    this.trips.set(vehicleId, { freeFlow: freeFlowSeconds, taken: 0, arrived: false });
   }
 
   /**
-   * Called when a vehicle arrives, in the middle of the step it arrives in: what
-   * it drove in that step still belongs to the trip.
+   * Called when a vehicle arrives, in the middle of the step it arrives in: that
+   * step still belongs to the trip.
    */
   onTripFinished(vehicleId: string): void {
     const trip = this.trips.get(vehicleId);
     if (trip) trip.arrived = true;
   }
 
-  private followTrip(vehicleId: string, km: number): void {
+  private followTrip(vehicleId: string, seconds: number): void {
     const trip = this.trips.get(vehicleId);
     if (!trip) return;
-    trip.driven += km;
+    trip.taken += seconds;
     if (!trip.arrived) return;
     this.trips.delete(vehicleId);
-    const total = this.finished.get(vehicleId) ?? { planned: 0, driven: 0 };
-    total.planned += trip.planned;
-    total.driven += trip.driven;
+    const total = this.finished.get(vehicleId) ?? { freeFlow: 0, taken: 0 };
+    total.freeFlow += trip.freeFlow;
+    total.taken += trip.taken;
     this.finished.set(vehicleId, total);
   }
 
   /**
-   * Planned length of the finished trips against the distance driven on them.
-   * Null before the first arrival: a trip under way has not driven its whole
-   * way yet, so it says nothing. At most 1, for a reroute can also be shorter.
+   * What the finished trips would have taken on empty roads against what they
+   * took. Not the distances: vehicles drive the way they are given, so those only
+   * differ after a reroute. Null before the first arrival: a trip under way has
+   * not taken all its time yet, so it says nothing. At most 1, for a vehicle can
+   * gain a little on the free-flow speed.
    */
   private efficiencyOf(vehicleIds: Iterable<string>): number | null {
-    let planned = 0;
-    let driven = 0;
+    let freeFlow = 0;
+    let taken = 0;
     for (const id of vehicleIds) {
       const trips = this.finished.get(id);
       if (!trips) continue;
-      planned += trips.planned;
-      driven += trips.driven;
+      freeFlow += trips.freeFlow;
+      taken += trips.taken;
     }
-    return driven > 0 ? Math.min(planned / driven, 1) : null;
+    return taken > 0 ? Math.min(freeFlow / taken, 1) : null;
   }
 
   /** Mean speed right now of the vehicles on their way; 0 when none is. */

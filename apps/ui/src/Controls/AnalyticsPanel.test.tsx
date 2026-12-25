@@ -106,7 +106,7 @@ describe("AnalyticsPanel — live window", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows the last percent of the efficiency to a tenth", () => {
+  it("shows the efficiency to a tenth", () => {
     const detour = makeSummary(2, { avgRouteEfficiency: 0.9952 });
     renderPanel({ summary: detour, summaryHistory: [makeSummary(1), detour] });
     const tile = screen.getByTestId("stat-route-efficiency");
