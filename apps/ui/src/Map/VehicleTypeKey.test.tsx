@@ -34,7 +34,8 @@ describe("VehicleTypeKey", () => {
 
     expect(cluster()).toBeInTheDocument();
     for (const label of TYPE_LABELS) {
-      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+      // In words: a coloured icon alone does not say what it stands for.
+      expect(screen.getByRole("button", { name: label })).toHaveTextContent(label);
     }
     expect(groupKey()).toHaveAttribute("aria-expanded", "true");
 
