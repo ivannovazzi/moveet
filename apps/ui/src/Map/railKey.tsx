@@ -6,7 +6,9 @@ export const RAIL_KEY = cn(
   "relative flex shrink-0 cursor-pointer items-center rounded-md",
   "transition-[background-color,color] duration-fast ease-standard",
   "hover:bg-hover hover:text-foreground active:bg-press focus-ring",
-  "[&_svg]:size-4 [&_svg]:shrink-0"
+  "[&_svg]:size-4 [&_svg]:shrink-0",
+  // The size of a finger, on a phone held sideways too.
+  "map-low:pointer-coarse:min-h-10 map-low:pointer-coarse:min-w-10"
 );
 
 /** A key as a row, icon and name. Where there is no room, the bare key again. */

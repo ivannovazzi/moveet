@@ -1,6 +1,6 @@
 import { TrafficIcon } from "@/components/Icons";
 import { cn } from "@/lib/utils";
-import { LEGEND_CARD, LEGEND_SUBTITLE, LegendTitle } from "./LegendCard";
+import { LEGEND_CARD, LEGEND_LIST, LEGEND_SUBTITLE, LegendTitle } from "./LegendCard";
 import { TRAFFIC_LEVELS } from "./trafficRoads";
 
 /**
@@ -14,9 +14,11 @@ export default function TrafficLegend() {
       data-testid="traffic-legend"
       className={cn("pointer-events-none animate-fade-up", LEGEND_CARD)}
     >
-      <LegendTitle icon={TrafficIcon}>Traffic</LegendTitle>
+      <LegendTitle icon={TrafficIcon} className="legend-line:hidden">
+        Traffic
+      </LegendTitle>
       <figcaption className={LEGEND_SUBTITLE}>Speed against an empty road</figcaption>
-      <ul className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1.5">
+      <ul className={LEGEND_LIST}>
         {TRAFFIC_LEVELS.map(({ level, label, token }) => (
           <li key={level} className="flex items-center gap-1.5 text-micro text-foreground">
             <span

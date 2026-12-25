@@ -92,6 +92,22 @@ describe("RoadNameIndex", () => {
     expect(names([long(0), long(20)])).toHaveLength(one.length);
   });
 
+  it("writes the name of a roundabout and its arms once, not on every piece", () => {
+    // Two carriageways each way into a ring, all of the same name, at street zoom.
+    const ring = Array.from({ length: 9 }, (_, i): [number, number] => [
+      40 * Math.cos((i * Math.PI) / 4),
+      40 * Math.sin((i * Math.PI) / 4),
+    ]);
+    const arm = (x: number, y: number) =>
+      road("Ring Avenue", [
+        [x, y],
+        [x + 45, y],
+      ]);
+    const pieces = [arm(-85, 8), arm(-85, -8), arm(40, 8), arm(40, -8)];
+    const sides = ring.slice(1).map((end, i) => road("Ring Avenue", [ring[i], end]));
+    expect(names([...pieces, ...sides], 18)).toHaveLength(1);
+  });
+
   it("places only what is near the view, in the same spots wherever the view is", () => {
     const long = [
       road("Long Street", [

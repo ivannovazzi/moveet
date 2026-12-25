@@ -12,8 +12,9 @@ import { type Land, type LandArea, type LandLine, loadLand, NO_LAND } from "./la
  * roads and everything else. A map made without this data keeps its plain
  * ground.
  *
- * Every tone is a small step away from that ground, and flat, because it is
- * there to tell one part of a city from another and not to be looked at.
+ * The tones are flat and darker than any road, because the ground is there to
+ * tell one part of a city from another. Green and water are still plain to see:
+ * they are what people find their way by.
  */
 
 /** From here on a stream is wide enough to be a line and not a scratch. */

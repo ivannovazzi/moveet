@@ -269,10 +269,10 @@ describe("VehicleDensityLayer legend", () => {
     renderLayer();
 
     const legend = screen.getByTestId("density-legend");
-    expect(legend).toHaveAttribute("aria-label", "Vehicles per bin");
+    expect(legend).toHaveAttribute("aria-label", "Vehicles per hexagon");
     // Bin size is stated so a colour can be read as a density, not a raw count
     // over an unknown area.
-    expect(legend.textContent).toMatch(/hex bins/);
+    expect(legend.textContent).toMatch(/hexagons/);
   });
 
   it("renders exactly as many steps as the ramp the layer was given", () => {

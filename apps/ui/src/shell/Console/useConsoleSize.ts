@@ -35,7 +35,25 @@ export const MAP_MIN_WIDTH = 360;
 export const SHEET_BELOW = PHONE_BELOW;
 
 /** Where the low sheet starts, as a share of the window from the top. */
-export const SHEET_TOP = 0.45;
+const SHEET_TOP = 0.45;
+
+/**
+ * How far from the bottom it reaches at the least: over the dock, its own header
+ * and a list's search and column heads, with a few rows of the list to show for
+ * it. On a small phone the share alone ended before the first row.
+ */
+const SHEET_MIN_COVER = 460;
+
+/** The same for the stylesheet (`console-sheet` in `index.css`). */
+export const SHEET_TOP_CSS = `min(${SHEET_TOP * 100}%, 100% - ${SHEET_MIN_COVER}px)`;
+
+/** How much of a window the low sheet covers, from the bottom up. */
+export function lowSheetCover(viewportHeight: number): number {
+  return Math.min(
+    viewportHeight,
+    Math.max(Math.round(viewportHeight * (1 - SHEET_TOP)), SHEET_MIN_COVER)
+  );
+}
 
 /** One press of an arrow key on the handle, and one with Shift. */
 const KEY_STEP = 16;
@@ -200,7 +218,7 @@ export function useConsoleSize(): ConsoleSize {
     width,
     maxWidth: maxConsoleWidth(viewport),
     sheet: viewport < SHEET_BELOW,
-    sheetCover: Math.round(viewportHeight * (1 - SHEET_TOP)),
+    sheetCover: lowSheetCover(viewportHeight),
     dragging,
     startDrag,
     resizeByKey,

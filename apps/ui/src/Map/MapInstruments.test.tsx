@@ -21,11 +21,10 @@ function renderInstruments(layers = LAYERS) {
 }
 
 describe("MapInstruments", () => {
-  it("keeps the layers and the legends mounted while they are folded", () => {
+  it("folds the layers away and leaves the legends", () => {
     const { key } = renderInstruments();
     expect(key).toHaveAttribute("aria-expanded", "false");
-    // The overlays draw their legends into the column, so it has to exist.
-    expect(screen.getByTestId("legends")).toBeInTheDocument();
+    expect(screen.getByTestId("legends").parentElement).not.toHaveClass("phone:hidden");
     expect(document.getElementById(key.getAttribute("aria-controls") ?? "")).toHaveClass(
       "phone:hidden"
     );

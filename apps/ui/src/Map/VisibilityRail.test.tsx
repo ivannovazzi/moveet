@@ -260,6 +260,18 @@ describe("VisibilityRail", () => {
     expect(key("Density").className).toContain("opacity-55");
   });
 
+  it("says on the Vehicles key when the density view stands in for them", () => {
+    renderRail({ showVehicles: true }, undefined, 3000);
+    expect(key("Vehicles")).not.toHaveAttribute("aria-describedby");
+    act(() => void densityGate.update(true, 10, 3000, { vehicles: 3000, perSpot: 9 }));
+    const note = screen.getByText(/drawn as density/i);
+    expect(key("Vehicles")).toHaveAttribute("aria-describedby", note.id);
+    expect(key("Vehicles")).toHaveAttribute("aria-pressed", "true");
+    expect(key("Vehicles")).toHaveClass("opacity-55");
+    act(() => void densityGate.update(true, 17, 3000, { vehicles: 3000, perSpot: 9 }));
+    expect(key("Vehicles")).not.toHaveAttribute("aria-describedby");
+  });
+
   it("has a Signals key, on unless switched off, that says why nothing is drawn", async () => {
     const { unmount } = renderRail({ showSignals: undefined });
     expect(key("Signals")).toHaveAttribute("aria-pressed", "true");

@@ -1197,7 +1197,9 @@ export default function App() {
                     // side, the legends go back above the keys.
                     // On a phone it is as wide as the map, for the layers to
                     // open over it (see `MapInstruments`).
-                    className="flex gap-2 map-narrow:flex-col map-narrow:justify-between phone:z-10 phone:col-[1/-1] phone:grid phone:grid-cols-[auto_minmax(0,1fr)] phone:grid-rows-[minmax(0,1fr)_auto] phone:justify-self-stretch"
+                    // In a low map it goes on to the credit, for the legends to lie
+                    // at the foot of it.
+                    className="flex gap-2 map-squat:col-[1/3] map-squat:justify-self-stretch map-narrow:flex-col map-narrow:justify-between phone:z-10 phone:col-[1/-1] phone:grid phone:grid-cols-[auto_minmax(0,1fr)] phone:grid-rows-[minmax(0,1fr)_auto] phone:justify-self-stretch"
                   >
                     <MapInstruments
                       layers={
@@ -1222,7 +1224,14 @@ export default function App() {
                    the otherwise unused right track, so it clears the dock and
                    the legend column by construction. */
                 right={
-                  <Region justify="end" align="end" interactive={false}>
+                  // With the keys across the whole foot of the map, the credit
+                  // goes to the top.
+                  <Region
+                    justify="end"
+                    align="end"
+                    interactive={false}
+                    className="map-tiny:self-start phone:self-end"
+                  >
                     <Attribution />
                   </Region>
                 }

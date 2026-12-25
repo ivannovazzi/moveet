@@ -185,6 +185,10 @@ export default function LegendStack({ children, ref }: LegendStackProps) {
         // below it are grid tracks. `min-h-0` is what lets the inner scroller
         // shrink inside that.
         "flex min-h-0 w-44 flex-col map-tiny:hidden phone:flex phone:w-full",
+        // In a low map it lies at the foot, between the keys and the credit, and
+        // takes the room there is without asking for any (see `legend-line`).
+        "map-squat:w-0 map-squat:grow map-squat:self-end",
+        "map-narrow:w-full map-narrow:grow-0 map-narrow:self-start",
         // Click-through, always: this box covers a tall strip of the map even
         // when it holds one short legend, and the map underneath has to stay
         // draggable.
@@ -194,7 +198,7 @@ export default function LegendStack({ children, ref }: LegendStackProps) {
       <div
         ref={attach}
         className={[
-          "flex max-h-full min-h-0 flex-col gap-2",
+          "flex max-h-full min-h-0 flex-col gap-2 legend-line:gap-1",
           // Every legend at once can outgrow a small window, so the column
           // scrolls rather than clipping the last one away. Only then does it
           // need the pointer, to catch the wheel and the scrollbar. Below that

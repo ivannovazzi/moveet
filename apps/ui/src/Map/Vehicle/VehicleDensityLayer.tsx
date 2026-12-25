@@ -57,8 +57,8 @@ const EMPTY_SAMPLE: Sample = { points: [], total: 0 };
 /** Bin size, phrased for a human reading the legend. */
 function formatBinSize(radiusMeters: number): string {
   return radiusMeters >= 1000
-    ? `~${(radiusMeters / 1000).toFixed(radiusMeters >= 10000 ? 0 : 1)} km hex bins`
-    : `~${radiusMeters} m hex bins`;
+    ? `~${(radiusMeters / 1000).toFixed(radiusMeters >= 10000 ? 0 : 1)} km hexagons`
+    : `~${radiusMeters} m hexagons`;
 }
 
 /**
@@ -185,7 +185,7 @@ export default function VehicleDensityLayer({
     "density",
     <ScaleLegend
       testId="density-legend"
-      title="Vehicles per bin"
+      title="Vehicles per hexagon"
       subtitle={formatBinSize(radius)}
       icon={LayersIcon}
       colorRange={colorRange}

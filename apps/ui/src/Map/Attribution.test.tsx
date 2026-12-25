@@ -12,6 +12,13 @@ describe("Attribution", () => {
     expect(screen.getByTestId("map-attribution")).toHaveTextContent("© OpenStreetMap contributors");
   });
 
+  it("has a short form of the name for where there is no room, read out in full", () => {
+    render(<Attribution />);
+    const link = screen.getByRole("link", { name: "OpenStreetMap" });
+    expect(link.querySelector("[data-short]")).toHaveAttribute("data-short", "OSM");
+    expect(link.querySelector("[data-short]")).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("lists additional credits", () => {
     render(
       <Attribution

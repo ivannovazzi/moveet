@@ -62,16 +62,16 @@ export function laneSpread(zoom: number): number {
   return Math.round(Math.min(1, Math.max(0, share)) * 10) / 10;
 }
 
-/** Between these zooms the colour gives way to the lanes, once those can be told apart. */
-const LANES_SHOW_FROM_ZOOM = 16.5;
-const LANES_SHOWN_AT_ZOOM = 18.5;
-const CLOSE_WIDTH = 0.45;
+/**
+ * From this zoom on the colour keeps its width on screen while the road under it
+ * goes on growing. Lanes, markings and vehicles need that room, and a line is as
+ * easy to read.
+ */
+const WIDTH_HOLDS_FROM_ZOOM = 16.75;
 
-/** What the width of the colour is scaled by at a zoom, in twentieths. */
+/** What the width of the colour is scaled by at a zoom, in steps of a tenth of one. */
 export function colorScale(zoom: number): number {
-  const share = (zoom - LANES_SHOW_FROM_ZOOM) / (LANES_SHOWN_AT_ZOOM - LANES_SHOW_FROM_ZOOM);
-  const scale = 1 - (1 - CLOSE_WIDTH) * Math.min(1, Math.max(0, share));
-  return Math.round(scale * 20) / 20;
+  return 2 ** -Math.max(0, Math.round((zoom - WIDTH_HOLDS_FROM_ZOOM) * 10) / 10);
 }
 
 /** One piece of road to draw. */
