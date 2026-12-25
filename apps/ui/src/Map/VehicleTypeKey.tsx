@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import type { VehicleType } from "@/types";
+import { VEHICLE_TYPES } from "./Vehicle/vehicleTypes";
 import { RAIL_KEY, RAIL_KEY_NAMED, RailName, railKeyState } from "./railKey";
 import {
   AmbulanceIcon,
@@ -12,31 +13,13 @@ import {
   TruckIcon,
 } from "@/components/Icons";
 
-/**
- * The five vehicle types, in the order the flyout spreads them.
- *
- * `color` references the shared `--color-vehicle-*` tokens (tokens.css) that
- * `VehiclesLayer` resolves for the sprites, so the tinted icons are the map's
- * colour key as well as its filter — which is what the old bottom-left legend
- * box was really for.
- */
-const VEHICLE_TYPES: { type: VehicleType; label: string; icon: ReactNode; color: string }[] = [
-  { type: "car", label: "Car", icon: <CarIcon />, color: "var(--color-vehicle-car)" },
-  { type: "truck", label: "Truck", icon: <TruckIcon />, color: "var(--color-vehicle-truck)" },
-  {
-    type: "motorcycle",
-    label: "Moto",
-    icon: <MotorcycleIcon />,
-    color: "var(--color-vehicle-motorcycle)",
-  },
-  {
-    type: "ambulance",
-    label: "Ambulance",
-    icon: <AmbulanceIcon />,
-    color: "var(--color-vehicle-ambulance)",
-  },
-  { type: "bus", label: "Bus", icon: <Bus />, color: "var(--color-vehicle-bus)" },
-];
+const ICONS: Record<VehicleType, ReactNode> = {
+  car: <CarIcon />,
+  truck: <TruckIcon />,
+  motorcycle: <MotorcycleIcon />,
+  ambulance: <AmbulanceIcon />,
+  bus: <Bus />,
+};
 
 export interface VehicleTypeKeyProps {
   hiddenVehicleTypes: Set<VehicleType>;
@@ -146,9 +129,9 @@ export default function VehicleTypeKey({
           <div
             role="group"
             aria-label="Vehicle type filters"
-            className="flex animate-fade-in-fast gap-0.5 rounded-surface phone:bg-card phone:bg-none border border-border surface-glass glass-frost p-1 shadow-elevated"
+            className="flex w-max max-w-[min(24rem,80vw)] animate-fade-in-fast flex-wrap gap-0.5 rounded-surface border border-border bg-card p-1 shadow-elevated"
           >
-            {VEHICLE_TYPES.map(({ type, label, icon, color }) => {
+            {VEHICLE_TYPES.map(({ type, label, color }) => {
               const hidden = hiddenVehicleTypes.has(type);
               return (
                 <Tip key={type} label={hidden ? `Show ${label}` : `Hide ${label}`}>
@@ -157,18 +140,20 @@ export default function VehicleTypeKey({
                     aria-pressed={!hidden}
                     aria-label={label}
                     onClick={() => onToggle(type)}
-                    style={hidden ? undefined : { color }}
                     className={cn(
-                      "flex size-[1.875rem] shrink-0 cursor-pointer items-center justify-center rounded-md",
+                      "flex h-[1.875rem] shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-meta",
                       "transition-[background-color,color,opacity] duration-fast ease-standard",
                       "focus-ring",
                       "[&_svg]:size-4",
                       hidden
-                        ? "text-muted-foreground hover:bg-hover hover:text-foreground"
-                        : "bg-hover hover:bg-press"
+                        ? "text-muted-foreground line-through hover:bg-hover hover:text-foreground"
+                        : "bg-hover text-foreground hover:bg-press"
                     )}
                   >
-                    {icon}
+                    <span aria-hidden="true" style={hidden ? undefined : { color }}>
+                      {ICONS[type]}
+                    </span>
+                    {label}
                   </button>
                 </Tip>
               );

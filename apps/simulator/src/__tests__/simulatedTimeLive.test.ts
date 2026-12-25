@@ -89,6 +89,26 @@ describe("live loop on simulated time", () => {
     expect(paused.km).toBe(0);
   });
 
+  it("lets no vehicle wait minutes for a route because the clock runs fast", async () => {
+    const { manager, network } = await drive(1, INTERVAL_MS);
+    const [vehicle] = manager.registry.getAll().values();
+    manager.routeManager.dropRoute(vehicle.id);
+    // A worker needs 5 ms of real time. A tick is half an hour of simulated time.
+    const waits: number[] = [];
+    vi.spyOn(network, "findRouteAsync").mockImplementation(async () => {
+      const askedAt = manager.clock.timeline();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      waits.push((manager.clock.timeline() - askedAt) / 1000);
+      return null;
+    });
+    manager.clock.setSpeedMultiplier(3600);
+    manager.startVehicleMovement(vehicle.id, INTERVAL_MS);
+    await vi.advanceTimersByTimeAsync(5_000);
+    manager.stopVehicleMovement(vehicle.id);
+    expect(waits.length).toBeGreaterThan(10);
+    expect(Math.max(...waits)).toBeLessThanOrEqual(12);
+  });
+
   it("ends a condition and an incident on simulated time", async () => {
     const { manager } = await drive(1, INTERVAL_MS);
     const [vehicle] = manager.registry.getAll().values();

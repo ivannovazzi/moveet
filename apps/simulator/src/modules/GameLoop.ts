@@ -28,6 +28,12 @@ const MAX_INTERVALS_PER_TICK = 2;
  */
 const TICK_BUDGET_SHARE = 0.7;
 
+/**
+ * Share of the loop interval after which a tick no longer waits for route
+ * results. Waiting leaves the thread free, so it may take longer than simulating.
+ */
+const TICK_WAIT_SHARE = 0.9;
+
 /** Weight of the newest tick in {@link GameLoop.getAchievedMultiplier}'s average. */
 const ACHIEVED_SMOOTHING = 0.2;
 
@@ -46,6 +52,21 @@ export type UpdateVehicleFn = (vehicle: Vehicle, deltaMs: number) => void;
 export type EtaProvider = (vehicle: Vehicle) => number | undefined;
 export type StandingProvider = (vehicle: Vehicle) => StandingReason | undefined;
 
+/** A tick that has run some of its steps, and waits for route results to run the rest. */
+interface Tick {
+  intervals: number;
+  /** Simulated time before its first step. */
+  timeline: number;
+  speedMultiplier: number;
+  /** Steps in one interval, and how long each is, in simulated ms. */
+  count: number;
+  stepMs: number;
+  done: number;
+  startedAt: number;
+  /** Ms spent simulating so far. */
+  busyMs: number;
+}
+
 /**
  * Paces the {@link SimulationEngine} against real time.
  *
@@ -59,6 +80,11 @@ export type StandingProvider = (vehicle: Vehicle) => StandingReason | undefined;
  * When the machine cannot keep up, steps are never made longer and never pile
  * up: a tick stops at its time budget and drops what is left. The simulation
  * then runs slower than asked, which {@link getAchievedMultiplier} reports.
+ *
+ * The same goes for routes, which workers look for in real time: when one has
+ * been wanted for too much simulated time, the tick runs no further steps until
+ * it is there. Otherwise a tick at high speed, which is many simulated minutes in
+ * one go, would leave every vehicle that arrives in it without a route.
  */
 export class GameLoop extends EventEmitter {
   readonly engine: SimulationEngine;
@@ -98,6 +124,15 @@ export class GameLoop extends EventEmitter {
 
   /** Why a vehicle stands still. Without it, samples do not say. */
   public standingReason: StandingProvider | null = null;
+
+  /**
+   * What to wait for before any more simulated time goes by, or null. Asked after
+   * every step.
+   */
+  public overdue: (() => Promise<void> | null) | null = null;
+  /** The tick that waits, if one does. */
+  private waiting: Tick | null = null;
+  private waitTimer: NodeJS.Timeout | null = null;
 
   /** Where on the road vehicles are drawn. Without it, samples say nothing of that. */
   public lanes: LanePositions | null = null;
@@ -175,6 +210,7 @@ export class GameLoop extends EventEmitter {
       clearTimeout(this.gameLoopTimer);
       this.gameLoopTimer = null;
     }
+    this.endWait();
   }
 
   /**
@@ -201,15 +237,82 @@ export class GameLoop extends EventEmitter {
 
   /** One loop interval: runs the steps it is worth, then reports every active vehicle. */
   gameLoopTick(): void {
-    const intervals = this.intervalsDue();
-    const { timeline } = this.clock.getState();
+    this.endWait();
+    const { timeline, speedMultiplier } = this.clock.getState();
+    this.runSteps({
+      intervals: this.intervalsDue(),
+      timeline,
+      speedMultiplier,
+      // Sized from one interval, so a late tick runs more steps, not longer ones.
+      ...splitIntoSteps(this.gameLoopIntervalMs * speedMultiplier),
+      done: 0,
+      startedAt: performance.now(),
+      busyMs: 0,
+    });
+  }
+
+  /** Runs the steps of a tick, or what is left of them, unless it has to wait again. */
+  private runSteps(tick: Tick): void {
+    const wanted = tick.count * tick.intervals;
+    const startedAt = performance.now();
+    const budgetMs = Math.min(
+      this.gameLoopIntervalMs * TICK_BUDGET_SHARE - tick.busyMs,
+      this.gameLoopIntervalMs * TICK_WAIT_SHARE - (startedAt - tick.startedAt)
+    );
+    let overdue: Promise<void> | null = null;
     this.stepping = true;
     try {
-      this.runSteps(intervals);
+      while (tick.done < wanted && !overdue) {
+        this.engine.step(tick.stepMs, this.movingVehicles());
+        tick.done++;
+        if (performance.now() - startedAt >= budgetMs) break;
+        if (tick.done < wanted) overdue = this.overdue?.() ?? null;
+      }
     } finally {
       this.stepping = false;
     }
-    const simMs = this.clock.getState().timeline - timeline;
+    tick.busyMs += performance.now() - startedAt;
+    if (overdue) this.wait(tick, overdue);
+    else this.finishTick(tick);
+  }
+
+  private wait(tick: Tick, overdue: Promise<void>): void {
+    const leftMs = this.gameLoopIntervalMs * TICK_WAIT_SHARE - (performance.now() - tick.startedAt);
+    if (leftMs <= 0) {
+      this.finishTick(tick);
+      return;
+    }
+    this.waiting = tick;
+    this.waitTimer = setTimeout(() => this.endWait(), leftMs);
+    void overdue.then(() => {
+      if (this.waiting !== tick) return;
+      // Another speed, or a pause, holds from now on and not from the next tick.
+      if (this.clock.getState().speedMultiplier !== tick.speedMultiplier) {
+        this.endWait();
+        return;
+      }
+      this.forgetWait();
+      this.runSteps(tick);
+    });
+  }
+
+  private forgetWait(): void {
+    if (this.waitTimer) clearTimeout(this.waitTimer);
+    this.waitTimer = null;
+    this.waiting = null;
+  }
+
+  /** Ends a tick that waits where it is: the steps it has not run are dropped. */
+  private endWait(): void {
+    const tick = this.waiting;
+    this.forgetWait();
+    if (tick) this.finishTick(tick);
+  }
+
+  private finishTick(tick: Tick): void {
+    const { intervals } = tick;
+    this.measure(tick);
+    const simMs = this.clock.getState().timeline - tick.timeline;
     const paths = this.emitUpdates(simMs);
     this.emitStep(intervals, simMs, paths);
   }
@@ -270,22 +373,10 @@ export class GameLoop extends EventEmitter {
     return due;
   }
 
-  private runSteps(intervals: number): void {
-    const { speedMultiplier } = this.clock.getState();
-    // Sized from one interval, so a late tick runs more steps, not longer ones.
-    const { count, stepMs } = splitIntoSteps(this.gameLoopIntervalMs * speedMultiplier);
+  /** Works out how much of what was asked for a tick ran. */
+  private measure({ count, intervals, done, speedMultiplier, busyMs }: Tick): void {
     const wanted = count * intervals;
     if (wanted === 0) return;
-
-    const startedAt = performance.now();
-    const budgetMs = this.gameLoopIntervalMs * TICK_BUDGET_SHARE;
-    let done = 0;
-    while (done < wanted) {
-      this.engine.step(stepMs, this.movingVehicles());
-      done++;
-      if (performance.now() - startedAt >= budgetMs) break;
-    }
-
     // Intervals skipped by a late tick were asked for too.
     const share = done / (wanted + count * this.skippedIntervals);
     // What was reached at another speed says nothing about this one.
@@ -295,7 +386,7 @@ export class GameLoop extends EventEmitter {
     if (done < wanted) {
       this.warnBehind(
         `Simulation cannot keep up with ${speedMultiplier}x for ${this.activeVehicles.size} ` +
-          `vehicles: ran ${done} of ${wanted} steps in ${Math.round(performance.now() - startedAt)}ms; ` +
+          `vehicles: ran ${done} of ${wanted} steps in ${Math.round(busyMs)}ms; ` +
           "simulated time is running slower than asked"
       );
     }
@@ -397,6 +488,8 @@ export class GameLoop extends EventEmitter {
 
   reset(): void {
     this.held = false;
+    // The vehicles it was about are gone.
+    this.forgetWait();
     this.stopGameLoop();
     this.activeVehicles.clear();
     this.lanes?.reset();

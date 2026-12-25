@@ -6,6 +6,7 @@ import {
   type StandingReason,
 } from "@moveet/shared-types";
 import type { Edge, Node, Route, SignalDTO, Vehicle, VehicleType } from "../../types";
+import { isSameWay } from "../../utils/helpers";
 import type { Rng } from "../../utils/rng";
 import type { SimulationStep, SimulationSystem } from "../SimulationEngine";
 import { getProfile } from "../../utils/vehicleProfiles";
@@ -421,8 +422,8 @@ export class TrafficFlow implements SimulationSystem {
     } else if (fv.locatedOn !== fv.on) {
       // Long routes make this lookup dear, so once per edge.
       fv.locatedOn = fv.on;
-      const { id } = fv.on.edge;
-      fv.index = route ? route.edges.findIndex((edge) => edge.id === id) : -1;
+      const { currentEdge } = vehicle;
+      fv.index = route ? route.edges.findIndex((edge) => isSameWay(edge, currentEdge)) : -1;
     }
 
     if (!fv.inLane && !this.joinLane(fv, dt, now)) {
@@ -552,6 +553,12 @@ export class TrafficFlow implements SimulationSystem {
     const now = this.options.now();
     if (fv.delayedBy) return now - fv.delayedSince > fv.delayedBy.controller.cycle * 1000;
     return fv.holdSince === null || now - fv.holdSince > PATIENCE_S * 1000;
+  }
+
+  /** How many vehicles the signal queue the vehicle stands in has; 0 if it stands in none. */
+  queueOf(vehicle: Vehicle): number {
+    const fv = this.vehicles.get(vehicle.id);
+    return fv?.inLane && fv.standing && fv.queue ? fv.queue.queue : 0;
   }
 
   // ─── Looking ahead ──────────────────────────────────────────────────

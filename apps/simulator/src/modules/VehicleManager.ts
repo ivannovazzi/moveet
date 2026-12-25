@@ -179,6 +179,7 @@ export class VehicleManager extends EventEmitter {
       hasDestination: (vehicle) => this.routeManager.hasRoute(vehicle.id),
     });
     this.gameLoop.lanes = this.lanes;
+    this.gameLoop.overdue = () => this.routeManager.searchesOverdue();
     this.engine.addSystem(this.trafficFlow);
     this.roadState = new RoadState({
       network,
@@ -187,6 +188,7 @@ export class VehicleManager extends EventEmitter {
         this.trafficFlow.enabled
           ? this.trafficFlow.isDriving(vehicle) && this.trafficFlow.showsTraffic(vehicle)
           : vehicle.dwellUntil === undefined && vehicle.speed > 0,
+      queueOf: (vehicle) => (this.trafficFlow.enabled ? this.trafficFlow.queueOf(vehicle) : 0),
       // The simple model has no traffic besides the simulated vehicles.
       background: (highway) =>
         this.trafficFlow.enabled ? this.traffic.getBackgroundFactor(highway) : 1,
