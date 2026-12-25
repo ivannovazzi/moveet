@@ -56,6 +56,7 @@ class Watched {
     network: this.world.network,
     vehicles: () => this.vehicles.values(),
     isTelling: () => true,
+    queueOf: () => 0,
     background: () => this.background,
     heatZoneFactor: () => 1,
   });
@@ -94,14 +95,17 @@ class Watched {
 
 /** The level of the piece of a way from one of its points to the next. */
 function levelAt(roads: TrafficRoad[], way: number, from: number, to: number): TrafficLevel {
-  const road = roads.find(
-    ([w, a, b]) =>
-      w === way &&
-      Math.sign(b - a) === Math.sign(to - from) &&
-      Math.min(a, b) <= Math.min(from, to) &&
-      Math.max(a, b) >= Math.max(from, to)
-  );
-  return road?.[3] ?? 0;
+  const levels = roads
+    .filter(
+      ([w, a, b]) =>
+        w === way &&
+        Math.sign(b - a) === Math.sign(to - from) &&
+        Math.min(a, b) <= Math.min(from, to) &&
+        Math.max(a, b) >= Math.max(from, to)
+    )
+    .map(([, , , level]) => level);
+  // A closure lies on top of the road around it.
+  return Math.max(0, ...levels) as TrafficLevel;
 }
 
 describe("cutIntoStretches", () => {
@@ -192,6 +196,18 @@ describe("the state of a road", () => {
     expect(changes).toBeLessThanOrEqual(1);
   });
 
+  it("does not turn free and back between one slow group of vehicles and the next", async () => {
+    const watched = await new Watched().start();
+    const edge = watched.world.edge("p5", "p6");
+    const shown = new Set<number>();
+    for (let i = 0; i < 80; i++) {
+      watched.drive(edge, i % 8 < 4 ? 0.1 : 1, 8);
+      watched.run(10);
+      if (i > 24) shown.add(levelAt(await watched.roads(), 0, 5, 6));
+    }
+    expect(shown.size).toBe(1);
+  });
+
   it("shows a small road while it is slow", async () => {
     const watched = await new Watched().start();
     const edge = watched.world.edge("p15", "side");
@@ -212,15 +228,71 @@ describe("the state of a road", () => {
     expect(levelAt(await watched.roads(), 0, 5, 6)).toBe(1);
   });
 
-  it("is jammed where the road is closed, whatever was seen there before", async () => {
+  it("is closed from one junction to the next, whatever was seen there before", async () => {
+    // 370 m of road with a street off its second and its fourth point.
+    const world = new TrafficWorld({
+      at: {
+        a: [0, 0],
+        b: [100, 0],
+        c: [200, 0],
+        d: [300, 0],
+        e: [370, 0],
+        n: [100, 90],
+        s: [300, 90],
+      },
+      ways: [[["a", "b", "c", "d", "e"], { highway: "primary" }], [["b", "n"]], [["d", "s"]]],
+    });
+    const { roadState } = world.vehicles;
+    roadState.activate();
+    await roadState.ready();
+    world.network.setIncidentEdges(new Map([[world.edge("b", "c").id, 0]]));
+    roadState.changes();
+    const { roads } = await roadState.getSnapshot();
+    expect([0, 1, 2, 3].map((i) => levelAt(roads, 0, i, i + 1))).toEqual([1, 5, 5, 1]);
+    expect([0, 1, 2, 3].map((i) => levelAt(roads, 0, i + 1, i))).toEqual([1, 1, 1, 1]);
+  });
+
+  it("shows a small road where it is closed, and no longer when it opens", async () => {
     const watched = await new Watched().start();
-    const edge = watched.world.edge("p5", "p6");
-    watched.drive(edge, 1, 8);
-    watched.run(60);
-    watched.world.network.setIncidentEdges(new Map([[edge.id, 0]]));
+    const { network } = watched.world;
+    network.setIncidentEdges(new Map([[watched.world.edge("p15", "side").id, 0]]));
+    expect(watched.state.changes()?.roads).toEqual([[SIDE, 0, 1, 5]]);
+    expect(levelAt(await watched.roads(), SIDE, 0, 1)).toBe(5);
+    network.clearIncidentEdges();
+    expect(watched.state.changes()?.roads).toEqual([[SIDE, 0, 1, 0]]);
+    expect(levelAt(await watched.roads(), SIDE, 0, 1)).toBe(0);
+  });
+
+  it("takes back one closure and leaves the next", async () => {
+    const watched = await new Watched().start();
+    const { network } = watched.world;
+    const [a, b] = [watched.world.edge("p14", "p15").id, watched.world.edge("p15", "p16").id];
+    const closedNow = async () =>
+      [levelAt(await watched.roads(), 0, 14, 15), levelAt(await watched.roads(), 1, 0, 1)] as const;
+    network.setIncidentEdges(
+      new Map([
+        [a, 0],
+        [b, 0],
+      ])
+    );
+    watched.state.changes();
+    expect(await closedNow()).toEqual([5, 5]);
+    network.setIncidentEdges(new Map([[b, 0]]));
+    const levels = watched.state.changes()?.roads.map(([way, , , level]) => [way, level]);
+    expect(levels).toHaveLength(1);
+    expect(levels?.[0]).not.toEqual([0, 5]);
+    expect(await closedNow()).toEqual([1, 5]);
+  });
+
+  it("is free again as soon as what slowed it is over", async () => {
+    const watched = await new Watched().start();
+    const { network } = watched.world;
+    network.setIncidentEdges(new Map([[watched.world.edge("p5", "p6").id, 0.2]]));
     watched.run(2);
-    expect(levelAt(await watched.roads(), 0, 5, 6)).toBe(4);
-    expect(levelAt(await watched.roads(), 0, 6, 5)).toBe(1);
+    expect(levelAt(await watched.roads(), 0, 5, 6)).toBeGreaterThan(1);
+    network.clearIncidentEdges();
+    watched.run(2);
+    expect(levelAt(await watched.roads(), 0, 5, 6)).toBe(1);
   });
 
   it("shows a road closed both ways as closed both ways, until it opens", async () => {
@@ -235,8 +307,8 @@ describe("the state of a road", () => {
       ])
     );
     watched.run(2);
-    expect(levelAt(await watched.roads(), 0, 5, 6)).toBe(4);
-    expect(levelAt(await watched.roads(), 0, 6, 5)).toBe(4);
+    expect(levelAt(await watched.roads(), 0, 5, 6)).toBe(5);
+    expect(levelAt(await watched.roads(), 0, 6, 5)).toBe(5);
     network.clearIncidentEdges();
     watched.run(2);
     expect(levelAt(await watched.roads(), 0, 5, 6)).toBe(1);
@@ -292,43 +364,129 @@ describe("what readers are sent", () => {
 });
 
 describe("with the realistic traffic model", () => {
-  /** 1200 m of road to a signal and 600 m beyond, crossed by a street. */
+  /** 1200 m of road in pieces of 100 m. */
+  const APPROACH = Array.from({ length: 12 }, (_, i) => `w${i}`);
+  /** A road to a signal and 600 m beyond, crossed by a street. */
   const SIGNAL: WorldMap = {
-    at: { w: [-1200, 0], x: [0, 0], e: [600, 0], n: [0, 200], s: [0, -200] },
-    ways: [[["w", "x", "e"], { highway: "primary" }], [["n", "x", "s"]]],
+    at: {
+      ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`w${i}`, [-1200 + i * 100, 0]])),
+      x: [0, 0],
+      e: [600, 0],
+      n: [0, 200],
+      s: [0, -200],
+    },
+    ways: [[[...APPROACH, "x", "e"], { highway: "primary" }], [["n", "x", "s"]]],
     tags: { x: { highway: "traffic_signals" } },
   };
 
-  /** The worst level on the approach over the time given, while a queue stands there. */
-  async function worstWith(queued: number, seconds: number): Promise<number> {
-    const world = new TrafficWorld(SIGNAL);
-    const { roadState } = world.vehicles;
-    roadState.activate();
-    await roadState.ready();
-    roadState.changes();
-    // They come to a red light.
-    const approach = world.edge("w", "x").id;
-    const color = () => {
-      const { approaches, state } = world.vehicles.getSignals().signals[0];
-      return state[approaches.find(({ edgeId }) => edgeId === approach)?.phase as number];
-    };
-    while (color() === "R") world.run(1);
-    while (color() !== "R") world.run(1);
-    for (let i = 0; i < queued; i++) world.add(`q${i}`, ["w", "x", "e"], 1190 - i * 8);
-    let worst = 0;
-    for (let i = 0; i < seconds; i += 10) {
-      world.run(10);
-      roadState.changes();
-      worst = Math.max(worst, levelAt((await roadState.getSnapshot()).roads, 0, 0, 1));
+  /** The road with a queue of `queued` vehicles at a light that has just turned red. */
+  class Crossing {
+    readonly world = new TrafficWorld(SIGNAL);
+    readonly state = this.world.vehicles.roadState;
+    private added = 0;
+
+    async start(): Promise<this> {
+      this.state.activate();
+      await this.state.ready();
+      this.state.changes();
+      return this;
     }
-    return worst;
+
+    private isRed(): boolean {
+      const approach = this.world.edge("w11", "x").id;
+      const { approaches, state } = this.world.vehicles.getSignals().signals[0];
+      return state[approaches.find(({ edgeId }) => edgeId === approach)?.phase as number] === "R";
+    }
+
+    /** Runs until the light turns red, with `each` every 10 s. */
+    async toRed(each?: () => Promise<void>): Promise<void> {
+      let seconds = 0;
+      let wasRed = true;
+      while (wasRed || !this.isRed()) {
+        wasRed = this.isRed();
+        this.world.run(1);
+        if (++seconds % 10 === 0) await each?.();
+      }
+    }
+
+    /** Puts vehicles in front of the light, nose to tail, and takes out those before them. */
+    queue(count: number): void {
+      while (this.added > 0) this.world.remove(`q${--this.added}`);
+      for (let i = 0; i < count; i++) {
+        const metres = 1190 - i * 8;
+        const at = Math.floor(metres / 100);
+        this.world.add(`q${this.added++}`, [...APPROACH.slice(at), "x", "e"], metres - at * 100);
+      }
+    }
+
+    /** Level of each 100 m of the approach, and of the road beyond the signal. */
+    async levels(): Promise<number[]> {
+      this.state.changes();
+      const { roads } = await this.state.getSnapshot();
+      return [...APPROACH, "x"].map((_, i) => levelAt(roads, 0, i, i + 1));
+    }
   }
 
-  it("does not take a queue at a red light for a jam", async () => {
-    expect(await worstWith(8, 120)).toBe(1);
+  /** What the last 100 m before the signal show every 10 s, with a new queue at each red light. */
+  async function shownWith(queued: number, cycles: number): Promise<number[]> {
+    const crossing = await new Crossing().start();
+    const shown: number[] = [];
+    await crossing.toRed();
+    for (let i = 0; i < cycles; i++) {
+      crossing.queue(queued);
+      await crossing.toRed(async () => {
+        shown.push((await crossing.levels())[11]);
+      });
+    }
+    return shown;
+  }
+
+  it.each([1, 2, 4])("leaves the road alone with %i at each red light", async (queued) => {
+    expect(new Set(await shownWith(queued, 5))).toEqual(new Set([1]));
   });
 
-  it("takes a queue that one green does not clear for one", async () => {
-    expect(await worstWith(120, 400)).toBeGreaterThanOrEqual(3);
+  it.each([6, 8, 13])(
+    "is slow with a queue of %i at each red light, and stays so in between",
+    async (queued) => {
+      const [, ...shown] = await shownWith(queued, 5);
+      expect(shown.length).toBeGreaterThan(20);
+      expect(new Set(shown)).toEqual(new Set([2]));
+    }
+  );
+
+  it("shows a queue where it stands, and not beyond the signal", async () => {
+    const crossing = await new Crossing().start();
+    await crossing.toRed();
+    crossing.queue(13);
+    crossing.world.run(20);
+    const levels = await crossing.levels();
+    expect(levels[11]).toBe(2);
+    expect(levels.slice(0, 9)).toEqual(Array(9).fill(1));
+    expect(levels[12]).toBe(1);
+  });
+
+  it("is free again some minutes after the last queue", async () => {
+    const crossing = await new Crossing().start();
+    await crossing.toRed();
+    crossing.queue(13);
+    crossing.world.run(20);
+    expect((await crossing.levels())[11]).toBe(2);
+    for (let i = 0; i < 30; i++) {
+      crossing.world.run(10);
+      crossing.state.changes();
+    }
+    expect((await crossing.levels())[11]).toBe(1);
+  });
+
+  it("takes a queue that one green does not clear for a jam", async () => {
+    const crossing = await new Crossing().start();
+    await crossing.toRed();
+    crossing.queue(120);
+    let worst = 0;
+    for (let i = 0; i < 40; i++) {
+      crossing.world.run(10);
+      worst = Math.max(worst, (await crossing.levels())[11]);
+    }
+    expect(worst).toBeGreaterThanOrEqual(3);
   });
 });

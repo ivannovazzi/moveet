@@ -79,8 +79,6 @@ const OFF_WHITE = solid([0.78, 0.79, 0.81]);
 const HEADLAMP = solid([0.95, 0.94, 0.88], MATERIAL.headlamp);
 const TAILLAMP = solid([0.62, 0.07, 0.07], MATERIAL.taillamp);
 const BEACON_BLUE = solid([0.2, 0.42, 0.95], MATERIAL.beacon);
-const BEACON_RED = solid([0.9, 0.16, 0.14], MATERIAL.beacon);
-const RED_STRIPE = solid([0.82, 0.13, 0.13]);
 
 interface Triangle {
   points: [Vec3, Vec3, Vec3];
@@ -716,10 +714,10 @@ function ambulance(): VehicleMesh {
   mesh.box([0, -1.02, 0.88], [2.1, 3.98, 0.34], PAINT);
   mesh.box([0, -1.02, 1.22], [2.08, 3.96, 1.26], WHITE, { taper: 0.05 });
   // A cross on the roof, and the lights over the cab.
-  mesh.box([0, -1.1, 2.47], [0.36, 1.5, 0.025], RED_STRIPE);
-  mesh.box([0, -1.1, 2.47], [1.3, 0.42, 0.03], RED_STRIPE);
+  mesh.box([0, -1.1, 2.47], [0.36, 1.5, 0.025], PAINT);
+  mesh.box([0, -1.1, 2.47], [1.3, 0.42, 0.03], PAINT);
   mesh.box([-0.42, 1.12, 2.06], [0.66, 0.26, 0.16], BEACON_BLUE, { taper: 0.03 });
-  mesh.box([0.42, 1.12, 2.06], [0.66, 0.26, 0.16], BEACON_RED, { taper: 0.03 });
+  mesh.box([0.42, 1.12, 2.06], [0.66, 0.26, 0.16], BEACON_BLUE, { taper: 0.03 });
   return mesh
     .axles(0.89, [2.05, -1.75], 0.37, 0.25)
     .lamps(0.62, 3.01, 0.72, [0.34, 0.16], 1)

@@ -24,14 +24,14 @@ export class StaticSource implements DataSource {
       {
         id: "static-fleet-alpha",
         name: "Alpha Fleet",
-        color: "#e6194b",
+        color: "#1c4dfb",
         source: "external" as const,
         vehicleIds: this.vehicles.slice(0, half).map((v) => v.id),
       },
       {
         id: "static-fleet-bravo",
         name: "Bravo Fleet",
-        color: "#3cb44b",
+        color: "#fbacea",
         source: "external" as const,
         vehicleIds: this.vehicles.slice(half).map((v) => v.id),
       },

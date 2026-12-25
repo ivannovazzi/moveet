@@ -58,6 +58,46 @@ describe("DeviceFaultManager", () => {
     });
   });
 
+  // ─── Simulated time of a sample ───────────────────────────────────
+
+  describe("reportedAt", () => {
+    const WALL = 5_000_000;
+    const manager = (profile: DeviceFaultProfile) =>
+      new DeviceFaultManager({
+        enabled: true,
+        seed: 42,
+        default: profile,
+        stampTime: () => WALL,
+      });
+
+    it("dates a sample on the simulated clock beside the device's own time", () => {
+      const [sample] = manager({ clockSkew: { offsetMs: 90 } }).report(dto(), T0);
+      expect(sample!.timestamp).toBe(WALL + 90);
+      expect(sample!.faults?.reportedAt).toBe(T0);
+    });
+
+    it("keeps the date of the last report through an outage", () => {
+      const m = manager({ signal: { lossProbability: 1, storeAndForward: false } });
+      m.report(dto(), T0);
+      m.report(dto(), T0 + 60_000);
+      expect(m.view(dto(), T0 + 120_000).faults).toMatchObject({
+        active: ["signal_loss"],
+        reportedAt: T0,
+      });
+    });
+
+    it("dates the fix of a battery that was flat from the start", () => {
+      const m = manager({
+        battery: { initialPercent: 5, drainPercentPerHour: 1, dieAtPercent: 5 },
+      });
+      m.report(dto(), T0);
+      expect(m.takeSilence(dto(), T0 + 1000)?.faults).toMatchObject({
+        active: ["battery_dead"],
+        reportedAt: T0,
+      });
+    });
+  });
+
   // ─── Frozen GPS ───────────────────────────────────────────────────
 
   describe("frozen_gps", () => {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, type ComponentProps } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, type ComponentProps } from "react";
 import type { PickingInfo } from "@deck.gl/core";
 import type {
   DirectionResult,
@@ -16,14 +16,15 @@ import type {
 } from "@/types";
 import { isSilentDevice, type BoundingBox, type GeoFence } from "@moveet/shared-types";
 import type { Filters } from "@/hooks/useVehicles";
-import { useHoveredVehicle } from "@/hooks/hoveredVehicle";
+import { getHoveredVehicle, useHoveredVehicle } from "@/hooks/hoveredVehicle";
 import { DispatchState } from "@/hooks/useDispatchState";
 import type { InteractionModeKind } from "@/hooks/useInteractionMode";
 import type { WaypointRef } from "@/hooks/useDispatchFlow";
 import type { StartPointDraft } from "@/hooks/useStartPoints";
 import type { VehicleMark } from "@/lib/conditions";
-import { cursorForMode, placesPointOnClick } from "./modeCursor";
+import { cursorForMode, picksVehicles, placesPointOnClick } from "./modeCursor";
 import FleetLegend from "./FleetLegend";
+import VehicleLegend from "./VehicleLegend";
 
 // This whole module loads lazily, WebGL stack included (see `LazyMap`).
 import { DeckGLMap } from "@/components/Map/components/DeckGLMap";
@@ -53,6 +54,7 @@ function HoverVehiclesLayer(props: ComponentProps<typeof VehiclesLayer>) {
 // Stable fallback for optional callbacks — inline `() => {}` literals would
 // hand child layers a new prop identity on every render.
 const NOOP = () => {};
+const isOverVehicle = () => getHoveredVehicle() !== undefined;
 
 // deck.gl's getTooltip renders raw HTML outside the React tree — escape
 // vehicle/fleet names before interpolating them into the tooltip markup.
@@ -62,6 +64,12 @@ function escapeHtml(value: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+/** Marks the tooltip's line that says what a click on the vehicle does. */
+const PICK_HINT = "data-pick-hint";
+function pickHint(vehicleId: string, dispatchIds?: ReadonlySet<string>): string {
+  return dispatchIds?.has(vehicleId) ? "Click to remove" : "Click to add";
 }
 
 const Heatmap = lazy(() => import("./Heatmap"));
@@ -104,6 +112,8 @@ interface MapProps {
   onToggleFleet?: (fleetId: string) => void;
   hiddenVehicleTypes: Set<VehicleType>;
   dispatchState?: DispatchState;
+  /** The vehicles picked for the dispatch, marked on the map. */
+  dispatchIds?: ReadonlySet<string>;
   assignments?: DispatchAssignment[];
   dispatchResults?: DirectionResult[];
   onMoveWaypointGroup?: (refs: WaypointRef[], newLat: number, newLng: number) => void;
@@ -167,6 +177,7 @@ export default function Map({
   onToggleFleet,
   hiddenVehicleTypes,
   dispatchState,
+  dispatchIds,
   assignments = [],
   dispatchResults,
   onMoveWaypointGroup,
@@ -194,6 +205,7 @@ export default function Map({
   // Any one-click placement owns the next click, sprites and POIs included.
   const placing =
     jobPlacementActive || pointPickActive || placesPointOnClick(modeKind, dispatchState);
+  const picking = picksVehicles(modeKind, dispatchState);
   // One cursor table, keyed by the interaction mode (see modeCursor.ts).
   const cursor = cursorForMode(modeKind, dispatchState);
 
@@ -217,6 +229,7 @@ export default function Map({
         html: `<div class="rounded-md border border-border bg-card/90 px-2.5 py-1.5 text-xs shadow-elevated backdrop-blur-md">
           <div class="font-medium text-foreground">${escapeHtml(vehicle.name)}</div>
           <div class="text-muted-foreground">${escapeHtml(fleet?.name ?? vehicle.type)} · ${isSilentDevice(vehicle.faults) ? "offline" : `${Math.round(vehicle.speed)} km/h`}</div>
+          ${picking ? `<div class="text-accent-ink" ${PICK_HINT}="${escapeHtml(vehicle.id)}">${pickHint(vehicle.id, dispatchIds)}</div>` : ""}
         </div>`,
         style: {
           backgroundColor: "transparent",
@@ -226,8 +239,15 @@ export default function Map({
         },
       };
     },
-    [vehicles, vehicleFleetMap]
+    [vehicles, vehicleFleetMap, picking, dispatchIds]
   );
+
+  // Deck.gl asks for the tooltip when the pointer moves, and a click is no move:
+  // it would go on offering to add the vehicle that was just added.
+  useEffect(() => {
+    const hint = document.querySelector(`[${PICK_HINT}]`);
+    if (hint) hint.textContent = pickHint(hint.getAttribute(PICK_HINT) ?? "", dispatchIds);
+  }, [dispatchIds]);
 
   const clearHover = useCallback(() => onHoverVehicle?.(undefined), [onHoverVehicle]);
 
@@ -252,6 +272,7 @@ export default function Map({
           onClick={onMapClick}
           onContextClick={onMapContextClick}
           cursor={cursor}
+          isOverTarget={picking ? isOverVehicle : undefined}
           panLocked={panLocked}
           htmlMarkers={htmlMarkers}
           getTooltip={getTooltip}
@@ -293,6 +314,13 @@ export default function Map({
               selectedFenceId={selectedFenceId}
               onSelectFence={onSelectFence}
               selectable={fencesSelectable && !placing}
+            />
+          )}
+          {modifiers.showVehicles && (
+            <VehicleLegend
+              vehicles={vehicles}
+              vehicleFleetMap={vehicleFleetMap}
+              hiddenVehicleTypes={hiddenVehicleTypes}
             />
           )}
           {/* The three legend-producing overlays, in the order their legends
@@ -350,8 +378,10 @@ export default function Map({
               densityMode={modifiers.showDensity}
               // A pickup/dropoff click that lands on a sprite must place the point,
               // not select the vehicle and silently swallow the click.
-              selectable={!placing}
+              // While a dispatch is put together a vehicle is what is clicked for.
+              selectable={picking || !placing}
               conditionMarks={conditionMarks}
+              dispatchIds={dispatchIds}
               seeThrough={modifiers.showBuildings}
             />
           )}

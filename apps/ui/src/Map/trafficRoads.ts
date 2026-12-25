@@ -18,6 +18,14 @@ export const TRAFFIC_LEVELS = [
   token: string;
 }>;
 
+/** A road an incident closes: bands of two colours, like a barrier. The legend has it last. */
+export const TRAFFIC_CLOSED = {
+  level: 5,
+  label: "Closed",
+  token: "var(--color-traffic-closed)",
+  gapToken: "var(--color-traffic-closed-gap)",
+} as const satisfies { level: TrafficLevel; label: string; token: string; gapToken: string };
+
 /** The zoom from which a class of road is coloured; links go with their road. */
 const FROM_ZOOM: Record<string, number> = {
   motorway: 0,
@@ -26,7 +34,7 @@ const FROM_ZOOM: Record<string, number> = {
   secondary: 11.5,
   tertiary: 13,
 };
-/** Small roads have a colour only while they are slow, and only from here on. */
+/** Small roads have a colour only while they are slow or closed, and only from here on. */
 export const SMALL_ROADS_FROM_ZOOM = 14;
 
 /** The zooms at which more roads get their colours. */
@@ -46,6 +54,7 @@ const WIDTH_SHARE: Record<TrafficLevel, number> = {
   2: 0.32,
   3: 0.37,
   4: 0.42,
+  5: 0.42,
 };
 /** One direction has the road to itself. */
 const ONE_WAY_SCALE = 1.5;

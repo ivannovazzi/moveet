@@ -5442,7 +5442,7 @@ components:
         roads:
           type: array
           description: >-
-            Main roads (tertiary and up) are always listed, others only while they are slow. Empty
+            Main roads (tertiary and up) are always listed, others only while they are slow or closed. Empty
             during a replay, which does not say how its roads ran.
           items:
             $ref: "#/components/schemas/TrafficRoad"
@@ -5459,7 +5459,9 @@ components:
         feature in `GET /network`, `from` and `to` are indexes of its coordinates in driving
         direction, so `from` is above `to` against the way. `level` compares the speed of the
         traffic with free flow: 0 nothing to show, 1 free, 2 slow (below 67%), 3 heavy (below 50%),
-        4 jammed (below 30%).
+        4 jammed (below 30%). 5 is not a speed: an incident closes the road. A closure is a piece
+        of its own, from the junction before it to the one after it, on top of the longer one it
+        lies in.
       example: [812, 0, 14, 3]
 
     TrafficModel:

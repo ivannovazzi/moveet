@@ -6,7 +6,8 @@ import { RouteRequestCancelledError, type RouteRequestOptions } from "../modules
 import { RouteManager, STALE_ROUTE_ERROR, SUPERSEDED_ROUTE_ERROR } from "../modules/RouteManager";
 import { TrafficManager } from "../modules/TrafficManager";
 import { VehicleRegistry } from "../modules/VehicleRegistry";
-import type { Edge, Incident, Node, Route, Vehicle } from "../types";
+import type { Edge, Incident, Node, Route, StartOptions, Vehicle } from "../types";
+import { calculateDistance, interpolatePosition } from "../utils/helpers";
 import logger from "../utils/logger";
 
 vi.mock("../utils/logger", () => ({
@@ -15,6 +16,8 @@ vi.mock("../utils/logger", () => ({
 
 const FIXTURE_PATH = path.join(__dirname, "fixtures", "integration-network.geojson");
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+const OPTIONS = { minSpeed: 1, turnThreshold: 30 } as StartOptions;
 
 interface Search {
   start: Node;
@@ -238,5 +241,53 @@ describe("route requests per vehicle", () => {
     // The vehicle can be routed again.
     routes.setRandomDestination(vehicle.id);
     expect(searches).toHaveLength(2);
+  });
+
+  /**
+   * A vehicle that turns round in a dead end drives back on an edge of the same id
+   * as the one it came on, and a route may well go into that dead end again.
+   */
+  describe("for a vehicle on its way back out of a dead end", () => {
+    let into: Edge;
+    let route: Route;
+
+    beforeEach(() => {
+      into = vehicle.currentEdge;
+      const out = into.end.connections.find((edge) => edge.end.id === into.start.id) as Edge;
+      vehicle.currentEdge = network.getFallbackEdge(into);
+      vehicle.progress = 0.1;
+      route = { edges: [into, out], distance: into.distance + out.distance };
+    });
+
+    /** Metres it is moved by a step of one metre. */
+    function step(): number {
+      const { start, end } = vehicle.currentEdge;
+      vehicle.position = interpolatePosition(start.coordinates, end.coordinates, vehicle.progress);
+      const before = vehicle.position;
+      vehicle.speed = 3.6;
+      routes.updatePositionCore(vehicle, 1000, OPTIONS, routes.getRoute(vehicle.id));
+      return calculateDistance(before, vehicle.position) * 1000;
+    }
+
+    it("does not take the way in for the way out", async () => {
+      const dispatched = routes.findAndSetRoutes(vehicle.id, into.end.coordinates);
+      searches[0].land(route);
+      await dispatched;
+      vehicle.progress = 1 - 0.0005 / into.distance;
+      expect(step()).toBeLessThan(1.1);
+      expect(vehicle.currentEdge).toBe(into);
+    });
+
+    it("searches again when a route from further back leads in there", async () => {
+      const back = vehicle.currentEdge;
+      vehicle.currentEdge = into.start.connections.find((edge) => edge !== into) as Edge;
+      routes.setRandomDestination(vehicle.id);
+      vehicle.currentEdge = back;
+      searches[0].land(route);
+      await flush();
+      expect(routes.getRoute(vehicle.id)).toBeUndefined();
+      expect(searches).toHaveLength(2);
+      expect(searches[1].start).toBe(into.start);
+    });
   });
 });

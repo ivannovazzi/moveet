@@ -9,6 +9,7 @@
  */
 
 import { resolveMapColor } from "@/lib/mapColor";
+import { VEHICLE_TYPES } from "./vehicleTypes";
 
 /** Atlas cell size in device pixels. Sprites are drawn at 128px and scaled
  * down by deck.gl, which keeps edges crisp at typical 16–40px display sizes. */
@@ -70,6 +71,14 @@ export function shade(color: string, amt: number): string {
 /** How much of its cell a vehicle's length takes, and a dot's width. */
 export const SPRITE_CELL_SHARE = 108 / 128;
 export const DOT_CELL_SHARE = 92 / 128;
+/** The dark edge of a dot, half of it outside the shape. */
+export const DOT_OUTLINE_WIDTH = 28;
+
+const DOT_SPRITES: Record<string, string> = Object.fromEntries(
+  VEHICLE_TYPES.map(({ type }) => [type, `dot-${type}`])
+);
+/** The sprite that is the dot of a vehicle type. */
+export const dotSprite = (type: string) => DOT_SPRITES[type] ?? DOT_SPRITES.car;
 
 const TOP = 10;
 const BOTTOM = CELL - TOP;
@@ -80,8 +89,9 @@ const OUTLINE = "rgba(9, 11, 16, 0.9)";
 const OUTLINE_WIDTH = 7;
 const GLASS = "rgba(22, 28, 38, 0.88)";
 const LAMP = "rgba(255, 248, 224, 0.95)";
-const TAIL = "rgba(214, 48, 44, 0.95)";
 const PALE = "#eceef1";
+// No red on any of them, tail lamps included: at this size it would read as a
+// slow stretch of the road underneath.
 
 type Corners = number | number[];
 
@@ -141,7 +151,6 @@ function pair(
 function drawCar(ctx: CanvasRenderingContext2D, color: string) {
   body(ctx, color, [40, TOP, 48, BOTTOM - TOP], [18, 18, 13, 13]);
   pair(ctx, LAMP, 11, TOP + 3, 10, 6);
-  pair(ctx, TAIL, 11, BOTTOM - 7, 10, 5);
   // Windscreen, roof, rear window.
   patch(ctx, GLASS, 45, 38, 38, 18, [11, 11, 4, 4]);
   patch(ctx, shade(color, 0.22), 47, 57, 34, 29, 5);
@@ -164,7 +173,6 @@ function drawBus(ctx: CanvasRenderingContext2D, color: string) {
   patch(ctx, shade(color, 0.3), 54, 32, 20, 70, 4);
   patch(ctx, "rgba(9, 11, 16, 0.28)", 57, 42, 14, 13, 2);
   patch(ctx, "rgba(9, 11, 16, 0.28)", 57, 78, 14, 13, 2);
-  pair(ctx, TAIL, 8, BOTTOM - 5, 7, 4);
 }
 
 function drawMotorcycle(ctx: CanvasRenderingContext2D, color: string) {
@@ -186,20 +194,21 @@ function drawAmbulance(ctx: CanvasRenderingContext2D, color: string) {
   pair(ctx, color, 17, 46, 6, BOTTOM - 50, 2);
   patch(ctx, GLASS, 46, 27, 36, 12, [6, 6, 3, 3]);
   patch(ctx, "#4c8dff", 48, 41, 14, 6, 2);
-  patch(ctx, "#ff4d47", 66, 41, 14, 6, 2);
+  patch(ctx, "#4c8dff", 66, 41, 14, 6, 2);
   // The cross, large enough to survive at 16 pixels.
-  patch(ctx, "#dd2f35", 59, 60, 10, 42, 1);
-  patch(ctx, "#dd2f35", 49, 75, 30, 12, 1);
+  patch(ctx, color, 59, 60, 10, 42, 1);
+  patch(ctx, color, 49, 75, 30, 12, 1);
 }
 
-function drawDot(ctx: CanvasRenderingContext2D, color: string) {
-  ctx.beginPath();
-  ctx.arc(MIDDLE, MIDDLE, (CELL * DOT_CELL_SHARE) / 2, 0, Math.PI * 2);
+function drawDot(ctx: CanvasRenderingContext2D, color: string, outline: string) {
+  const shape = new Path2D(outline);
+  ctx.translate(MIDDLE, MIDDLE);
+  ctx.lineJoin = "round";
   ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 30;
-  ctx.stroke();
+  ctx.lineWidth = DOT_OUTLINE_WIDTH;
+  ctx.stroke(shape);
   ctx.fillStyle = color;
-  ctx.fill();
+  ctx.fill(shape);
 }
 
 type SpriteDrawFn = (ctx: CanvasRenderingContext2D, color: string) => void;
@@ -210,7 +219,12 @@ const SPRITES: Record<string, SpriteDrawFn> = {
   motorcycle: drawMotorcycle,
   ambulance: drawAmbulance,
   bus: drawBus,
-  dot: drawDot,
+  ...Object.fromEntries(
+    VEHICLE_TYPES.map(({ type, dot }): [string, SpriteDrawFn] => [
+      dotSprite(type),
+      (ctx, color) => drawDot(ctx, color, dot),
+    ])
+  ),
 };
 
 // ─── Dynamic atlas ──────────────────────────────────────────────────

@@ -57,6 +57,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ["-"], label: "Zoom out", press: "-" },
       { keys: ["0"], label: "Fit the network", press: "0" },
       { keys: ["T"], label: "Tilt", press: "t" },
+      { keys: ["F"], label: "Follow the selected vehicle", press: "f" },
     ],
   },
 ];

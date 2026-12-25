@@ -1,3 +1,4 @@
+import { getFollowing, startFollowing, stopFollowing } from "@/components/Map/follow";
 import { useMapControls } from "@/components/Map/hooks";
 import { usePhone } from "@/hooks/usePhone";
 import type { Vehicle } from "@/types";
@@ -23,13 +24,15 @@ export const FOCUS_FLY_MS = 800;
  * moves again only when the selection changes (or the vehicle is re-selected
  * after being deselected).
  *
- * On a phone the map is so small that a picked vehicle drives out of it within a
- * minute or two. There the camera goes after it when it reaches the edge, until
- * the operator moves the map (see `keepInView`).
+ * Staying with the vehicle is the operator's choice (`Map/FollowKey`), and the
+ * next vehicle picked is then followed in its place. On a phone the map is so
+ * small that a picked vehicle drives out of it within a minute or two, so there
+ * the camera stays with it from the start.
  */
 export default function useTracking(vehicles: Vehicle[], selected: string | undefined) {
-  const { focusOn, getZoom, keepInView } = useMapControls();
-  const phone = usePhone();
+  const { focusOn, getZoom } = useMapControls();
+  const phoneRef = useRef(false);
+  phoneRef.current = usePhone();
   const vehicle = vehicles.find((v) => v.id === selected);
   const [lng, lat] = vehicle?.position || [null, null];
   const hasPosition = lng != null && lat != null;
@@ -47,6 +50,7 @@ export default function useTracking(vehicles: Vehicle[], selected: string | unde
   useEffect(() => {
     if (!selected) {
       flownToRef.current = undefined;
+      stopFollowing();
       return;
     }
     if (flownToRef.current === selected) return;
@@ -61,17 +65,11 @@ export default function useTracking(vehicles: Vehicle[], selected: string | unde
       frame = requestAnimationFrame(() => {
         const [x, y] = positionRef.current;
         if (x == null || y == null) return;
-        focusOn(x, y, Math.max(getZoom(), MIN_FOCUS_ZOOM), {
-          duration: FOCUS_FLY_MS,
-          follow: true,
-        });
+        const stay = phoneRef.current || getFollowing() !== null;
+        focusOn(x, y, Math.max(getZoom(), MIN_FOCUS_ZOOM), { duration: FOCUS_FLY_MS });
+        if (stay) startFollowing(selected);
       });
     });
     return () => cancelAnimationFrame(frame);
   }, [selected, hasPosition, focusOn, getZoom]);
-
-  useEffect(() => {
-    if (!phone || !selected || lng == null || lat == null) return;
-    keepInView(lng, lat);
-  }, [phone, selected, lng, lat, keepInView]);
 }
