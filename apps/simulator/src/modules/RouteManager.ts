@@ -209,7 +209,7 @@ function joinRoute(
     if (route.edges.length > 0 || progress >= 1) return { route, edgeIndex: -1 };
     return { route: { edges: [currentEdge], distance: currentEdge.distance }, edgeIndex: 0 };
   }
-  const edgeIndex = route.edges.findIndex((edge) => edge.id === currentEdge.id);
+  const edgeIndex = route.edges.findIndex((edge) => utils.isSameWay(edge, currentEdge));
   return edgeIndex === -1 ? null : { route, edgeIndex };
 }
 
@@ -506,7 +506,7 @@ export class RouteManager extends EventEmitter {
     if (vehicle.edgeIndex !== undefined && vehicle.edgeIndex >= 0) return vehicle.edgeIndex;
     const route = this.routes.get(vehicle.id);
     if (!route) return -1;
-    return route.edges.findIndex((edge) => edge.id === vehicle.currentEdge.id);
+    return route.edges.findIndex((edge) => utils.isSameWay(edge, vehicle.currentEdge));
   }
 
   hasRoute(vehicleId: string): boolean {
@@ -781,7 +781,7 @@ export class RouteManager extends EventEmitter {
       const { currentEdge } = vehicle;
       const from = arrival.end;
       if (currentEdge.end.id === from.id) return { route, from, arrival, edgeIndex: -1 };
-      const edgeIndex = route.edges.findIndex((edge) => edge.id === currentEdge.id);
+      const edgeIndex = route.edges.findIndex((edge) => utils.isSameWay(edge, currentEdge));
       if (edgeIndex !== -1) return { route, from, arrival, edgeIndex };
     }
     return null;
@@ -841,7 +841,7 @@ export class RouteManager extends EventEmitter {
   private takeRoute(vehicle: Vehicle, edges: Edge[], edgeIndex: number): void {
     vehicle.edgeIndex = edgeIndex;
     const edge = edges[edgeIndex];
-    if (!edge || edge.id === vehicle.currentEdge.id) return;
+    if (!edge || utils.isSameWay(edge, vehicle.currentEdge)) return;
     const previousEdgeId = vehicle.currentEdge.id;
     this.traffic.leave(previousEdgeId);
     vehicle.currentEdge = edge;
@@ -903,7 +903,7 @@ export class RouteManager extends EventEmitter {
       let edgeIndex =
         vehicle.edgeIndex !== undefined && vehicle.edgeIndex >= 0 ? vehicle.edgeIndex : -1;
       if (edgeIndex < 0) {
-        edgeIndex = route.edges.findIndex((e) => e.id === currentEdge.id);
+        edgeIndex = route.edges.findIndex((e) => utils.isSameWay(e, currentEdge));
       }
       if (edgeIndex >= 0 && edgeIndex < route.edges.length - 1) {
         return route.edges[edgeIndex + 1];
@@ -948,7 +948,7 @@ export class RouteManager extends EventEmitter {
       if (vehicle.edgeIndex !== undefined && vehicle.edgeIndex >= 0) {
         edgeIndex = vehicle.edgeIndex;
       } else {
-        edgeIndex = route.edges.findIndex((e) => e.id === vehicle.currentEdge.id);
+        edgeIndex = route.edges.findIndex((e) => utils.isSameWay(e, vehicle.currentEdge));
         vehicle.edgeIndex = edgeIndex;
       }
 
