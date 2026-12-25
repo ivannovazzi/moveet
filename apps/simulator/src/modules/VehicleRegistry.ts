@@ -7,7 +7,7 @@ import { serializeVehicle } from "../utils/serializer";
 import type { FleetManager } from "./FleetManager";
 import { distributeByWeight } from "../utils/vehicleProfiles";
 import type { Rng } from "../utils/rng";
-import type { EtaProvider } from "./GameLoop";
+import type { EtaProvider, StandingProvider } from "./GameLoop";
 import { KerbPlaces, type KerbPlace } from "./traffic/KerbPlaces";
 import { interpolatePosition } from "../utils/helpers";
 
@@ -26,6 +26,8 @@ export class VehicleRegistry {
    * `etaSeconds` the WebSocket feed is streaming. See {@link EtaProvider}.
    */
   public etaProvider: EtaProvider | null = null;
+  /** The same for `standing`. */
+  public standingReason: StandingProvider | null = null;
 
   /** Where at the kerb vehicles enter the map. */
   private readonly kerb: KerbPlaces;
@@ -216,7 +218,13 @@ export class VehicleRegistry {
 
   getAllSerialized(): VehicleDTO[] {
     return Array.from(this.vehicles.values()).map((v) =>
-      serializeVehicle(v, this.fleetManager.getVehicleFleetId(v.id), this.etaProvider?.(v))
+      serializeVehicle(
+        v,
+        this.fleetManager.getVehicleFleetId(v.id),
+        this.etaProvider?.(v),
+        undefined,
+        this.standingReason?.(v)
+      )
     );
   }
 

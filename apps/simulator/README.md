@@ -998,6 +998,8 @@ How the realistic model works (`src/modules/traffic`):
   distances, geofences and the adapter work with that. `laneOffset` in `GET /vehicles` and in the
   WebSocket feed is what to add to draw it in its lane, on the driving side, rounded through junctions,
   behind the stop line and at the kerb while it stands. Vehicles with a device fault profile have none.
+- **Standing vehicles** say why in `standing`, next to `laneOffset`: a signal, a queue, a sign, a
+  closed road, no gap to join the traffic, a stop at the destination, or no route.
 - **Load**: far more vehicles than the roads can carry still jam. 2000 vehicles on the demo map keep
   moving, but trips take over three times their ETA, and a vehicle at the kerb can wait half an hour.
 

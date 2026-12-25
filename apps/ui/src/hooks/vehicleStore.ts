@@ -12,6 +12,7 @@
  * callers that ask for them.
  */
 import {
+  STANDING_REASONS,
   VEHICLE_FRAME_CENTI,
   VEHICLE_FRAME_DEGREE_SCALE,
   VEHICLE_FRAME_LANE_DEGREES,
@@ -68,6 +69,8 @@ class VehicleStore {
   bumper = new Float32Array(INITIAL_SLOTS);
   /** Seconds to the end of the route; NaN without one. */
   eta = new Float64Array(INITIAL_SLOTS);
+  /** Why it stands still, as its place in `STANDING_REASONS` plus one; 0 when not said. */
+  standing = new Uint8Array(INITIAL_SLOTS);
   /** Counts the vehicles a slot has held, to tell a reused slot from an update. */
   generation = new Uint32Array(INITIAL_SLOTS);
   /**
@@ -185,6 +188,7 @@ class VehicleStore {
       this.speed[slot] = frame.speed[i] / VEHICLE_FRAME_CENTI;
       this.heading[slot] = frame.heading[i] / VEHICLE_FRAME_CENTI;
       this.eta[slot] = frame.eta[i];
+      this.standing[slot] = 0;
       const lane = i * VEHICLE_FRAME_LANE_SIZE;
       if (frame.lanes && hasLaneOffset(frame.lanes, i)) {
         this.placeOnRoad(slot, [
@@ -208,6 +212,10 @@ class VehicleStore {
     for (const { index, timestamp, faults } of frame.samples) {
       const slot = this.slotByHandle[frame.handles[index]];
       if (slot !== undefined) this.samples.set(slot, { timestamp, faults });
+    }
+    for (let k = 0; k < frame.standing.length; k += 2) {
+      const slot = this.slotByHandle[frame.handles[frame.standing[k]]];
+      if (slot !== undefined) this.standing[slot] = frame.standing[k + 1] + 1;
     }
     for (const handle of frame.gone) {
       const slot = this.slotByHandle[handle];
@@ -318,6 +326,7 @@ class VehicleStore {
     target.heading = this.heading[slot];
     setOptional(target, "fleetId", info.fleetId);
     setOptional(target, "etaSeconds", Number.isNaN(this.eta[slot]) ? undefined : this.eta[slot]);
+    setOptional(target, "standing", STANDING_REASONS[this.standing[slot] - 1]);
     setOptional(target, "timestamp", sample?.timestamp);
     setOptional(target, "faults", sample?.faults);
   }
@@ -362,13 +371,15 @@ class VehicleStore {
   }
 
   private write(vehicle: VehicleDTO): number {
-    const { id, position, speed, heading, etaSeconds, timestamp, faults, laneOffset } = vehicle;
+    const { id, position, speed, heading, etaSeconds, standing, timestamp, faults, laneOffset } =
+      vehicle;
     const slot = this.place(vehicle);
     this.lat[slot] = position[0];
     this.lng[slot] = position[1];
     this.speed[slot] = speed ?? 0;
     this.heading[slot] = heading ?? 0;
     this.eta[slot] = etaSeconds ?? Number.NaN;
+    this.standing[slot] = standing ? STANDING_REASONS.indexOf(standing) + 1 : 0;
     this.placeOnRoad(slot, laneOffset);
     if (timestamp !== undefined || faults) this.samples.set(slot, { timestamp, faults });
     else this.samples.delete(slot);
@@ -409,6 +420,9 @@ class VehicleStore {
     const bumper = new Float32Array(size);
     bumper.set(this.bumper);
     this.bumper = bumper;
+    const standing = new Uint8Array(size);
+    standing.set(this.standing);
+    this.standing = standing;
     const generation = new Uint32Array(size);
     generation.set(this.generation);
     this.generation = generation;
@@ -553,7 +567,7 @@ class VehicleStore {
 }
 
 /** Assign an optional field, without adding the key just to say it is absent. */
-function setOptional<K extends "fleetId" | "etaSeconds" | "timestamp" | "faults">(
+function setOptional<K extends "fleetId" | "etaSeconds" | "standing" | "timestamp" | "faults">(
   target: VehicleDTO,
   key: K,
   value: VehicleDTO[K]

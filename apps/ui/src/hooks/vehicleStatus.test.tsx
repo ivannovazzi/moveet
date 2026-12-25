@@ -16,6 +16,7 @@ import {
   shownSpeed,
   useTrackFleetState,
   useVehicleStatus,
+  statusLabel,
   vehicleStatus,
 } from "./vehicleStatus";
 
@@ -50,6 +51,11 @@ describe("vehicleStatus", () => {
     expect(vehicleStatus({ id: "v1", speed: 0 }, running, false)).toBe("idle");
   });
 
+  it("does not call a vehicle moving that creeps up in a queue", () => {
+    const creeping = { id: "v1", speed: 0.02, standing: "queue" } as const;
+    expect(vehicleStatus(creeping, running, false)).toBe("idle");
+  });
+
   it("calls nothing moving or idle while time stands still", () => {
     expect(vehicleStatus(van, { ...running, paused: true }, false)).toBe("paused");
     expect(vehicleStatus({ id: "v1", speed: 0 }, { ...running, paused: true }, false)).toBe(
@@ -73,6 +79,14 @@ describe("vehicleStatus", () => {
     const parked = { paused: true, parked: new Set(["v1"]) };
     expect(vehicleStatus(van, parked, false)).toBe("parked");
     expect(vehicleStatus(van, parked, true)).toBe("unknown");
+  });
+});
+
+describe("statusLabel", () => {
+  it("says why an idle vehicle stands, and only then", () => {
+    expect(statusLabel({ standing: "signal" }, "idle")).toBe("At a signal");
+    expect(statusLabel({}, "idle")).toBe("Idle");
+    expect(statusLabel({ standing: "signal" }, "paused")).toBe("Paused");
   });
 });
 

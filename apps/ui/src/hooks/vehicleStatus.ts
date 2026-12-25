@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
-import { isSilentDevice } from "@moveet/shared-types";
+import { isSilentDevice, type StandingReason } from "@moveet/shared-types";
 import type { StatusTone } from "@/Dock/DockPanelKit";
 import { MARK_PARKED, type VehicleMark } from "@/lib/conditions";
 import type { DeviceFaultInfo, ReplayStatus } from "@/types";
@@ -22,6 +22,25 @@ export const VEHICLE_STATUS_LABEL: Record<VehicleStatus, string> = {
   idle: "Idle",
 };
 
+const STANDING_LABEL: Record<StandingReason, string> = {
+  signal: "At a signal",
+  queue: "In a queue",
+  give_way: "Giving way",
+  turning: "Turning round",
+  closure: "Road closed",
+  joining: "Joining traffic",
+  destination: "At destination",
+  no_route: "No route",
+};
+
+/** The status in words. For an idle vehicle that is why it stands, when the simulator says. */
+export function statusLabel(
+  { standing }: { standing?: StandingReason },
+  status: VehicleStatus
+): string {
+  return status === "idle" && standing ? STANDING_LABEL[standing] : VEHICLE_STATUS_LABEL[status];
+}
+
 export const VEHICLE_STATUS_TONE: Record<VehicleStatus, StatusTone> = {
   unknown: "idle",
   offline: "error",
@@ -38,10 +57,15 @@ export interface FleetState {
   parked: ReadonlySet<string>;
 }
 
-type Subject = { id: string; speed: number; faults?: DeviceFaultInfo };
+type Subject = {
+  id: string;
+  speed: number;
+  standing?: StandingReason;
+  faults?: DeviceFaultInfo;
+};
 
 export function vehicleStatus(
-  { id, speed, faults }: Subject,
+  { id, speed, standing, faults }: Subject,
   { paused, parked }: FleetState,
   stale: boolean
 ): VehicleStatus {
@@ -50,7 +74,8 @@ export function vehicleStatus(
   if (parked.has(id)) return "parked";
   // Before the first start nothing has a speed, and nothing is idle either.
   if (paused) return "paused";
-  return speed > 0 ? "moving" : "idle";
+  // One that creeps up in a queue has a speed, and stands all the same.
+  return speed > 0 && !standing ? "moving" : "idle";
 }
 
 /**

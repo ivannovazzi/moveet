@@ -130,6 +130,23 @@ describe("where on the road a vehicle is", () => {
   });
 });
 
+describe("why a vehicle stands still", () => {
+  it("is sent when it changes, although the vehicle does not move", () => {
+    const client = connect();
+    const at = (standing: VehicleDTO["standing"]): VehicleDTO => ({
+      ...vehicle("a", -1, 0),
+      standing,
+    });
+    tick([at("signal")]);
+    tick([at("signal")]);
+    expect(client.frames).toHaveLength(1);
+    tick([at("queue")]);
+    expect(client.frames).toHaveLength(2);
+    tick([at(undefined)]);
+    expect(client.frames).toHaveLength(3);
+  });
+});
+
 describe("a device that goes silent", () => {
   const silent = (v: VehicleDTO): VehicleDTO => ({ ...v, faults: { active: ["signal_loss"] } });
 

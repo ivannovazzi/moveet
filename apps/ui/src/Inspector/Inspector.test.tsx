@@ -76,6 +76,12 @@ describe("Inspector", () => {
     expect(screen.getByText("Idle")).toBeInTheDocument();
   });
 
+  it("says why a vehicle stands, when the simulator does", () => {
+    render(<Inspector vehicle={createVehicle({ speed: 0, standing: "destination" })} />);
+    expect(screen.getByText("At destination")).toBeInTheDocument();
+    expect(screen.queryByText("Idle")).not.toBeInTheDocument();
+  });
+
   it("prefers the resolved fleet name over the raw fleet id", () => {
     const fleet: Fleet = {
       id: "f1",

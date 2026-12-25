@@ -1,3 +1,4 @@
+import type { StandingReason } from "@moveet/shared-types";
 import type { Position, Vehicle } from "../types";
 import type { VehicleStep } from "./ws/vehicleStep";
 import type { SimulationClock } from "./SimulationClock";
@@ -43,6 +44,7 @@ export type UpdateVehicleFn = (vehicle: Vehicle, deltaMs: number) => void;
  * depends on the registry).
  */
 export type EtaProvider = (vehicle: Vehicle) => number | undefined;
+export type StandingProvider = (vehicle: Vehicle) => StandingReason | undefined;
 
 /**
  * Paces the {@link SimulationEngine} against real time.
@@ -93,6 +95,9 @@ export class GameLoop extends EventEmitter {
    * without a second channel or a client-side guess.
    */
   public etaProvider: EtaProvider | null = null;
+
+  /** Why a vehicle stands still. Without it, samples do not say. */
+  public standingReason: StandingProvider | null = null;
 
   /** Where on the road vehicles are drawn. Without it, samples say nothing of that. */
   public lanes: LanePositions | null = null;
@@ -317,7 +322,8 @@ export class GameLoop extends EventEmitter {
             vehicle,
             this.fleetManager.getVehicleFleetId(vehicle.id),
             this.etaProvider?.(vehicle),
-            lane?.offset
+            lane?.offset,
+            this.standingReason?.(vehicle)
           )
         );
       });

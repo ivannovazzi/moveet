@@ -17,8 +17,8 @@ import { useResizeObserver } from "@/hooks/useResizeObserver";
 import {
   shownFaults,
   shownSpeed,
+  statusLabel,
   useVehicleStatus,
-  VEHICLE_STATUS_LABEL,
   VEHICLE_STATUS_TONE,
   type VehicleStatus,
 } from "@/hooks/vehicleStatus";
@@ -41,7 +41,7 @@ const COLUMNS_MIN_REM = 20;
 // Shared by the titles and every row so their columns stay aligned: Unit (flex),
 // Status, km/h, Route.
 const ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_4.75rem_2.5rem_minmax(4.5rem,auto)] items-center gap-x-3";
+  "grid grid-cols-[minmax(0,1fr)_5.75rem_2.5rem_minmax(4.5rem,auto)] items-center gap-x-3";
 /** The unit on a line of its own, everything else below it. */
 const ROW_STACK = "flex flex-wrap content-center items-center gap-x-2.5 overflow-hidden";
 
@@ -148,6 +148,8 @@ interface VehicleRowProps {
   type: string;
   speed: number;
   status: VehicleStatus;
+  /** The status in words. */
+  statusText: string;
   routeDistance: number | undefined;
   fleetColor: string | undefined;
   isChecked: boolean;
@@ -186,6 +188,7 @@ const VehicleRow = memo(function VehicleRow({
   type,
   speed: lastSpeed,
   status,
+  statusText,
   routeDistance,
   fleetColor,
   isChecked,
@@ -273,7 +276,7 @@ const VehicleRow = memo(function VehicleRow({
             ? `Select ${name}`
             : `${name}, ${speedText}, ${formatRouteDistance(routeDistance)}`
         }
-        title={`${name} · ${VEHICLE_STATUS_LABEL[status]} · ${speedText} · ${formatRouteDistance(routeDistance)}`}
+        title={`${name} · ${statusText} · ${speedText} · ${formatRouteDistance(routeDistance)}`}
       >
         {/* Unit: indicator (fleet dot / dispatch checkbox) + monospace id */}
         <span className={cn("flex min-w-0 items-center gap-2", stacked && "basis-full")}>
@@ -332,7 +335,7 @@ const VehicleRow = memo(function VehicleRow({
         ) : (
           <span className="flex items-center gap-1.5 text-meta text-muted-foreground">
             <StatusDot tone={VEHICLE_STATUS_TONE[status]} />
-            {VEHICLE_STATUS_LABEL[status]}
+            {statusText}
           </span>
         )}
 
@@ -415,6 +418,7 @@ function Row({
   const isChecked = selectedForDispatchSet.has(vehicle.id);
   const assignment = assignments?.find((a) => a.vehicleId === vehicle.id);
   const result = results?.find((r) => r.vehicleId === vehicle.id);
+  const status = statusOf(vehicle);
 
   return (
     <VehicleRow
@@ -422,7 +426,8 @@ function Row({
       name={vehicle.name}
       type={vehicle.type}
       speed={vehicle.speed}
-      status={statusOf(vehicle)}
+      status={status}
+      statusText={statusLabel(vehicle, status)}
       routeDistance={routeDistance}
       // With no fleets at all there is no column of dots to keep a place in.
       fleetColor={vehicleFleet?.color ?? (vehicleFleetMap.size > 0 ? "transparent" : undefined)}
