@@ -5901,8 +5901,10 @@ components:
           type: number
           nullable: true
           description: >
-            Planned length of all finished trips divided by the distance driven on
-            them (1.0 = no detours). Null before the first vehicle arrives.
+            Time the finished trips would take on empty roads, the way they were first
+            planned, divided by the time they took. Traffic, signals, weather and
+            detours lower it; stops do not count. Null before the first vehicle
+            arrives.
         timestamp:
           type: number
           description: >

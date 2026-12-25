@@ -58,12 +58,12 @@ const axisDistance = (v: number) =>
       : v.toFixed(1);
 const SPEED_HINT = "Mean speed of the vehicles on their way, those held up by traffic included.";
 const EFFICIENCY_HINT =
-  "Planned length of all finished trips against the distance driven on them. Detours lower it.";
+  "Time all finished trips would take on empty roads against the time they took. Traffic, signals and detours lower it.";
 
 /** A share is never more than all of it. */
 const SHARE: [number, number] = [0, 1];
 const NOT_NEGATIVE: [number, number] = [0, Number.POSITIVE_INFINITY];
-/** To a tenth: most trips go as planned, so detours show in the last percent. */
+/** To a tenth: over all trips of a run it moves slowly. */
 const axisPercent = (v: number) => (v * 100).toFixed(1).replace(/\.0$/, "");
 
 const RANGE_LABEL: Record<AnalyticsRange, string> = {

@@ -266,10 +266,10 @@ export class VehicleManager extends EventEmitter {
     // Forward events from sub-managers to this facade
     this.routeManager.on("direction", (data) => {
       this.emit("direction", data);
-      // Track optimal distance when a route is set
+      // Track what the trip could be at best when a route is set
       if (data.route?.distance != null) {
         this.analytics.onDirectionSet(data.vehicleId, data.route.distance, {
-          approach: this.distanceToRoute(data.vehicleId),
+          freeFlowSeconds: this.routeManager.freeFlowSecondsToGo(data.vehicleId),
           sameTrip: data.reason === "reroute",
         });
       }
@@ -306,19 +306,6 @@ export class VehicleManager extends EventEmitter {
     this.routeManager.onTripFinished = (id) => this.analytics.onTripFinished(id);
 
     this.init();
-  }
-
-  /**
-   * Kilometres a vehicle drives before its active route begins. A route starts at
-   * the end of the road the vehicle is on, or with that road.
-   */
-  private distanceToRoute(vehicleId: string): number {
-    const vehicle = this.registry.get(vehicleId);
-    const first = this.routeManager.getRoute(vehicleId)?.edges[0];
-    if (!vehicle || !first) return 0;
-    const { currentEdge, progress } = vehicle;
-    const covered = first.start.id === currentEdge.start.id ? 0 : 1;
-    return (covered - progress) * currentEdge.distance;
   }
 
   // ─── Initialization ───────────────────────────────────────────────
