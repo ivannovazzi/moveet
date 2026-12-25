@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { PathStyleExtension, type PathStyleExtensionProps } from "@deck.gl/extensions";
 import { PathLayer } from "@deck.gl/layers";
 import type { Layer } from "@deck.gl/core";
 import { useTraffic } from "@/hooks/useTraffic";
@@ -15,6 +16,7 @@ import {
   colorScale,
   laneSpread,
   SMALL_ROADS_FROM_ZOOM,
+  TRAFFIC_CLOSED,
   TRAFFIC_LEVELS,
   TRAFFIC_ZOOMS,
   trafficLine,
@@ -36,6 +38,10 @@ const between = ([shared, apart]: readonly [number, number], spread: number) =>
 const EDGE_SCALE = 1.35;
 
 const laneOffset = new LaneOffsetExtension();
+
+/** The bands of a closed road, in line widths; they run on over the points of the road. */
+const BANDS: [number, number] = [1.5, 1.5];
+const bands = new PathStyleExtension({ dash: true, highPrecisionDash: true });
 
 const NO_LAYERS: Layer[] = [];
 const NO_LINES: TrafficLine[] = [];
@@ -111,7 +117,11 @@ export default function TrafficOverlay({ network, legendSlot }: TrafficOverlayPr
   const layers = useMemo(() => {
     if (free.length === 0 && slow.length === 0) return NO_LAYERS;
     const shown = slow.filter((line) => line.fromZoom <= detail);
-    const colors = TRAFFIC_LEVELS.map(({ token }) => resolveMapColor(token));
+    const closed = shown.filter((line) => line.level === TRAFFIC_CLOSED.level);
+    const colors = [
+      ...TRAFFIC_LEVELS.map(({ token }) => resolveMapColor(token)),
+      resolveMapColor(TRAFFIC_CLOSED.gapToken),
+    ];
     type Props = LaneOffsetProps<TrafficLine>;
     return [
       ...freeLayers.map(
@@ -141,6 +151,21 @@ export default function TrafficOverlay({ network, legendSlot }: TrafficOverlayPr
         id: "traffic-overlay",
         data: shown,
         getColor: (line) => colors[line.level - 1],
+        getWidth: (line) => line.widthMeters,
+        getLaneOffset: (line) => line.offset,
+        widthScale,
+        laneSpread: spread / widthScale,
+        widthMinPixels: between(SLOW_MIN_PX, spread),
+      }),
+      new PathLayer<TrafficLine, Props & PathStyleExtensionProps<TrafficLine>>({
+        ...shared,
+        id: "traffic-overlay-closed",
+        visible: closed.length > 0,
+        data: closed,
+        capRounded: false,
+        extensions: [laneOffset, bands],
+        getDashArray: BANDS,
+        getColor: resolveMapColor(TRAFFIC_CLOSED.token),
         getWidth: (line) => line.widthMeters,
         getLaneOffset: (line) => line.offset,
         widthScale,

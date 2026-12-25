@@ -188,6 +188,7 @@ export class VehicleManager extends EventEmitter {
         this.trafficFlow.enabled
           ? this.trafficFlow.isDriving(vehicle) && this.trafficFlow.showsTraffic(vehicle)
           : vehicle.dwellUntil === undefined && vehicle.speed > 0,
+      queueOf: (vehicle) => (this.trafficFlow.enabled ? this.trafficFlow.queueOf(vehicle) : 0),
       // The simple model has no traffic besides the simulated vehicles.
       background: (highway) =>
         this.trafficFlow.enabled ? this.traffic.getBackgroundFactor(highway) : 1,

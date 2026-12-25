@@ -85,10 +85,27 @@ describe("TrafficOverlay", () => {
     ]);
     render(<TrafficOverlay network={network} />);
     const ids = layers().map(({ id }) => id);
-    expect(ids.slice(-2)).toEqual(["traffic-overlay-edge", "traffic-overlay"]);
+    expect(ids.slice(-3)).toEqual([
+      "traffic-overlay-edge",
+      "traffic-overlay",
+      "traffic-overlay-closed",
+    ]);
     expect(layer("traffic-overlay").props.data.map(({ level }) => level)).toEqual([2, 4]);
     // Green stays under a slow road, so there is no gap when it turns free again.
     expect(layer("traffic-overlay-free-0").props.data).toHaveLength(2);
+  });
+
+  it("puts bands on what is closed, and on nothing else", () => {
+    state.traffic = traffic([
+      [0, 0, 2, 4],
+      [0, 0, 1, 5],
+    ]);
+    render(<TrafficOverlay network={network} />);
+    expect(layer("traffic-overlay-closed").props.data.map(({ level }) => level)).toEqual([5]);
+    const { getColor, data } = layer("traffic-overlay").props;
+    const [jam, gap] = data.map(getColor as (line: TrafficLine) => number[]);
+    // Nothing shines through, or the road would be black: these lie on a dark edge.
+    for (const [, , , alpha] of [jam, gap]) expect(alpha).toBe(255);
   });
 
   it("leaves the free roads alone when a road changes", () => {
@@ -144,7 +161,7 @@ describe("TrafficOverlay", () => {
       within(legend)
         .getAllByRole("listitem")
         .map((item) => item.textContent)
-    ).toEqual(["Free flow", "Slow", "Heavy", "Jammed"]);
+    ).toEqual(["Free flow", "Slow", "Heavy", "Jammed", "Closed"]);
   });
 
   it("portals its legend into the legend stack when given a slot", () => {

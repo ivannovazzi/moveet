@@ -22,6 +22,7 @@ class DensityGate {
   private engaged = false;
   private covered = false;
   private tooClose = false;
+  private replacing = false;
   private listeners = new Set<() => void>();
 
   /**
@@ -37,13 +38,15 @@ class DensityGate {
     const tooClose =
       toggle === true && zoom >= DENSITY_ZOOM_THRESHOLD && vehicleCount >= DENSITY_MIN_VEHICLES;
     if (toggle !== undefined) {
-      this.set(false, tooClose);
-      return shouldAggregate({ enabled: toggle, zoom, vehicleCount });
+      const replacing = shouldAggregate({ enabled: toggle, zoom, vehicleCount });
+      this.set(false, tooClose, replacing);
+      return replacing;
     }
-    this.set(nextAutoDensity(this.engaged, zoom, crowding), tooClose);
+    const engaged = nextAutoDensity(this.engaged, zoom, crowding);
     // The plate is a lazy chunk plus a first sample away. Until it is really
     // drawn the sprites stay, or the map would go blank for that long.
-    return this.engaged && this.covered;
+    this.set(engaged, tooClose, engaged && this.covered);
+    return this.replacing;
   }
 
   /** The plate reports whether it is on screen. */
@@ -53,7 +56,7 @@ class DensityGate {
 
   /** Nobody is deciding any more (the vehicles layer is gone). */
   reset(): void {
-    this.set(false, false);
+    this.set(false, false, false);
   }
 
   /** Whether the plate is on without having been asked for. */
@@ -62,15 +65,21 @@ class DensityGate {
   /** Whether the plate was asked for and would be drawn from further out. */
   isTooClose = (): boolean => this.tooClose;
 
+  /** Whether the plate stands in for the vehicles, however it came on. */
+  isReplacing = (): boolean => this.replacing;
+
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
 
-  private set(engaged: boolean, tooClose: boolean): void {
-    if (engaged === this.engaged && tooClose === this.tooClose) return;
+  private set(engaged: boolean, tooClose: boolean, replacing: boolean): void {
+    if (engaged === this.engaged && tooClose === this.tooClose && replacing === this.replacing) {
+      return;
+    }
     this.engaged = engaged;
     this.tooClose = tooClose;
+    this.replacing = replacing;
     for (const listener of this.listeners) listener();
   }
 }
@@ -80,6 +89,11 @@ export const densityGate = new DensityGate();
 /** Whether the density view is currently on by itself. */
 export function useAutoDensity(): boolean {
   return useSyncExternalStore(densityGate.subscribe, densityGate.isEngaged);
+}
+
+/** Whether the density view is drawn in place of the vehicles. */
+export function useDensityReplacing(): boolean {
+  return useSyncExternalStore(densityGate.subscribe, densityGate.isReplacing);
 }
 
 /** Whether the density view is on but waits for the camera to go further out. */
