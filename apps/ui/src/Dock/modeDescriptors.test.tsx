@@ -252,6 +252,12 @@ describe("describeMode", () => {
       expect(describeKind({ kind: "edit-heatzone", id: "hz-1" })?.locksPan).toBe(true);
     });
 
+    it("says that a zone is dragged, since a click draws nothing", () => {
+      expect(describeKind({ kind: "draw-heatzone" })?.status).toMatch(/drag/i);
+      const launch = MODE_LAUNCH_ITEMS.find((item) => item.kind === "draw-heatzone");
+      expect(launch?.description).toMatch(/drag/i);
+    });
+
     it("hands the rail an inline intensity control while a zone is selected", () => {
       const d = describeKind({ kind: "edit-heatzone", id: "hz-1" });
       expect(d?.control).toBeDefined();

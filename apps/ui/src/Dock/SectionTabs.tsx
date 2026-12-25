@@ -96,7 +96,7 @@ export default function SectionTabs({
             {badge && badge.count > 0 && (
               <span
                 className={cn(
-                  "flex h-[14px] min-w-[14px] items-center justify-center rounded-full px-[3px]",
+                  "flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-[3px]",
                   "text-badge font-semibold leading-none tabular-nums text-white",
                   badge.tone === "error" ? "bg-error-solid" : "bg-accent-solid"
                 )}
