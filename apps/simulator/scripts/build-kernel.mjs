@@ -22,7 +22,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 /** Blood is pre-alpha and changes between releases: only this one is accepted. */
-const BLOOD_VERSION = "0.0.19";
+const BLOOD_VERSION = "0.0.22";
 
 const kernelDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "kernel");
 const wasmPath = path.join(kernelDir, "pathfinding.wasm");

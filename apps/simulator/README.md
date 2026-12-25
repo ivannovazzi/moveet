@@ -755,7 +755,7 @@ warning.
 Blood is a pre-alpha language, so the compiled `kernel/pathfinding.wasm` is committed and
 nobody needs its toolchain to build or run the simulator. `build:worker` copies it to
 `dist/workers/pathfinding-kernel.wasm`. To change the kernel, edit both implementations, then
-rebuild with the pinned compiler (Blood 0.0.19) and `wasm-ld` installed:
+rebuild with the pinned compiler (Blood 0.0.22) and `wasm-ld` installed:
 
 ```bash
 npm run build:kernel  # check, test and compile kernel/*.blood, update kernel/kernel.json
