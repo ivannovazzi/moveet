@@ -952,6 +952,8 @@ one simulated second.
 - When the machine cannot keep up, simulated time slows down; steps never get longer and
   vehicles never jump. The log says so, and `achievedMultiplier` in the `status` and `clock`
   messages gives the speed really reached.
+- Routes are searched in real time. Simulated time waits for a search that has taken 10 simulated
+  seconds, so vehicles do not lose their way at high speed.
 - Job SLAs and dwells, incident expiry, condition windows and live scenarios are measured in
   simulated time, so they wait while the simulation is stopped. Compare their timestamps with
   `timeline` in the `status` and `clock` messages, not with the wall clock.

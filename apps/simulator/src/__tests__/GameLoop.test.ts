@@ -156,6 +156,68 @@ describe("GameLoop", () => {
     });
   });
 
+  describe("waiting for what is overdue", () => {
+    let steps: VehicleStep[];
+    let answer: () => void;
+
+    /** A tick of ten steps that has something to wait for after the fourth. */
+    beforeEach(() => {
+      steps = [];
+      gameLoop.on("step", (step: VehicleStep) => steps.push(step));
+      const answered = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      let isThere = false;
+      void answered.then(() => {
+        isThere = true;
+      });
+      gameLoop.overdue = () => (updateCalls.length >= 4 && !isThere ? answered : null);
+      clock.setSpeedMultiplier(20);
+      gameLoop.startVehicleMovement("0", 500);
+      gameLoop.gameLoopTick();
+    });
+
+    it("runs the rest of the tick once it is there, and reports it as one", async () => {
+      expect(updateCalls).toHaveLength(4);
+      expect(steps).toHaveLength(0);
+      answer();
+      await vi.waitFor(() => expect(steps).toHaveLength(1));
+      expect(updateCalls).toHaveLength(10);
+      expect(steps[0].simMs).toBe(10_000);
+      expect(gameLoop.getAchievedMultiplier()).toBe(20);
+    });
+
+    it("gives up at the next tick, which runs a step and waits again", () => {
+      gameLoop.gameLoopTick();
+      expect(steps.map(({ simMs }) => simMs)).toEqual([4_000]);
+      expect(updateCalls).toHaveLength(5);
+      expect(gameLoop.getAchievedMultiplier()).toBe(8);
+    });
+
+    it("gives up before the interval is over", async () => {
+      await vi.waitFor(() => expect(steps).toHaveLength(1), 2_000);
+      expect(steps[0].simMs).toBe(4_000);
+    });
+
+    it.each([
+      ["the loop stops", () => gameLoop.stopVehicleMovement("0")],
+      ["the clock is paused", () => clock.setSpeedMultiplier(0)],
+    ])("runs no more steps once %s", async (_, stop) => {
+      stop();
+      answer();
+      await vi.waitFor(() => expect(steps).toHaveLength(1));
+      expect(updateCalls).toHaveLength(4);
+    });
+
+    it("forgets the tick when the vehicles are replaced", async () => {
+      gameLoop.reset();
+      answer();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(steps).toHaveLength(0);
+      expect(updateCalls).toHaveLength(4);
+    });
+  });
+
   // ─── gameLoopTick ─────────────────────────────────────────────────
 
   describe("gameLoopTick", () => {
