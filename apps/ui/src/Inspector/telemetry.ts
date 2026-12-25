@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { isSilentDevice } from "@moveet/shared-types";
 import { vehicleStore } from "@/hooks/vehicleStore";
+import { simulatedNow } from "@/lib/simulatedTime";
 
 /**
  * Telemetry sampling for the inspector's sparklines.
@@ -16,11 +17,11 @@ import { vehicleStore } from "@/hooks/vehicleStore";
 /** Sampling cadence (ms). One sample per second — a sparkline needs no more. */
 export const TELEMETRY_SAMPLE_MS = 1000;
 
-/** Ring size: 60 samples at 1 Hz = a 60-second window. Hard bound. */
+/** Ring size: 60 samples at 1 Hz, a minute of watching. Hard bound. */
 export const TELEMETRY_CAPACITY = 60;
 
 export interface TelemetrySample {
-  /** Wall-clock time the sample was taken. */
+  /** Simulated timestamp the sample was taken at. */
   t: number;
   /** Reported speed in km/h, or null while the device reports nothing. */
   speed: number | null;
@@ -40,6 +41,17 @@ export interface TelemetrySample {
 }
 
 const EMPTY: TelemetrySample[] = [];
+
+/**
+ * How much simulated time the samples stand for, in seconds. Each one stands for
+ * the time up to the next, so 60 samples a second apart are a minute at 1x and
+ * ten minutes at 10x.
+ */
+export function spanSeconds(samples: TelemetrySample[]): number {
+  if (samples.length < 2) return 0;
+  const gaps = samples.length - 1;
+  return ((samples[gaps].t - samples[0].t) / 1000) * (samples.length / gaps);
+}
 
 /**
  * Append to a bounded buffer, evicting the oldest samples past `capacity`.
@@ -75,10 +87,16 @@ export function useVehicleTelemetry(vehicleId: string | undefined): TelemetrySam
       // between polls cost React nothing.
       const dto = vehicleStore.get(vehicleId);
       if (!dto) return;
+      const t = simulatedNow();
+      const last = buffer[buffer.length - 1];
+      // Time stands still: there is nothing new to add.
+      if (last?.t === t) return;
+      // A replay that went back, or a restart: another series.
+      if (last && t < last.t) buffer = [];
       // An offline device's last report is no reading of now.
       const silent = isSilentDevice(dto.faults);
       buffer = pushSample(buffer, {
-        t: Date.now(),
+        t,
         speed: silent ? null : dto.speed,
         // Absent for an unrouted vehicle: a gap in the series, not a zero.
         eta: silent ? null : (dto.etaSeconds ?? null),

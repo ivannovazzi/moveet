@@ -17,7 +17,7 @@ export function setHoveredVehicle(id: string | undefined): void {
 
 export const clearHoveredVehicle = (): void => setHoveredVehicle(undefined);
 
-const getHoveredVehicle = (): string | undefined => hovered;
+export const getHoveredVehicle = (): string | undefined => hovered;
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);

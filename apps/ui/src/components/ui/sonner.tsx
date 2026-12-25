@@ -25,12 +25,14 @@ import { cn } from "@/lib/utils";
  */
 
 /**
- * Below the search band, and below the "Simulation is paused" hint while that is
- * up. Both are measured where they are drawn (`ShellGrid`, `StartHint`), so a
+ * Below the search band, and below the "Simulation is paused" hint and the key
+ * that follows a vehicle (`FollowKey`) while those are up. The first two are
+ * measured where they are drawn (`ShellGrid`, `StartHint`), so a
  * band that takes a second line, or a connection notice above it, moves the
  * toasts too.
  */
-const TOP_OFFSET = "calc(var(--shell-y, 0px) + var(--shell-top, 78px) + var(--shell-hint, 0px))";
+const TOP_OFFSET =
+  "calc(var(--shell-y, 0px) + var(--shell-top, 78px) + var(--shell-hint, 0px) + var(--shell-follow, 0px))";
 
 const CARD = cn(
   "group pointer-events-auto relative flex w-full items-start gap-2.5 overflow-hidden",

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import VehicleTelemetry from "./VehicleTelemetry";
-import { TELEMETRY_SAMPLE_MS } from "./telemetry";
+import { TELEMETRY_CAPACITY, TELEMETRY_SAMPLE_MS } from "./telemetry";
+import { anchorSimulatedTime, resetSimulatedTime } from "@/lib/simulatedTime";
 import { vehicleStore } from "@/hooks/vehicleStore";
 import { createVehicleDTO } from "@/test/mocks/types";
 
@@ -15,6 +16,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  resetSimulatedTime();
   vehicleStore.replace([]);
 });
 
@@ -25,15 +27,42 @@ describe("VehicleTelemetry", () => {
     expect(screen.queryByRole("img", { name: /Speed/ })).not.toBeInTheDocument();
   });
 
-  it("says how far back the series goes", () => {
+  it("says how far back the series goes, in simulated time", () => {
+    const clock = {
+      currentTime: new Date(Date.now()).toISOString(),
+      speedMultiplier: 10,
+      hour: 7,
+      timeOfDay: "morning_rush" as const,
+      timeline: Date.now(),
+    };
+    anchorSimulatedTime(clock, true);
     renderTelemetry();
-    expect(screen.getByText("Last 1 min")).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(TELEMETRY_SAMPLE_MS * TELEMETRY_CAPACITY));
+    expect(screen.getByText("Last 10 min")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Speed, last 10 min" })).toBeInTheDocument();
+  });
+
+  it("adds nothing while the simulation is stopped", () => {
+    renderTelemetry();
+    act(() => vi.advanceTimersByTime(TELEMETRY_SAMPLE_MS * 2));
+    anchorSimulatedTime(
+      {
+        currentTime: new Date().toISOString(),
+        speedMultiplier: 1,
+        hour: 7,
+        timeOfDay: "morning_rush",
+        timeline: Date.now(),
+      },
+      false
+    );
+    act(() => vi.advanceTimersByTime(TELEMETRY_SAMPLE_MS * 30));
+    expect(screen.getByText("Last 3 s")).toBeInTheDocument();
   });
 
   it("draws the speed spark once a series exists", () => {
     renderTelemetry();
     act(() => vi.advanceTimersByTime(TELEMETRY_SAMPLE_MS));
-    expect(screen.getByRole("img", { name: /Speed over the last minute/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Speed, last 2 s" })).toBeInTheDocument();
     expect(screen.getByText("40 km/h")).toBeInTheDocument();
   });
 

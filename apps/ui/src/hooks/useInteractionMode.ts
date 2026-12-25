@@ -147,6 +147,7 @@ export type GlobalKeyAction =
   | "zoom-out"
   | "fit-network"
   | "toggle-tilt"
+  | "toggle-follow"
   | "play-pause"
   | "record"
   | "reset"
@@ -169,6 +170,8 @@ const CAMERA_SHORTCUTS: Record<string, GlobalKeyAction> = {
   "0": "fit-network",
   t: "toggle-tilt",
   T: "toggle-tilt",
+  f: "toggle-follow",
+  F: "toggle-follow",
 };
 
 /**
@@ -218,7 +221,7 @@ export interface GlobalKeyContext {
  * action (close the polygon, submit the pending dispatch) when it is available.
  * A bare letter in `MODE_SHORTCUTS` starts that mode, but only from browse —
  * mid-mode, a stray keypress must never swap the tool under the operator. The
- * camera keys (`+`/`=`, `-`, `0`, `t`) are the exception: they move the view without
+ * camera keys (`+`/`=`, `-`, `0`, `t`, `f`) are the exception: they move the view without
  * touching the tool, so they work in every mode, and so does `?`.
  */
 export function keyActionFor(key: string, ctx: GlobalKeyContext): GlobalKeyAction {
@@ -266,6 +269,8 @@ export interface GlobalKeyHandlers {
   onZoomOut?: () => void;
   onFitNetwork?: () => void;
   onToggleTilt?: () => void;
+  /** Left out while no vehicle is selected: there is nothing to follow. */
+  onToggleFollow?: () => void;
   onPlayPause?: () => void;
   onRecord?: () => void;
   onReset?: () => void;
@@ -354,6 +359,9 @@ export function useInteractionKeyboard(ctx: GlobalKeyContext, handlers: GlobalKe
           break;
         case "toggle-tilt":
           (h.onToggleTilt ?? controlsRef.toggleTilt)();
+          break;
+        case "toggle-follow":
+          h.onToggleFollow?.();
           break;
         case "play-pause":
           h.onPlayPause?.();

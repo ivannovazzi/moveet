@@ -39,6 +39,8 @@ interface DeckGLMapProps {
   onClick?: (event: React.MouseEvent, position: Position) => void;
   onContextClick?: (event: React.MouseEvent, position: Position) => void;
   cursor?: string;
+  /** Whether the pointer is over something that takes the click, whatever `cursor` says. */
+  isOverTarget?: () => boolean;
   getTooltip?: (info: PickingInfo) => TooltipContent;
   /** The pointer went off the map, be it onto a panel or a button above it. */
   onPointerLeave?: () => void;
@@ -85,6 +87,7 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
   onContextClick,
   htmlMarkers,
   cursor = "grab",
+  isOverTarget,
   getTooltip,
   onPointerLeave,
   panLocked = false,
@@ -207,7 +210,10 @@ export const DeckGLMap: React.FC<DeckGLMapProps> = ({
   // locked — yields to deck.gl's own hover/drag state instead, so pickable
   // objects still show a pointer. See resolveCursor: the idle set is why the
   // edit-heatzone arrow doesn't kill hover feedback.
-  const getCursor = useCallback((state: DeckCursorState) => resolveCursor(cursor, state), [cursor]);
+  const getCursor = useCallback(
+    (state: DeckCursorState) => resolveCursor(cursor, { ...state, isTarget: isOverTarget?.() }),
+    [cursor, isOverTarget]
+  );
 
   // Deck makes its event root focusable, for panning with the arrow keys, but
   // gives it no name and takes no props for it. It is the map's one tab stop.

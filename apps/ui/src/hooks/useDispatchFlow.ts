@@ -344,6 +344,11 @@ export function useDispatchFlow({ active, onEnter, onExit }: DispatchFlowOptions
     setSelectedForDispatch((prev) =>
       prev.includes(id) ? prev.filter((vid) => vid !== id) : [...prev, id]
     );
+    // A vehicle taken out takes its stops with it. Left behind, they would still
+    // be drawn, and sent. One that is being added has none.
+    setAssignments((prev) =>
+      prev.some((a) => a.vehicleId === id) ? prev.filter((a) => a.vehicleId !== id) : prev
+    );
   }, []);
 
   /** Replace the selection wholesale. Empty is allowed — that is a clear. */
