@@ -114,6 +114,13 @@ const MAX_RETRY_DOUBLINGS = 6;
 /** Simulated ms between searches for a way round for a vehicle standing at a closed road. */
 const WAY_ROUND_RETRY_MS = 60_000;
 
+/**
+ * Simulated ms a route search may take before the simulation waits for it. A
+ * driver knows where to go next; one without a route drives about at random and,
+ * after some minutes, ends up at the edge of the map or in a dead end.
+ */
+const MAX_SEARCH_MS = 10_000;
+
 /** What came of the routes asked for since the last reset. */
 export interface RoutingStats {
   /** Routes asked for, by anyone. */
@@ -168,6 +175,8 @@ interface RouteTicket {
   incidentSeq: number;
   /** Answers that came too late: the vehicle had driven past where they start. */
   misses: number;
+  /** When it was asked for, on the {@link RouteManager.now} clock. */
+  askedAt: number;
 }
 
 /** A found route and where on it the vehicle is. */
@@ -209,7 +218,7 @@ function joinRoute(
     if (route.edges.length > 0 || progress >= 1) return { route, edgeIndex: -1 };
     return { route: { edges: [currentEdge], distance: currentEdge.distance }, edgeIndex: 0 };
   }
-  const edgeIndex = route.edges.findIndex((edge) => edge.id === currentEdge.id);
+  const edgeIndex = route.edges.findIndex((edge) => utils.isSameWay(edge, currentEdge));
   return edgeIndex === -1 ? null : { route, edgeIndex };
 }
 
@@ -245,8 +254,10 @@ export class RouteManager extends EventEmitter {
    */
   private routePricing: Map<string, { pricing: RoutePricing; arrivalEdge?: Edge }> = new Map();
 
-  /** The route search each vehicle has under way, if any. */
+  /** The route search each vehicle has under way, if any. The oldest one comes first. */
   private tickets: Map<string, RouteTicket> = new Map();
+  /** Settled once no search takes too long any more; see {@link searchesOverdue}. */
+  private caughtUp: { promise: Promise<void>; resolve: () => void } | null = null;
   /** Vehicles standing still until the search they kept outrunning lands. */
   private waiting: Map<string, RouteTicket> = new Map();
 
@@ -506,7 +517,7 @@ export class RouteManager extends EventEmitter {
     if (vehicle.edgeIndex !== undefined && vehicle.edgeIndex >= 0) return vehicle.edgeIndex;
     const route = this.routes.get(vehicle.id);
     if (!route) return -1;
-    return route.edges.findIndex((edge) => edge.id === vehicle.currentEdge.id);
+    return route.edges.findIndex((edge) => utils.isSameWay(edge, vehicle.currentEdge));
   }
 
   hasRoute(vehicleId: string): boolean {
@@ -668,7 +679,10 @@ export class RouteManager extends EventEmitter {
       abort: new AbortController(),
       incidentSeq: this.incidentSeq,
       misses: 0,
+      askedAt: this.now(),
     };
+    // Deleted first, so that it goes to the end.
+    this.tickets.delete(vehicle.id);
     this.tickets.set(vehicle.id, ticket);
     current?.abort.abort();
     return ticket;
@@ -685,6 +699,32 @@ export class RouteManager extends EventEmitter {
 
   private release(ticket: RouteTicket): void {
     if (this.tickets.get(ticket.vehicle.id) === ticket) this.tickets.delete(ticket.vehicle.id);
+    if (this.caughtUp && !this.isSearchOverdue()) {
+      this.caughtUp.resolve();
+      this.caughtUp = null;
+    }
+  }
+
+  private isSearchOverdue(): boolean {
+    for (const { askedAt } of this.tickets.values()) return this.now() - askedAt >= MAX_SEARCH_MS;
+    return false;
+  }
+
+  /**
+   * Searches run in real time. At a high clock speed an answer can take many
+   * simulated minutes, if time does not wait for it. This resolves once every
+   * search asked for too long ago has its answer; null when there is none.
+   */
+  searchesOverdue(): Promise<void> | null {
+    if (!this.isSearchOverdue()) return null;
+    if (!this.caughtUp) {
+      let resolve = () => {};
+      const promise = new Promise<void>((done) => {
+        resolve = done;
+      });
+      this.caughtUp = { promise, resolve };
+    }
+    return this.caughtUp.promise;
   }
 
   /** Withdraws a reroute under way: the route it was meant to replace is over. */
@@ -781,7 +821,7 @@ export class RouteManager extends EventEmitter {
       const { currentEdge } = vehicle;
       const from = arrival.end;
       if (currentEdge.end.id === from.id) return { route, from, arrival, edgeIndex: -1 };
-      const edgeIndex = route.edges.findIndex((edge) => edge.id === currentEdge.id);
+      const edgeIndex = route.edges.findIndex((edge) => utils.isSameWay(edge, currentEdge));
       if (edgeIndex !== -1) return { route, from, arrival, edgeIndex };
     }
     return null;
@@ -841,7 +881,7 @@ export class RouteManager extends EventEmitter {
   private takeRoute(vehicle: Vehicle, edges: Edge[], edgeIndex: number): void {
     vehicle.edgeIndex = edgeIndex;
     const edge = edges[edgeIndex];
-    if (!edge || edge.id === vehicle.currentEdge.id) return;
+    if (!edge || utils.isSameWay(edge, vehicle.currentEdge)) return;
     const previousEdgeId = vehicle.currentEdge.id;
     this.traffic.leave(previousEdgeId);
     vehicle.currentEdge = edge;
@@ -903,7 +943,7 @@ export class RouteManager extends EventEmitter {
       let edgeIndex =
         vehicle.edgeIndex !== undefined && vehicle.edgeIndex >= 0 ? vehicle.edgeIndex : -1;
       if (edgeIndex < 0) {
-        edgeIndex = route.edges.findIndex((e) => e.id === currentEdge.id);
+        edgeIndex = route.edges.findIndex((e) => utils.isSameWay(e, currentEdge));
       }
       if (edgeIndex >= 0 && edgeIndex < route.edges.length - 1) {
         return route.edges[edgeIndex + 1];
@@ -948,7 +988,7 @@ export class RouteManager extends EventEmitter {
       if (vehicle.edgeIndex !== undefined && vehicle.edgeIndex >= 0) {
         edgeIndex = vehicle.edgeIndex;
       } else {
-        edgeIndex = route.edges.findIndex((e) => e.id === vehicle.currentEdge.id);
+        edgeIndex = route.edges.findIndex((e) => utils.isSameWay(e, vehicle.currentEdge));
         vehicle.edgeIndex = edgeIndex;
       }
 

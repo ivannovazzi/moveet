@@ -24,6 +24,7 @@ import type { StartPointDraft } from "@/hooks/useStartPoints";
 import type { VehicleMark } from "@/lib/conditions";
 import { cursorForMode, picksVehicles, placesPointOnClick } from "./modeCursor";
 import FleetLegend from "./FleetLegend";
+import VehicleLegend from "./VehicleLegend";
 
 // This whole module loads lazily, WebGL stack included (see `LazyMap`).
 import { DeckGLMap } from "@/components/Map/components/DeckGLMap";
@@ -313,6 +314,13 @@ export default function Map({
               selectedFenceId={selectedFenceId}
               onSelectFence={onSelectFence}
               selectable={fencesSelectable && !placing}
+            />
+          )}
+          {modifiers.showVehicles && (
+            <VehicleLegend
+              vehicles={vehicles}
+              vehicleFleetMap={vehicleFleetMap}
+              hiddenVehicleTypes={hiddenVehicleTypes}
             />
           )}
           {/* The three legend-producing overlays, in the order their legends
