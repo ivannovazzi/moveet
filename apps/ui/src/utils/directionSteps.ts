@@ -177,6 +177,8 @@ export function buildDirectionSteps(edges: Edge[]): DirectionStep[] {
 export interface RoutePlace {
   /** The edge it is on. */
   edgeIndex: number;
+  /** How much of that edge is behind it, 0 to 1. */
+  share: number;
   /** Km from there to the end of the route, along the road. */
   leftKm: number;
 }
@@ -227,7 +229,7 @@ export function placeOnRoute(
   }
   let leftKm = edges[edgeIndex].distance * (1 - along);
   for (let i = edgeIndex + 1; i < edges.length; i++) leftKm += edges[i].distance;
-  return { edgeIndex, leftKm };
+  return { edgeIndex, share: along, leftKm };
 }
 
 /** Step index containing `edgeIndex`, or -1 if none does. */

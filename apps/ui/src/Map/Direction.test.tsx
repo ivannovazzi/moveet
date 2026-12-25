@@ -47,7 +47,7 @@ vi.mock("@/hooks/useDirections", async () => {
   };
 });
 
-import DirectionMap, { sampleArrows, splitRoute } from "./Direction";
+import DirectionMap, { distancesAlong, sampleArrows } from "./Direction";
 import { vehicleStore } from "@/hooks/vehicleStore";
 import type { VehicleDTO } from "@/types";
 
@@ -194,47 +194,95 @@ describe("DirectionMap", () => {
   });
 
   describe("route progress", () => {
-    afterEach(() => vehicleStore.replace([]));
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vehicleStore.replace([]);
+    });
 
-    it("dims the driven part and draws the rest from the vehicle onward", () => {
+    /** One degree of latitude, m. */
+    const DEGREE = 110_540;
+    const LINES = ["direction-paths-glow", "direction-paths-casing", "direction-paths"];
+    const ROUTE = Array.from({ length: 6 }, (_, i) => i * DEGREE);
+    /** Where the layer would be cut if it were drawn now. */
+    const cut = (id: string) => (getLayer(id)!.props.routeStart as () => number | null)();
+    const drawnAt = (position: Position) =>
+      vi.spyOn(vehicleStore, "getDrawnPosition").mockReturnValue(position);
+
+    it("draws the route ahead of the vehicle and dims what it has driven", () => {
       directionsRef.current = new Map([["v1", createDirectionWithEdges(5)]]);
       // Store positions are [lat, lng]; lat 2.5 is the midpoint of edge 2.
       vehicleStore.replace([{ id: "v1", position: [2.5, 0] } as unknown as VehicleDTO]);
       render(<DirectionMap selected="v1" />);
 
-      const travelled = getLayer("direction-paths-travelled");
-      expect((travelled!.props.data as { path: [number, number][] }[])[0].path).toEqual([
-        [0, 0],
-        [0, 1],
-        [0, 2],
-        [0, 2.5],
-      ]);
-      const remaining = getLayer("direction-paths");
-      expect((remaining!.props.data as { path: [number, number][] }[])[0].path).toEqual([
-        [0, 2.5],
-        [0, 3],
-        [0, 4],
-        [0, 5],
-      ]);
+      for (const id of LINES) {
+        expect(getLayer(id)!.props.routePart).not.toBe("behind");
+        expect(cut(id)).toBeCloseTo(2.5 * DEGREE);
+      }
+      expect(getLayer("direction-paths-travelled")!.props.routePart).toBe("behind");
+      expect(cut("direction-paths-travelled")).toBeCloseTo(2.5 * DEGREE);
       expect(getLayer("direction-destination")).toBeTruthy();
     });
 
+    it("cuts it where the vehicle is drawn, frame by frame, with the same layers", () => {
+      directionsRef.current = new Map([["v1", createDirectionWithEdges(5)]]);
+      drawnAt([2.5, 0]);
+      render(<DirectionMap selected="v1" />);
+      const layers = getLayers();
+      expect(cut("direction-paths")).toBeCloseTo(2.5 * DEGREE);
+      for (const lat of [2.6, 2.99, 3.01, 3.4]) {
+        drawnAt([lat, 0]);
+        for (const id of LINES) expect(cut(id)).toBeCloseTo(lat * DEGREE);
+      }
+      expect(getLayers()).toBe(layers);
+    });
+
+    it("begins level with a vehicle in its lane, with no hook towards it", () => {
+      directionsRef.current = new Map([["v1", createDirectionWithEdges(5)]]);
+      drawnAt([2.999_99, 0.000_05]);
+      render(<DirectionMap selected="v1" />);
+      expect(cut("direction-paths")).toBeCloseTo(2.999_99 * DEGREE);
+      const { data, getPath, getRouteAt } = getLayer("direction-paths")!.props as {
+        data: unknown[];
+        getPath: (d: unknown) => number[];
+        getRouteAt: (d: unknown) => number[];
+      };
+      expect(getPath(data[0])).toEqual([0, 0, 0, 1, 0, 2, 0, 3, 0, 4, 0, 5]);
+      expect(getRouteAt(data[0])).toEqual(ROUTE);
+    });
+
+    it("leaves a hover preview whole", () => {
+      directionsRef.current = new Map([
+        ["v1", createDirectionWithEdges(5)],
+        ["v2", createDirectionWithEdges(2)],
+      ]);
+      drawnAt([4, 0]);
+      render(<DirectionMap selected="v1" hovered="v2" />);
+      const { data, getRouteAt } = getLayer("direction-paths")!.props as {
+        data: { preview: boolean }[];
+        getRouteAt: (d: unknown) => number[];
+      };
+      const preview = data.find((d) => d.preview);
+      expect(Math.min(...getRouteAt(preview))).toBeGreaterThan(cut("direction-paths") as number);
+    });
+
     it("draws the whole route as remaining when the vehicle is unknown", () => {
-      expect(
-        splitRoute(
-          [
-            [0, 0],
-            [0, 1],
-          ],
-          null
-        )
-      ).toEqual({
-        travelled: [],
-        remaining: [
-          [0, 0],
-          [0, 1],
-        ],
-      });
+      directionsRef.current = new Map([["v1", createDirectionWithEdges(5)]]);
+      render(<DirectionMap selected="v1" />);
+      expect(cut("direction-paths")).toBeNull();
+    });
+
+    it("lays the chevrons out on the road, whatever part of it is left", () => {
+      const path: [number, number][] = [
+        [36.8, -1.3],
+        [36.8, -1.29],
+        [36.81, -1.29],
+      ];
+      const all = sampleArrows(path, 100);
+      const rest = sampleArrows(path, 100, 820);
+      expect(all[0].along).toBe(50);
+      expect(rest[0].along).toBe(850);
+      expect(rest).toEqual(all.slice(8));
+      expect(all.at(-1)!.along).toBeLessThanOrEqual(distancesAlong(path)[2]);
     });
 
     it("orients chevrons along the direction of travel", () => {

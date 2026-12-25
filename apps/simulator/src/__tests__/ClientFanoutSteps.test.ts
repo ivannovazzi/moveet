@@ -272,6 +272,22 @@ describe("a client that also wants the vehicles outside its area", () => {
     }
   });
 
+  it("hears every move of the vehicle it follows, as if that were inside", () => {
+    const client = connect({ ...wide, follow: "out3" });
+    const fleet = (metres: number) =>
+      Array.from({ length: 8 }, (_, i) => vehicle(`out${i}`, 1 + metres * M));
+    tick(fleet(0));
+    for (let i = 1; i <= WS_BROADCASTER.OUTSIDE_TURNS; i++) {
+      tick(fleet(i * 5));
+      const { ids, jumps, gone } = client.last;
+      expect(ids.slice(0, ids.length - outsideOf(client))).toEqual(["out3"]);
+      expect({ jumps, gone }).toEqual({ jumps: [], gone: [] });
+    }
+    look(client, wide);
+    tick(fleet(50));
+    expect(client.frames.some((frame) => frame.gone.length === 1)).toBe(true);
+  });
+
   it("does not hear of what it filters by fleet", () => {
     const client = connect({ ...wide, fleetIds: ["f1"] });
     tick([vehicle("in", -1), vehicle("out", 1)]);

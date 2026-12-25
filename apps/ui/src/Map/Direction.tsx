@@ -12,6 +12,7 @@ import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
 import { useMapContext } from "@/components/Map/hooks";
 import { FLAT_ON_GROUND } from "@/components/Map/flatOnGround";
 import { resolveMapColor } from "@/lib/mapColor";
+import { ALWAYS_AHEAD_M, RouteTrimExtension, type RouteTrimProps } from "./routeTrimExtension";
 import {
   CASING_TOKEN,
   LABEL_PRIORITY,
@@ -94,26 +95,42 @@ function getChevronIcon() {
   return chevronIcon;
 }
 const dashStyle = new PathStyleExtension({ dash: true });
+const routeTrim = new RouteTrimExtension();
+/**
+ * What the lines of a route have in common. A route that ends where it began is
+ * not a loop: closed, its points would no longer be those of `getRouteAt`.
+ */
+const ROUTE_LINE = {
+  ...FLAT_ON_GROUND,
+  _pathType: "open" as const,
+  positionFormat: "XY" as const,
+  widthUnits: "pixels" as const,
+  jointRounded: true,
+  capRounded: true,
+};
 
 /** Ground meters per screen pixel in deck.gl's 512px-tile Web Mercator. */
 function metersPerPixel(zoom: number, lat: number): number {
   return (EARTH_CIRCUMFERENCE_M * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** zoom);
 }
 
-/** How often the selected vehicle's progress along its route is re-sampled. */
+/** How often the distance left is read again. The line itself is cut anew in every frame. */
 const PROGRESS_POLL_MS = 1000;
+/** The chevrons begin at a multiple of this, so that they are not laid out anew as it drives, m. */
+const ARROWS_FROM_STEP_M = 500;
 
 interface DirectionData {
   id: string;
   direction: DirectionState;
   color: RGBA;
-  /** Hover is a preview: dashed, no glow, casing or progress split. */
+  /** Hover is a preview: dashed, whole, no glow or casing. */
   preview: boolean;
 }
 
 interface PathDatum extends DirectionData {
-  /** For a selected route with known progress, only the part still ahead. */
   path: LngLat[];
+  /** How far along the route each point is, m. */
+  along: number[];
 }
 
 interface WaypointData {
@@ -140,6 +157,8 @@ interface LabelData {
 interface ArrowDatum {
   position: LngLat;
   angle: number;
+  /** How far along the route it is, m. */
+  along: number;
 }
 
 interface DestinationDatum {
@@ -148,10 +167,10 @@ interface DestinationDatum {
   color: RGBA;
 }
 
+/** Where a vehicle is on its route. */
 interface Progress {
-  edgeIndex: number;
-  /** Vehicle position, [lng, lat]. */
-  position: LngLat;
+  /** Metres from the start of the route, as the map draws it. */
+  at: number;
   /** Km from the vehicle to the end of the route. */
   leftKm: number;
 }
@@ -170,98 +189,102 @@ function routePath(direction: DirectionState): LngLat[] {
   return coords;
 }
 
+const flatPath = ({ path }: PathDatum): number[] => path.flat();
+
+/** From one point of a path to the next, m, east and north. */
+function metersTo([lng0, lat0]: LngLat, [lng1, lat1]: LngLat): [number, number] {
+  const kx = 111_320 * Math.cos((((lat0 + lat1) / 2) * Math.PI) / 180);
+  return [(lng1 - lng0) * kx, (lat1 - lat0) * 110_540];
+}
+
+/** How far along a path each of its points is, m. */
+export function distancesAlong(path: LngLat[]): number[] {
+  let along = 0;
+  return path.map((point, i) => {
+    if (i > 0) along += Math.hypot(...metersTo(path[i - 1], point));
+    return along;
+  });
+}
+
 /**
- * Split a route at the vehicle: the driven part ends and the remaining part
- * starts at the vehicle itself, so the colour change sits under its sprite.
+ * Asks where a vehicle is on its route: where it is drawn, as its last report is
+ * ahead of that. Cheap to ask again within a frame. Null while it is unknown.
  */
-export function splitRoute(
-  path: LngLat[],
-  progress: Pick<Progress, "edgeIndex" | "position"> | null
-): { travelled: LngLat[]; remaining: LngLat[] } {
-  if (!progress || progress.edgeIndex < 0 || path.length < 2) {
-    return { travelled: [], remaining: path };
-  }
-  const i = Math.min(progress.edgeIndex, path.length - 2);
-  return {
-    travelled: [...path.slice(0, i + 1), progress.position],
-    remaining: [progress.position, ...path.slice(i + 1)],
+export function trackOnRoute(
+  vehicleId: string,
+  { route }: DirectionState,
+  along: number[]
+): () => Progress | null {
+  let seen: Position | undefined;
+  let progress: Progress | null = null;
+  return () => {
+    const drawn = vehicleStore.getDrawnPosition(vehicleId);
+    if (!drawn) return null;
+    if (seen && seen[0] === drawn[0] && seen[1] === drawn[1]) return progress;
+    seen = drawn;
+    // Store and edge coordinates are both [lat, lng].
+    const place = placeOnRoute(route.edges, drawn, vehicleStore.getDrawnHeading(vehicleId));
+    if (!place) {
+      progress = null;
+      return progress;
+    }
+    const { edgeIndex, share, leftKm } = place;
+    const start = along[edgeIndex];
+    progress = { at: start + (along[edgeIndex + 1] - start) * share, leftKm };
+    return progress;
   };
 }
 
 /**
  * Chevron positions every `spacingM` along a path, each rotated to the local
  * direction of travel (deck.gl angles are degrees counter-clockwise from east,
- * matching the east-pointing chevron sprite).
+ * matching the east-pointing chevron sprite). They are counted from the start of
+ * the path, so that they lie still on the road; the ones before `fromM` are left
+ * out.
  */
-export function sampleArrows(path: LngLat[], spacingM: number): ArrowDatum[] {
+export function sampleArrows(path: LngLat[], spacingM: number, fromM = 0): ArrowDatum[] {
   const arrows: ArrowDatum[] = [];
-  let untilNext = spacingM / 2;
+  let next = (Math.max(0, Math.ceil(fromM / spacingM - 0.5)) + 0.5) * spacingM;
+  let start = 0;
   for (let i = 0; i < path.length - 1 && arrows.length < MAX_ARROWS; i++) {
     const [lng0, lat0] = path[i];
     const [lng1, lat1] = path[i + 1];
-    const kx = 111_320 * Math.cos((((lat0 + lat1) / 2) * Math.PI) / 180);
-    const dx = (lng1 - lng0) * kx;
-    const dy = (lat1 - lat0) * 110_540;
+    const [dx, dy] = metersTo(path[i], path[i + 1]);
     const len = Math.hypot(dx, dy);
     if (len === 0) continue;
     const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
-    let along = untilNext;
-    while (along <= len && arrows.length < MAX_ARROWS) {
-      const t = along / len;
-      arrows.push({ position: [lng0 + (lng1 - lng0) * t, lat0 + (lat1 - lat0) * t], angle });
-      along += spacingM;
+    while (next <= start + len && arrows.length < MAX_ARROWS) {
+      const t = (next - start) / len;
+      arrows.push({
+        position: [lng0 + (lng1 - lng0) * t, lat0 + (lat1 - lat0) * t],
+        angle,
+        along: next,
+      });
+      next += spacingM;
     }
-    untilNext = along - len;
+    start += len;
   }
   return arrows;
 }
 
 /**
- * Where the selected vehicle is along its route. Sampled from the vehicle
- * store on a slow poll rather than per frame: the split only needs to follow
- * the vehicle edge by edge, and state is only set when the vehicle moved, so a
- * parked vehicle never re-renders the route.
+ * Where the selected vehicle is along its route, for what is written about it.
+ * Asked on a slow poll rather than per frame, and state is only set when the
+ * vehicle moved, so a parked vehicle never re-renders the route.
  */
-function useRouteProgress(
-  vehicleId: string | undefined,
-  direction: DirectionState | undefined
-): Progress | null {
+function useRouteProgress(track: (() => Progress | null) | undefined): Progress | null {
   const [progress, setProgress] = useState<Progress | null>(null);
 
   useEffect(() => {
-    if (!vehicleId || !direction) {
+    if (!track) {
       setProgress(null);
       return;
     }
-    const update = () => {
-      // Where it is drawn: its last report is a little ahead of that.
-      const drawn = vehicleStore.getDrawnPosition(vehicleId);
-      if (!drawn) {
-        setProgress(null);
-        return;
-      }
-      // Store and edge coordinates are both [lat, lng].
-      const heading = vehicleStore.get(vehicleId)?.heading;
-      const place = placeOnRoute(direction.route.edges, drawn, heading);
-      if (!place) {
-        setProgress(null);
-        return;
-      }
-      const { edgeIndex } = place;
-      const position = invertLatLng(drawn) as LngLat;
-      setProgress((prev) =>
-        prev &&
-        prev.edgeIndex === edgeIndex &&
-        prev.position[0] === position[0] &&
-        prev.position[1] === position[1]
-          ? prev
-          : { ...place, position }
-      );
-    };
+    const update = () => setProgress(track());
     update();
     const timer = setInterval(update, PROGRESS_POLL_MS);
     return () => clearInterval(timer);
-  }, [vehicleId, direction]);
+  }, [track]);
 
   return progress;
 }
@@ -277,26 +300,30 @@ export default function DirectionMap({ selected, hovered }: DirectionProps) {
   // the selected/hovered vehicle's own data didn't change.
   const hoveredDirection = hovered ? directions.get(hovered) : undefined;
   const selectedDirection = selected ? directions.get(selected) : undefined;
-  const progress = useRouteProgress(selected, selectedDirection);
   const { viewState, viewport } = useMapContext();
   const zoomBucket = Math.round((viewState?.zoom ?? 12) / ARROW_ZOOM_STEP) * ARROW_ZOOM_STEP;
 
-  // Selected route geometry, split at the vehicle. Shared by the route layers
-  // and the chevrons, which rebuild on different inputs (progress vs zoom).
+  // Selected route geometry, whole. Where the vehicle is on it is asked for as it
+  // is drawn. Shared by the route layers and the chevrons, which rebuild on
+  // different inputs (route vs zoom).
   const selectedRoute = useMemo(() => {
-    if (!selectedDirection) return null;
-    const full = routePath(selectedDirection);
-    const { travelled, remaining } = splitRoute(full, progress);
+    if (!selected || !selectedDirection) return null;
+    const path = routePath(selectedDirection);
+    const along = distancesAlong(path);
+    const track = trackOnRoute(selected, selectedDirection, along);
     const { edges, distance } = selectedDirection.route;
-    const wholeKm = edges.length > 0 ? edges.reduce((km, e) => km + e.distance, 0) : distance;
-    const remainingKm = progress ? progress.leftKm : wholeKm;
     return {
-      travelled,
-      remaining,
-      destination: full.length > 0 ? full[full.length - 1] : null,
-      remainingKm,
+      path,
+      along,
+      track,
+      trim: {
+        routeStart: () => track()?.at ?? null,
+        extensions: [routeTrim],
+      },
+      wholeKm: edges.length > 0 ? edges.reduce((km, e) => km + e.distance, 0) : distance,
     };
-  }, [selectedDirection, progress]);
+  }, [selected, selectedDirection]);
+  const progress = useRouteProgress(selectedRoute?.track);
 
   // The distance readouts are decluttered against every other map label, so
   // they are built here and attached below, once the pass has run.
@@ -325,16 +352,19 @@ export default function DirectionMap({ selected, hovered }: DirectionProps) {
       });
     }
 
-    if (items.length === 0) return { layers: [] as Layer[], labelData: [] as LabelData[] };
+    if (items.length === 0) {
+      return { layers: [] as Layer[], pathData: [] as PathDatum[], stopLabels: [] as LabelData[] };
+    }
 
     // Build path data using geo coords [lng, lat] — deck.gl MapView handles projection
-    const travelled = selectedRoute?.travelled ?? [];
-    const destination = selectedRoute?.destination ?? null;
-    const remainingKm = selectedRoute?.remainingKm ?? 0;
-    const pathData: PathDatum[] = items.map((item) => ({
-      ...item,
-      path: item.preview ? routePath(item.direction) : (selectedRoute?.remaining ?? []),
-    }));
+    const pathData: PathDatum[] = items.map((item) => {
+      if (!item.preview && selectedRoute) {
+        return { ...item, path: selectedRoute.path, along: selectedRoute.along };
+      }
+      const path = routePath(item.direction);
+      return { ...item, path, along: path.map(() => ALWAYS_AHEAD_M) };
+    });
+    const destination = selectedRoute?.path[selectedRoute.path.length - 1] ?? null;
     const committed = pathData.filter((d) => !d.preview && d.path.length >= 2);
     const selectedColor = committed[0]?.color;
 
@@ -369,21 +399,10 @@ export default function DirectionMap({ selected, hovered }: DirectionProps) {
       }
     }
 
-    // Distance reads at the end of the route, where the eye lands, instead of
-    // an arbitrary midpoint vertex.
-    const labelData: LabelData[] = pathData
-      .filter((d) => d.path.length >= 2)
-      .map((d) => ({
-        id: d.id,
-        position: d.path[d.path.length - 1],
-        text: d.preview
-          ? `${d.direction.route.distance.toFixed(1)} km`
-          : `${remainingKm.toFixed(1)} km left`,
-        color: d.color,
-      }));
+    const stopLabels: LabelData[] = [];
     for (const wp of waypointData) {
       if (wp.stopsLeftLabel) {
-        labelData.push({
+        stopLabels.push({
           id: `stops-${wp.index}`,
           position: wp.position,
           text: wp.stopsLeftLabel,
@@ -394,63 +413,63 @@ export default function DirectionMap({ selected, hovered }: DirectionProps) {
 
     const glowLayer =
       committed.length > 0
-        ? new PathLayer<PathDatum>({
-            ...FLAT_ON_GROUND,
+        ? new PathLayer<PathDatum, RouteTrimProps<PathDatum>>({
+            ...ROUTE_LINE,
+            ...selectedRoute?.trim,
             id: "direction-paths-glow",
             data: committed,
-            getPath: (d) => d.path,
+            getPath: flatPath,
+            getRouteAt: (d) => d.along,
             getColor: (d) => [d.color[0], d.color[1], d.color[2], GLOW_ALPHA],
             getWidth: GLOW_WIDTH_PX,
-            widthUnits: "pixels",
-            jointRounded: true,
-            capRounded: true,
           })
         : null;
 
     const travelledLayer =
-      travelled.length >= 2
-        ? new PathLayer<{ path: LngLat[] }>({
-            ...FLAT_ON_GROUND,
+      committed.length > 0
+        ? new PathLayer<PathDatum, RouteTrimProps<PathDatum>>({
+            ...ROUTE_LINE,
+            ...selectedRoute?.trim,
             id: "direction-paths-travelled",
-            data: [{ path: travelled }],
-            getPath: (d) => d.path,
+            data: committed,
+            getPath: flatPath,
+            getRouteAt: (d) => d.along,
+            routePart: "behind",
             getColor: travelledRgba,
             getWidth: TRAVELLED_WIDTH_PX,
-            widthUnits: "pixels",
-            jointRounded: true,
-            capRounded: true,
           })
         : null;
 
     const casingLayer =
       committed.length > 0
-        ? new PathLayer<PathDatum>({
-            ...FLAT_ON_GROUND,
+        ? new PathLayer<PathDatum, RouteTrimProps<PathDatum>>({
+            ...ROUTE_LINE,
+            ...selectedRoute?.trim,
             id: "direction-paths-casing",
             data: committed,
-            getPath: (d) => d.path,
+            getPath: flatPath,
+            getRouteAt: (d) => d.along,
             getColor: casingRgba,
             getWidth: CASING_WIDTH_PX,
-            widthUnits: "pixels",
-            jointRounded: true,
-            capRounded: true,
           })
         : null;
 
-    const pathLayer = new PathLayer<PathDatum, PathStyleExtensionProps<PathDatum>>({
-      ...FLAT_ON_GROUND,
+    const pathLayer = new PathLayer<
+      PathDatum,
+      PathStyleExtensionProps<PathDatum> & RouteTrimProps<PathDatum>
+    >({
+      ...ROUTE_LINE,
+      ...selectedRoute?.trim,
       id: "direction-paths",
       data: pathData,
-      getPath: (d) => d.path,
+      getPath: flatPath,
+      getRouteAt: (d) => d.along,
       getColor: (d) => d.color,
       getWidth: (d) => (d.preview ? ROUTE_WIDTH_PX - 2 : ROUTE_WIDTH_PX),
-      widthUnits: "pixels",
       widthMinPixels: 2,
-      jointRounded: true,
-      capRounded: true,
       getDashArray: (d) => (d.preview ? HOVER_DASH : SOLID),
       dashJustified: true,
-      extensions: [dashStyle],
+      extensions: [dashStyle, routeTrim],
     });
 
     const destinationData: DestinationDatum[] =
@@ -529,13 +548,33 @@ export default function DirectionMap({ selected, hovered }: DirectionProps) {
         scatterLayer,
         waypointTextLayer,
       ].filter((l): l is NonNullable<typeof l> => l !== null) as Layer[],
-      labelData,
+      pathData,
+      stopLabels,
     };
   }, [hovered, hoveredDirection, selected, selectedDirection, selectedRoute]);
 
+  // Distance reads at the end of the route, where the eye lands, instead of
+  // an arbitrary midpoint vertex. Apart from the layers above: it counts down
+  // as the vehicle drives, and they stay as they are.
+  const kmLeft = (progress?.leftKm ?? selectedRoute?.wholeKm ?? 0).toFixed(1);
+  const labelData = useMemo<LabelData[]>(
+    () => [
+      ...built.pathData
+        .filter((d) => d.path.length >= 2)
+        .map((d) => ({
+          id: d.id,
+          position: d.path[d.path.length - 1],
+          text: d.preview ? `${d.direction.route.distance.toFixed(1)} km` : `${kmLeft} km left`,
+          color: d.color,
+        })),
+      ...built.stopLabels,
+    ],
+    [built, kmLeft]
+  );
+
   const distanceLabelItems = useMemo<LabelItem[]>(
     () =>
-      built.labelData.map((d) => ({
+      labelData.map((d) => ({
         id: d.id,
         position: d.position,
         text: d.text,
@@ -543,7 +582,7 @@ export default function DirectionMap({ selected, hovered }: DirectionProps) {
         priority: LABEL_PRIORITY.routeDistance,
         pixelOffset: DISTANCE_LABEL_OFFSET,
       })),
-    [built]
+    [labelData]
   );
 
   const visibleDistances = useVisibleLabels(
@@ -554,7 +593,7 @@ export default function DirectionMap({ selected, hovered }: DirectionProps) {
   );
 
   const layers = useMemo(() => {
-    const data = built.labelData.filter((d) => visibleDistances.has(d.id));
+    const data = labelData.filter((d) => visibleDistances.has(d.id));
     if (data.length === 0) return built.layers;
     return [
       ...built.layers,
@@ -573,22 +612,25 @@ export default function DirectionMap({ selected, hovered }: DirectionProps) {
         backgroundPadding: [6, 3],
       }),
     ];
-  }, [built, visibleDistances]);
+  }, [built, labelData, visibleDistances]);
 
   useRegisterLayers("directions", layers);
 
   // ─── Direction chevrons ────────────────────────────────────────────
+  const arrowsFrom = Math.floor((progress?.at ?? 0) / ARROWS_FROM_STEP_M) * ARROWS_FROM_STEP_M;
   const arrowLayers = useMemo(() => {
-    const path = selectedRoute?.remaining ?? [];
-    if (path.length < 2) return [];
+    if (!selectedRoute || selectedRoute.path.length < 2) return [];
+    const { path, trim } = selectedRoute;
     const spacingM = ARROW_SPACING_PX * metersPerPixel(zoomBucket, path[0][1]);
-    const data = sampleArrows(path, spacingM);
+    const data = sampleArrows(path, spacingM, arrowsFrom);
     const icon = getChevronIcon();
     if (data.length === 0 || !icon.url) return [];
     return [
-      new IconLayer<ArrowDatum>({
+      new IconLayer<ArrowDatum, RouteTrimProps<ArrowDatum>>({
+        ...trim,
         id: "direction-arrows",
         data,
+        getRouteAt: (d) => d.along,
         getPosition: (d) => d.position,
         getIcon: () => icon,
         getAngle: (d) => d.angle,
@@ -598,7 +640,7 @@ export default function DirectionMap({ selected, hovered }: DirectionProps) {
         billboard: false,
       }),
     ];
-  }, [selectedRoute, zoomBucket]);
+  }, [selectedRoute, zoomBucket, arrowsFrom]);
 
   // Above the route line (directions, 50), below the step highlight (52).
   useRegisterLayers("direction-arrows", arrowLayers, 51);

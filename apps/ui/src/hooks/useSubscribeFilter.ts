@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useFollowing } from "@/components/Map/follow";
 import { nextCoverage } from "@/lib/viewportCoverage";
 import { signalsSubscribed, useSignalsWanted } from "@/Map/Signals/signalsStore";
 import client from "@/utils/client";
@@ -14,6 +15,10 @@ const COALESCE_MS = 100;
  * while they are shown. Sends it again on every reconnect, which the server
  * starts without a filter.
  *
+ * The vehicle the map follows is asked for by name. The area goes with the map, and
+ * the map with where the vehicle is drawn, which is behind where it is reported. At
+ * a fast clock that is further than the area reaches, and it would never be drawn.
+ *
  * Hidden fleets and types are no part of it. They are left off the map but stay
  * in the list and the counts, which have to be right for them as well.
  *
@@ -27,6 +32,7 @@ export function useSubscribeFilter(bbox: BoundingBox | null): void {
   const coverage = useRef<BoundingBox | null>(null);
   coverage.current = nextCoverage(coverage.current, bbox);
   const area = coverage.current;
+  const followed = useFollowing();
   const signals = useSignalsWanted();
   const [connects, setConnects] = useState(0);
   /** The connection the signal channel was last opened on; null while closed. */
@@ -39,6 +45,7 @@ export function useSubscribeFilter(bbox: BoundingBox | null): void {
       timer.current = undefined;
       const filter: SubscribeFilter = {
         ...(area && { bbox: area, outside: true }),
+        ...(area && followed !== null && { follow: followed }),
         ...(signals && { signals }),
       };
       client.subscribe(Object.keys(filter).length > 0 ? filter : null);
@@ -48,7 +55,7 @@ export function useSubscribeFilter(bbox: BoundingBox | null): void {
       signalsOpenOn.current = signals ? connects : null;
     };
     timer.current ??= setTimeout(() => send.current(), COALESCE_MS);
-  }, [area, signals, connects]);
+  }, [area, followed, signals, connects]);
 
   useEffect(
     () => () => {

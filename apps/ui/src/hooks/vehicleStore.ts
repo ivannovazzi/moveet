@@ -514,6 +514,13 @@ class VehicleStore {
     return [this.motion.at[0], this.motion.at[1]];
   }
 
+  /** The way it drives there, degrees. Its last report can be around the next corner. */
+  getDrawnHeading(vehicleId: string): number | undefined {
+    const slot = this.slotOf(vehicleId);
+    if (slot === undefined) return undefined;
+    return this.motion.locate(slot) ? this.motion.course(slot) : this.roadHeading[slot];
+  }
+
   /** Get trail positions for a specific vehicle. */
   getTrail(vehicleId: string): Position[] {
     this.flushPending();

@@ -278,12 +278,21 @@ export class VehicleMotion {
     return true;
   }
 
+  private isMoving(slot: number): boolean {
+    return this.count[slot] > 1 && this.clock.time > this.time[slot * POINTS + this.first[slot]];
+  }
+
+  /** The way the vehicle just located drives, degrees. It may still be turning that way. */
+  course(slot: number): number {
+    return this.heading[this.indexOf(slot, this.isMoving(slot) ? 1 : 0)];
+  }
+
   /** Work out where the vehicle just located points, into `at`. It turns, it does not flip. */
   turn(slot: number): void {
     const from = slot * POINTS + this.first[slot];
-    const moving = this.count[slot] > 1 && this.clock.time > this.time[from];
+    const moving = this.isMoving(slot);
     const next = this.indexOf(slot, 1);
-    const target = this.heading[moving ? next : from];
+    const target = this.course(slot);
     const elapsed = this.lastFrame - this.turnedAt[slot];
     this.turnedAt[slot] = this.lastFrame;
     let heading = target;

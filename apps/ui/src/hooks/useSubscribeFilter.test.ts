@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useSubscribeFilter } from "./useSubscribeFilter";
+import { startFollowing, stopFollowing } from "@/components/Map/follow";
 import { nextCoverage } from "@/lib/viewportCoverage";
 import client from "@/utils/client";
 import {
@@ -24,6 +25,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => resetSignalsStore());
+  act(() => stopFollowing());
   vi.useRealTimers();
 });
 
@@ -83,6 +85,21 @@ describe("useSubscribeFilter", () => {
     reconnect();
     act(() => void vi.advanceTimersByTime(200));
     expect(answered.result.current).toBe(2);
+  });
+
+  it("asks for the vehicle the map follows by name, wherever that is", () => {
+    const view: BoundingBox = { minLat: 0, maxLat: 1, minLng: 0, maxLng: 1 };
+    renderHook(() => useSubscribeFilter(view));
+    act(() => void vi.advanceTimersByTime(200));
+    expect(client.subscribe).toHaveBeenLastCalledWith(around(view));
+
+    act(() => startFollowing("v7"));
+    act(() => void vi.advanceTimersByTime(200));
+    expect(client.subscribe).toHaveBeenLastCalledWith({ ...around(view), follow: "v7" });
+
+    act(() => stopFollowing());
+    act(() => void vi.advanceTimersByTime(200));
+    expect(client.subscribe).toHaveBeenLastCalledWith(around(view));
   });
 
   it("sends the filter again after a reconnect, which the server starts without one", () => {
