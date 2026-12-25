@@ -4,6 +4,13 @@ import type { Layer } from "@deck.gl/core";
 import type { DirectionResult, DispatchAssignment, Vehicle } from "@/types";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
 import { useMapContext, useOverlay } from "@/components/Map/hooks";
+import {
+  clickSlop,
+  createClickSuppressor,
+  followPointer,
+  hitRadius,
+  isMainPress,
+} from "@/components/Map/pointerDrag";
 import { FLAT_ON_GROUND } from "@/components/Map/flatOnGround";
 import { useSentRoutes } from "@/hooks/useSentRoutes";
 import { resolveMapColor } from "@/lib/mapColor";
@@ -90,17 +97,27 @@ function joinNames(names: string[]): string {
   return names.length <= MAX_NAMES ? names.join(", ") : `${names[0]} and ${names.length - 1} more`;
 }
 
+/** Waypoints at one place, and the place: `[lat, lng]`, like the waypoints themselves. */
+interface WaypointGroup {
+  refs: WaypointRef[];
+  position: [number, number];
+}
+
+function groupKey(lat: number, lng: number): string {
+  return `${lat.toFixed(6)},${lng.toFixed(6)}`;
+}
+
 /** Group identical-position waypoints across assignments so they drag/delete as one. */
-function buildGroups(assignments: DispatchAssignment[]): Map<string, WaypointRef[]> {
-  const groups = new Map<string, WaypointRef[]>();
+function buildGroups(assignments: DispatchAssignment[]): Map<string, WaypointGroup> {
+  const groups = new Map<string, WaypointGroup>();
   for (const a of assignments) {
     for (let i = 0; i < a.waypoints.length; i++) {
       const wp = a.waypoints[i];
-      const key = `${wp.position[0].toFixed(6)},${wp.position[1].toFixed(6)}`;
+      const key = groupKey(wp.position[0], wp.position[1]);
       const bucket = groups.get(key);
       const ref: WaypointRef = { vehicleId: a.vehicleId, waypointIndex: i };
-      if (bucket) bucket.push(ref);
-      else groups.set(key, [ref]);
+      if (bucket) bucket.refs.push(ref);
+      else groups.set(key, { refs: [ref], position: wp.position });
     }
   }
   return groups;
@@ -136,8 +153,6 @@ export default memo(function PendingDispatch({
   viewportRef.current = viewport;
   const groupsRef = useRef(groups);
   groupsRef.current = groups;
-  const dragKeyRef = useRef(dragKey);
-  dragKeyRef.current = dragKey;
   const moveRef = useRef(onMoveWaypointGroup);
   moveRef.current = onMoveWaypointGroup;
   const removeRef = useRef(onRemoveWaypointGroup);
@@ -155,8 +170,14 @@ export default memo(function PendingDispatch({
   useEffect(() => {
     if (!editable || !mapHTMLElement) return;
 
-    let downPx: [number, number] | null = null;
-    let downKey: string | null = null;
+    /** What the last press was made with. */
+    let pointerType = "mouse";
+    /** A stop is held down, from the press to the release. */
+    let held = false;
+    /** It has also been moved, further than a click may stray. */
+    let dragged = false;
+    let stopFollowing: (() => void) | null = null;
+    const clickSuppressor = createClickSuppressor();
 
     const getMouse = (e: MouseEvent): { px: [number, number]; geo: [number, number] } | null => {
       const vp = viewportRef.current;
@@ -172,6 +193,7 @@ export default memo(function PendingDispatch({
     const findGroup = (px: [number, number]): string | null => {
       const vp = viewportRef.current;
       if (!vp) return null;
+      const reach = hitRadius(pointerType, HIT_PX);
       let bestKey: string | null = null;
       let bestDist = Infinity;
       for (const key of groupsRef.current.keys()) {
@@ -180,7 +202,7 @@ export default memo(function PendingDispatch({
         const lng = parseFloat(lngStr);
         const p = vp.project([lng, lat]);
         const d = pixDist(px[0], px[1], p[0], p[1]);
-        if (d <= HIT_PX && d < bestDist) {
+        if (d <= reach && d < bestDist) {
           bestDist = d;
           bestKey = key;
         }
@@ -188,77 +210,83 @@ export default memo(function PendingDispatch({
       return bestKey;
     };
 
-    const handleWindowMouseMove = (e: MouseEvent) => {
-      const m = getMouse(e);
-      if (!m || downPx === null || downKey === null) return;
-
-      if (dragKeyRef.current === null) {
-        const d = pixDist(downPx[0], downPx[1], m.px[0], m.px[1]);
-        if (d <= DRAG_THRESHOLD_PX) return;
-        setDragKey(downKey);
-      }
-
-      const refs = groupsRef.current.get(downKey);
-      if (!refs || refs.length === 0) return;
-      // waypoint.position is stored as [lat, lng]
-      moveRef.current(refs, m.geo[1], m.geo[0]);
+    const release = () => {
+      stopFollowing?.();
+      stopFollowing = null;
+      held = false;
+      dragged = false;
+      setDragKey(null);
     };
 
-    const handleWindowMouseUp = (e: MouseEvent) => {
-      if (e.button !== 0) return;
-      window.removeEventListener("mousemove", handleWindowMouseMove, true);
-      window.removeEventListener("mouseup", handleWindowMouseUp, true);
-
-      const wasInteractingWithMarker = downKey !== null;
-      const wasDragging = dragKeyRef.current !== null;
-      if (wasDragging) setDragKey(null);
-
-      // Suppress the synthetic click so App.tsx's onMapClick doesn't also
-      // treat this as "add a new waypoint at the release point".
-      if (wasInteractingWithMarker || wasDragging) {
-        const suppress = (ev: Event) => {
-          ev.stopPropagation();
-          ev.preventDefault();
-        };
-        window.addEventListener("click", suppress, {
-          capture: true,
-          once: true,
-        });
-      }
-
-      downPx = null;
-      downKey = null;
-    };
-
-    const handleMouseDown = (e: MouseEvent) => {
-      if (e.button !== 0) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      pointerType = e.pointerType;
+      if (!isMainPress(e)) return;
       const m = getMouse(e);
       if (!m) return;
       const key = findGroup(m.px);
-      if (!key) return;
+      const group = key === null ? undefined : groupsRef.current.get(key);
+      if (!group) return;
 
       // Intercept before deck.gl's pan controller sees it.
       e.stopPropagation();
-      e.preventDefault();
-      downPx = m.px;
-      downKey = key;
-      window.addEventListener("mousemove", handleWindowMouseMove, true);
-      window.addEventListener("mouseup", handleWindowMouseUp, true);
+      release();
+      held = true;
+      const downPx = m.px;
+      // Taken at the press: the groups are keyed by place, and the first move
+      // already gives this one another key.
+      const { refs, position } = group;
+      const moveTo = (lat: number, lng: number) => {
+        moveRef.current(refs, lat, lng);
+        setDragKey(groupKey(lat, lng));
+      };
+      stopFollowing = followPointer(e, {
+        onMove: (move) => {
+          const at = getMouse(move);
+          if (!at) return;
+          if (!dragged) {
+            const d = pixDist(downPx[0], downPx[1], at.px[0], at.px[1]);
+            if (d <= clickSlop(move.pointerType, DRAG_THRESHOLD_PX)) return;
+            dragged = true;
+          }
+          // waypoint.position is stored as [lat, lng]
+          moveTo(at.geo[1], at.geo[0]);
+        },
+        onEnd: () => {
+          // Suppress the synthetic click so App.tsx's onMapClick doesn't also
+          // treat this as "add a new waypoint at the release point".
+          clickSuppressor.arm();
+          release();
+        },
+        onCancel: () => {
+          if (dragged) moveTo(position[0], position[1]);
+          release();
+        },
+      });
     };
 
-    const handleMouseMove = (e: MouseEvent) => {
-      if (dragKeyRef.current !== null || downKey !== null) return;
+    // The mouse event that follows the press on a stop: without a default, it
+    // neither selects text nor moves the focus.
+    const handleMouseDown = (e: MouseEvent) => {
+      if (!held) return;
+      e.stopPropagation();
+      e.preventDefault();
+    };
+
+    // A finger points at nothing once it is lifted, so it lights up no stop.
+    const handlePointerMove = (e: PointerEvent) => {
+      if (held || e.pointerType === "touch") return;
       const m = getMouse(e);
       if (!m) return;
       const key = findGroup(m.px);
       setHoverKey(key);
     };
 
-    const handleMouseLeave = () => {
-      if (dragKeyRef.current !== null) return;
+    const handlePointerLeave = () => {
+      if (held) return;
       setHoverKey(null);
     };
 
+    // A right click, or a long press where the browser makes one of it.
     const handleContextMenu = (e: MouseEvent) => {
       const m = getMouse(e);
       if (!m) return;
@@ -266,23 +294,30 @@ export default memo(function PendingDispatch({
       if (!key) return;
       e.preventDefault();
       e.stopPropagation();
-      const refs = groupsRef.current.get(key);
-      if (refs && refs.length > 0) removeRef.current(refs);
+      // It is being moved: not a wish to be rid of it.
+      if (dragged) return;
+      // The press goes with the stop, or a move after it would find another one
+      // in its place.
+      release();
+      const group = groupsRef.current.get(key);
+      if (group) removeRef.current(group.refs);
       setHoverKey(null);
     };
 
+    mapHTMLElement.addEventListener("pointerdown", handlePointerDown, true);
     mapHTMLElement.addEventListener("mousedown", handleMouseDown, true);
-    mapHTMLElement.addEventListener("mousemove", handleMouseMove);
-    mapHTMLElement.addEventListener("mouseleave", handleMouseLeave);
+    mapHTMLElement.addEventListener("pointermove", handlePointerMove);
+    mapHTMLElement.addEventListener("pointerleave", handlePointerLeave);
     mapHTMLElement.addEventListener("contextmenu", handleContextMenu, true);
 
     return () => {
+      mapHTMLElement.removeEventListener("pointerdown", handlePointerDown, true);
       mapHTMLElement.removeEventListener("mousedown", handleMouseDown, true);
-      mapHTMLElement.removeEventListener("mousemove", handleMouseMove);
-      mapHTMLElement.removeEventListener("mouseleave", handleMouseLeave);
+      mapHTMLElement.removeEventListener("pointermove", handlePointerMove);
+      mapHTMLElement.removeEventListener("pointerleave", handlePointerLeave);
       mapHTMLElement.removeEventListener("contextmenu", handleContextMenu, true);
-      window.removeEventListener("mousemove", handleWindowMouseMove, true);
-      window.removeEventListener("mouseup", handleWindowMouseUp, true);
+      stopFollowing?.();
+      clickSuppressor.clear();
     };
   }, [editable, mapHTMLElement]);
 
@@ -297,7 +332,7 @@ export default memo(function PendingDispatch({
     for (const { vehicleId, vehicleName, waypoints } of assignments) {
       if (!vehicleMap.has(vehicleId) || waypoints.length === 0) continue;
       const [lat, lng] = waypoints[0].position;
-      const key = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+      const key = groupKey(lat, lng);
       const stop = stops.get(key) ?? { names: [], multi: false, at: [lng, lat] };
       stop.names.push(vehicleName);
       stop.multi ||= waypoints.length > 1;
@@ -359,7 +394,7 @@ export default memo(function PendingDispatch({
           });
         }
         for (let i = 0; i < positions.length; i++) {
-          const key = `${assignment.waypoints[i].position[0].toFixed(6)},${assignment.waypoints[i].position[1].toFixed(6)}`;
+          const key = groupKey(positions[i][1], positions[i][0]);
           multiMarkers.push({
             key,
             position: positions[i],
@@ -369,7 +404,7 @@ export default memo(function PendingDispatch({
           });
         }
       } else {
-        const key = `${assignment.waypoints[0].position[0].toFixed(6)},${assignment.waypoints[0].position[1].toFixed(6)}`;
+        const key = groupKey(positions[0][1], positions[0][0]);
         singleMarkers.push({
           key,
           position: positions[0],
