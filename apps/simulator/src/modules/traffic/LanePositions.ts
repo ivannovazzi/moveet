@@ -9,6 +9,10 @@ import { KERB_M, roadShapeOf } from "./TrafficFlow";
 const ROUNDING_M = 6;
 /** Sideways drift per metre driven: a lane change takes some 20 m. */
 const DRIFT = 0.15;
+/** The same at most, to be out of the old lane before the vehicle ahead in it. */
+const MAX_DRIFT = 0.5;
+/** Fastest a vehicle that is in a hurry to change lanes goes sideways, m/s. */
+const MAX_DRIFT_SPEED = 4;
 /** Sideways drift of a vehicle that pulls over where it stands, m/s. */
 const PULL_OVER_SPEED = 0.6;
 /** A vehicle makes for the kerb this far before its destination, m. */
@@ -20,8 +24,14 @@ const SPOT_STEP_M = 1;
 /** Kept free around a junction on the way to the destination, m. */
 const MOUTH_M = 4;
 
-/** Vehicles are held back from a stop line over this much road, and make up for it after it, m. */
-const HOLD_BEFORE_M = 40;
+/** Degrees a vehicle turns into a lane change per metre driven, which is a tight bend. */
+const VEER_DEG = 8;
+
+/**
+ * Vehicles are held back from a stop line over this much road, and make up for it after it, m.
+ * Over less, the gaps in a queue would close, as the first one is held back the most.
+ */
+const HOLD_BEFORE_M = 70;
 const HOLD_AFTER_M = 25;
 const MAX_HOLD_M = 8;
 /** Room between a waiting vehicle and the road it crosses, m. */
@@ -56,6 +66,11 @@ export interface LanePositionsOptions {
   laneOf: (vehicle: Vehicle) => number | null;
   /** The `k`-th edge the vehicle takes after the one it is on, if that is decided. */
   edgeAhead: (vehicle: Vehicle, k: number) => Edge | undefined;
+  /**
+   * How far the vehicle can drive until it is next to one in another lane, on the
+   * side of the kerb or on the other one.
+   */
+  roomBeside: (vehicle: Vehicle, atKerbSide: boolean) => number;
   /** Whether the vehicle's way ends with the last edge ahead. */
   hasDestination: (vehicle: Vehicle) => boolean;
 }
@@ -70,6 +85,8 @@ interface Track {
   progress: number;
   /** To the driving side, m. */
   lateral: number;
+  /** Degrees it points towards the lane it changes to, clockwise. */
+  veer: number;
   /** How far the vehicle is drawn behind where it is, m. */
   hold: number;
   offset: LaneOffset;
@@ -153,7 +170,8 @@ export class LanePositions {
 
     const target = this.lateralOf(vehicle, chain);
     const kerbDrift = this.options.laneOf(vehicle) === null ? (PULL_OVER_SPEED * simMs) / 1000 : 0;
-    const lateral = approach(track.lateral, target, DRIFT * driven + kerbDrift);
+    const drift = this.driftTo(target, track, vehicle, driven, simMs);
+    const lateral = approach(track.lateral, target, drift * driven + kerbDrift);
     const spot = this.spotOf(track, vehicle, chain, driven);
     let hold: number;
     if (spot) {
@@ -177,10 +195,29 @@ export class LanePositions {
     const end = line.at(toMiddle, lateral);
     const path = via.length > 0 ? simplifyPath(track.drawn, via, end) : [];
 
+    // At the kerb a vehicle stands along the road, so there is no pointing away from it.
+    const isChanging = !spot && driven > 0 && kerbDrift === 0;
+    const aside = isChanging ? (this.side * (lateral - track.lateral)) / driven : 0;
+    track.veer = approach(track.veer, Math.atan(aside) / RADIANS, VEER_DEG * driven);
     track.lateral = lateral;
     track.hold = hold;
-    this.keep(track, vehicle, chain, end, line.headingAt(toMiddle, lateral));
+    this.keep(track, vehicle, chain, end, line.headingAt(toMiddle, lateral) + track.veer);
     return { offset: track.offset, path };
+  }
+
+  /** Sideways metres per metre driven for a vehicle on its way to `target`. */
+  private driftTo(
+    target: number,
+    track: Track,
+    vehicle: Vehicle,
+    driven: number,
+    simMs: number
+  ): number {
+    const aside = Math.abs(target - track.lateral);
+    if (aside <= DRIFT * driven || this.options.laneOf(vehicle) === null) return DRIFT;
+    const room = this.options.roomBeside(vehicle, target < track.lateral) + driven;
+    const most = Math.min(MAX_DRIFT, (MAX_DRIFT_SPEED * simMs) / 1000 / driven);
+    return Math.max(DRIFT, Math.min(most, aside / Math.max(room, 0.1)));
   }
 
   /** Where the vehicle is drawn now, for whoever asks between two updates. */
@@ -231,6 +268,7 @@ export class LanePositions {
       passed: [],
       progress: 0,
       lateral,
+      veer: 0,
       hold,
       offset: [0, 0, 0],
       drawn: [0, 0],
