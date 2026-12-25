@@ -192,7 +192,9 @@ export default function ShellGrid({
           // The centre may use the right track too: the hint sits at the top of
           // it and the credit at the bottom.
           "[&>*]:row-start-1 [&>*:nth-child(2)]:col-[2/4] [&>*:nth-child(3)]:col-start-3",
-          "map-tiny:[&>*:nth-child(2)]:hidden [&>*:first-child]:min-w-max"
+          "map-tiny:[&>*:nth-child(2)]:hidden [&>*:first-child]:min-w-max",
+          // On a phone it has the whole row, and its legends wrap at the edge.
+          "phone:[&>*:first-child]:min-w-0"
         )}
       >
         {left ?? <div aria-hidden />}

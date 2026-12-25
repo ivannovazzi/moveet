@@ -23,9 +23,13 @@ describe.each(["park", "wood", "water"])("the colour of %s", (kind) => {
   });
 
   it("is nothing like a traffic colour or a vehicle", () => {
-    const above = ["traffic-free", "traffic-slow", "traffic-heavy", "traffic-jam"].concat(
-      ["car", "truck", "motorcycle", "ambulance", "bus"].map((type) => `vehicle-${type}`)
-    );
+    const above = [
+      "traffic-free",
+      "traffic-slow",
+      "traffic-heavy",
+      "traffic-jam",
+      "traffic-closed",
+    ].concat(["car", "truck", "motorcycle", "ambulance", "bus"].map((type) => `vehicle-${type}`));
     for (const name of above) {
       const color = readToken(tokens, `--color-${name}`);
       expect(difference(land(kind), color), name).toBeGreaterThan(20);

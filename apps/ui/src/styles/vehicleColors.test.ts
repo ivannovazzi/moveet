@@ -12,7 +12,9 @@ import { MATERIAL, MESH_VEHICLE_TYPES, VEHICLE_MESHES } from "@/Map/Vehicle/vehi
 const css = readFileSync(`${import.meta.dirname}/tokens.css`, "utf8");
 const token = (name: string) => readToken(css, name);
 
-const TRAFFIC = ["free", "slow", "heavy", "jam"].map((level) => token(`--color-traffic-${level}`));
+const TRAFFIC = ["free", "slow", "heavy", "jam", "closed"].map((level) =>
+  token(`--color-traffic-${level}`)
+);
 const TYPES = ["car", "truck", "motorcycle", "ambulance", "bus"];
 const colorOf = (type: string) => token(`--color-vehicle-${type}`);
 const GROUND = token("--color-map-land-built");

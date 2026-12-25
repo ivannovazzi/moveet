@@ -2,7 +2,7 @@ import { memo } from "react";
 import { cn } from "@/lib/utils";
 import type { Fleet, Vehicle, VehicleType } from "@/types";
 import { CarIcon } from "@/components/Icons";
-import { LEGEND_CARD, LEGEND_LIST, LegendTitle } from "./LegendCard";
+import { LEGEND_CARD, LEGEND_ENTRY, LEGEND_LIST, LegendTitle } from "./LegendCard";
 import { renderInSlot, useLegendSlot, type LegendSlot } from "./LegendStack";
 import { useDensityReplacing } from "./Vehicle/densityGate";
 import { DOT_OUTLINE_WIDTH } from "./Vehicle/vehicleIconAtlas";
@@ -64,7 +64,7 @@ const Card = memo(function Card({ entries }: { entries: string }) {
           const type = VEHICLE_TYPES.find((known) => known.type === name);
           if (!type) return null;
           return (
-            <li key={name} className="flex items-center gap-1.5 text-micro text-foreground">
+            <li key={name} className={LEGEND_ENTRY}>
               <svg
                 aria-hidden="true"
                 viewBox="-64 -64 128 128"
