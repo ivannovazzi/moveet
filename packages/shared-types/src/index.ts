@@ -957,6 +957,11 @@ export interface SubscribeFilter {
    * it stops or sets off. For a client that draws the area and lists the whole fleet.
    */
   outside?: boolean;
+  /**
+   * The id of a vehicle that counts as inside `bbox` wherever it is. For a client whose
+   * area moves with the vehicle, and so is always a little behind it.
+   */
+  follow?: string;
   /** Also send `signals` messages. Not a vehicle filter; off unless asked for. */
   signals?: boolean;
   /**

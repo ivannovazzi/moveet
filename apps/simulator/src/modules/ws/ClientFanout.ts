@@ -577,12 +577,13 @@ export class ClientFanout {
     const outside: number[] = [];
     for (let i = 0; i < vehicles.length; i++) {
       const handle = handles[i];
-      const { fleetId, type, speed, laneOffset, faults } = vehicles[i];
+      const { id, fleetId, type, speed, laneOffset, faults } = vehicles[i];
       const isWanted =
         (!fleetIds || (fleetId !== undefined && fleetIds.includes(fleetId))) &&
         (!vehicleTypes || vehicleTypes.includes(type));
       const isInside =
         !bbox ||
+        id === filter?.follow ||
         (lat[i] >= bbox.minLat &&
           lat[i] <= bbox.maxLat &&
           lng[i] >= bbox.minLng &&

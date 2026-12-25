@@ -565,6 +565,11 @@ export function parseSubscribeFilter(input: unknown): SubscribeFilter | null {
     filter.outside = raw.outside;
   }
 
+  if (raw.follow !== undefined) {
+    if (typeof raw.follow !== "string") return null;
+    filter.follow = raw.follow;
+  }
+
   if (raw.signals !== undefined) {
     if (typeof raw.signals !== "boolean") return null;
     filter.signals = raw.signals;

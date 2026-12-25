@@ -279,6 +279,21 @@ describe("vehicleStore: trails on demand", () => {
     release();
   });
 
+  it("knows which way a vehicle drives where it is drawn, before the corner it has turned", () => {
+    const started = performance.now();
+    for (let i = 0; i <= 4; i++) {
+      const times = { at: 10_000 + i * 500, from: 9_500 + i * 500 };
+      // North, and in the last step around the corner to the east.
+      const position: [number, number] = i < 4 ? [1 + i / 1000, 1] : [1.003, 1.001];
+      const dto = createVehicleDTO({ id: "v1", position, heading: i < 4 ? 0 : 90 });
+      vehicleStore.applyFrame({ ...frameOf([dto]), times });
+    }
+    vehicleStore.motion.advance(started);
+    expect(vehicleStore.get("v1")?.heading).toBe(90);
+    expect(vehicleStore.getDrawnHeading("v1")).toBeCloseTo(0);
+    expect(vehicleStore.getDrawnHeading("nobody")).toBeUndefined();
+  });
+
   it("stops and forgets once the last user lets go", () => {
     const [first, second] = [vehicleStore.retainTrails(), vehicleStore.retainTrails()];
     vehicleStore.set(createVehicleDTO({ id: "v1" }));

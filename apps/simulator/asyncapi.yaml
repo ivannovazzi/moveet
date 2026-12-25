@@ -1519,6 +1519,12 @@ components:
             Also send the vehicles outside `bbox`, each at a quarter of the rate, or
             at once when it stops or sets off. For a client that draws the area and
             lists the whole fleet. Binary frames say which they are.
+        follow:
+          type: string
+          description: >-
+            The id of a vehicle that counts as inside `bbox` wherever it is. For a
+            client whose area moves with the vehicle, and so is always a little
+            behind it.
         signals:
           type: boolean
           description: Also send `signals` messages. Not a vehicle filter; off unless asked for.

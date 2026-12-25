@@ -1171,6 +1171,11 @@ describe("WebSocketBroadcaster", () => {
     });
   });
 
+  it("takes the id of the vehicle a client follows, and nothing else for it", () => {
+    expect(parseSubscribeFilter({ follow: "v1" })).toEqual({ follow: "v1" });
+    expect(parseSubscribeFilter({ follow: 1 })).toBeNull();
+  });
+
   describe("subscribe filters", () => {
     it("no filter → all vehicles sent (backwards compatibility)", () => {
       const client = createMockClient();
