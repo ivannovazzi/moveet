@@ -1,18 +1,21 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { FleetManager } from "../modules/FleetManager";
+import { FLEET_PALETTE as PALETTE, FleetManager } from "../modules/FleetManager";
 
-const PALETTE = [
-  "#e6194b",
-  "#3cb44b",
-  "#4363d8",
-  "#f58231",
-  "#911eb4",
-  "#42d4f4",
-  "#f032e6",
-  "#bfef45",
-  "#fabed4",
-  "#dcbeff",
-];
+/** Hue in degrees of a hex colour. */
+function hueOf(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+  const max = Math.max(r, g, b);
+  const span = max - Math.min(r, g, b);
+  const sector = max === r ? (g - b) / span : max === g ? 2 + (b - r) / span : 4 + (r - g) / span;
+  return (sector * 60 + 360) % 360;
+}
+
+describe("the colours of new fleets", () => {
+  it.each(PALETTE)("%s is no green, amber or red, which are for the traffic", (color) => {
+    expect(hueOf(color)).toBeGreaterThan(190);
+    expect(hueOf(color)).toBeLessThan(335);
+  });
+});
 
 describe("FleetManager", () => {
   let fm: FleetManager;

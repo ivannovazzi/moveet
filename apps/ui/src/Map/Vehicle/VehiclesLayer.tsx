@@ -15,7 +15,12 @@ import {
   resolveCSSColor,
   vehicleScale,
 } from "./vehicleAppearance";
-import { DOT_CELL_SHARE, SPRITE_CELL_SHARE, VehicleIconAtlasManager } from "./vehicleIconAtlas";
+import {
+  DOT_CELL_SHARE,
+  dotSprite,
+  SPRITE_CELL_SHARE,
+  VehicleIconAtlasManager,
+} from "./vehicleIconAtlas";
 import { ICON_DEF_SIZE, MeshInstances, SpriteInstances } from "./vehicleInstances";
 import { QueueFit } from "./queueFit";
 import {
@@ -137,13 +142,17 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
     // (and renders instantly) before the first fleet-colored vehicle arrives.
     for (const [type, color] of Object.entries(VEHICLE_TYPE_COLORS)) {
       atlasManager.register(type, resolveCSSColor(color));
-      atlasManager.register("dot", resolveCSSColor(color));
+      atlasManager.register(dotSprite(type), resolveCSSColor(color));
     }
     let atlas = atlasManager.build();
     let iconDefs = new Map<string, Float32Array>();
     const spriteKeyOf = (slot: number) =>
       atlasManager.register(vehicleStore.infoAt(slot)?.type || "car", styles.colorOf(slot));
-    const dotKeyOf = (slot: number) => atlasManager.register("dot", styles.colorOf(slot));
+    const dotKeyOf = (slot: number) =>
+      atlasManager.register(
+        dotSprite(vehicleStore.infoAt(slot)?.type || "car"),
+        styles.colorOf(slot)
+      );
     /** A row in the atlas, laid out as deck.gl's `instanceIconDefs`. */
     const iconDefOf = (key: string) => {
       let def = iconDefs.get(key);

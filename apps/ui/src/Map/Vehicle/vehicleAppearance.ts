@@ -4,6 +4,7 @@
  * them.
  */
 import { MESH_REFERENCE_LENGTH_M } from "./vehicleMeshes";
+import { VEHICLE_TYPES } from "./vehicleTypes";
 import { resolveMapColor } from "../../lib/mapColor";
 
 export type RGBA = [number, number, number, number];
@@ -12,13 +13,9 @@ export type RGBA = [number, number, number, number];
 // shared --color-vehicle-* tokens (tokens.css) and are resolved to concrete
 // values at runtime via resolveCSSColor() so the atlas is keyed by a stable,
 // concrete color regardless of where the color came from.
-export const VEHICLE_TYPE_COLORS: Record<string, string> = {
-  car: "var(--color-vehicle-car)",
-  truck: "var(--color-vehicle-truck)",
-  motorcycle: "var(--color-vehicle-motorcycle)",
-  ambulance: "var(--color-vehicle-ambulance)",
-  bus: "var(--color-vehicle-bus)",
-};
+export const VEHICLE_TYPE_COLORS: Record<string, string> = Object.fromEntries(
+  VEHICLE_TYPES.map(({ type, color }) => [type, color])
+);
 
 // Fallback used when a CSS variable can't be resolved (e.g. jsdom in tests).
 const DEFAULT_FILL = "#dcdcdc";
@@ -74,7 +71,7 @@ const MIN_CAR_PX: readonly (readonly [zoom: number, px: number])[] = [
 ];
 
 /** Dots, further out than the shape of a vehicle can be made out. */
-export const DOT_PX = 7;
+export const DOT_PX = 8;
 
 function minCarPx(zoom: number): number {
   const [[z0, px0], [z1, px1]] = MIN_CAR_PX;

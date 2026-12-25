@@ -27,15 +27,17 @@
   --color-poi-fuel: oklch(0.8 0.15 95);
 
   /* Vehicle rendering — resolved at runtime by VehiclesLayer.resolveCSSColor()
-     and mirrored in the rail's VehicleTypeKey icons. Per-type defaults when a
-     vehicle has no fleet color. oklch siblings of the theme's status/accent
-     hues instead of raw Tailwind-palette hex. */
+     and mirrored in the vehicle legend and the rail's VehicleTypeKey icons.
+     Per-type defaults when a vehicle has no fleet color. Green, amber and red
+     belong to the traffic on the roads alone, so vehicles are white, blue and
+     purple. Measured like the traffic colours below: about 10 or more from each
+     of those and from each other, colour blind or not (vehicleColors.test.ts). */
   --color-vehicle-fill: oklch(0.86 0.005 255);
   --color-vehicle-car: oklch(0.86 0.005 255);
-  --color-vehicle-truck: oklch(0.78 0.13 80);
-  --color-vehicle-motorcycle: oklch(0.66 0.15 300);
-  --color-vehicle-ambulance: oklch(0.63 0.19 25);
-  --color-vehicle-bus: oklch(0.62 0.15 250);
+  --color-vehicle-truck: oklch(0.74 0.14 290);
+  --color-vehicle-motorcycle: oklch(0.56 0.16 310);
+  --color-vehicle-ambulance: oklch(0.66 0.14 337);
+  --color-vehicle-bus: oklch(0.58 0.22 260);
 
   /* Overlay severity — "road danger" family for incidents, resolved at
      runtime via src/lib/mapColor.ts (deck.gl layers need numeric [r,g,b,a],
