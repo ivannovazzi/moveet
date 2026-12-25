@@ -141,13 +141,15 @@ function describeDispatch(ctx: ModeContext["dispatch"]): ModeDescriptor {
       // Before the first stop lands there are no assignments yet — reporting
       // "0 vehicles" while the operator has some selected reads as a bug.
       const routed = ctx.assignmentCount > 0;
+      // Added after the stops were placed: it is not going anywhere yet.
+      const waiting = routed ? ctx.selectedCount - ctx.assignmentCount : 0;
       return {
         ...base,
         status: routed
           ? `${ctx.assignmentCount} vehicle${ctx.assignmentCount === 1 ? "" : "s"} · ${
               ctx.stopCount
-            } stop${ctx.stopCount === 1 ? "" : "s"}`
-          : `${ctx.selectedCount} selected`,
+            } stop${ctx.stopCount === 1 ? "" : "s"}${waiting > 0 ? ` · ${waiting} without a stop` : ""}`
+          : `${ctx.selectedCount} selected · click the map for a stop`,
         actions: [{ label: "Clear", run: ctx.onClear, enabled: true }],
         primary: {
           label: "Dispatch",
@@ -191,7 +193,9 @@ function describeDispatch(ctx: ModeContext["dispatch"]): ModeDescriptor {
       // SELECT (and BROWSE, transiently, before the sub-state catches up)
       return {
         ...base,
-        status: ctx.selectedCount > 0 ? `${ctx.selectedCount} selected` : null,
+        // With nothing picked the rail has no reading to show, and nothing else on
+        // screen says how to begin.
+        status: ctx.selectedCount > 0 ? `${ctx.selectedCount} selected` : "Click vehicles",
         // Nothing picked yet: offer the bulk pick. Something picked: offer the
         // undo of it. One key either way — the dock never grows a third.
         actions:
@@ -384,7 +388,7 @@ export const MODE_LAUNCH_ITEMS: ModeLaunchItem[] = [
   {
     kind: "draw-geofence",
     label: "Draw geofence",
-    description: "Outline an area that raises enter/exit alerts",
+    description: "Outline an area with enter and exit alerts",
     icon: <GeofenceIcon />,
     shortcut: "G",
   },

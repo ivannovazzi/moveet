@@ -146,6 +146,23 @@ describe("layer entries", () => {
   });
 });
 
+describe("following the selected vehicle", () => {
+  const entry = (follow?: CommandDeps["follow"]) =>
+    buildCommands({ dock: {} as CommandDeps["dock"], ...otherDeps(), follow }).find(
+      (a) => a.id === "camera-follow"
+    );
+
+  it("is offered for the vehicle that is selected, and says which way it goes", () => {
+    const onToggle = vi.fn();
+    expect(entry()).toBeUndefined();
+    expect(entry({ name: "Truck-6", on: true, onToggle })?.label).toBe("Stop following Truck-6");
+    const start = entry({ name: "Truck-6", on: false, onToggle });
+    expect(start?.label).toBe("Follow Truck-6");
+    void start?.run();
+    expect(onToggle).toHaveBeenCalledOnce();
+  });
+});
+
 describe("command palette → dock panels", () => {
   it("lands on the target panel in one activation", async () => {
     render(<Harness />);

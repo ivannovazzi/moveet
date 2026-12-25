@@ -203,7 +203,7 @@ describe("Vehicle routes", () => {
       expect(ctx.vehicleManager.eachDirection).not.toHaveBeenCalled();
     });
 
-    it("returns one vehicle's route, or 404 when it has none", async () => {
+    it("returns one vehicle's route, nothing when it has none, or 404", async () => {
       const getDirection = ctx.vehicleManager.getDirection as ReturnType<typeof vi.fn>;
       getDirection.mockReturnValueOnce(direction("v1"));
       const found = await request(app).get("/directions/v1");
@@ -211,15 +211,21 @@ describe("Vehicle routes", () => {
       expect(found.body).toEqual(direction("v1"));
       expect(getDirection).toHaveBeenCalledWith("v1");
 
+      const hasVehicle = ctx.vehicleManager.hasVehicle as ReturnType<typeof vi.fn>;
+      hasVehicle.mockImplementation((id: string) => id === "v2");
       const none = await request(app).get("/directions/v2");
-      expect(none.status).toBe(404);
-      expect(none.body.error).toContain("v2");
+      expect(none.status).toBe(204);
+      expect(none.text).toBe("");
+
+      const unknown = await request(app).get("/directions/v3");
+      expect(unknown.status).toBe(404);
+      expect(unknown.body.error).toContain("v3");
     });
 
     it("returns one vehicle's replayed route", async () => {
       replaying("r1");
       expect((await request(app).get("/directions/r1")).body).toEqual(direction("r1"));
-      expect((await request(app).get("/directions/v1")).status).toBe(404);
+      expect((await request(app).get("/directions/v1")).status).toBe(204);
     });
   });
 

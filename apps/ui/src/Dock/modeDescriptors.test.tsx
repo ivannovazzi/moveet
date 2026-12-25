@@ -140,6 +140,20 @@ describe("describeMode", () => {
       expect(withOne?.status).toBe("1 vehicle · 2 stops");
     });
 
+    it("says how to begin, and then what is missing", () => {
+      const status = (dispatch: Partial<ModeContext["dispatch"]>) =>
+        describeKind({ kind: "dispatch" }, ctx({ dispatch: { ...ctx().dispatch, ...dispatch } }))
+          ?.status;
+
+      expect(status({})).toBe("Click vehicles");
+      expect(status({ state: DispatchState.ROUTE, selectedCount: 2 })).toBe(
+        "2 selected · click the map for a stop"
+      );
+      expect(
+        status({ state: DispatchState.ROUTE, selectedCount: 3, assignmentCount: 2, stopCount: 2 })
+      ).toBe("2 vehicles · 2 stops · 1 without a stop");
+    });
+
     it("is dirty once vehicles are selected, clean before that", () => {
       expect(describeKind({ kind: "dispatch" })?.dirty).toBeNull();
       expect(

@@ -331,8 +331,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Direction"
+        "204":
+          description: The vehicle has no route, as between two trips
         "404":
-          description: The vehicle has no route
+          description: No such vehicle
           content:
             application/json:
               schema:

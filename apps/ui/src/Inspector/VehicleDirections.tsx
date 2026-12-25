@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowUp,
@@ -16,7 +16,7 @@ import { useDirectionContext } from "@/data/useData";
 import { lacksEdges } from "@/hooks/useDirections";
 import {
   buildDirectionSteps,
-  findActiveEdgeIndex,
+  placeOnRoute,
   remainingDistanceKm,
   stepIndexForEdge,
   totalDistanceKm,
@@ -45,6 +45,8 @@ export interface VehicleDirectionsProps {
   vehicleId: string;
   /** Current vehicle position ([lat, lng]) — drives progress highlighting. */
   position?: Position;
+  /** Which way it drives, for a route that comes back along the same road. */
+  heading?: number;
 }
 
 const MANEUVER_ICON: Record<Maneuver, LucideIcon> = {
@@ -67,7 +69,11 @@ function formatDistance(km: number): string {
   return `${km.toFixed(1)} km`;
 }
 
-export default function VehicleDirections({ vehicleId, position }: VehicleDirectionsProps) {
+export default function VehicleDirections({
+  vehicleId,
+  position,
+  heading,
+}: VehicleDirectionsProps) {
   const { directions } = useDirectionContext();
   const direction = directions.get(vehicleId);
 
@@ -76,25 +82,45 @@ export default function VehicleDirections({ vehicleId, position }: VehicleDirect
     [direction]
   );
 
-  const activeStep = useMemo(() => {
-    if (!direction) return -1;
-    const edgeIndex = findActiveEdgeIndex(direction.route.edges, position);
-    return stepIndexForEdge(steps, edgeIndex);
-  }, [direction, steps, position]);
+  const place = useMemo(
+    () => (direction ? placeOnRoute(direction.route.edges, position, heading) : null),
+    [direction, position, heading]
+  );
+  const activeStep = place ? stepIndexForEdge(steps, place.edgeIndex) : -1;
 
   const { hovered, pinned } = useDirectionHighlight();
 
   // A route is joined halfway more often than at its start: open the list at the
-  // step being driven. Once per route, so that it never moves under a reader.
+  // step being driven, and move on with it. Not under a reader: while the pointer
+  // or the focus is in the list it waits, and once it is scrolled to other steps
+  // it stays there until the current one is back in view.
   const listRef = useRef<HTMLOListElement>(null);
-  const shownRoute = useRef<unknown>(null);
-  useEffect(() => {
+  const shown = useRef<{ route: unknown; step: number }>({ route: null, step: -1 });
+  const keepsUp = useRef(true);
+  const route = direction?.route;
+  const showStep = useCallback(() => {
     const list = listRef.current;
-    if (!list || activeStep < 0 || shownRoute.current === direction?.route) return;
-    shownRoute.current = direction?.route;
+    if (!list || activeStep < 0) return;
+    const opening = shown.current.route !== route;
+    if (!opening && (shown.current.step === activeStep || !keepsUp.current)) return;
+    if (!opening && list.matches(":hover, :has(:focus-visible)")) return;
+    shown.current = { route, step: activeStep };
+    keepsUp.current = true;
     const row = list.children[activeStep] as HTMLElement | undefined;
-    if (row) list.scrollTop = row.offsetTop - list.offsetTop;
-  }, [activeStep, direction]);
+    if (!row) return;
+    // Opening is not a movement; going on to the next step is.
+    list.style.scrollBehavior = opening ? "auto" : "";
+    list.scrollTop = row.offsetTop - list.offsetTop;
+  }, [activeStep, route]);
+  useEffect(showStep, [showStep]);
+
+  const onScroll = () => {
+    const list = listRef.current;
+    const row = list?.children[shown.current.step] as HTMLElement | undefined;
+    if (!list || !row) return;
+    const top = row.offsetTop - list.offsetTop - list.scrollTop;
+    keepsUp.current = top + row.offsetHeight > 0 && top < list.clientHeight;
+  };
 
   // Clear the map highlight when the panel unmounts or the vehicle changes, so
   // a stale segment never lingers after switching / closing the inspector.
@@ -115,7 +141,7 @@ export default function VehicleDirections({ vehicleId, position }: VehicleDirect
   }
 
   const total = totalDistanceKm(direction.route);
-  const remaining = activeStep >= 0 ? remainingDistanceKm(steps, activeStep) : total;
+  const remaining = place ? place.leftKm : total;
 
   // Progress is measured against the summed step distances (not `route.distance`)
   // so the bar and the "remaining" readout can never disagree.
@@ -131,7 +157,7 @@ export default function VehicleDirections({ vehicleId, position }: VehicleDirect
       <div className="flex shrink-0 items-baseline justify-between gap-3 px-4 pb-2 pt-3">
         <Eyebrow>Directions</Eyebrow>
         <div className={cn(mono, "flex items-center gap-1.5 text-meta text-muted-foreground")}>
-          <span className="text-foreground">{formatDistance(remaining)}</span>
+          <span className="text-foreground">{formatDistance(remaining) || "0 m"}</span>
         </div>
       </div>
 
@@ -160,7 +186,12 @@ export default function VehicleDirections({ vehicleId, position }: VehicleDirect
 
       <ol
         ref={listRef}
-        className="max-h-[min(34vh,260px)] overflow-y-auto overscroll-contain pb-2"
+        onScroll={onScroll}
+        onPointerLeave={showStep}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) showStep();
+        }}
+        className="max-h-[min(34vh,260px)] overflow-y-auto overscroll-contain pb-2 motion-safe:scroll-smooth"
         aria-label="Turn-by-turn directions"
       >
         {steps.map((step, i) => {

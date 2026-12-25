@@ -14,6 +14,11 @@ const IDLE_CURSORS = new Set(["grab", "default"]);
 export interface DeckCursorState {
   isDragging: boolean;
   isHovering: boolean;
+  /**
+   * What is under the pointer takes the click itself, also in a mode that places
+   * a point everywhere else (adding a vehicle to a dispatch).
+   */
+  isTarget?: boolean;
 }
 
 /**
@@ -23,7 +28,11 @@ export interface DeckCursorState {
  * `grabbing` — a drag under `default` is a handle drag the map is not panning
  * for, so the arrow stays put.
  */
-export function resolveCursor(cursor: string, { isDragging, isHovering }: DeckCursorState): string {
+export function resolveCursor(
+  cursor: string,
+  { isDragging, isHovering, isTarget = false }: DeckCursorState
+): string {
+  if (isTarget && !isDragging) return "pointer";
   if (!IDLE_CURSORS.has(cursor)) return cursor;
   if (isDragging) return cursor === "grab" ? "grabbing" : cursor;
   if (isHovering) return "pointer";

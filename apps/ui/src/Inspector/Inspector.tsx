@@ -1,4 +1,4 @@
-import { formatTimeOfDay } from "@/lib/simulatedTime";
+import { formatSimulatedTime } from "@/lib/simulatedTime";
 import { cn } from "@/lib/utils";
 import type { Fleet, JobDTO, POI, Position, Road, Vehicle } from "@/types";
 import { invertLatLng, toMapPosition } from "@/utils/coordinates";
@@ -109,13 +109,13 @@ function formatCoords([lng, lat]: Position): string {
   return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
 }
 
-/** A time stamped by a device. */
-function DeviceTime({ timestamp }: { timestamp: number }) {
-  return (
-    <span className={mono} title="Real time, which is what devices report">
-      {formatTimeOfDay(timestamp, { seconds: true })}
-    </span>
-  );
+/**
+ * A time of a device's report, on the clock of the simulated world like every
+ * other time here. The sample's own `timestamp` is real time, for the systems the
+ * telemetry is sent to.
+ */
+function DeviceTime({ at }: { at: number }) {
+  return <span className={mono}>{formatSimulatedTime(at, { seconds: true })}</span>;
 }
 
 /**
@@ -125,7 +125,7 @@ function DeviceTime({ timestamp }: { timestamp: number }) {
  * inspector is unchanged unless faults are actually armed. When they are, this
  * is the difference between "the map looks wrong" and "this tracker is frozen".
  */
-function DeviceFaults({ faults, timestamp }: { faults?: DeviceFaultInfo; timestamp?: number }) {
+function DeviceFaults({ faults, isOffline }: { faults?: DeviceFaultInfo; isOffline: boolean }) {
   if (!faults) return null;
 
   const active = faults.active;
@@ -164,9 +164,10 @@ function DeviceFaults({ faults, timestamp }: { faults?: DeviceFaultInfo; timesta
             </span>
           </Fact>
         )}
-        {timestamp != null && (
+        {/* An offline device's last fix is dated at the top. */}
+        {!isOffline && faults.reportedAt != null && (
           <Fact label="Device time">
-            <DeviceTime timestamp={timestamp} />
+            <DeviceTime at={faults.reportedAt + (faults.skewMs ?? 0)} />
           </Fact>
         )}
       </Facts>
@@ -233,9 +234,9 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
               <Fact label="Speed">
                 {speed === null ? "Unknown" : <span className={mono}>{speed} km/h</span>}
               </Fact>
-              {isOffline && vehicle.timestamp != null && (
+              {isOffline && vehicle.faults?.reportedAt != null && (
                 <Fact label="Last report">
-                  <DeviceTime timestamp={vehicle.timestamp} />
+                  <DeviceTime at={vehicle.faults.reportedAt} />
                 </Fact>
               )}
               <Fact label="Heading">
@@ -265,18 +266,18 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
             {conditions && conditions.vehicleId === vehicle.id && (
               <VehicleConditions {...conditions} />
             )}
-            <DeviceFaults
-              faults={shownFaults(vehicle.faults, status)}
-              // An offline device's last fix is dated at the top.
-              timestamp={isOffline ? undefined : vehicle.timestamp}
-            />
+            <DeviceFaults faults={shownFaults(vehicle.faults, status)} isOffline={isOffline} />
             {/* `etaSeconds` rides the vehicle sample, recomputed by the
                 simulator every tick from where the vehicle is on its route. */}
             <VehicleEta vehicleId={vehicle.id} etaSeconds={vehicle.etaSeconds} />
             <VehicleTelemetry vehicleId={vehicle.id} />
             {/* Vehicle positions are [lng, lat] here; edge coords are [lat, lng].
                 Invert so the active-step lookup compares matching axes. */}
-            <VehicleDirections vehicleId={vehicle.id} position={invertLatLng(vehicle.position)} />
+            <VehicleDirections
+              vehicleId={vehicle.id}
+              position={invertLatLng(vehicle.position)}
+              heading={vehicle.heading}
+            />
             <VehicleEventTimeline vehicleId={vehicle.id} />
           </div>
         </div>

@@ -33,5 +33,4 @@ export const MapControlsContext = createContext<MapControlsContextValue>({
   setPitch: () => {},
   getPitch: () => 0,
   toggleTilt: () => {},
-  keepInView: () => {},
 });

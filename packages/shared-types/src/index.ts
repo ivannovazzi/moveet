@@ -129,6 +129,12 @@ export interface DeviceFaultInfo {
   battery?: number;
   /** Applied clock offset (ms): sample timestamp minus true emit time. */
   skewMs?: number;
+  /**
+   * When the device took this sample, as a simulated timestamp (comparable with
+   * `ClockState.timeline`). `VehicleDTO.timestamp` is the device's own, real
+   * time, which says nothing about the time of day in the simulated world.
+   */
+  reportedAt?: number;
 }
 
 /**
