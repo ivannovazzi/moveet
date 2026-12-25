@@ -1,5 +1,81 @@
 # Changelog
 
+## [0.3.0](https://github.com/ivannovazzi/moveet/compare/v0.2.1...v0.3.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **simulator:** GET /directions returns every route with empty edges unless the request has edges=true.
+
+### Features
+
+* **adapter:** add an mqtt sink and fix sink recovery ([#363](https://github.com/ivannovazzi/moveet/issues/363)) ([6ea5880](https://github.com/ivannovazzi/moveet/commit/6ea588031fba54abc8b59742c2a8e86cb2dc99d9))
+* **adapter:** filter roster items on the rest source ([#344](https://github.com/ivannovazzi/moveet/issues/344)) ([9d4bc74](https://github.com/ivannovazzi/moveet/commit/9d4bc7456d0087d9b8ba24c7a71ef7b15eeddef4))
+* add a scenario test lab to the ui ([#365](https://github.com/ivannovazzi/moveet/issues/365)) ([9876661](https://github.com/ivannovazzi/moveet/commit/9876661635a314035028fd26c15f35249b705c3f))
+* add an agent skill for the moveet command line ([#373](https://github.com/ivannovazzi/moveet/issues/373)) ([21b2fd2](https://github.com/ivannovazzi/moveet/commit/21b2fd26540a07e43ff80f76053ac8fd803d0694))
+* add water and parks to existing maps, accept documented Geofabrik paths ([#399](https://github.com/ivannovazzi/moveet/issues/399)) ([9042b4a](https://github.com/ivannovazzi/moveet/commit/9042b4a94fdfa5570f69ea0712032b053f7de7a0))
+* clearer operations panels and realistic job etas ([#381](https://github.com/ivannovazzi/moveet/issues/381)) ([7345ff8](https://github.com/ivannovazzi/moveet/commit/7345ff8bf60617b43eaa8e9987b317f9d2d84fab))
+* draw and stream 10,000 vehicles ([#372](https://github.com/ivannovazzi/moveet/issues/372)) ([8b9b1c4](https://github.com/ivannovazzi/moveet/commit/8b9b1c4bcf4963393630e4abf79be4fa671be9c6))
+* draw vehicles in their lanes, on the side their country drives on ([#400](https://github.com/ivannovazzi/moveet/issues/400)) ([eb666a9](https://github.com/ivannovazzi/moveet/commit/eb666a903dff0f6e11cfde86ef2b58759f73295e))
+* draw water, parks and land use under the roads ([#397](https://github.com/ivannovazzi/moveet/issues/397)) ([ad176b2](https://github.com/ivannovazzi/moveet/commit/ad176b2b6ad6e649c75854478adad3f5cf1e63e2))
+* run scenarios in any ci with a cli, action and image ([#362](https://github.com/ivannovazzi/moveet/issues/362)) ([11ce11a](https://github.com/ivannovazzi/moveet/commit/11ce11a51cac2f6ee485053b3ff20021eed3a4a0))
+* say when no route can be planned ([#396](https://github.com/ivannovazzi/moveet/issues/396)) ([c56cf89](https://github.com/ivannovazzi/moveet/commit/c56cf8930bb90ffa019ba323bf2d3a631c8fa987))
+* say why a vehicle stands still ([#409](https://github.com/ivannovazzi/moveet/issues/409)) ([7374bdd](https://github.com/ivannovazzi/moveet/commit/7374bddeeb6121f9f07d10b5ac5156b42ec92309))
+* secure defaults for the simulator and adapter, and a green audit ([#364](https://github.com/ivannovazzi/moveet/issues/364)) ([798bc18](https://github.com/ivannovazzi/moveet/commit/798bc180d1c6ffe2537684f6702c69a4031f6a2c))
+* show the traffic of the road, not of single vehicles ([#388](https://github.com/ivannovazzi/moveet/issues/388)) ([fa954b4](https://github.com/ivannovazzi/moveet/commit/fa954b49e45e63cd65764e5d92b21286fefa9278))
+* **simulator:** add a realistic traffic model ([#374](https://github.com/ivannovazzi/moveet/issues/374)) ([cd4e316](https://github.com/ivannovazzi/moveet/commit/cd4e3169b59873a785d620f5c162d6f19d760bc9))
+* **simulator:** blood pathfinding kernel in webassembly ([#367](https://github.com/ivannovazzi/moveet/issues/367)) ([fc82548](https://github.com/ivannovazzi/moveet/commit/fc8254825ec0bfad9b2ba3f3042c6aca192eb18e))
+* **simulator:** bring your own dispatcher ([#370](https://github.com/ivannovazzi/moveet/issues/370)) ([a81fe4f](https://github.com/ivannovazzi/moveet/commit/a81fe4f47bc6d9aed2c8bf75f890c57cd3510494))
+* **simulator:** composable conditions, start points and parking ([#360](https://github.com/ivannovazzi/moveet/issues/360)) ([841fbe5](https://github.com/ivannovazzi/moveet/commit/841fbe53164b2231af2fab94bc892fe33628eeeb))
+* **simulator:** leave the edges out of GET /directions by default ([#411](https://github.com/ivannovazzi/moveet/issues/411)) ([fe3c931](https://github.com/ivannovazzi/moveet/commit/fe3c931c7e020bf055e85731b6217038e400b084))
+* **simulator:** make the delivery day demanding in realistic traffic ([#375](https://github.com/ivannovazzi/moveet/issues/375)) ([b8e8bc1](https://github.com/ivannovazzi/moveet/commit/b8e8bc1748233859fbb8a6a390fde130a55cda19))
+* start, repeat and compare scenario runs from the console ([#378](https://github.com/ivannovazzi/moveet/issues/378)) ([3446ae4](https://github.com/ivannovazzi/moveet/commit/3446ae49493b92543e6014924bff852ba110b7bf))
+* **ui:** conditions, start points and relocation controls ([#361](https://github.com/ivannovazzi/moveet/issues/361)) ([fb3f553](https://github.com/ivannovazzi/moveet/commit/fb3f553de097e9176e96ccd2ad5f580a9d3e6d3a))
+* **ui:** give the map its room back on a phone ([#391](https://github.com/ivannovazzi/moveet/issues/391)) ([3403c99](https://github.com/ivannovazzi/moveet/commit/3403c9900aeb971123f31d25389cb55246e7670f))
+* **ui:** give the map proper light, vehicles, buildings and roads ([#393](https://github.com/ivannovazzi/moveet/issues/393)) ([eddf3fb](https://github.com/ivannovazzi/moveet/commit/eddf3fb60dc9de2b2a0e7b0106b29e88a080cb1c))
+* **ui:** make the shell reflow, recover and work from the keyboard ([#382](https://github.com/ivannovazzi/moveet/issues/382)) ([09ddfa0](https://github.com/ivannovazzi/moveet/commit/09ddfa0e8141e9f32e26a48489f27e4c5ed58e0d))
+* **ui:** one type scale, one row, one toolbar across the interface ([#387](https://github.com/ivannovazzi/moveet/issues/387)) ([074819c](https://github.com/ivannovazzi/moveet/commit/074819cd27cae4dcfe850c5091f1a125b9b25ce6))
+* **ui:** pick dispatch vehicles on the map, follow a vehicle, show simulated times ([#406](https://github.com/ivannovazzi/moveet/issues/406)) ([af7c70e](https://github.com/ivannovazzi/moveet/commit/af7c70e21cdb025f696409be325dfb8e07323b20))
+* **ui:** redraw roads, vehicles, signals and legends on the map ([#380](https://github.com/ivannovazzi/moveet/issues/380)) ([701e31a](https://github.com/ivannovazzi/moveet/commit/701e31a1af07fa6c84aca2752821e7e4532a0feb))
+
+
+### Bug Fixes
+
+* benchmark exit codes, vehicle types, network prepare and readme commands ([#376](https://github.com/ivannovazzi/moveet/issues/376)) ([35f1f94](https://github.com/ivannovazzi/moveet/commit/35f1f94bae6545b53ba517dd90164b0f300412b4))
+* close the road that was clicked, and show the routes of a dispatch ([#392](https://github.com/ivannovazzi/moveet/issues/392)) ([17ef6d7](https://github.com/ivannovazzi/moveet/commit/17ef6d71af1348e214aa688a2829dfb4d6f0164c))
+* keep every vehicle moving, on the map and in the list ([#389](https://github.com/ivannovazzi/moveet/issues/389)) ([44db1c3](https://github.com/ivannovazzi/moveet/commit/44db1c384e90cf92df9a44b35a10b5e9d2cef9ad))
+* keep vehicle names through a replay and old zones off a new map ([#384](https://github.com/ivannovazzi/moveet/issues/384)) ([756cde9](https://github.com/ivannovazzi/moveet/commit/756cde92d7e1cd58e9589a22726b89bdff6e6809))
+* measure route efficiency in time ([#412](https://github.com/ivannovazzi/moveet/issues/412)) ([b05251a](https://github.com/ivannovazzi/moveet/commit/b05251a0615e6c79c042df43b0049f0cdfa939c6))
+* placement clicks in heat zones, map switch leftovers, offline vehicles and stuck hover ([#395](https://github.com/ivannovazzi/moveet/issues/395)) ([7bd28c4](https://github.com/ivannovazzi/moveet/commit/7bd28c430b94915d6cc5f2828e647edeeb694766))
+* say when the simulator restarted and resume the run after a replay ([#386](https://github.com/ivannovazzi/moveet/issues/386)) ([c5a0a8e](https://github.com/ivannovazzi/moveet/commit/c5a0a8e24b9e0cbf0ccdb8d16559964f0155b30f))
+* show signal queues and closures in the traffic colours ([#403](https://github.com/ivannovazzi/moveet/issues/403)) ([e38e37b](https://github.com/ivannovazzi/moveet/commit/e38e37b09d146e67dcb3ff20ce287148ee3f01b6))
+* **simulator:** do not move a vehicle that turned round in a dead end ([#404](https://github.com/ivannovazzi/moveet/issues/404)) ([c91a900](https://github.com/ivannovazzi/moveet/commit/c91a900a540893c778d8ea2205697376100611d5))
+* **simulator:** draw vehicles in a queue beside and behind each other ([#417](https://github.com/ivannovazzi/moveet/issues/417)) ([18cf5c5](https://github.com/ivannovazzi/moveet/commit/18cf5c5701c0933f6dcd7f9b7e1973ffc9845651))
+* **simulator:** give vehicles at the kerb a place of their own ([#402](https://github.com/ivannovazzi/moveet/issues/402)) ([29123f6](https://github.com/ivannovazzi/moveet/commit/29123f6a650ba3a7b672a64228c60530c98793c9))
+* **simulator:** keep the fleet on roads it can leave ([#368](https://github.com/ivannovazzi/moveet/issues/368)) ([1f1a7f7](https://github.com/ivannovazzi/moveet/commit/1f1a7f75ae15037141674a7af25bbf78d965db0c))
+* **simulator:** keep vehicles on a route at high clock speeds ([#408](https://github.com/ivannovazzi/moveet/issues/408)) ([951df06](https://github.com/ivannovazzi/moveet/commit/951df06ab42b637858d95be396a8a5d259cc1bd5))
+* **simulator:** make vehicles wait at a closed one-way road ([#415](https://github.com/ivannovazzi/moveet/issues/415)) ([79d03b6](https://github.com/ivannovazzi/moveet/commit/79d03b6954170ec062536db32ea9f5d50ad6c127))
+* **simulator:** record and replay very large fleets ([#401](https://github.com/ivannovazzi/moveet/issues/401)) ([974ebc7](https://github.com/ivannovazzi/moveet/commit/974ebc752ae0f2d1895c351802241597304c7671))
+* **simulator:** run live and headless on one simulated-time core ([#366](https://github.com/ivannovazzi/moveet/issues/366)) ([29fa505](https://github.com/ivannovazzi/moveet/commit/29fa5057324b999eabcb38e86ef9294fa7a3b8ad))
+* **simulator:** share the wire form of a road between all routes over it ([#398](https://github.com/ivannovazzi/moveet/issues/398)) ([93859de](https://github.com/ivannovazzi/moveet/commit/93859de5851362189128c57619d114079e085fef))
+* true figures at every speed for geofences, analytics, clock and health ([#394](https://github.com/ivannovazzi/moveet/issues/394)) ([3bb29cf](https://github.com/ivannovazzi/moveet/commit/3bb29cf8b3dc02e7d7595db958f2ff2c22ce7bf9))
+* **ui:** correct vehicle statuses and keep the keyboard focus ([#385](https://github.com/ivannovazzi/moveet/issues/385)) ([9bd2e53](https://github.com/ivannovazzi/moveet/commit/9bd2e539c0487f90a87bd53cd07a575733239b79))
+* **ui:** draw heat zones and move corners with a finger ([#414](https://github.com/ivannovazzi/moveet/issues/414)) ([2dcc7eb](https://github.com/ivannovazzi/moveet/commit/2dcc7eb05e163029798ba20a10962181be20198e))
+* **ui:** keep a followed vehicle in sight and its route attached to it ([#418](https://github.com/ivannovazzi/moveet/issues/418)) ([38ed8a7](https://github.com/ivannovazzi/moveet/commit/38ed8a7f0ec9b9c9cd2bd2a797b47c2bc27747a0))
+* **ui:** keep the tooltip, geofences and heat zone hints true to the map ([#413](https://github.com/ivannovazzi/moveet/issues/413)) ([7641927](https://github.com/ivannovazzi/moveet/commit/76419277a4f353c527528a70256fdd270d489b28))
+* **ui:** keep trails behind their vehicle and vehicles steady at high clock speeds ([#390](https://github.com/ivannovazzi/moveet/issues/390)) ([d068f64](https://github.com/ivannovazzi/moveet/commit/d068f64c5ee192062bed9880a4769c82a9d352d9))
+* **ui:** keep vehicles out of the traffic colours and name them ([#405](https://github.com/ivannovazzi/moveet/issues/405)) ([070922c](https://github.com/ivannovazzi/moveet/commit/070922c20e364947ffc453e9b4cf487af91f00ae))
+* **ui:** let planned dispatch stops follow the pointer ([#416](https://github.com/ivannovazzi/moveet/issues/416)) ([6fe6e3a](https://github.com/ivannovazzi/moveet/commit/6fe6e3a40e174f6d4ac5ad91657724880b41b2a6))
+* **ui:** make green and water visible, and fit the map keys on small screens ([#410](https://github.com/ivannovazzi/moveet/issues/410)) ([a337f50](https://github.com/ivannovazzi/moveet/commit/a337f5062a5a4821d3a655cd6eba4acc7bd6c677))
+* **ui:** map camera, right-click menu, sending and selection ([#377](https://github.com/ivannovazzi/moveet/issues/377)) ([19799f1](https://github.com/ivannovazzi/moveet/commit/19799f10312c47178656b8fb312e2aa412104109))
+* **ui:** replay status, live distance in directions, fleet tab after dispatch ([#407](https://github.com/ivannovazzi/moveet/issues/407)) ([64ae68f](https://github.com/ivannovazzi/moveet/commit/64ae68fd4578f2e121157a319c4672935aaee85e))
+
+
+### Performance Improvements
+
+* **ui:** load less, render less, and recover after a simulator restart ([#379](https://github.com/ivannovazzi/moveet/issues/379)) ([29b8929](https://github.com/ivannovazzi/moveet/commit/29b892997a4406e0c0fbb64121ae2e43554a1a8d))
+* **ui:** show the app before the map and the panels have loaded ([#383](https://github.com/ivannovazzi/moveet/issues/383)) ([00c5da3](https://github.com/ivannovazzi/moveet/commit/00c5da3afdf362b4dd4fc515f38789f3eaa05ebb))
+
 ## [0.2.1](https://github.com/ivannovazzi/moveet/compare/v0.2.0...v0.2.1) (2026-10-12)
 
 
