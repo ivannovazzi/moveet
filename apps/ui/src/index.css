@@ -239,8 +239,15 @@
     @slot;
   }
 }
+/* Narrower than two rows of finger-sized keys and the short credit side by side. */
 @custom-variant map-tiny {
-  @container shellmid (height < 28rem) and (width < 24rem) {
+  @container shellmid (height < 28rem) and (width < 29.5rem) {
+    @slot;
+  }
+}
+/* The keys take that map from the bottom to the top. */
+@custom-variant map-full {
+  @container shellmid (height < 11rem) and (width < 29.5rem) {
     @slot;
   }
 }
@@ -248,6 +255,15 @@
    controls are the size of a finger (see `hooks/usePhone`, the same number). It
    is the last of the variants, so it has the last word over the ones above. */
 @custom-variant phone {
+  @media (width < 640px) {
+    @slot;
+  }
+}
+/* No room for the legends as cards, in a low map and on a phone: each is a line. */
+@custom-variant legend-line {
+  @container shellmid (height < 28rem) {
+    @slot;
+  }
   @media (width < 640px) {
     @slot;
   }

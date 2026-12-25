@@ -39,10 +39,11 @@ export default function FleetLegend({
       data-testid="fleet-legend"
       className={cn(
         LEGEND_CARD,
-        "pointer-events-auto flex max-h-[40vh] flex-col gap-1 overflow-y-auto"
+        "pointer-events-auto flex max-h-[40vh] flex-col gap-1 overflow-y-auto",
+        "legend-line:max-h-14 legend-line:flex-row legend-line:flex-wrap legend-line:gap-0"
       )}
     >
-      <LegendTitle>Fleets</LegendTitle>
+      <LegendTitle className="legend-line:hidden">Fleets</LegendTitle>
       {fleets.map((fleet, i) => {
         const hidden = hiddenFleetIds.has(fleet.id);
         return (

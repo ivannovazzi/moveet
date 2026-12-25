@@ -85,7 +85,9 @@ describe("what is shown at a zoom", () => {
 
   it("makes room for the lanes close up", () => {
     expect(colorScale(15)).toBe(1);
-    expect(colorScale(19)).toBeLessThan(0.5);
-    expect(colorScale(17.5)).toBeGreaterThan(colorScale(18));
+    // A level closer everything on the ground is twice the size, but not the colour.
+    const onScreen = (zoom: number) => colorScale(zoom) * 2 ** zoom;
+    expect(onScreen(19) / onScreen(18)).toBeCloseTo(1, 1);
+    expect(onScreen(20) / onScreen(18)).toBeCloseTo(1, 1);
   });
 });

@@ -78,7 +78,7 @@ function describeSteps(breaks: number[], formatValue: (value: number) => string)
 }
 
 export interface ScaleLegendProps {
-  /** What the ramp measures, e.g. "Vehicles per bin". */
+  /** What the ramp measures, e.g. "Vehicles per hexagon". */
   title: string;
   /** Optional qualifier under the title, e.g. the bin size. */
   subtitle?: string;
@@ -120,7 +120,8 @@ export default function ScaleLegend({
         // map must stay draggable under it. Placement belongs to the
         // `LegendStack` this renders into, not here.
         "pointer-events-none animate-fade-up",
-        LEGEND_CARD
+        LEGEND_CARD,
+        "legend-line:flex legend-line:items-center legend-line:gap-1.5"
       )}
     >
       <LegendTitle icon={icon}>{title}</LegendTitle>
@@ -131,7 +132,7 @@ export default function ScaleLegend({
         alpha, and without a fixed backdrop the low steps would composite
         against whatever the glass panel happens to be sitting over.
       */}
-      <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-background ring-1 ring-inset ring-border-soft">
+      <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-background ring-1 ring-inset ring-border-soft legend-line:order-2 legend-line:mt-0 legend-line:w-16 legend-line:shrink-0">
         {colorRange.map((color, i) => (
           <div
             // biome-ignore lint/suspicious/noArrayIndexKey: ramp steps are positional by definition
@@ -161,9 +162,13 @@ export default function ScaleLegend({
         furniture promising a number that is never coming.
       */}
       {breaks && (
-        <div className="mt-1 flex items-baseline justify-between text-micro tabular-nums text-muted-foreground">
-          <span data-testid={`${testId}-min`}>{formatValue(breaks[0])}</span>
-          <span data-testid={`${testId}-max`}>{formatValue(breaks[breaks.length - 1])}</span>
+        <div className="mt-1 flex items-baseline justify-between text-micro tabular-nums text-muted-foreground legend-line:contents">
+          <span className="legend-line:order-1" data-testid={`${testId}-min`}>
+            {formatValue(breaks[0])}
+          </span>
+          <span className="legend-line:order-3" data-testid={`${testId}-max`}>
+            {formatValue(breaks[breaks.length - 1])}
+          </span>
         </div>
       )}
 

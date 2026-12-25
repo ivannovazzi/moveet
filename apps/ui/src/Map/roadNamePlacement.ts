@@ -22,8 +22,8 @@ type LngLat = [number, number];
 export const ROAD_NAME_SIZE = 11;
 /** Room along the road beyond the text itself, in pixels. */
 const NAME_MARGIN_PX = 10;
-/** How far apart the same name is repeated. */
-const REPEAT_PX = 420;
+/** How far apart the same name is repeated, along the road and across to its other pieces. */
+const REPEAT_PX = 500;
 /** How much shorter than the road under it the straight line may be. */
 const MIN_STRAIGHTNESS = 0.985;
 const METERS_PER_DEGREE = 111_320;
@@ -108,9 +108,10 @@ export class RoadNameIndex {
         const [dx, dy] = metersBetween(start, end);
         if (Math.hypot(dx, dy) < need * MIN_STRAIGHTNESS) continue;
         const position: LngLat = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2];
-        // The other carriageway, or a parallel service road, says the same thing.
+        // The other carriageway, a parallel service road or the arms of a roundabout
+        // say the same thing.
         const tooClose = placed.some(
-          (other) => Math.hypot(...metersBetween(other.position, position)) < repeat / 2
+          (other) => Math.hypot(...metersBetween(other.position, position)) < repeat * 0.9
         );
         if (tooClose) continue;
         placed.push({

@@ -89,20 +89,22 @@
      light on it: well under the label ink, so the city fabric reads as context and never competes with roads, routes or units. */
   --color-map-building: oklch(0.47 0.014 258);
 
-  /* The ground (Map/Land): a small step each from the plain map, all of them
-     darker than the smallest road, so that they never compete with it. */
+  /* The ground (Map/Land). Green and water have to be found at a glance, from the
+     whole city down to a street, so they are clearly off the plain map; and all
+     of it is darker than the smallest road, so that it never competes with one.
+     The green leans to yellow, away from the "Free flow" of the traffic. */
   --color-map-land-built: oklch(0.218 0.016 266);
-  --color-map-land-park: oklch(0.222 0.022 172);
-  --color-map-land-wood: oklch(0.24 0.028 168);
-  --color-map-land-water: oklch(0.25 0.04 240);
+  --color-map-land-park: oklch(0.272 0.05 148);
+  --color-map-land-wood: oklch(0.3 0.06 148);
+  --color-map-land-water: oklch(0.32 0.07 245);
   --color-map-land-paved: oklch(0.262 0.014 262);
 
   /* Roads (components/Map), in four steps of importance, with the dark casing
      that sets them off from the ground, and close up their kerb and markings. */
-  --color-map-road-minor: oklch(0.32 0.013 260);
-  --color-map-road-street: oklch(0.355 0.014 260);
-  --color-map-road-major: oklch(0.4 0.016 258);
-  --color-map-road-highway: oklch(0.45 0.018 256);
+  --color-map-road-minor: oklch(0.35 0.013 260);
+  --color-map-road-street: oklch(0.38 0.014 260);
+  --color-map-road-major: oklch(0.42 0.016 258);
+  --color-map-road-highway: oklch(0.46 0.018 256);
   --color-map-road-casing: oklch(0.155 0.012 258);
   --color-map-road-kerb: oklch(0.56 0.012 258);
   --color-map-road-marking: oklch(0.76 0.01 258);

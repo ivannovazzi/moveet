@@ -7,7 +7,7 @@ import { PanelHeaderKey, PanelHeaderRow } from "@/Dock/DockPanelKit";
 import { CONSOLE_VIEW_ID } from "@/Dock/SectionTabs";
 import { formatStaleSince, useStaleSince } from "@/hooks/staleData";
 import { presenceClass, usePresence } from "../usePresence";
-import { CONSOLE_MIN_WIDTH, SHEET_TOP, useConsoleSize } from "./useConsoleSize";
+import { CONSOLE_MIN_WIDTH, SHEET_TOP_CSS, useConsoleSize } from "./useConsoleSize";
 
 /**
  * The console: everything that is read or configured rather than pointed at.
@@ -129,7 +129,7 @@ export default function Console({
       role="region"
       aria-label={title}
       data-state={state}
-      style={{ width, "--sheet-top": `${SHEET_TOP * 100}%` } as React.CSSProperties}
+      style={{ width, "--sheet-top": SHEET_TOP_CSS } as React.CSSProperties}
       className={cn(
         "relative flex h-full shrink-0 flex-col border-l border-border bg-card console-sheet",
         presenceClass(state, "right"),
