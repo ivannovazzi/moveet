@@ -33,12 +33,12 @@ describe("quantizeBreaks", () => {
 
 describe("ScaleLegend", () => {
   it("renders one swatch per ramp step", () => {
-    render(<ScaleLegend title="Vehicles per bin" colorRange={RAMP} domain={[1, 61]} />);
+    render(<ScaleLegend title="Vehicles per hexagon" colorRange={RAMP} domain={[1, 61]} />);
     expect(screen.getAllByTestId("scale-legend-step")).toHaveLength(RAMP.length);
   });
 
   it("paints each swatch with the colour it was given, alpha included", () => {
-    render(<ScaleLegend title="Vehicles per bin" colorRange={RAMP} domain={[1, 61]} />);
+    render(<ScaleLegend title="Vehicles per hexagon" colorRange={RAMP} domain={[1, 61]} />);
     const steps = screen.getAllByTestId("scale-legend-step");
     // Alpha is serialised with implementation-defined precision, so match the
     // channels rather than the exact string.
@@ -50,18 +50,18 @@ describe("ScaleLegend", () => {
   });
 
   it("labels the ends of the domain it was handed", () => {
-    render(<ScaleLegend title="Vehicles per bin" colorRange={RAMP} domain={[4, 250]} />);
+    render(<ScaleLegend title="Vehicles per hexagon" colorRange={RAMP} domain={[4, 250]} />);
     expect(screen.getByTestId("scale-legend-min")).toHaveTextContent("4");
     expect(screen.getByTestId("scale-legend-max")).toHaveTextContent("250");
   });
 
   it("drops the ramp note once it has a real table to read instead", () => {
-    render(<ScaleLegend title="Vehicles per bin" colorRange={RAMP} domain={[0, 60]} />);
+    render(<ScaleLegend title="Vehicles per hexagon" colorRange={RAMP} domain={[0, 60]} />);
     expect(screen.queryByTestId("scale-legend-ramp-note")).toBeNull();
   });
 
   it("exposes every bin boundary in the screen-reader table", () => {
-    render(<ScaleLegend title="Vehicles per bin" colorRange={RAMP} domain={[0, 60]} />);
+    render(<ScaleLegend title="Vehicles per hexagon" colorRange={RAMP} domain={[0, 60]} />);
     const rows = screen.getByTestId("scale-legend-table").querySelectorAll("li");
     expect(rows).toHaveLength(RAMP.length);
     expect(rows[0].textContent).toBe("Step 1 of 6: 0 to 10");
@@ -110,10 +110,10 @@ describe("ScaleLegend", () => {
   });
 
   it("is labelled as a figure for assistive tech and stays click-through", () => {
-    render(<ScaleLegend title="Vehicles per bin" colorRange={RAMP} domain={[1, 61]} />);
+    render(<ScaleLegend title="Vehicles per hexagon" colorRange={RAMP} domain={[1, 61]} />);
     const root = screen.getByTestId("scale-legend");
     expect(root).toHaveAttribute("role", "figure");
-    expect(root).toHaveAttribute("aria-label", "Vehicles per bin");
+    expect(root).toHaveAttribute("aria-label", "Vehicles per hexagon");
     expect(root.className).toContain("pointer-events-none");
     // Placement belongs to LegendStack now, not to the legend itself.
     expect(root.className).not.toContain("absolute");

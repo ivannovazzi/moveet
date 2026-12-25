@@ -12,7 +12,7 @@ import type { Modifiers, VehicleType } from "@/types";
 import VehicleTypeKey from "./VehicleTypeKey";
 import { useBuildingsStatus } from "./Buildings/buildingsStatus";
 import { useSignalsStatus, type SignalsStatus } from "./Signals/signalsStore";
-import { useDensityTooClose } from "./Vehicle/densityGate";
+import { useDensityReplacing, useDensityTooClose } from "./Vehicle/densityGate";
 import { RAIL_KEY, RAIL_KEY_NAMED, RailName, railKeyState } from "./railKey";
 import { isLayerOn, VISIBILITY_LAYERS } from "./visibilityLayers";
 
@@ -162,6 +162,7 @@ export default function VisibilityRail({
   const buildingsStatus = useBuildingsStatus();
   const signalsStatus = useSignalsStatus();
   const densityTooClose = useDensityTooClose();
+  const densityReplacing = useDensityReplacing();
   const [namesShown, toggleNames] = useLayerNames();
   // On a phone the keys open in a panel of their own, which has the room.
   const named = usePhone() || namesShown;
@@ -189,6 +190,9 @@ export default function VisibilityRail({
         named
           ? "w-40 map-low:w-auto map-low:map-short:grid map-low:map-short:grid-cols-2 map-low:map-squat:grid-cols-4"
           : "map-short:grid map-short:grid-cols-2 map-squat:grid-cols-4",
+        // Two rows of keys leave the legends their room above them. In the least
+        // room of all those are gone, and keys the size of a finger take three.
+        "map-squat:map-narrow:grid-cols-7 map-tiny:grid-cols-5",
         "phone:grid phone:w-full phone:grid-cols-2"
       )}
     >
@@ -234,9 +238,11 @@ export default function VisibilityRail({
           ? "No building data for this map"
           : tooClose
             ? "Zoom out to see density"
-            : key === "showSignals" && on
-              ? SIGNALS_NOTES[signalsStatus]
-              : undefined;
+            : key === "showVehicles" && on && densityReplacing
+              ? "Drawn as density. Zoom in to see each vehicle"
+              : key === "showSignals" && on
+                ? SIGNALS_NOTES[signalsStatus]
+                : undefined;
         const automatic = isDensity && densityMode === undefined && !densityStarved;
         const hintId = densityStarved
           ? densityHintId

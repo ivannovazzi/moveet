@@ -2,7 +2,7 @@ import { memo } from "react";
 import { cn } from "@/lib/utils";
 import type { Fleet, Vehicle, VehicleType } from "@/types";
 import { CarIcon } from "@/components/Icons";
-import { LEGEND_CARD, LegendTitle } from "./LegendCard";
+import { LEGEND_CARD, LEGEND_ENTRY, LEGEND_LIST, LegendTitle } from "./LegendCard";
 import { renderInSlot, useLegendSlot, type LegendSlot } from "./LegendStack";
 import { useDensityReplacing } from "./Vehicle/densityGate";
 import { DOT_OUTLINE_WIDTH } from "./Vehicle/vehicleIconAtlas";
@@ -55,14 +55,16 @@ const Card = memo(function Card({ entries }: { entries: string }) {
       data-testid="vehicle-legend"
       className={cn("pointer-events-none animate-fade-up", LEGEND_CARD)}
     >
-      <LegendTitle icon={CarIcon}>Vehicles</LegendTitle>
-      <ul className="mt-2 grid grid-cols-[1fr_auto] gap-x-2 gap-y-1.5">
+      <LegendTitle icon={CarIcon} className="legend-line:hidden">
+        Vehicles
+      </LegendTitle>
+      <ul className={LEGEND_LIST}>
         {entries.split(" ").map((entry) => {
           const [name, plain] = entry.split(":");
           const type = VEHICLE_TYPES.find((known) => known.type === name);
           if (!type) return null;
           return (
-            <li key={name} className="flex items-center gap-1.5 text-micro text-foreground">
+            <li key={name} className={LEGEND_ENTRY}>
               <svg
                 aria-hidden="true"
                 viewBox="-64 -64 128 128"

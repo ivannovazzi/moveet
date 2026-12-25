@@ -12,10 +12,9 @@ const Zoom = memo(ZoomView);
  * What stands on the map's left side: the layer keys over the camera keys, and
  * the legends beside them.
  *
- * On a phone these covered half of the map. There the layer keys and the
- * legends fold behind one key and come up together, the keys with their names.
- * They stay mounted while folded, because the overlays draw their legends into
- * the column (see `LegendStack`).
+ * On a phone these covered half of the map. There the layer keys fold behind one
+ * key and come up with their names. The legends stay, a line each: what the
+ * colours mean has to be there without asking.
  *
  * The box is click-through as a whole. The keys take the pointer back for
  * themselves.
@@ -56,7 +55,7 @@ export default function MapInstruments({
 
   return (
     <div className="contents" onKeyDown={closeOnEscape}>
-      <div className="pointer-events-auto relative z-10 flex shrink-0 flex-col items-start gap-2 self-end map-narrow:z-auto map-narrow:order-last map-narrow:self-start map-squat:flex-row map-squat:items-end phone:contents">
+      <div className="pointer-events-auto relative z-10 flex shrink-0 flex-col items-start gap-2 self-end map-narrow:z-auto map-narrow:order-last map-narrow:mt-auto map-narrow:self-start map-squat:flex-row map-squat:items-end phone:contents">
         <div
           ref={layersRef}
           id={layersId}
@@ -70,7 +69,7 @@ export default function MapInstruments({
         </div>
         <div className="flex flex-col items-start gap-2 phone:pointer-events-auto phone:col-start-1 phone:row-span-2 phone:row-start-1 phone:self-end">
           <div className="hidden rounded-surface border border-border surface-glass glass-frost p-1 shadow-elevated phone:flex">
-            <Tip label={open ? "Hide layers and legends" : "Layers and legends"} side="right">
+            <Tip label={open ? "Hide layers" : "Layers"} side="right">
               <button
                 ref={keyRef}
                 type="button"
@@ -89,8 +88,8 @@ export default function MapInstruments({
       </div>
       <div
         className={cn(
-          "contents phone:col-start-2 phone:row-start-1 phone:flex phone:min-h-0 phone:max-h-full phone:flex-col phone:self-end",
-          folded
+          "contents phone:col-start-2 phone:flex phone:min-h-0 phone:max-h-full phone:flex-col phone:self-end",
+          open ? "phone:row-start-1" : "phone:row-span-2 phone:row-start-1 phone:mb-9"
         )}
       >
         {legends}

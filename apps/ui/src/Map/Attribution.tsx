@@ -11,6 +11,8 @@ export interface Credit {
   /** Stable key for the entry. */
   id: string;
   label: string;
+  /** Stands for the label where the map is too small for it. */
+  short?: string;
   href: string;
 }
 
@@ -18,6 +20,7 @@ export const CREDITS: readonly Credit[] = [
   {
     id: "osm",
     label: "OpenStreetMap",
+    short: "OSM",
     href: "https://www.openstreetmap.org/copyright",
   },
 ];
@@ -54,11 +57,23 @@ export default function Attribution({
             rel="noopener noreferrer"
             className="pointer-events-auto underline-offset-2 hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline"
           >
-            {credit.label}
+            {credit.short ? (
+              <>
+                <span className="map-squat:map-narrow:sr-only">{credit.label}</span>
+                <span
+                  aria-hidden
+                  data-short={credit.short}
+                  className="hidden before:content-[attr(data-short)] map-squat:map-narrow:inline"
+                />
+              </>
+            ) : (
+              credit.label
+            )}
           </a>
         </span>
       ))}
-      {suffix}
+      {/* In a low and narrow map the whole line reached over the zoom keys. */}
+      <span className="map-squat:map-narrow:sr-only">{suffix}</span>
     </div>
   );
 }

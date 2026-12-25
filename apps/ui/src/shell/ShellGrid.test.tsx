@@ -91,6 +91,13 @@ describe("the shell on a small map", () => {
     expect(row("top").className).toContain("@max-[30rem]/shell:grid-cols-[minmax(0,1fr)]");
   });
 
+  it("keeps what stands on the left of a phone's map inside the window", () => {
+    render(full);
+    // Its keys may not be squeezed on other small maps, but here it has the whole
+    // row, and the legends in it ran off the edge instead of wrapping.
+    expect(row("middle").className).toContain("phone:[&>*:first-child]:min-w-0");
+  });
+
   it("never lets the search bar's track eat into the lamps", () => {
     render(full);
     // `minmax(auto, 1fr)` alone does not hold: a region may shrink to nothing

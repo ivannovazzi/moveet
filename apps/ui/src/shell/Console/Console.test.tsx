@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { announceMapTarget, getInsets, resetInsets } from "@/components/Map/mapInsets";
 import { setStaleSince } from "@/hooks/staleData";
 import Console from "./Console";
+import { lowSheetCover } from "./useConsoleSize";
 import {
   clampConsoleWidth,
   CONSOLE_DEFAULT_WIDTH,
@@ -118,6 +119,15 @@ describe("the console on a narrow window", () => {
     resizeTo(originalWidth);
     expect(surface().style.width).toBe("500px");
     expect(window.localStorage.getItem("moveet.console.width")).toBe("500");
+  });
+
+  it.each([
+    // The dock (140), the header and the heads of the list (212), and two rows of 40.
+    ["a small phone", 640, 140 + 212 + 80],
+    ["a usual one", 844, 844 * 0.55],
+  ])("shows the first rows of a list on %s before it is expanded", (_name, height, needed) => {
+    expect(lowSheetCover(height)).toBeGreaterThanOrEqual(Math.floor(needed));
+    expect(lowSheetCover(height)).toBeLessThan(height * 0.75);
   });
 
   it("becomes a sheet over the map, and tells the camera", () => {
