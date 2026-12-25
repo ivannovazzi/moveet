@@ -14,6 +14,13 @@ describe("LegendStack", () => {
     expect(stack.className).not.toContain("pointer-events-auto");
   });
 
+  it("leaves the follow key its place in a small map", () => {
+    render(<LegendStack />);
+    expect(screen.getByRole("group", { name: "Map legends" }).className).toContain(
+      "map-squat:map-narrow:mt-[var(--shell-follow,0px)]"
+    );
+  });
+
   it("renders its legends in the order it was given them", () => {
     render(
       <LegendStack>

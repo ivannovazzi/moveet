@@ -189,6 +189,8 @@ export default function LegendStack({ children, ref }: LegendStackProps) {
         // takes the room there is without asking for any (see `legend-line`).
         "map-squat:w-0 map-squat:grow map-squat:self-end",
         "map-narrow:w-full map-narrow:grow-0 map-narrow:self-start",
+        // There the lines are as wide as the map, so they start below the follow key.
+        "map-squat:map-narrow:mt-[var(--shell-follow,0px)]",
         // Click-through, always: this box covers a tall strip of the map even
         // when it holds one short legend, and the map underneath has to stay
         // draggable.

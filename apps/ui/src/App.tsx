@@ -1283,7 +1283,9 @@ export default function App() {
                       running={status.running}
                       ready={!mapLoading && connected}
                       onStart={onStartFromHint}
-                      className="pointer-events-auto"
+                      // It is wider than what a small map has left between the
+                      // legends and the credit. The dock has the same key.
+                      className="pointer-events-auto map-squat:map-narrow:hidden phone:flex"
                     />
                     {selectedName !== undefined && !phone && (
                       <FollowKey name={selectedName} on={isFollowing} onToggle={toggleFollow} />

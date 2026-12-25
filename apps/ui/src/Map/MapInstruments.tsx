@@ -55,7 +55,7 @@ export default function MapInstruments({
 
   return (
     <div className="contents" onKeyDown={closeOnEscape}>
-      <div className="pointer-events-auto relative z-10 flex shrink-0 flex-col items-start gap-2 self-end map-narrow:z-auto map-narrow:order-last map-narrow:self-start map-squat:flex-row map-squat:items-end phone:contents">
+      <div className="pointer-events-auto relative z-10 flex shrink-0 flex-col items-start gap-2 self-end map-narrow:z-auto map-narrow:order-last map-narrow:mt-auto map-narrow:self-start map-squat:flex-row map-squat:items-end phone:contents">
         <div
           ref={layersRef}
           id={layersId}

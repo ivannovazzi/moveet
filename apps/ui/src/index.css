@@ -245,6 +245,12 @@
     @slot;
   }
 }
+/* The keys take that map from the bottom to the top. */
+@custom-variant map-full {
+  @container shellmid (height < 11rem) and (width < 29.5rem) {
+    @slot;
+  }
+}
 /* The console is a sheet over the map, the layer keys fold into one, and
    controls are the size of a finger (see `hooks/usePhone`, the same number). It
    is the last of the variants, so it has the last word over the ones above. */

@@ -192,7 +192,7 @@ export default function VisibilityRail({
           : "map-short:grid map-short:grid-cols-2 map-squat:grid-cols-4",
         // Two rows of keys leave the legends their room above them. In the least
         // room of all those are gone, and keys the size of a finger take three.
-        "map-squat:map-narrow:grid-cols-7 map-tiny:grid-cols-4 map-tiny:pointer-coarse:grid-cols-5",
+        "map-squat:map-narrow:grid-cols-7 map-tiny:grid-cols-5",
         "phone:grid phone:w-full phone:grid-cols-2"
       )}
     >
