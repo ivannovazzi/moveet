@@ -102,6 +102,16 @@ describe("vehicle frame codec", () => {
     expect(decodeVehicleFrame(bare)?.lanes).toBeUndefined();
   });
 
+  it("carries why vehicles stand still", () => {
+    const vehicles = [
+      vehicle("a", { standing: "no_route" }),
+      vehicle("b"),
+      vehicle("c", { standing: "signal" }),
+    ];
+    const read = new VehicleFrameReader().read(encodeAll(vehicles)) ?? [];
+    expect(read.map((v) => v.standing)).toEqual(["no_route", undefined, "signal"]);
+  });
+
   it("says nothing of how they got there when that is not known", () => {
     const frame = decodeVehicleFrame(encodeAll([vehicle("a")]));
     expect(frame).toMatchObject({ times: undefined, paths: [], jumps: [], gone: [] });

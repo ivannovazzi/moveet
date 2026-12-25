@@ -4232,6 +4232,17 @@ components:
             model (learned or free-flow edge speeds capped by the vehicle
             profile, node control delays, turn manoeuvres, weather), so it does
             not swing with the vehicle's instantaneous speed.
+        standing:
+          type: string
+          enum: [signal, queue, give_way, turning, closure, joining, destination, no_route]
+          description: >
+            Why the vehicle stands still, which includes creeping up in a queue at less
+            than 0.5 km/h. Absent while it drives, and while a condition parks it. `signal`: a red light, at the stop line or in the queue behind it.
+            `queue`: other vehicles that stand, or no room beyond the junction.
+            `give_way`: a stop or give-way sign. `turning`: turns round in the road.
+            `closure`: a closed road ahead. `joining`: at the kerb, until there is a gap
+            in the traffic. `destination`: arrived at a stop of its trip, or at the end of
+            it. `no_route`: has nowhere to go, or no way there yet.
 
     # ─── Simulation ──────────────────────────────────────────────────
     SimulationStatus:

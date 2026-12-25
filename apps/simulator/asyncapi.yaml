@@ -1085,6 +1085,14 @@ components:
             `outside` ones: three signed bytes each. Metres east and north in steps of
             0.15, then degrees to add to the heading in steps of 1.5. An east of -128
             marks a vehicle that has none.
+        standing:
+          type: array
+          description: >-
+            Why vehicles stand still, two numbers for each that does: its position in the
+            columns, and the place of the reason, counted from 0, among the values of
+            `standing` in `VehicleDTO`.
+          items:
+            type: integer
         jumps:
           type: array
           description: Positions in the columns of vehicles that did not drive there from where they were last sent.

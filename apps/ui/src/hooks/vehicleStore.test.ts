@@ -224,6 +224,22 @@ describe("vehicleStore: lanes", () => {
   });
 });
 
+describe("vehicleStore: why a vehicle stands still", () => {
+  it.each(["frame", "message"])("is known until the next update, by %s", (how) => {
+    const send = (dto: ReturnType<typeof createVehicleDTO>) =>
+      how === "frame" ? vehicleStore.applyFrame(frameOf([dto])) : vehicleStore.set(dto);
+    const shown = createVehicleDTO({ id: "v1" });
+    const read = () => {
+      vehicleStore.read(vehicleStore.slotOf("v1") as number, shown);
+      return shown.standing;
+    };
+    send(createVehicleDTO({ id: "v1", standing: "queue" }));
+    expect(read()).toBe("queue");
+    send(createVehicleDTO({ id: "v1" }));
+    expect(read()).toBeUndefined();
+  });
+});
+
 describe("vehicleStore: trails on demand", () => {
   it("records nothing until somebody wants trails", () => {
     vehicleStore.set(createVehicleDTO({ id: "v1", position: [1, 1] }));

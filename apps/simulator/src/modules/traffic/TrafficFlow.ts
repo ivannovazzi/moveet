@@ -3,6 +3,7 @@ import {
   roadWidthMeters,
   VEHICLE_LENGTH_M,
   type SignalUpdate,
+  type StandingReason,
 } from "@moveet/shared-types";
 import type { Edge, Node, Route, SignalDTO, Vehicle, VehicleType } from "../../types";
 import { isSameWay } from "../../utils/helpers";
@@ -212,6 +213,8 @@ interface FlowVehicle {
   /** The vehicle keeping it standing. */
   blockedBy: FlowVehicle | null;
   standing: boolean;
+  /** What keeps it from driving on, while it is slow or stands. */
+  heldBy: StandingReason | null;
   /** When it last came to a complete stop; null while moving. */
   stoppedAt: number | null;
   /** The stop line whose queue it stands in. */
@@ -249,6 +252,8 @@ interface View {
   /** Distance to a stop line that holds the vehicle, or Infinity. */
   stop: number;
   stopSignal: SignalApproach | null;
+  /** What the line is there for. */
+  stopReason: StandingReason;
   /** The vehicle that leaves no room behind a sign. */
   blocker: FlowVehicle | null;
   leader: FlowVehicle | null;
@@ -295,6 +300,7 @@ export class TrafficFlow implements SimulationSystem {
     limit: Infinity,
     stop: Infinity,
     stopSignal: null,
+    stopReason: "signal",
     blocker: null,
     leader: null,
     gap: Infinity,
@@ -521,6 +527,13 @@ export class TrafficFlow implements SimulationSystem {
     return vehicle.dwellUntil === undefined && this.vehicles.get(vehicle.id)?.step === this.step;
   }
 
+  /** What keeps a vehicle under way standing; null when nothing does. */
+  heldBy(vehicle: Vehicle): StandingReason | null {
+    const fv = this.vehicles.get(vehicle.id);
+    if (!fv) return null;
+    return fv.inLane ? fv.heldBy : "joining";
+  }
+
   /**
    * Whether a stop line, a queue or a turn keeps the vehicle below the speed of
    * the road. Those delays are priced on their own, not as a slower road.
@@ -601,13 +614,19 @@ export class TrafficFlow implements SimulationSystem {
         if (on.approach && this.isHeld(fv, on.approach, line, dt, now)) {
           view.stop = Math.max(0, line);
           view.stopSignal = on.approach;
+          view.stopReason = "signal";
         } else if ((on.rule || uTurn) && this.mustHalt(fv, on, uTurn, k, line, dt, now)) {
           view.stop = Math.max(0, line);
+          if (view.blocker) view.stopReason = "queue";
+          else view.stopReason = on.rule ? "give_way" : "turning";
         } else if (closed && this.closesAhead(on, next)) {
           // Waits at the barrier for a way round, or for the road to open.
           view.stop = Math.max(0, line);
+          view.stopReason = "closure";
         } else if (next.closedUntil > now && on.closedUntil <= now && canStop(fv, line)) {
+          // Kept clear for those who were part of a gridlock there.
           view.stop = Math.max(0, line);
+          view.stopReason = "queue";
         }
         if (view.stop !== Infinity) {
           // Only a vehicle still sticking out over the stop line matters now.
@@ -902,6 +921,7 @@ export class TrafficFlow implements SimulationSystem {
     fv.speed = 0;
     fv.blockedBy = null;
     fv.standing = false;
+    fv.heldBy = null;
     fv.stoppedAt = null;
     fv.recovering = false;
     fv.delayedBy = null;
@@ -936,6 +956,7 @@ export class TrafficFlow implements SimulationSystem {
       wander: [],
       blockedBy: null,
       standing: false,
+      heldBy: null,
       stoppedAt: null,
       queue: null,
       toLine: 0,
@@ -1020,16 +1041,22 @@ export class TrafficFlow implements SimulationSystem {
     const atLine = held && (!leader || stop <= gap);
 
     fv.blockedBy = null;
+    fv.heldBy = null;
     if (next < STANDING) {
       if (atLine) {
+        fv.heldBy = this.view.stopReason;
         if (stopSignal) this.enterQueue(fv, stopSignal, stop);
         // Green would not help: there is no room behind the stop line.
         if (leader && gap - stop < QUEUE_GAP_M) fv.blockedBy = leader;
         else fv.blockedBy = blocker;
       } else if (leader) {
         fv.blockedBy = leader;
+        fv.heldBy = "queue";
         const toLine = leader.toLine + leader.length + gap;
-        if (leader.queue && toLine < QUEUE_REACH_M) this.enterQueue(fv, leader.queue, toLine);
+        if (leader.queue && toLine < QUEUE_REACH_M) {
+          fv.heldBy = "signal";
+          this.enterQueue(fv, leader.queue, toLine);
+        }
       }
       if (!fv.standing) {
         fv.standing = true;
