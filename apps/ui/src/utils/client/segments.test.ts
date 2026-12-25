@@ -167,9 +167,8 @@ describe("SimulationSegment", () => {
     await seg.getOptions();
     await seg.updateOptions({ minSpeed: 6 } as never);
     await seg.getDirections();
-    await seg.getDirections({ edges: false });
     await seg.getDirection("v 1");
-    expect(h.http.get).toHaveBeenCalledWith("/directions?edges=false");
+    expect(h.http.get).toHaveBeenCalledWith("/directions");
     expect(h.http.get).toHaveBeenCalledWith("/directions/v%201");
     await seg.getHeatzones();
     await seg.createHeatzone({

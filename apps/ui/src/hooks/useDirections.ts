@@ -122,7 +122,7 @@ export function useDirections({ selected, hovered }: { selected?: string; hovere
 
   const fetchDirections = useCallback(() => {
     client
-      .getDirections({ edges: false })
+      .getDirections()
       .then((directions) => {
         if (!directions.data) return;
         setDirections(buildDirectionMap(directions.data));

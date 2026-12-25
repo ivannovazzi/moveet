@@ -672,8 +672,9 @@ Connect to `ws://localhost:5010` for real-time updates.
 
 A `direction` message carries the whole route, 50 to 340 kB of edges depending on the map, and `reset` carries every route. A
 client that does not need them all can send `{"type":"subscribe","filter":{"routeEdges":false}}`: the
-messages then come with `edges` empty. Read one route from `GET /directions/:vehicleId`, and the list
-without edges from `GET /directions?edges=false`.
+messages then come with `edges` empty. Read one route from `GET /directions/:vehicleId`.
+`GET /directions` lists them all without edges; `?edges=true` adds them, which can be more than a
+gigabyte with a large fleet.
 
 Beyond the endpoints shown above, the API also exposes incidents (`/incidents`), geofences (`/geofences`), fleets (`/fleets`), jobs (`/jobs`), device faults (`/faults`), analytics (`/analytics/*`), traffic (`/traffic`, `/traffic/signals`, `/traffic/stats`, `/traffic-profile`), clock (`/clock`), speed limits (`/speed-limits`), water, parks and land use (`/land`), optional 3D building tiles (`/buildings`, `/buildings/:z/:x/:y`), recording, replay (`/replay/status`), scenarios, and state persistence (`/state/save`, `/state/restore`, `/state/snapshots`). See the OpenAPI/Scalar reference served by the app for the full set.
 
