@@ -53,7 +53,7 @@ const answer = (model: string, state = "GR") => ({
         state,
         cycleSeconds: 60,
         offsetSeconds: 0,
-        phases: [],
+        phases: [{ startSeconds: 0, greenSeconds: 40, amberSeconds: 3 }],
         approaches: [
           { edgeId: "-1.301,36.8--1.3,36.8", phase: 0, queue: 0, maxQueue: 0, roadWidthMeters: 9 },
         ],
@@ -64,6 +64,8 @@ const answer = (model: string, state = "GR") => ({
 
 /** The markers drawn from further out. */
 const markers = () => registered["signal-markers"][0].props;
+const markedAt = () =>
+  (markers().data as { position: [number, number] }[]).map(({ position }) => position);
 /** The colours of the heads drawn close in. */
 function shown(): unknown[] {
   return registered["traffic-signals"].flatMap(({ props }) =>
@@ -85,7 +87,7 @@ describe("SignalsLayer", () => {
   it("draws a marker per signal from further out, without the live channel", async () => {
     ctx.zoom = SIGNALS_MIN_ZOOM - 0.1;
     await act(async () => void render(<SignalsLayer />));
-    expect(markers().data).toEqual([[36.8, -1.3]]);
+    expect(markedAt()).toEqual([[36.8, -1.3]]);
     // Or a click on one would not reach the map.
     expect(markers().pickable).toBe(false);
     expect(shown()).toEqual([]);
@@ -98,7 +100,7 @@ describe("SignalsLayer", () => {
   it("draws no markers from too far out", async () => {
     ctx.zoom = MARKERS_MIN_ZOOM - 0.1;
     await act(async () => void render(<SignalsLayer />));
-    expect(markers().data).toEqual([]);
+    expect(markedAt()).toEqual([]);
   });
 
   it("hands over between markers and heads, never both", async () => {
@@ -109,9 +111,9 @@ describe("SignalsLayer", () => {
       const zoomTo = async (zoom: number) => {
         ctx.zoom = zoom;
         await act(async () => rerender(<SignalsLayer />));
-        const during = [markers().data, shown()];
+        const during = [markedAt(), shown()];
         await act(async () => vi.advanceTimersByTime(400));
-        return { during, after: [markers().data, shown()] };
+        return { during, after: [markedAt(), shown()] };
       };
       await act(async () => {});
       expect(await zoomTo(SIGNALS_MIN_ZOOM)).toEqual({
@@ -134,18 +136,18 @@ describe("SignalsLayer", () => {
     ctx.zoom = 14;
     client.getSignals.mockResolvedValue({ data: undefined });
     await act(async () => void render(<SignalsLayer />));
-    expect(markers().data).toEqual([]);
+    expect(markedAt()).toEqual([]);
 
     client.getSignals.mockResolvedValue(answer("realistic"));
     await act(async () => {
       handlers.connection?.({ state: "disconnected" });
       handlers.connection?.({ state: "connected" });
     });
-    expect(markers().data).toHaveLength(1);
+    expect(markedAt()).toHaveLength(1);
 
     client.getSignals.mockResolvedValue({ data: { ...answer("simple").data, signals: [] } });
     await act(async () => handlers.reset?.());
-    expect(markers().data).toEqual([]);
+    expect(markedAt()).toEqual([]);
     expect(status()).toBe("simple");
   });
 

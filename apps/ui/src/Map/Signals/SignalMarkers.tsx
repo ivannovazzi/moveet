@@ -1,71 +1,94 @@
 import { useMemo } from "react";
-import { IconLayer } from "@deck.gl/layers";
-import { SIGNAL_GLYPH } from "@/components/Icons";
+import type { SignalDTO } from "@moveet/shared-types";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
+import { resolveMapColor } from "@/lib/mapColor";
 import { CASING_TOKEN } from "@/lib/mapLabels";
-import { ANCHOR_MARKER_PX } from "../POI/categories";
-import { createMarkerAtlas } from "../POI/iconAtlas";
 import { metersPerPixelAt } from "../Vehicle/vehicleAppearance";
+import { RING_MARKER_RADIUS_PX, SignalRingLayer, type SignalRingPalette } from "./SignalRingLayer";
+import { commonCycle, signalTiming, type SignalTiming } from "./signalPhase";
 import { thinOut } from "./thinOut";
 
-/** Where a signal is, `[lng, lat]`. */
-export type SignalSpot = [number, number];
+interface Marker {
+  position: [lng: number, lat: number];
+  timing: SignalTiming;
+}
 
-const NO_SPOTS: SignalSpot[] = [];
+const NO_MARKERS: Marker[] = [];
 const FADE_DURATION_MS = 500;
 /** Room for one more marker between two of them. */
-const SPACING_PX = 2 * ANCHOR_MARKER_PX;
+const SPACING_PX = 4 * RING_MARKER_RADIUS_PX;
+
+function color(token: string): [number, number, number] {
+  const [r, g, b] = resolveMapColor(token);
+  return [r / 255, g / 255, b / 255];
+}
+
+const ringPalette = (): SignalRingPalette => ({
+  red: color("var(--color-status-error)"),
+  amber: color("var(--color-status-warn)"),
+  green: color("var(--color-status-ok)"),
+  neutral: color("var(--color-status-idle)"),
+  disc: color(CASING_TOKEN),
+  ink: [1, 1, 1],
+});
 
 /**
- * A marker per signal, in the style of the POIs, for the zooms at which the
- * signal heads have no room yet. It is neutral, because the approaches of one
- * signal show different colours.
+ * A marker per signal, for the zooms at which the signal heads have no room yet.
+ * The approaches of one signal show different colours: its ring is for the main
+ * road.
  */
 export default function SignalMarkers({
-  spots,
+  signals,
   zoom,
   visible,
 }: {
-  spots: SignalSpot[];
+  signals: readonly SignalDTO[];
   /** The settled zoom: the markers are thinned out for it. */
   zoom: number;
   visible: boolean;
 }) {
-  const atlas = useMemo(
-    () => createMarkerAtlas(["signal"], () => ({ token: CASING_TOKEN, glyph: SIGNAL_GLYPH })),
-    []
+  const palette = useMemo(ringPalette, []);
+  const markers = useMemo(
+    () =>
+      signals.map(
+        (signal): Marker => ({
+          position: [signal.position[1], signal.position[0]],
+          timing: signalTiming(signal),
+        })
+      ),
+    [signals]
   );
+  const wrapSeconds = useMemo(() => commonCycle(markers.map(({ timing }) => timing)), [markers]);
   const shown = useMemo(
     () =>
-      visible && spots.length > 0
-        ? thinOut(spots, SPACING_PX * metersPerPixelAt(zoom, spots[0][1]))
-        : NO_SPOTS,
-    [spots, zoom, visible]
+      visible && markers.length > 0
+        ? thinOut(markers, SPACING_PX * metersPerPixelAt(zoom, markers[0].position[1]))
+        : NO_MARKERS,
+    [markers, zoom, visible]
   );
 
   // Always a layer, also without data: the fade-in needs one to start from.
   const layers = useMemo(
     () => [
-      new IconLayer<SignalSpot>({
-        ...atlas,
+      new SignalRingLayer<Marker>({
         id: "signal-markers",
         data: shown,
-        getPosition: (spot) => spot,
-        getIcon: () => "signal",
-        getSize: ANCHOR_MARKER_PX,
-        sizeUnits: "pixels",
-        getColor: [255, 255, 255, 255],
+        getPosition: ({ position }) => position,
+        getTiming: ({ timing }) => timing,
+        wrapSeconds,
+        palette,
+        getFillColor: [255, 255, 255, 255],
         // A click goes to what is under it: there is nothing to open.
         pickable: false,
         transitions: {
-          getColor: {
+          getFillColor: {
             duration: FADE_DURATION_MS,
             enter: (value: number[]) => [value[0], value[1], value[2], 0],
           },
         },
       }),
     ],
-    [atlas, shown]
+    [palette, wrapSeconds, shown]
   );
 
   useRegisterLayers("signal-markers", layers);

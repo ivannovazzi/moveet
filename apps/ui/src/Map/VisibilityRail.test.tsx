@@ -281,7 +281,7 @@ describe("VisibilityRail", () => {
   it("has a Signals key, on unless switched off, that says why nothing is drawn", async () => {
     const { unmount } = renderRail({ showSignals: undefined });
     expect(key("Signals")).toHaveAttribute("aria-pressed", "true");
-    expect(await tipOf(key("Signals"))).toBe("Hide Signals (colours from zoom 15.5)");
+    expect(await tipOf(key("Signals"))).toBe("Hide Signals (zoom 12+)");
     act(() => setSignalsStatus("none"));
     expect(screen.getByTestId("rail-note")).toHaveTextContent("No traffic signals on this map");
     act(() => setSignalsStatus("simple"));

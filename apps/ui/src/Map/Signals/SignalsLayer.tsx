@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { IconLayer } from "@deck.gl/layers";
 import type { Layer } from "@deck.gl/core";
-import type { SignalUpdate } from "@moveet/shared-types";
+import type { SignalDTO, SignalUpdate } from "@moveet/shared-types";
 import client from "@/utils/client";
 import { useMapRevision } from "@/data/mapRevision";
 import { useMapContext } from "@/components/Map/hooks";
@@ -10,7 +10,7 @@ import { FLAT_ON_GROUND } from "@/components/Map/flatOnGround";
 import { useReconnect } from "@/hooks/useReconnect";
 import { useSettledZoom } from "../hooks/useSettledZoom";
 import { metersPerPixelAt } from "../Vehicle/vehicleAppearance";
-import SignalMarkers, { type SignalSpot } from "./SignalMarkers";
+import SignalMarkers from "./SignalMarkers";
 import { createSignalAtlas } from "./signalAtlas";
 import {
   applyUpdates,
@@ -34,7 +34,7 @@ const HEAD_SIZE_PX = 22;
 
 const NO_LAYERS: Layer[] = [];
 const NO_HEADS: SignalHead[] = [];
-const NO_SPOTS: SignalSpot[] = [];
+const NO_SIGNALS: SignalDTO[] = [];
 const NO_STATES: SignalStates = new Map();
 
 /**
@@ -42,8 +42,8 @@ const NO_STATES: SignalStates = new Map();
  * what they show now.
  *
  * Mounted while its key is on. Further out than `SIGNALS_MIN_ZOOM` it only needs
- * to know where they are, which it asks once per map: the `signals` channel is
- * opt-in, and only wanted while there is a colour to look at.
+ * to know their plans, which it asks once per map: the `signals` channel is
+ * opt-in, and only wanted while there is a signal head to look at.
  */
 export default function SignalsLayer() {
   const { getZoom } = useMapContext();
@@ -52,7 +52,7 @@ export default function SignalsLayer() {
   const mapRevision = useMapRevision();
   const subscribed = useSignalsSubscribed();
   const [heads, setHeads] = useState<SignalHead[]>(NO_HEADS);
-  const [spots, setSpots] = useState<SignalSpot[]>(NO_SPOTS);
+  const [plans, setPlans] = useState<SignalDTO[]>(NO_SIGNALS);
   const [states, setStates] = useState<SignalStates>(NO_STATES);
   const [resets, setResets] = useState(0);
   const world = `${mapRevision}|${resets}`;
@@ -89,7 +89,7 @@ export default function SignalsLayer() {
       if (stale) return;
       const signals = data?.signals ?? [];
       loadedWorld.current = data ? world : null;
-      setSpots(signals.map(({ position: [lat, lng] }) => [lng, lat]));
+      setPlans(signals);
       setHeads(data ? signalHeads(signals, data.driveSide) : NO_HEADS);
       setStates(new Map(signals.map(({ id, state }) => [id, state])));
       if (!data) setSignalsStatus("idle");
@@ -129,7 +129,7 @@ export default function SignalsLayer() {
 
   return (
     <SignalMarkers
-      spots={spots}
+      signals={plans}
       zoom={settledZoom}
       visible={!active && !isZooming && settledZoom >= MARKERS_MIN_ZOOM}
     />
