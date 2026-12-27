@@ -124,7 +124,7 @@ export default function Fleets({
                   className={cn("hover:bg-hover", isExpanded && "bg-hover")}
                   lead={
                     <span
-                      className="size-2.5 rounded-full"
+                      className="size-2 rounded-full"
                       style={{ backgroundColor: fleet.color }}
                     />
                   }

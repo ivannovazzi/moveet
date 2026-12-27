@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { anchorSimulatedTime, resetSimulatedTime } from "@/lib/simulatedTime";
 import {
   buildSeries,
+  gapSpans,
   downsample,
   extent,
   formatTimeTicks,
@@ -486,5 +487,27 @@ describe("formatTimeTicks", () => {
     for (const tick of formatTimeTicks([at, at + 1_800_000, at + 3_600_000], "real")) {
       expect(tick).toMatch(/^\d{2}:\d{2}$/);
     }
+  });
+});
+
+describe("gapSpans", () => {
+  const box = { x0: 0, x1: 100, y0: 0, y1: 10 };
+  const run = (...xs: number[]) => ({ points: xs.map((x) => ({ x, y: 0 })), line: "", area: "" });
+  const spans = (...runs: ReturnType<typeof run>[]) => gapSpans({ box, runs } as never);
+
+  it("is empty when the readings go from edge to edge", () => {
+    expect(spans(run(0, 50, 100))).toEqual([]);
+  });
+
+  it("has the stretch between two runs, and the ones before and after them", () => {
+    expect(spans(run(10, 30), run(60, 80))).toEqual([
+      [0, 10],
+      [30, 60],
+      [80, 100],
+    ]);
+  });
+
+  it("leaves out what is too narrow to show", () => {
+    expect(spans(run(0, 50), run(53, 100))).toEqual([]);
   });
 });

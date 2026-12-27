@@ -9,9 +9,6 @@ const STATUS_CLASS: Record<AdapterStatus, string> = {
 
 export default function HealthBadge({ status }: { status: AdapterStatus }) {
   return (
-    <span
-      className={cn("inline-block size-2.5 rounded-full", STATUS_CLASS[status])}
-      title={status}
-    />
+    <span className={cn("inline-block size-2 rounded-full", STATUS_CLASS[status])} title={status} />
   );
 }

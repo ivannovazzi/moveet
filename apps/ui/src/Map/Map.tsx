@@ -84,6 +84,7 @@ const VehicleDensityLayer = lazy(() => import("./Vehicle/VehicleDensityLayer"));
 const SignalsLayer = lazy(() => import("./Signals/SignalsLayer"));
 const JobsLayer = lazy(() => import("./Jobs/JobsLayer"));
 const StartPointsLayer = lazy(() => import("./StartPoints/StartPointsLayer"));
+const DotGridLayer = lazy(() => import("./Land/DotGridLayer"));
 // Optional 3D buildings: lazy and only mounted while toggled on, so the off
 // state downloads, fetches and parses nothing.
 const LandLayer = lazy(() => import("./Land/LandLayer"));
@@ -226,7 +227,7 @@ export default function Map({
       if (!vehicle) return null;
       const fleet = vehicleFleetMap.get(vehicle.id);
       return {
-        html: `<div class="rounded-md border border-border bg-card/90 px-2.5 py-1.5 text-xs shadow-elevated backdrop-blur-md">
+        html: `<div class="rounded-md border border-border bg-card px-2.5 py-1.5 text-xs shadow-elevated">
           <div class="font-medium text-foreground">${escapeHtml(vehicle.name)}</div>
           <div class="text-muted-foreground">${escapeHtml(fleet?.name ?? vehicle.type)} · ${isSilentDevice(vehicle.faults) ? "offline" : `${Math.round(vehicle.speed)} km/h`}</div>
           ${picking ? `<div class="text-accent-ink" ${PICK_HINT}="${escapeHtml(vehicle.id)}">${pickHint(vehicle.id, dispatchIds)}</div>` : ""}
@@ -280,6 +281,7 @@ export default function Map({
         >
           {/* Water, parks and land use, beneath the roads. */}
           <Suspense fallback={null}>
+            <DotGridLayer />
             <LandLayer />
           </Suspense>
           {modifiers.showBuildings && (

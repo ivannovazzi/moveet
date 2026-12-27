@@ -7,6 +7,7 @@ import { useAutoDensity } from "./Map/Vehicle/densityGate";
 import VisibilityRailView from "./Map/VisibilityRail";
 import SearchBarView from "./SearchBar";
 import ShellGrid from "./shell/ShellGrid";
+import Identity from "./shell/Identity";
 import ConsoleSectionsView from "./shell/Console/ConsoleSections";
 import { buildDockBadges } from "./Dock/dockBadges";
 import type { DockTabId } from "./Dock/dockSections";
@@ -1131,6 +1132,7 @@ export default function App() {
                    track: while a mode is active the banner replaces the search
                    bar (mode clicks and search-driven selection would
                    conflict). */
+                topLeft={<Identity />}
                 topCenter={
                   <Region
                     open={!mapLoading && interaction.mode.kind === "browse"}

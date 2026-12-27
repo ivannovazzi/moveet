@@ -86,7 +86,7 @@ export default function ReplayRail({
   const speed = replayStatus.speed ?? 1;
 
   return (
-    <div className="flex min-h-[2.625rem] min-w-0 flex-wrap items-center gap-2 pl-3 pr-1.5">
+    <div className="flex min-h-10 min-w-0 flex-wrap items-center gap-2 pl-3 pr-1.5">
       <span className="flex shrink-0 items-center gap-1.5 text-foreground">
         <RailLabel>Replay</RailLabel>
       </span>
@@ -125,7 +125,11 @@ export default function ReplayRail({
         {formatClock(position / 1000)} / {formatClock(duration / 1000)}
       </span>
 
-      <div className="flex shrink-0 items-center gap-px" role="group" aria-label="Replay speed">
+      <div
+        className="segmented cells-inset shrink-0 overflow-hidden rounded-control border border-input"
+        role="group"
+        aria-label="Replay speed"
+      >
         {SPEEDS.map((s) => (
           <button
             key={s}
@@ -133,12 +137,12 @@ export default function ReplayRail({
             aria-pressed={speed === s}
             onClick={() => void onSetReplaySpeed(s)}
             className={cn(
-              "h-7 rounded-md px-1.5 text-meta font-semibold tabular-nums",
+              "h-7 px-2 text-meta font-medium tabular-nums",
               "transition-colors duration-fast ease-standard",
-              "focus-ring",
+              "cell",
               speed === s
-                ? "bg-selected text-foreground"
-                : "text-muted-foreground hover:bg-hover hover:text-foreground"
+                ? "cell-on text-foreground"
+                : "text-muted-foreground hover:text-foreground"
             )}
           >
             {s}×
@@ -149,7 +153,7 @@ export default function ReplayRail({
       <Tip label="Stop the replay and return to the live simulation">
         <IconButton
           onClick={() => void onStopReplay()}
-          className="w-7 text-status-error hover:bg-status-error/10 hover:text-status-error"
+          className="w-7 text-status-error hover:text-status-error"
           aria-label="Stop replay"
         >
           <Stop />

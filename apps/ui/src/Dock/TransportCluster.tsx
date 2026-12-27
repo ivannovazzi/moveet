@@ -73,14 +73,14 @@ export default function TransportCluster({
   }, [isRecording]);
 
   return (
-    <div className="flex items-center gap-[3px] px-2">
+    <div className="segmented phone:grow phone:[&>*]:grow">
       {showRun && (
         <>
           <Tip label={running ? "Pause simulation" : "Start simulation"} keys="Space">
             <IconButton
               onClick={handlePlayPause}
               disabled={disabled}
-              className="text-status-ok"
+              className={running ? "text-foreground" : "text-status-ok hover:text-status-ok"}
               aria-label={running ? "Pause simulation" : "Start simulation"}
             >
               {running ? <Pause /> : <Play />}
@@ -93,7 +93,7 @@ export default function TransportCluster({
           </Tip>
         </>
       )}
-      {/* The key keeps its 36px whether it is armed or counting: the elapsed time
+      {/* The key keeps its 40px whether it is armed or counting: the elapsed time
           replaces the glyph rather than growing beside it, because a control dock
           that widens mid-session slides every key under the operator's hand. The
           red pulse on the dock's hairline is the "still capturing" signal.
@@ -117,7 +117,7 @@ export default function TransportCluster({
                 {formatClock(elapsed)}
               </span>
             ) : (
-              <Record className="fill-current" />
+              <Record className="size-3! fill-current" />
             )}
           </IconButton>
         </Tip>

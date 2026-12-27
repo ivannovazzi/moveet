@@ -57,12 +57,12 @@ const POIMarker = memo(function POIMarker({ poi, showLabel, onClick }: POIMarker
   return (
     <HTMLMarker key={poi.id} position={position} onClick={onClick}>
       {showLabel && (
-        <div className="absolute bottom-8 left-1/2 min-w-[120px] -translate-x-1/2 rounded-md border border-border bg-card/90 p-1.5 text-center text-base backdrop-blur-md">
+        <div className="absolute bottom-8 left-1/2 min-w-[120px] -translate-x-1/2 rounded-md border border-border bg-card p-1.5 text-center text-base">
           {poi.name}
         </div>
       )}
       <div
-        className="flex animate-in fade-in cursor-pointer items-center justify-center rounded-full border border-[#ffffff66] transition-transform duration-200 ease-out hover:scale-150"
+        className="flex animate-in fade-in cursor-pointer items-center justify-center rounded-full border border-[#ffffff66] transition-transform duration-fast ease-standard hover:scale-150"
         style={{
           background: getFillForGroup(group),
           width: size,

@@ -173,7 +173,7 @@ export default function VehicleDirections({
           className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-foreground/[0.09]"
         >
           <div
-            className="h-full rounded-full bg-primary transition-[width] duration-normal ease-standard"
+            className="h-full fill-progress transition-[width] duration-normal ease-standard"
             style={{ width: `${travelledPct}%` }}
           />
         </div>
@@ -228,7 +228,7 @@ export default function VehicleDirections({
               >
                 <span
                   className={cn(
-                    "mt-px flex size-5 shrink-0 items-center justify-center rounded-full",
+                    "mt-px flex size-5 shrink-0 items-center justify-center rounded-control",
                     isDone && "opacity-55",
                     isActive
                       ? "bg-accent/15 text-accent-ink"
@@ -237,7 +237,7 @@ export default function VehicleDirections({
                         : "bg-muted text-muted-foreground"
                   )}
                 >
-                  <Icon className="size-3" strokeWidth={2.25} />
+                  <Icon className="size-3 stroke-2" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span

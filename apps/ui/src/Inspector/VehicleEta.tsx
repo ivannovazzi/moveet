@@ -129,7 +129,7 @@ export default function VehicleEta({ vehicleId, etaSeconds }: VehicleEtaProps) {
         <>
           {/* One bar, three segments — the route's time budget at a glance. */}
           <div
-            className="mx-4 mb-2 flex h-1.5 gap-px overflow-hidden rounded-full"
+            className="mx-4 mb-2 flex h-1.5 gap-0.5 overflow-hidden rounded-full"
             role="img"
             aria-label={`Route time composition: ${segments
               .map((s) => `${s.label} ${formatDuration(s.seconds, "none")}`)
@@ -138,7 +138,7 @@ export default function VehicleEta({ vehicleId, etaSeconds }: VehicleEtaProps) {
             {segments.map((segment) => (
               <span
                 key={segment.key}
-                className={cn("h-full", segment.bar)}
+                className={cn("h-full min-w-1 rounded-[2px]", segment.bar)}
                 style={{ width: `${segment.share * 100}%` }}
               />
             ))}
@@ -158,7 +158,7 @@ export default function VehicleEta({ vehicleId, etaSeconds }: VehicleEtaProps) {
                 title={segment.hint}
               >
                 <dt className="flex items-center gap-1.5 text-meta text-foreground/90">
-                  <span className={cn("size-[6px] shrink-0 rounded-full", segment.dot)} />
+                  <span className={cn("size-1.5 shrink-0 rounded-full", segment.dot)} />
                   {segment.label}
                 </dt>
                 <dd className={cn(mono, "text-meta text-muted-foreground")}>
@@ -171,7 +171,7 @@ export default function VehicleEta({ vehicleId, etaSeconds }: VehicleEtaProps) {
               title="Global weather speed multiplier applied to driving time"
             >
               <dt className="flex items-center gap-1.5 text-meta text-foreground/90">
-                <span className="size-[6px] shrink-0 rounded-full bg-muted-foreground/50" />
+                <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />
                 Weather
               </dt>
               <dd

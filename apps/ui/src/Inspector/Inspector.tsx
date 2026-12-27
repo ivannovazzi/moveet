@@ -25,7 +25,7 @@ import VehicleConditions, { type VehicleConditionsProps } from "./VehicleConditi
 /**
  * The console's Inspect view: whatever the map currently has selected.
  *
- * It used to be a floating aside at the map's right edge, with its own glass
+ * It used to be a floating aside at the map's right edge, with its own
  * frame, its own header and its own close button — and its own claim on
  * `mapInsets`, because a camera flying to the vehicle it was describing would
  * otherwise put that vehicle behind it. It is a console section now (see

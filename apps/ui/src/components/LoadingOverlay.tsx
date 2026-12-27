@@ -11,7 +11,7 @@ interface LoadingOverlayProps {
 }
 
 const Code = ({ children }: { children: React.ReactNode }) => (
-  <code className="rounded border border-border bg-foreground/[0.04] px-1 py-px font-mono text-meta text-foreground">
+  <code className="rounded-sm border border-border px-1 py-px font-mono text-meta text-foreground">
     {children}
   </code>
 );
@@ -59,7 +59,7 @@ export default function LoadingOverlay({ visible, problem = null, onRetry }: Loa
   return (
     <div
       className={cn(
-        "fixed inset-0 z-50 grid place-items-center gap-4 bg-background/70 p-4 backdrop-blur transition-opacity duration-slow",
+        "fixed inset-0 z-50 grid place-items-center gap-4 bg-background dotted p-4 transition-opacity duration-slow",
         // The blank spinner lets the pointer through; once there is something
         // to press, the overlay is the page.
         !(visible && problem) && "pointer-events-none",

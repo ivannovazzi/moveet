@@ -75,7 +75,7 @@ export default function StartForm({
               "flex min-h-7 cursor-pointer items-center rounded-md px-2.5 text-meta font-medium transition-[color,background-color] duration-fast ease-standard",
               "has-focus-visible:outline-2 has-focus-visible:outline-ring",
               form.mode === value
-                ? "bg-foreground/[0.08] text-foreground shadow-[inset_0_0_0_1px_var(--color-border)]"
+                ? "bg-foreground/[0.08] text-foreground shadow-[inset_0_0_0_var(--hairline)_var(--color-border)]"
                 : "text-muted-foreground hover:bg-hover hover:text-foreground"
             )}
           >

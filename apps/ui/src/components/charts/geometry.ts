@@ -274,6 +274,23 @@ export function buildSeries(data: Datum[], opts: BuildSeriesOptions): SeriesGeom
   };
 }
 
+/** Narrower than this a gap is left to the break in the line. */
+const MIN_GAP_PX = 6;
+
+/** Where a series has no readings, as the left and right edge of each stretch. */
+export function gapSpans({ runs, box }: Pick<SeriesGeometry, "runs" | "box">): [number, number][] {
+  const edges = [
+    box.x0,
+    ...runs.flatMap(({ points }) => [points[0].x, points[points.length - 1].x]),
+    box.x1,
+  ];
+  const spans: [number, number][] = [];
+  for (let i = 0; i < edges.length; i += 2) {
+    if (edges[i + 1] - edges[i] >= MIN_GAP_PX) spans.push([edges[i], edges[i + 1]]);
+  }
+  return spans;
+}
+
 /**
  * Nearest sample index for a horizontal position expressed as a 0..1 fraction
  * of the plot width. Split out from the pointer handler so the snapping rule is

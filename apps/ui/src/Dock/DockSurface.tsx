@@ -9,19 +9,15 @@ export interface DockSurfaceProps extends React.HTMLAttributes<HTMLDivElement> {
 }
 
 /**
- * The one glass surface every floating piece of the dock is made of: the main
- * dock, the sections dock, and the panels that open above them. Same border,
- * same blur, same edge, so the dock reads as one instrument however many of its
- * parts are on screen.
+ * The one surface every floating piece of the dock is made of: the main dock, the
+ * sections dock, the lamps, and the panels that open above them. The same ground,
+ * the same hairline, the same corner, so the dock reads as one instrument however
+ * many of its parts are on screen.
  *
- * The edge is the detail that makes it feel machined rather than drawn: a 1px
- * inner highlight along the top (light from above) over a soft inner shade at
- * the bottom, on top of the blur. `panel` is stronger and more blurred than
- * `bar` — it sits above the bars and holds reading content, so it has to
- * separate from the map without going opaque.
+ * A `bar` is 40px high with no padding: its keys are cells that run from edge to
+ * edge, with a hairline between two. Search is the same height, so the bars line
+ * up across the map.
  */
-const EDGE = "shadow-[inset_0_1px_0_oklch(1_0_0/0.07),inset_0_-1px_0_oklch(0_0_0/0.35)]";
-
 const DockSurface = forwardRef<HTMLDivElement, DockSurfaceProps>(function DockSurface(
   { variant = "bar", className, ...rest },
   ref
@@ -30,27 +26,16 @@ const DockSurface = forwardRef<HTMLDivElement, DockSurfaceProps>(function DockSu
     <div
       ref={ref}
       className={cn(
-        "border border-border",
+        "rounded-surface border border-border bg-card sheen shadow-elevated",
         variant === "bar" &&
           cn(
-            "flex min-h-[3.375rem] shrink-0 items-stretch rounded-surface p-[0.3125rem]",
-            // Glass, and made to look like it: a wide blur plus a lift in
-            // brightness and saturation, so whatever is under the bar frosts
-            // through it instead of disappearing into a near-black map.
-            "surface-glass glass-frost-strong",
+            "flex min-h-10 shrink-0 items-stretch overflow-hidden",
             // The row that holds the bars spans the viewport and is click-
             // through, so each bar claims its own pointer events — and only
             // once the app has painted in.
-            "pointer-events-none [[data-ready]_&]:pointer-events-auto",
-            // Elevation plus the machined edge, in one composited shadow.
-            "shadow-[0_18px_40px_-12px_oklch(0_0_0/0.65),inset_0_1px_0_oklch(1_0_0/0.07),inset_0_-1px_0_oklch(0_0_0/0.35)]"
+            "pointer-events-none [[data-ready]_&]:pointer-events-auto"
           ),
-        variant === "panel" &&
-          cn(
-            "overflow-hidden rounded-surface surface-glass-strong glass-frost-strong",
-            "shadow-[0_28px_60px_-16px_oklch(0_0_0/0.7)]",
-            EDGE
-          ),
+        variant === "panel" && "overflow-hidden bg-popover shadow-floating",
         className
       )}
       {...rest}

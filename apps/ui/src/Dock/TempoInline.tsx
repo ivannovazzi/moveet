@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import type { ClockState } from "@/types";
-import { ClockIcon } from "@/components/Icons";
+import { formatTimeOfDay } from "@/lib/simulatedTime";
 import { formatMeasuredMultiplier, multiplierToSlider } from "./tempoScale";
 
 export interface TempoInlineProps {
@@ -24,14 +24,14 @@ export interface TempoInlineProps {
 }
 
 /**
- * The tempo key: the current multiplier as a readout, and the clock that opens
- * the Tempo panel to change it.
+ * The tempo key: the time of day in the simulated world and the current
+ * multiplier, as a readout that opens the Tempo panel to change it.
  *
  * The inline scrubber that used to live here is gone. It read as a progress bar
  * for a simulation that has no end, it was the only draggable track on a bar of
  * discrete keys, and it made the dock's left half look like a media player. The
- * scale, the presets and the time-of-day readout are all in the panel, one
- * click away, where there is room for them.
+ * scale and the presets are in the panel, one click away, where there is room for
+ * them.
  */
 export default function TempoInline({
   clock,
@@ -66,53 +66,48 @@ export default function TempoInline({
         aria-controls="dock-tempo-panel"
         aria-label={`Tempo ${clock.speedMultiplier}×${measured ? `, running at ${measured}` : ""}`}
         className={cn(
-          "group relative flex h-[2.625rem] shrink-0 items-center gap-2 self-center rounded-[10px] px-2.5",
-          "transition-[background-color,color,opacity] duration-fast ease-standard",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent",
+          "segmented group relative h-10 shrink-0 justify-center phone:grow text-meta tabular-nums",
+          "cell transition-colors duration-fast ease-standard",
           "disabled:pointer-events-none disabled:opacity-40",
-          "[&_svg]:size-[1.0625rem]",
-          detailsOpen
-            ? "bg-accent/[0.10] text-accent"
-            : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
+          detailsOpen ? "cell-on text-foreground" : "text-muted-foreground hover:text-foreground"
         )}
       >
-        <ClockIcon />
-        <span
-          className={cn(
-            "font-mono text-label font-semibold tabular-nums",
-            measured ? "text-status-warn" : isRealTime ? "text-foreground" : "text-accent"
-          )}
-        >
-          {measured ?? `${clock.speedMultiplier}×`}
+        {/* The time in the simulated world: what every arrival and every alert on
+            screen is read against. */}
+        <span className="flex items-center px-3 text-title font-semibold tracking-[-0.01em] text-foreground">
+          {formatTimeOfDay(Date.parse(clock.currentTime))}
         </span>
-        {measured && (
-          <span className="whitespace-nowrap text-micro tabular-nums text-muted-foreground max-sm:hidden">
-            of {clock.speedMultiplier}×
+        <span className="flex items-center gap-2 px-3">
+          <span
+            className={cn(
+              "text-label font-semibold",
+              measured ? "text-status-warn" : isRealTime ? "text-foreground" : "text-accent"
+            )}
+          >
+            {measured ?? `${clock.speedMultiplier}×`}
           </span>
-        )}
-        {/* four-segment gauge: how far up the tempo scale the run is */}
-        <span aria-hidden className="flex items-end gap-[2px]">
-          {[0, 1, 2, 3].map((i) => (
-            <span
-              key={i}
-              className={cn(
-                "w-[2px] rounded-full transition-[background-color,height] duration-normal ease-emphasized",
-                i === 0 && "h-[5px]",
-                i === 1 && "h-[8px]",
-                i === 2 && "h-[11px]",
-                i === 3 && "h-[14px]",
-                i < lit ? "bg-accent" : "bg-foreground/15"
-              )}
-            />
-          ))}
-        </span>
-        <span
-          aria-hidden
-          className={cn(
-            "absolute inset-x-[9px] bottom-[3px] h-[2px] rounded-full bg-accent transition-opacity duration-normal",
-            detailsOpen ? "opacity-100 shadow-[0_0_8px_var(--color-accent)]" : "opacity-0"
+          {measured && (
+            <span className="whitespace-nowrap text-micro text-muted-foreground max-sm:hidden">
+              of {clock.speedMultiplier}×
+            </span>
           )}
-        />
+          {/* four-segment gauge: how far up the tempo scale the run is */}
+          <span aria-hidden className="flex items-end gap-0.5">
+            {[0, 1, 2, 3].map((i) => (
+              <span
+                key={i}
+                className={cn(
+                  "w-[3px] rounded-full transition-colors duration-fast ease-standard",
+                  i === 0 && "h-1",
+                  i === 1 && "h-1.5",
+                  i === 2 && "h-2",
+                  i === 3 && "h-2.5",
+                  i < lit ? "bg-accent" : "bg-foreground/30"
+                )}
+              />
+            ))}
+          </span>
+        </span>
       </button>
     </Tip>
   );

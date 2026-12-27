@@ -85,7 +85,7 @@ export function SmallMultiples({
 
       {/* The one shared x axis, drawn once under the stack. */}
       <div
-        className="mt-1 h-px bg-border-soft"
+        className="mt-1 h-(--hairline) bg-border-soft"
         style={{ marginLeft: FACET_INSETS.left, marginRight: FACET_INSETS.right }}
       />
       <div

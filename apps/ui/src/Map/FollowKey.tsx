@@ -31,20 +31,17 @@ export default function FollowKey({ name, on, onToggle, inBand = false }: Follow
   }, [inBand]);
 
   return (
-    <div className="pointer-events-auto max-w-full rounded-surface border border-border surface-glass glass-frost p-1 shadow-elevated">
+    <div className="pointer-events-auto max-w-full rounded-surface border border-border bg-card sheen shadow-elevated">
       <Tip label={on ? "Stop following" : "Keep the map on this vehicle"} keys="F" side="bottom">
         <button
           type="button"
           aria-pressed={on}
           onClick={onToggle}
           className={cn(
-            "flex h-7 max-w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-meta font-medium",
-            "transition-[background-color,color] duration-fast ease-standard",
-            "hover:bg-hover hover:text-foreground active:bg-press focus-ring",
+            "flex h-8 max-w-full cursor-pointer items-center gap-2 px-3 text-meta font-medium",
+            "cell transition-colors duration-fast ease-standard hover:text-foreground",
             "[&_svg]:size-4 [&_svg]:shrink-0",
-            on
-              ? "bg-selected text-accent-ink hover:bg-selected hover:text-accent-ink"
-              : "text-muted-foreground"
+            on ? "cell-on text-accent-ink hover:text-accent-ink" : "text-muted-foreground"
           )}
         >
           {on ? <FollowingIcon /> : <FollowIcon />}

@@ -30,7 +30,7 @@ function DialogOverlay({
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
-      className={cn("fixed inset-0 z-50 bg-black/60 overlay-fade", className)}
+      className={cn("fixed inset-0 z-50 bg-scrim overlay-fade", className)}
       {...props}
     />
   );
@@ -50,7 +50,7 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-surface border border-border bg-popover p-5 shadow-floating outline-none overlay-motion sm:max-w-lg",
+          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-surface border border-border bg-popover sheen p-5 shadow-floating outline-none overlay-motion sm:max-w-lg",
           className
         )}
         {...props}
@@ -59,7 +59,7 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className="absolute top-3 right-3 flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-fast ease-standard hover:bg-hover hover:text-foreground active:bg-press focus-ring disabled:pointer-events-none [&_svg]:size-4"
+            className="absolute top-3 right-3 flex size-7 items-center justify-center rounded-control text-muted-foreground transition-colors duration-fast ease-standard hover:bg-hover hover:text-foreground active:bg-press focus-ring disabled:pointer-events-none [&_svg]:size-4"
           >
             <XIcon />
             <span className="sr-only">Close</span>

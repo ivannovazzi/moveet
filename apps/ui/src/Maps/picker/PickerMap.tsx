@@ -134,7 +134,7 @@ const outlinePolygons = (outlines: GeofabrikOutline[]): PolygonDatum[] =>
 const TOOLTIP_STYLE = {
   backgroundColor: "var(--color-popover)",
   color: "var(--color-popover-foreground)",
-  border: "1px solid var(--color-border)",
+  border: "var(--hairline) solid var(--color-border)",
   borderRadius: "6px",
   padding: "3px 8px",
   fontSize: "11px",
@@ -677,7 +677,7 @@ export default function PickerMap({
               type="button"
               aria-label={`Resize the area (${h})`}
               data-testid={`picker-handle-${h}`}
-              className="pointer-events-auto absolute size-3 -translate-x-1/2 -translate-y-1/2 touch-none rounded-[3px] border-2 border-[var(--color-overlay-draw)] bg-background"
+              className="pointer-events-auto absolute size-3 -translate-x-1/2 -translate-y-1/2 touch-none rounded-sm border-2 border-[var(--color-overlay-draw)] bg-background"
               style={handleStyle(h, screenBox)}
               onPointerDown={onHandleDown(h)}
               {...dragProps}
@@ -731,7 +731,7 @@ export default function PickerMap({
           type="button"
           aria-pressed={drawing}
           className={cn(
-            "surface-glass glass-frost shadow-elevated",
+            "bg-card sheen shadow-elevated",
             drawing && "border-[var(--color-overlay-draw)] text-foreground"
           )}
           onClick={() => (drawing ? stopDrawing() : setDrawing(true))}
@@ -742,7 +742,7 @@ export default function PickerMap({
 
       <fieldset
         aria-label="Map overlays"
-        className="absolute bottom-2 left-2 z-20 flex flex-col rounded-md border border-border surface-glass glass-frost px-2 py-0.5 text-meta text-muted-foreground shadow-elevated"
+        className="absolute bottom-2 left-2 z-20 flex flex-col rounded-md border border-border bg-card px-2 py-0.5 text-meta text-muted-foreground shadow-elevated"
       >
         {OVERLAYS.map((o) => {
           const disabled = o.id === "regions" && regionsUnavailable;
@@ -765,7 +765,7 @@ export default function PickerMap({
               />
               <span
                 aria-hidden
-                className="inline-block size-2.5 rounded-[2px] border"
+                className="inline-block size-2.5 rounded-sm border"
                 style={{ borderColor: o.token }}
               />
               {o.label}
@@ -804,7 +804,7 @@ function PickerNote({ tone, children }: { tone?: "warn" | "error"; children: Rea
   return (
     <span
       className={cn(
-        "w-fit rounded-md border border-border surface-glass glass-frost px-2 py-1 text-muted-foreground shadow-elevated",
+        "w-fit rounded-md border border-border bg-card px-2 py-1 text-muted-foreground shadow-elevated",
         tone === "warn" && "text-status-warn",
         tone === "error" && "text-status-error"
       )}

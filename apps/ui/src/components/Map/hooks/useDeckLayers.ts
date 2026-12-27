@@ -40,6 +40,8 @@ export const ROADS_ORDER = 5;
 
 /** Default layer ordering — lower numbers render first (bottom). */
 const LAYER_ORDER: Record<string, number> = {
+  // The dots of the empty ground, which even the parks and the water cover.
+  "map-dots": -1,
   // Water, parks and land use: what everything else lies on.
   land: 0,
   // The map's own ground: the density bloom and the honeycomb lattice, the one

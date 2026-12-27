@@ -12,9 +12,9 @@ export interface SectionRailProps {
 
 /**
  * The sections dock: four icon buttons — Fleet, Monitor, Session, Settings —
- * on one surface, the row's right wing.
+ * as the cells of one bar, the row's right wing.
  *
- * The wing is *always* those four keys in a 54px bar. Nothing unfolds inside
+ * The wing is *always* those four keys in a 40px bar. Nothing unfolds inside
  * it: selecting a key opens that section in the console, and the section's own
  * views live in the console's tab bar. The keys used to expand into their views
  * inline, which grew the bar to two rows below ~1300px and pushed Session and
@@ -30,7 +30,7 @@ export interface SectionRailProps {
 export default function SectionRail({ navigation, badges }: SectionRailProps) {
   const { expanded, toggle } = navigation;
   return (
-    <DockSurface data-dock="sections" className="items-center gap-0.5">
+    <DockSurface data-dock="sections" className="segmented phone:w-full">
       {DOCK_SECTIONS.map((s) => (
         <SectionPill
           key={s.id}

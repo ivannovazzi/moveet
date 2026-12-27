@@ -101,7 +101,7 @@ function Library({ state, onNewMap }: { state: MapsState; onNewMap: () => void }
               The simulation is paused while the new road network loads.
             </span>
             <div className="h-1 overflow-hidden rounded-full bg-foreground/[0.09]" aria-hidden>
-              <div className="h-full w-1/3 animate-pulse rounded-full bg-accent" />
+              <div className="h-full w-1/3 animate-pulse bg-accent" />
             </div>
           </div>
         )}
@@ -149,7 +149,7 @@ function Library({ state, onNewMap }: { state: MapsState; onNewMap: () => void }
       )}
 
       {buildSupport === "disabled" && (
-        <p className="mx-4 rounded-md bg-foreground/[0.04] px-3 py-2 text-meta text-muted-foreground">
+        <p className="mx-4 rounded-control border border-border-soft px-3 py-2 text-meta text-muted-foreground">
           Building new maps is turned off on this simulator (<code>ALLOW_MAP_BUILDS</code>). You can
           still switch between the maps already in the library.
         </p>
@@ -213,7 +213,7 @@ function DiskBar({ used, quota }: { used: number; quota: number }) {
       className="mx-4 mb-3 h-1 overflow-hidden rounded-full bg-foreground/[0.09]"
     >
       <div
-        className={cn("h-full rounded-full", pct >= 90 ? "bg-status-warn" : "bg-accent/70")}
+        className={cn("h-full", pct >= 90 ? "bg-status-warn" : "bg-accent/70")}
         style={{ width: `${pct}%` }}
       />
     </div>

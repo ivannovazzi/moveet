@@ -42,13 +42,14 @@ export default function ModeLauncher({
             disabled={disabled}
             aria-label="New map action"
             className={cn(
-              "flex h-[2.625rem] items-center gap-1.5 rounded-md pl-2.5 pr-3",
+              // Inside the bar rather than a cell of it: its corner is the bar's, less
+              // the 4px around it.
+              "m-1 flex h-8 items-center justify-center gap-1.5 rounded-[0.75rem] pl-2.5 pr-3.5 phone:grow",
               "text-label font-semibold",
-              "transition-[background-color,color,box-shadow] duration-fast ease-standard",
-              "focus-ring",
+              "focus-ring-inset focus-visible:outline-white",
               "disabled:pointer-events-none disabled:opacity-40",
-              "text-accent-ink hover:bg-hover active:bg-press",
-              open && "bg-selected"
+              "fill-accent",
+              open && "brightness-90"
             )}
           >
             <PlusIcon className="size-4" />
@@ -60,9 +61,9 @@ export default function ModeLauncher({
           align="start"
           side="top"
           sideOffset={12}
-          className="w-80 border-border surface-glass-strong glass-frost-strong p-1 shadow-floating"
+          className="w-80 overflow-hidden p-0"
         >
-          <ul className="flex flex-col">
+          <ul className="segmented-y">
             {MODE_LAUNCH_ITEMS.map((item) => (
               <li key={item.kind}>
                 <button
@@ -72,7 +73,7 @@ export default function ModeLauncher({
                     onStart(item.kind);
                   }}
                   className={cn(
-                    "group flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left",
+                    "group flex w-full items-center gap-2.5 px-3 py-2 text-left",
                     ROW_ACTION
                   )}
                 >

@@ -131,7 +131,7 @@ export default function Console({
       data-state={state}
       style={{ width, "--sheet-top": SHEET_TOP_CSS } as React.CSSProperties}
       className={cn(
-        "relative flex h-full shrink-0 flex-col border-l border-border bg-card console-sheet",
+        "relative my-3 mr-3 flex shrink-0 flex-col rounded-surface border border-border bg-card sheen shadow-elevated console-sheet",
         presenceClass(state, "right"),
         "phone:transition-[opacity,translate,top]"
       )}
@@ -157,7 +157,7 @@ export default function Console({
           // looks 8px thick.
           className={cn(
             "absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none",
-            "before:absolute before:inset-y-0 before:left-1 before:w-px before:bg-transparent",
+            "before:absolute before:inset-y-0 before:left-1 before:w-0.5 before:bg-transparent",
             "before:transition-colors before:duration-fast before:ease-standard",
             "hover:before:bg-accent focus-visible:outline-none focus-visible:before:bg-accent",
             dragging && "before:bg-accent"
@@ -216,7 +216,7 @@ export default function Console({
         // the inspector pins an identity block above a scroller), and an outer
         // scroller would give several of them a second scrollbar.
         className={cn(
-          "flex min-h-0 flex-1 animate-fade-in-fast flex-col overflow-hidden",
+          "flex min-h-0 flex-1 animate-fade-in-fast flex-col overflow-hidden sm:rounded-b-surface",
           staleSince !== null && "grayscale"
         )}
       >

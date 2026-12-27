@@ -48,7 +48,7 @@ export function toneFillClass(tone: StatusTone): string {
   return TONE_DOT[tone];
 }
 
-/** A 6px status dot in the given semantic tone. */
+/** A 6px status lamp in the given semantic tone. */
 export function StatusDot({ tone }: { tone: StatusTone }) {
   return <span className={cn("size-1.5 shrink-0 rounded-full", TONE_DOT[tone])} />;
 }
@@ -66,9 +66,9 @@ export function Eyebrow({
   );
 }
 
-/** A full-bleed 1px hairline divider. */
+/** A full-bleed hairline divider. */
 export function Hairline() {
-  return <div className="h-px bg-border-soft" />;
+  return <div className="h-(--hairline) bg-border-soft" />;
 }
 
 /** A key in a panel's top right corner. */
@@ -90,7 +90,7 @@ export function PanelHeaderKey({
         onClick={onClick}
         aria-label={label}
         className={cn(
-          "flex size-7 shrink-0 items-center justify-center rounded-md",
+          "flex size-7 shrink-0 items-center justify-center rounded-control",
           "text-muted-foreground transition-colors duration-fast ease-standard",
           "hover:bg-hover hover:text-foreground active:bg-press",
           "focus-ring"
@@ -129,7 +129,7 @@ export function PanelHeaderRow({
 }) {
   return (
     <div className="flex shrink-0 flex-col border-b border-border-soft">
-      <div className="flex h-11 items-center gap-2 pl-4 pr-2.5">
+      <div className="flex h-10 items-center gap-2 pl-4 pr-1.5">
         <div className="flex min-w-0 items-center gap-2 text-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground">
           {icon}
           {/* Takes the focus when the panel is opened from the keyboard. */}
@@ -141,7 +141,7 @@ export function PanelHeaderRow({
             {title}
           </h2>
         </div>
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           {right}
           <PanelHeaderKey label={closeLabel} keys="Esc" onClick={onClose}>
             <CloseIcon className="size-4" />
@@ -161,7 +161,7 @@ export interface SegTab<T extends string> {
 }
 
 /**
- * Segmented sub-tabs (mockup `.seg`): equal-width, quiet until selected.
+ * Segmented sub-tabs: equal-width cells of one control, a hairline between two.
  * Use for a panel's primary content switch (List/Groups/Dispatch, etc.).
  */
 export function SegTabs<T extends string>({
@@ -177,7 +177,7 @@ export function SegTabs<T extends string>({
 }) {
   return (
     <div
-      className="flex gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
+      className="segmented cells-inset overflow-hidden rounded-control border border-input"
       role="tablist"
       aria-label={ariaLabel}
       onKeyDown={onTabListKeyDown}
@@ -193,11 +193,9 @@ export function SegTabs<T extends string>({
             tabIndex={tabStop(selected)}
             onClick={() => onChange(t.value)}
             className={cn(
-              "flex h-6 flex-1 items-center justify-center gap-1.5 rounded-[5px] px-2 text-meta font-medium focus-ring",
-              "transition-[color,background-color,box-shadow] duration-fast ease-standard",
-              selected
-                ? "bg-foreground/[0.12] text-foreground shadow-raised"
-                : "text-muted-foreground hover:text-foreground"
+              "flex h-7 flex-1 items-center justify-center gap-1.5 px-2 text-meta font-medium cell",
+              "transition-colors duration-fast ease-standard",
+              selected ? "cell-on text-foreground" : "text-muted-foreground hover:text-foreground"
             )}
           >
             {t.label}
@@ -264,7 +262,7 @@ export function Tag({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] px-1.5 py-px text-micro font-medium first-letter:uppercase",
+        "inline-flex shrink-0 items-center whitespace-nowrap rounded-sm px-1.5 py-px text-micro font-medium first-letter:uppercase",
         TAG_TONE[tone],
         className
       )}
@@ -273,6 +271,14 @@ export function Tag({
     </span>
   );
 }
+
+/** A group of chips of which one is on: the cells of one control. */
+export const CHIP_GROUP = cn(
+  "cells-inset flex shrink-0 overflow-hidden rounded-control border border-input",
+  "[&>button]:cell [&>button]:bg-transparent! [&>button[aria-pressed=true]]:cell-on",
+  "[&>button]:rounded-none [&>button]:border-y-0 [&>button]:border-r-0 [&>button]:border-border-soft",
+  "[&>button:first-child]:border-l-0"
+);
 
 /**
  * A small on/off choice in a group: an effect, a strategy, a type. Pressed, it
@@ -289,13 +295,13 @@ export function Chip({
       type="button"
       aria-pressed={pressed}
       className={cn(
-        "h-6 rounded-md px-2 text-meta font-medium",
-        "transition-[color,background-color,box-shadow] duration-fast ease-standard",
+        "h-6 rounded-control border px-2 text-meta font-medium",
+        "transition-colors duration-fast ease-standard",
         "focus-ring",
         "disabled:cursor-not-allowed disabled:opacity-40",
         pressed
-          ? "bg-selected text-foreground shadow-[inset_0_0_0_1px_var(--color-accent)]"
-          : "text-muted-foreground shadow-[inset_0_0_0_1px_var(--color-input)] enabled:hover:bg-hover enabled:hover:text-foreground",
+          ? "border-accent-ink bg-selected text-foreground"
+          : "border-input text-muted-foreground enabled:hover:border-foreground/50 enabled:hover:bg-hover enabled:hover:text-foreground",
         className
       )}
       {...props}

@@ -26,7 +26,8 @@ export interface SectionTabsProps {
  * four keys is the one thing in the dock that must never change shape, so the
  * views moved up into the surface they actually switch.
  *
- * The strip wraps rather than scrolls: Monitor has seven views, and a strip
+ * The tabs fill their line, and the open one is lit like a key of the dock. The
+ * strip wraps rather than scrolls: Monitor has seven views, and a strip
  * that scrolled with its scrollbar hidden kept the last two off-screen with
  * nothing to say they were there. Counts ride on fixed buttons rather than adding or removing them, so the
  * strip's shape never depends on live data either.
@@ -59,8 +60,8 @@ export default function SectionTabs({
     <div
       ref={stripRef}
       className={cn(
-        "flex min-w-0 flex-wrap items-center gap-0.5 px-2.5 pb-2",
-        "phone:flex-nowrap phone:scroll-px-8 phone:overflow-x-auto phone:pb-1 phone:pr-8 phone:[scrollbar-width:none]",
+        "flex min-w-0 flex-wrap gap-x-0.5 gap-y-1 px-2 pb-2",
+        "phone:flex-nowrap phone:scroll-px-8 phone:overflow-x-auto phone:pr-8 phone:[scrollbar-width:none]",
         "phone:[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]",
         className
       )}
@@ -83,20 +84,17 @@ export default function SectionTabs({
             onClick={() => onSelectTab(tab.id)}
             title={badge && badge.count > 0 ? `${tab.label}: ${badge.label}` : tab.label}
             className={cn(
-              "relative flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-1.5",
+              "flex h-7 shrink-0 grow items-center justify-center gap-1.5 whitespace-nowrap px-1.5",
               "text-meta font-medium",
-              "transition-[color,background-color,box-shadow] duration-fast ease-standard",
-              "focus-ring phone:focus-ring-inset",
-              selected
-                ? "bg-press text-foreground"
-                : "text-muted-foreground hover:bg-hover hover:text-foreground active:bg-press"
+              "cell transition-colors duration-fast ease-standard [--cell-inset:0px] [--cell-radius:var(--radius-control)]",
+              selected ? "cell-on text-foreground" : "text-muted-foreground hover:text-foreground"
             )}
           >
             {tab.label}
             {badge && badge.count > 0 && (
               <span
                 className={cn(
-                  "flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-[3px]",
+                  "flex h-3.5 min-w-3.5 items-center justify-center rounded-sm px-[3px]",
                   "text-badge font-semibold leading-none tabular-nums text-white",
                   badge.tone === "error" ? "bg-error-solid" : "bg-accent-solid"
                 )}

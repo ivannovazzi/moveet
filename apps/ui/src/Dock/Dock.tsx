@@ -175,10 +175,9 @@ export default function Dock({
           centre on the viewport's centre line while the right wing grows. */}
       {!stacked && <div aria-hidden />}
 
-      {/* The tempo panel is a sibling of the bar rather than a child: a blurred
-          ancestor is a backdrop root, and a panel inside one has nothing to
-          frost (see `AnchoredPanel`). */}
-      <div className="relative flex min-w-0 max-w-full">
+      {/* The tempo panel is a sibling of the bar rather than a child: the bar clips
+          what leaves it (see `AnchoredPanel`). */}
+      <div className="relative flex min-w-0 max-w-full phone:w-full">
         <DockSurface
           ref={mainRef}
           data-dock="deck"
@@ -186,8 +185,9 @@ export default function Dock({
           // Sized to the key set it is holding, and centred, so the bar is
           // exactly as wide as the work at hand: two keys while drawing a heat
           // zone, the run's five while watching it. What stays put is the dock's
-          // centre — the eye finds it in the same place in every activity.
-          className="relative min-w-0 max-w-full shrink items-center overflow-hidden"
+          // centre — the eye finds it in the same place in every activity. On a
+          // phone it is one of two rows, both from edge to edge.
+          className="relative phone:w-full min-w-0 max-w-full shrink items-center overflow-hidden"
         >
           <DockDeck
             connected={connected}
@@ -240,7 +240,7 @@ export default function Dock({
           keeps the centre line; the wing keeps the right edge; neither can
           push the other. */}
       <div data-dock-wing="sections" className="flex w-full justify-end">
-        <div ref={wingRef} className="flex">
+        <div ref={wingRef} className="flex phone:w-full">
           <SectionRail navigation={navigation} badges={badges} />
         </div>
       </div>

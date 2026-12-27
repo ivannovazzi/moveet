@@ -88,7 +88,7 @@ export default function VehicleConditions({
         {parked ? (
           <Button
             variant="outline"
-            size="xs"
+            size="sm"
             onClick={onResume}
             disabled={!resumable}
             title={
@@ -103,7 +103,7 @@ export default function VehicleConditions({
           <span className="flex items-center gap-1">
             <Button
               variant="outline"
-              size="xs"
+              size="sm"
               onClick={() => onPark(PARK_DURATIONS[parkFor]?.ms)}
               title="Hold this vehicle where it is: speed 0, its route kept"
             >
@@ -123,13 +123,13 @@ export default function VehicleConditions({
           </span>
         )}
         {relocating ? (
-          <Button variant="outline" size="xs" onClick={onCancelRelocate}>
+          <Button variant="outline" size="sm" onClick={onCancelRelocate}>
             Cancel relocate
           </Button>
         ) : (
           <Button
             variant="outline"
-            size="xs"
+            size="sm"
             onClick={onRelocate}
             disabled={onJob}
             title={
@@ -164,7 +164,7 @@ export default function VehicleConditions({
             type="button"
             aria-label="Dismiss"
             onClick={onDismissError}
-            className="-mr-1 rounded-[4px] p-0.5 text-muted-foreground hover:bg-press hover:text-foreground focus-ring"
+            className="-mr-1 rounded-sm p-0.5 text-muted-foreground hover:bg-press hover:text-foreground focus-ring"
           >
             <CloseIcon className="size-3.5" />
           </button>

@@ -31,11 +31,11 @@ export interface AnchoredPanelProps {
   children: React.ReactNode;
 }
 
-/** Nudge left of the anchor so the panel's padding lines up under it. */
-const ANCHOR_INSET = 10;
+/** The panel starts where its key starts. */
+const ANCHOR_INSET = 0;
 
 /**
- * The dock's one floating surface: the Tempo popover. Same glass, same blur,
+ * The dock's one floating surface: the Tempo popover. Same ground,
  * same edge as the bar it belongs to, anchored to the button that opened it
  * with a short accent pointer running back down to it — so the relationship
  * between a lit key and the surface it produced stays literal.
@@ -47,12 +47,8 @@ const ANCHOR_INSET = 10;
  * (see `shell/Console`), which holds its own space — so all of that went with
  * them, and what is left is a popover.
  *
- * IMPORTANT: mount it *beside* the bar it belongs to, never inside it. An
- * ancestor with `backdrop-filter` (every dock bar has one) becomes a backdrop
- * root, and a nested panel then blurs that ancestor's empty content instead of
- * the map — the glass turns into a flat translucent slab with sharp road lines
- * showing through. `originRef` still points at the bar, so the anchoring maths
- * is unaffected by living one level out.
+ * Mount it *beside* the bar it belongs to, never inside it: the bar clips what
+ * leaves it.
  */
 export default function AnchoredPanel({
   open,
@@ -125,7 +121,7 @@ export default function AnchoredPanel({
         <span
           aria-hidden
           style={{ left: pointer }}
-          className="absolute -bottom-[11px] h-[11px] w-[2px] -translate-x-1/2 rounded-full bg-gradient-to-b from-accent/70 to-accent/0"
+          className="absolute -bottom-3 h-3 w-(--hairline) -translate-x-1/2 bg-accent-ink"
         />
       )}
     </div>

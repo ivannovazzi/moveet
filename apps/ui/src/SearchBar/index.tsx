@@ -59,7 +59,7 @@ const optionId = (index: number) => `map-search-option-${index}`;
  */
 const RESULTS_CLASS = cn(
   "absolute inset-x-0 top-full mt-2 origin-top animate-scale-in rounded-surface border border-border",
-  "surface-glass glass-frost shadow-floating text-popover-foreground",
+  "bg-popover sheen shadow-floating text-popover-foreground",
   "max-h-[min(380px,calc(100dvh-var(--shell-top,5rem)-var(--shell-bottom,6rem)))] overflow-y-auto"
 );
 
@@ -268,29 +268,29 @@ export default function SearchBar({
       className={cn(
         // Placed by the shell grid's top-centre track (see `ShellGrid`), which
         // is what holds it on the viewport's centre line and what keeps the
-        // health lamps off it on a narrow window. Width is its own: 640px is
+        // health lamps off it on a narrow window. Width is its own: 520px is
         // the most a single-line query wants, and the track shrinks it below
         // that before the lamps give up their corner.
-        "pointer-events-auto relative mx-auto w-[640px] max-w-full"
+        "pointer-events-auto relative mx-auto w-[520px] max-w-full"
       )}
     >
       {/* ── Input row ── */}
       <div
         className={cn(
-          "flex h-11 items-stretch overflow-hidden rounded-surface border border-border",
-          "surface-glass glass-frost shadow-floating text-popover-foreground"
+          "flex h-10 items-stretch overflow-hidden rounded-surface border border-border",
+          "bg-card text-foreground shadow-elevated focus-within:border-accent-ink"
         )}
       >
         <div className="relative flex min-w-0 flex-1 items-center">
           <Search
             aria-hidden="true"
-            className="pointer-events-none absolute left-3.5 size-4 shrink-0 text-muted-foreground"
+            className="pointer-events-none absolute left-3 size-4 shrink-0 text-muted-foreground"
           />
           <input
             ref={inputRef}
             id={MAP_SEARCH_ID}
             role="combobox"
-            className="h-full w-full text-ellipsis bg-transparent pl-10 pr-14 text-label text-foreground caret-accent outline-none placeholder:text-muted-foreground"
+            className="h-full w-full text-ellipsis bg-transparent pl-9 pr-14 text-label text-foreground caret-accent outline-none placeholder:text-muted-foreground"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -314,7 +314,7 @@ export default function SearchBar({
           />
           {query ? (
             <button
-              className="absolute right-3 flex size-6 phone:right-0.5 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-fast ease-standard hover:bg-hover hover:text-foreground active:bg-press"
+              className="absolute right-2 flex size-6 phone:right-0 shrink-0 items-center justify-center rounded-control text-muted-foreground transition-colors duration-fast ease-standard hover:bg-hover hover:text-foreground active:bg-press"
               onMouseDown={(e) => {
                 e.preventDefault();
                 clear();
@@ -327,7 +327,7 @@ export default function SearchBar({
           ) : (
             !focused && (
               <span
-                className="pointer-events-none absolute right-3.5 flex phone:hidden"
+                className="pointer-events-none absolute right-3 flex phone:hidden"
                 aria-hidden="true"
               >
                 <Kbd>⌘K</Kbd>
@@ -346,7 +346,7 @@ export default function SearchBar({
               variant="ghost"
               onClick={onDestinationClick}
               disabled={!selectedItem || !selectedVehicleName || sending}
-              className="h-full w-11 shrink-0 rounded-none border-0 border-l border-border text-muted-foreground hover:text-foreground disabled:cursor-not-allowed [&_svg]:size-4"
+              className="h-full w-10 shrink-0 rounded-none border-0 border-l border-border-soft text-muted-foreground hover:text-foreground focus-ring-inset disabled:cursor-not-allowed [&_svg]:size-4"
               aria-label={sendLabel}
             >
               <Directions />

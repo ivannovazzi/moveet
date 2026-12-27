@@ -61,7 +61,7 @@ export function Tip({ label, keys, side = "top", children }: TipProps) {
           <span className="flex items-center gap-2 whitespace-nowrap">
             {label}
             {keys && (
-              <kbd className="rounded border border-border bg-foreground/[0.04] px-1 py-px font-sans text-micro font-medium text-muted-foreground">
+              <kbd className="rounded-sm border border-border px-1 py-px font-sans text-micro font-medium text-muted-foreground">
                 {keys}
               </kbd>
             )}

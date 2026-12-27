@@ -68,11 +68,11 @@ export default function VehicleEventTimeline({ vehicleId }: VehicleEventTimeline
               >
                 <span
                   className={cn(
-                    "mt-px flex size-5 shrink-0 items-center justify-center rounded-full",
+                    "mt-px flex size-5 shrink-0 items-center justify-center rounded-control",
                     KIND_TONE[event.kind]
                   )}
                 >
-                  <Icon className="size-3" strokeWidth={2.25} />
+                  <Icon className="size-3 stroke-2" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-label leading-snug text-foreground/90">
