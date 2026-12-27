@@ -12,18 +12,6 @@ export { isOneWay, roadLanes, roadWidthMeters } from "@moveet/shared-types";
 
 export type RoadProperties = RoadNetwork["features"][number]["properties"];
 
-/** Drawn above the minor roads, and kept when those are dropped from a far-out view. */
-export const MAJOR_HIGHWAY_CLASSES: ReadonlySet<string> = new Set([
-  "motorway",
-  "motorway_link",
-  "trunk",
-  "trunk_link",
-  "primary",
-  "primary_link",
-  "secondary",
-  "secondary_link",
-]);
-
 /** The four steps of the road colour. */
 export type RoadTier = "minor" | "street" | "major" | "highway";
 
@@ -93,8 +81,4 @@ export function roadLevel({ bridge, tunnel }: RoadProperties): RoadLevel {
   if (bridge !== undefined && bridge !== "no") return "bridge";
   // A passage through a building or under a roof is still a street.
   return tunnel === "yes" ? "tunnel" : "ground";
-}
-
-export function isMajorRoad(properties: { highway?: string; type?: string }): boolean {
-  return properties.type === "highway" || MAJOR_HIGHWAY_CLASSES.has(properties.highway ?? "");
 }

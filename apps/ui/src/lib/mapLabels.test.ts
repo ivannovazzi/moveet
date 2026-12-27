@@ -11,6 +11,7 @@ import {
   mapLabelProps,
   resetLabelFontFamily,
   turnedSize,
+  useBeatenLabels,
   useVisibleLabels,
 } from "./mapLabels";
 
@@ -112,6 +113,12 @@ describe("declutter", () => {
     expect(visible).toEqual(new Set(["a", "b"]));
   });
 
+  it("lets labels of one group be, they are kept apart elsewhere", () => {
+    const a = { ...box("a", 10, 10, 20), group: "road-names" };
+    const b = { ...box("b", 12, 11, 20), group: "road-names" };
+    expect(declutter([a, b, box("poi", 10, 10, 10)])).toEqual(new Set(["a", "b"]));
+  });
+
   it("breaks ties on id, deterministically and regardless of input order", () => {
     const a = box("aaa", 10, 10, 50);
     const b = box("bbb", 12, 11, 50);
@@ -133,6 +140,20 @@ describe("estimateLabelSize", () => {
   it("grows with both the text length and the font size", () => {
     expect(estimateLabelSize("abcd", 10)).toEqual({ w: 4 * 10 * 0.58, h: 13 });
     expect(estimateLabelSize("ab", 10).w).toBeLessThan(estimateLabelSize("abcd", 10).w);
+  });
+});
+
+describe("useBeatenLabels", () => {
+  it("names what loses to another label, not what is off screen", () => {
+    const names = [
+      item("beaten", 200, 200, 20),
+      item("free", 400, 400, 20),
+      item("off", 5000, 0, 20),
+    ];
+    const jobs = [item("job", 202, 201, LABEL_PRIORITY.job)];
+    renderHook(() => useVisibleLabels("jobs", jobs, sizedViewport, 14));
+    const { result } = renderHook(() => useBeatenLabels("names", names, sizedViewport, 14));
+    expect(result.current).toEqual(new Set(["beaten"]));
   });
 });
 

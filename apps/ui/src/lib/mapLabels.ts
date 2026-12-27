@@ -170,9 +170,10 @@ export const LABEL_PRIORITY = {
   dispatch: 80,
   job: 70,
   geofence: 60,
+  // Street names are fixed to their roads. Were they to give way to the names of
+  // places, which come and go with the view, they would do so too.
+  roadName: 20,
   poi: 10,
-  majorRoadName: 6,
-  roadName: 5,
 } as const;
 
 /** A label's screen footprint. `x`/`y` are the centre of the box, in pixels. */
@@ -183,6 +184,7 @@ export interface LabelBox {
   w: number;
   h: number;
   priority: number;
+  group?: string;
 }
 
 /** Breathing room between two kept labels, in pixels. */
@@ -206,7 +208,8 @@ export function declutter(items: LabelBox[]): Set<string> {
   const kept: LabelBox[] = [];
   const visible = new Set<string>();
   for (const item of ordered) {
-    if (kept.some((other) => overlaps(item, other))) continue;
+    const rival = (other: LabelBox) => item.group === undefined || item.group !== other.group;
+    if (kept.some((other) => rival(other) && overlaps(item, other))) continue;
     kept.push(item);
     visible.add(item.id);
   }
@@ -240,6 +243,8 @@ export interface LabelItem {
   pixelOffset?: [number, number];
   /** Degrees the text is turned by on screen. */
   angle?: number;
+  /** Labels of one group are kept apart by their own layer, and never compete here. */
+  group?: string;
 }
 
 // ── Cross-layer registry ───────────────────────────────────────────────────
@@ -373,6 +378,29 @@ export function useVisibleLabels(
   viewport: LabelViewport | null,
   settledZoom: number
 ): Set<string> {
+  return useDeclutter(layerId, items, viewport, settledZoom).visible;
+}
+
+/**
+ * The same, but the ids that lose to another label. A label that is off screen
+ * is in neither set: one that reaches into the view with its other end must not
+ * go because of that.
+ */
+export function useBeatenLabels(
+  layerId: string,
+  items: LabelItem[],
+  viewport: LabelViewport | null,
+  settledZoom: number
+): Set<string> {
+  return useDeclutter(layerId, items, viewport, settledZoom).beaten;
+}
+
+function useDeclutter(
+  layerId: string,
+  items: LabelItem[],
+  viewport: LabelViewport | null,
+  settledZoom: number
+): { visible: Set<string>; beaten: Set<string> } {
   // Callers build `items` inline, so its identity churns every render. Pin the
   // array to its content signature and let everything downstream key on that.
   // The signature itself is memoised on the array identity, so a caller that
@@ -428,7 +456,7 @@ export function useVisibleLabels(
   // biome-ignore lint/correctness/useExhaustiveDependencies: settledKey/settledZoom are recompute triggers, see above
   return useMemo(() => {
     const vp = viewportRef.current;
-    if (!vp) return new Set(stableItems.map((item) => item.id));
+    if (!vp) return { visible: new Set(stableItems.map((item) => item.id)), beaten: new Set() };
 
     // `stableItems` may not have reached the store yet on the render that
     // produced them (registration happens in an effect), so prefer the live
@@ -460,12 +488,14 @@ export function useVisibleLabels(
         if (x + w / 2 < -CULL_MARGIN_PX || x - w / 2 > cullWidth + CULL_MARGIN_PX) continue;
         if (y + h / 2 < -CULL_MARGIN_PX || y - h / 2 > cullHeight + CULL_MARGIN_PX) continue;
       }
-      boxes.push({ id: item.id, x, y, w, h, priority: item.priority });
+      boxes.push({ id: item.id, x, y, w, h, priority: item.priority, group: item.group });
     }
 
     const visible = declutter(boxes);
-    const mine = new Set<string>();
-    for (const id of ownIds) if (visible.has(id)) mine.add(id);
+    const mine = { visible: new Set<string>(), beaten: new Set<string>() };
+    for (const { id } of boxes) {
+      if (ownIds.has(id)) (visible.has(id) ? mine.visible : mine.beaten).add(id);
+    }
     return mine;
   }, [all, stableItems, settledKey, settledZoom]);
 }

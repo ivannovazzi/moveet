@@ -1,6 +1,5 @@
 import {
   hasLaneMarkings,
-  isMajorRoad,
   isOneWay,
   roadLanes,
   roadLevel,
@@ -78,18 +77,5 @@ describe("what the tags say", () => {
     expect(roadLevel({ bridge: "no" })).toBe("ground");
     expect(roadLevel({ tunnel: "yes" })).toBe("tunnel");
     expect(roadLevel({ tunnel: "building_passage" })).toBe("ground");
-  });
-});
-
-describe("isMajorRoad", () => {
-  it("goes by the OSM class, which every network carries", () => {
-    expect(isMajorRoad({ highway: "trunk" })).toBe(true);
-    expect(isMajorRoad({ highway: "secondary_link" })).toBe(true);
-    expect(isMajorRoad({ highway: "residential" })).toBe(false);
-    expect(isMajorRoad({})).toBe(false);
-  });
-
-  it("still honours the older type flag", () => {
-    expect(isMajorRoad({ type: "highway" })).toBe(true);
   });
 });
