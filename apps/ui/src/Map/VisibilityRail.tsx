@@ -59,7 +59,7 @@ const SIGNALS_NOTES: Partial<Record<SignalsStatus, string>> = {
 /** Layers that only draw close in say so. */
 const ZOOM_RANGES: Partial<Record<keyof Modifiers, string>> = {
   showBuildings: " (zoom 14+)",
-  showSignals: " (zoom 15.5+)",
+  showSignals: " (zoom 12+)",
 };
 
 /**

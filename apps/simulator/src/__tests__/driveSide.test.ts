@@ -86,4 +86,13 @@ describe("the driving side of a map", () => {
     const network = await RoadNetwork.loadOffThread(mapAround(LEFT.Tokyo));
     expect(network.driveSide).toBe("left");
   });
+
+  it("goes with the map when another one is swapped in, and back", () => {
+    const network = new RoadNetwork(mapAround(LEFT.Nairobi));
+    const incoming = new RoadNetwork(mapAround(RIGHT.Calais));
+    network.swapGraphWith(incoming);
+    expect(network.driveSide).toBe("right");
+    network.swapGraphWith(incoming);
+    expect(network.driveSide).toBe("left");
+  });
 });
