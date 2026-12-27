@@ -12,18 +12,6 @@ export { isOneWay, roadLanes, roadWidthMeters } from "@moveet/shared-types";
 
 export type RoadProperties = RoadNetwork["features"][number]["properties"];
 
-/** Drawn above the minor roads, and kept when those are dropped from a far-out view. */
-export const MAJOR_HIGHWAY_CLASSES: ReadonlySet<string> = new Set([
-  "motorway",
-  "motorway_link",
-  "trunk",
-  "trunk_link",
-  "primary",
-  "primary_link",
-  "secondary",
-  "secondary_link",
-]);
-
 /** The four steps of the road colour. */
 export type RoadTier = "minor" | "street" | "major" | "highway";
 
