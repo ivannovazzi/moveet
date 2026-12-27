@@ -5,18 +5,19 @@
 [![CI](https://github.com/ivannovazzi/moveet/actions/workflows/ci.yml/badge.svg)](https://github.com/ivannovazzi/moveet/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D26-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7.0-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Release](https://img.shields.io/github/v/release/ivannovazzi/moveet)](https://github.com/ivannovazzi/moveet/releases/latest)
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 
-Moveet drives simulated vehicles over real OpenStreetMap road networks and streams their positions in real time. Vehicles route with A\*, slow for traffic and turns, reroute around incidents, and cross geofences. A WebGL map renders the whole fleet without a tile provider.
+Moveet drives simulated vehicles over real OpenStreetMap road networks and streams their positions in real time. Vehicles stop at traffic lights, queue, keep their distance, reroute around incidents and cross geofences. A WebGL dashboard renders the whole fleet without a tile provider.
 
-Use it to develop against a fleet API before real vehicles exist, to load-test a telemetry pipeline, or to replay a scripted scenario in CI.
+Use it to develop against a fleet API before real vehicles exist, to load-test a telemetry pipeline, to compare dispatch algorithms on the same day of work, or to run a scripted fleet scenario in CI.
 
-<!-- Screenshot goes here -->
+![The Moveet dashboard: vehicles, traffic colours and signals on a tilted map of the bundled demo network](.github/assets/dashboard.jpg)
 
 ## Quick start
 
-You need Node.js ≥ 26. The simulator keeps its road networks in a map library (`apps/simulator/data/maps/`) and starts on a small bundled demo map when it has nothing else.
+You need Node.js ≥ 26.
 
 ```bash
 npm install
@@ -24,42 +25,59 @@ npm run dev:sim     # simulator on :5010
 npm run dev:ui      # UI on :5012, in a second terminal
 ```
 
-Open [http://localhost:5012](http://localhost:5012). The simulator runs standalone with synthetic vehicles — the adapter is optional.
+Open [http://localhost:5012](http://localhost:5012) and press `Space` to start. The simulator runs standalone with synthetic vehicles on a small bundled demo map, so the adapter is optional.
 
-No road network yet? Build one for any city with the [network CLI](apps/network/):
-
-```bash
-npx tsx apps/network/src/cli.ts prepare nairobi
-```
-
-This downloads OSM data from Geofabrik, clips a bounding box, keeps the drivable road classes, and writes GeoJSON straight into `apps/simulator/data/`. It needs [osmium-tool](https://osmcode.org/osmium-tool/) ≥ 1.14 installed locally, and runs offline after the first download. The simulator picks the file up on its first start; the [network README](apps/network/#quick-start) says how to add it to a library already in use.
-
-Prefer Docker? Skip the build entirely:
+Or run the published images, for amd64 and arm64:
 
 ```bash
 curl -O https://raw.githubusercontent.com/ivannovazzi/moveet/main/docker-compose.ghcr.yml
 docker compose -f docker-compose.ghcr.yml up
 ```
 
-The images do not bundle a road network, so mount your own GeoJSON or edit the volume in the compose file.
+### Use your own city
+
+Open Session, then Maps in the dashboard, and pick an area anywhere in the world. The simulator downloads the OpenStreetMap extract from Geofabrik, builds the road network with water, parks and 3D buildings, and adds it to its map library. You can switch maps without a restart. Builds need [osmium-tool](https://osmcode.org/osmium-tool/) ≥ 1.14, which the Docker image includes.
+
+To prepare a road network from the command line, use the [network CLI](apps/network/):
+
+```bash
+npx tsx apps/network/src/cli.ts prepare nairobi
+```
+
+This writes GeoJSON into `apps/simulator/data/`, and works offline once the extract is downloaded. The simulator imports the file on its first start; the [network README](apps/network/#quick-start) says how to add it to a library already in use.
 
 ## What it does
 
-**Routing that respects the map.** A\* with a landmark heuristic over a bidirectional road graph, honouring turn restrictions, roundabouts, and road-class access rules. Routes cache, and invalidate when an incident lands on them.
+### Simulation
 
-**Motion that looks real.** Five vehicle types with distinct speed and acceleration profiles, BPR congestion, rush-hour and night demand curves, vehicles that stop at traffic signals and queue behind each other, and surface-smoothness penalties.
+- Routing uses A\* with a landmark heuristic, and honours turn restrictions, one-way roads and road-class access rules. It runs in worker threads on a WebAssembly kernel, with a TypeScript fallback that returns the same routes.
+- In the default traffic model, vehicles follow each other with the Intelligent Driver Model, stop at the signals and signs mapped in OpenStreetMap, give way on roundabouts and overtake only where there is a second lane. Gridlock is detected and cleared. A simpler model is one setting away.
+- There are five vehicle types with their own speed and acceleration, and demand follows rush hours and nights. Live weather and speeds learned per road are optional.
+- ETAs count road speeds, turns, signals, weather and service time at the stops before. They do not predict queues.
+- The clock can run faster than real time. Vehicles, jobs, incidents and scenarios all follow it.
 
-**A map with no tile provider.** deck.gl and luma.gl draw roads, vehicles, routes, heat-zone contours, POIs, incidents, geofences, and breadcrumb trails as GPU layers over a Web Mercator viewport. No Leaflet, no Mapbox, no API key.
+### Dashboard
 
-**Operator controls.** Dispatch jobs with two map clicks and watch them through the full pickup-to-dropoff lifecycle with per-leg ETAs and SLA tracking. Draw geofences, create incidents and see vehicles reroute live, group vehicles into fleets, and search roads and POIs from a ⌘K palette.
+- deck.gl and luma.gl draw everything on the GPU, with no Leaflet, Mapbox or API key: roads with lanes, traffic colours per direction, signals, water, parks, 3D buildings, and vehicles in their lanes on the side their country drives on.
+- It is built for fleets of 10,000 vehicles. Positions arrive as binary WebSocket frames, and only the visible area is sent at the full rate.
+- You can dispatch vehicles, place jobs, draw geofences and heat zones, close roads, group vehicles into fleets, follow one vehicle, and search everything with ⌘K. A vehicle that stands still says why.
+- It works from the keyboard (press `?` for the list) and on a phone.
 
-**Faults on purpose.** Inject frozen GPS, clock skew, duplicate and out-of-order messages, battery death, and teleport spoofing per vehicle — reproducible under a fixed seed, so a consumer can be tested against bad data deliberately.
+### Jobs and dispatch
 
-**Conditions and start points.** Stack several situations on the same vehicles at once (weak signal with store-and-forward, GPS drift, low battery, a slower reporting cadence, parked in place), per vehicle, fleet, type or a seeded share of the fleet, for a set time or until removed. Spawn vehicles at given coordinates and move them at runtime.
+Jobs have a pickup, a dropoff, a load, time windows and an SLA. Assign them by hand, with a built-in strategy (`nearest`, `best_eta` or `insertion`), or [with your own dispatcher](#compare-dispatch-algorithms) over HTTP.
 
-**Sessions you can replay.** Record to NDJSON and replay with pause, seek, and 1×/2×/4× speed. Scenarios run headlessly with assertions and a pass/fail grade, which makes them usable as CI tests. The dashboard edits the same files, grades live runs with the same rules, and compares two runs side by side.
+### Bad data on purpose
 
-**Somewhere to send it all.** The optional adapter pushes telemetry to an external system through hot-swappable sink plugins — GraphQL, REST, Kafka/Redpanda, MQTT, Redis, webhook, or stdout — configured by env var or at runtime over its REST API.
+Give any vehicle frozen GPS, clock skew, duplicate or out-of-order messages, a dying battery or teleport spoofing. Conditions such as weak signal with store-and-forward, GPS drift or slow reporting can be stacked on a vehicle, a fleet, a type or a share of the fleet, for a set time or until removed. Under a fixed seed the faults are reproducible.
+
+### Recordings and scenarios
+
+Record a run to NDJSON and replay it with pause, seek and speed control. Scenarios are JSON files with a timeline and assertions. The dashboard's test lab edits them, runs them live or in the background, shows which assertions held, and compares two runs side by side. The same files run headlessly in CI.
+
+### Integrations
+
+The optional adapter reads the fleet from GraphQL, REST, MySQL, PostgreSQL or a static list, and pushes telemetry to GraphQL, REST, Kafka/Redpanda, MQTT, Redis, a webhook or stdout. Several sinks can run at once. Configure them with environment variables or a JSON file, or change them at runtime over its REST API.
 
 ## Use it in CI
 
@@ -98,13 +116,21 @@ To test the system behind the adapter, add `--adapter http://localhost:5011`. Th
 
 [`apps/simulator/README.md`](apps/simulator/README.md#scenario-harness-scenario-as-code-with-assertions) lists every option, exit code and assertion.
 
-To test your own dispatch algorithm, put it behind an HTTP endpoint and compare it with the built-in strategies on the same seeded day: `moveet benchmark delivery-day --dispatch-url http://127.0.0.1:8080`. The request and answer are described under [Bring your own dispatcher](apps/simulator/README.md#bring-your-own-dispatcher), with a small example to start from.
+## Compare dispatch algorithms
+
+Put your dispatcher behind an HTTP endpoint and run it against the built-in strategies on the same seeded day:
+
+```bash
+npx moveet benchmark delivery-day --dispatch-url http://127.0.0.1:8080
+```
+
+One seed is one day, so try several before drawing conclusions. [Bring your own dispatcher](apps/simulator/README.md#bring-your-own-dispatcher) describes the request and the answer, and [`dispatcher.mjs`](apps/simulator/examples/dispatcher.mjs) is a small example to start from.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    NET["<b>apps/network</b><br/>OSM CLI pipeline<br/>(offline, one-time)"]
+    NET["<b>apps/network</b><br/>OSM pipeline<br/>CLI or library"]
     UI["<b>apps/ui</b><br/>React 19 · deck.gl · Vite<br/>:5012"]
     SIM["<b>apps/simulator</b><br/>Express · ws · Turf.js<br/>:5010"]
     ADP["<b>apps/adapter</b><br/>Express · plugin manager<br/>:5011"]
@@ -116,30 +142,30 @@ flowchart TD
     ADP -- "source / sink plugins" --> EXT
 ```
 
-The **simulator** is the core. It builds a routable graph from GeoJSON, moves vehicles on per-vehicle interval timers, and serves a REST API plus a WebSocket feed. Everything else is optional around it.
+The **simulator** is the core. It builds a routable graph from GeoJSON, advances the clock, vehicles, traffic and jobs together in one engine, and serves a REST API plus a WebSocket feed. Everything else is optional around it.
 
-The **UI** renders that feed on a WebGL canvas. The **adapter** bridges to an external fleet system. The **network** CLI is an offline one-time step that produces the GeoJSON.
+The **UI** renders that feed on a WebGL canvas. The **adapter** bridges to an external fleet system. The **network** pipeline produces the GeoJSON, from its CLI or when the simulator builds a map.
 
 | Package | Path | Tech | Port |
 | --- | --- | --- | --- |
-| **network** | [`apps/network/`](apps/network/) | Commander · osmium-tool | CLI |
-| **simulator** | [`apps/simulator/`](apps/simulator/) | Express 4 · ws 8 · Turf.js 7 | 5010 |
-| **adapter** | [`apps/adapter/`](apps/adapter/) | Express 4 | 5011 |
-| **ui** | [`apps/ui/`](apps/ui/) | React 19 · deck.gl 9 · Vite · Tailwind v4 | 5012 |
+| **network** | [`apps/network/`](apps/network/) | Commander · osmium-tool | none (CLI) |
+| **simulator** | [`apps/simulator/`](apps/simulator/) | Express 5 · ws 8 · Turf.js 7 | 5010 |
+| **adapter** | [`apps/adapter/`](apps/adapter/) | Express 5 | 5011 |
+| **ui** | [`apps/ui/`](apps/ui/) | React 19 · deck.gl 9 · Vite 8 · Tailwind v4 | 5012 |
 
-[`packages/cli`](packages/cli/) bundles the simulator's scenario runner into the `moveet` command. Two workspace packages carry cross-app code. [`@moveet/shared-types`](packages/shared-types/) owns the contracts — the WebSocket message union and the REST DTOs — so a payload change fails to compile on the other side. [`@moveet/server-kit`](packages/server-kit/) holds the shared server runtime: correlation-id and error middleware, a pino logger with secret redaction, and a retrying HTTP client.
+[`packages/cli`](packages/cli/) bundles the simulator's scenario runner into the `moveet` command. Two workspace packages carry cross-app code. [`@moveet/shared-types`](packages/shared-types/) owns the contracts (the WebSocket messages, the binary vehicle frame and the REST DTOs), so a payload change fails to compile on the other side. [`@moveet/server-kit`](packages/server-kit/) holds the shared server runtime: correlation-id and error middleware, access control, a pino logger with secret redaction, and a retrying HTTP client.
 
-Each package has its own README with deeper notes.
+Each app has its own README with deeper notes.
 
 ## API
 
 The REST and WebSocket surfaces are specified, and CI fails if either drifts from the code:
 
-- [`apps/simulator/openapi.yaml`](apps/simulator/openapi.yaml) — the REST surface
-- [`apps/simulator/asyncapi.yaml`](apps/simulator/asyncapi.yaml) — the WebSocket message union
-- `npm run check:api-specs` — verifies both against the implementation
+- [`apps/simulator/openapi.yaml`](apps/simulator/openapi.yaml): the REST surface
+- [`apps/simulator/asyncapi.yaml`](apps/simulator/asyncapi.yaml): the WebSocket message union
+- `npm run check:api-specs` verifies both against the implementation
 
-Read those rather than a table in a README, which is how the previous one went stale. The simulator serves browsable docs at [`/api-docs`](http://localhost:5010/api-docs) while running, and [`apps/simulator/README.md`](apps/simulator/README.md) walks through the endpoints with examples.
+The simulator serves browsable docs at [`/api-docs`](http://localhost:5010/api-docs) while running, and [`apps/simulator/README.md`](apps/simulator/README.md) walks through the endpoints with examples.
 
 ## Configuration
 
@@ -149,10 +175,13 @@ Each app reads its own `.env`. The settings you are most likely to change:
 | --- | --- | --- |
 | `MAPS_DIR` | `./data/maps` | Map library root; the active map is picked at runtime (`GET /maps`, `POST /maps/:id/activate`) |
 | `VEHICLE_COUNT` | `70` | Vehicles to spawn |
+| `TRAFFIC_MODEL` | `realistic` | `simple` ignores signals and other vehicles |
 | `UPDATE_INTERVAL` | `500` | Position broadcast interval (ms) |
 | `HOST` | `127.0.0.1` | Interface the simulator and the adapter bind to |
 | `CORS_ORIGINS` | local UI | Browser origins allowed to call the APIs and open WebSockets |
 | `API_TOKEN` | _(empty)_ | Require this bearer token on REST and WebSocket |
+| `ALLOW_MAP_BUILDS` | `true` | Let clients build new maps |
+| `EXTERNAL_DISPATCH_URL` | _(empty)_ | Your own dispatcher |
 | `ADAPTER_URL` | _(empty)_ | Set it to enable adapter sync |
 | `WS_TRANSPORT` | `inprocess` | `redis` moves fan-out to a standalone gateway |
 
@@ -169,7 +198,7 @@ npm run lint
 npm run check:api-specs
 ```
 
-Tests run on Vitest across all six workspaces, with coverage thresholds enforced in CI. Both Node services expose Prometheus metrics at `/metrics`, and an `x-request-id` flows end to end, through the adapter and into the telemetry envelope as `correlation_id`.
+Tests run on Vitest in every workspace. CI also enforces coverage thresholds, checks the API specs, audits dependencies, runs a scenario and smoke-tests the compose stack. Both Node services expose Prometheus metrics at `/metrics`, and an `x-request-id` flows end to end, through the adapter and into the telemetry envelope as `correlation_id`.
 
 To build the images from source instead of pulling them:
 
@@ -177,7 +206,7 @@ To build the images from source instead of pulling them:
 docker compose up --build
 ```
 
-All three targets — `simulator`, `adapter`, `ui` — come from the single workspace-aware root `Dockerfile`. To scale WebSocket fan-out onto a standalone gateway backed by Redis, enable the optional `scale` profile:
+Every image comes from the single root `Dockerfile`. To scale WebSocket fan-out onto a standalone gateway backed by Redis, enable the optional `scale` profile:
 
 ```bash
 WS_TRANSPORT=redis REDIS_URL=redis://redis:6379 docker compose --profile scale up --build
