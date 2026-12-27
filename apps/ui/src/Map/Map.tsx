@@ -33,7 +33,7 @@ import { useAutoDensity } from "./Vehicle/densityGate";
 import { isVehicleLayer } from "./Vehicle/vehicleLayers";
 import Direction from "./Direction";
 import RoadRenderer from "./Road";
-import RoadNames from "./RoadNames";
+import RoadNames from "./RoadNames/RoadNames";
 import PendingDispatch from "./PendingDispatch";
 import IncidentMarkers from "./IncidentMarkers";
 import { isPOI, isRoad } from "@/utils/typeGuards";

@@ -94,7 +94,3 @@ export function roadLevel({ bridge, tunnel }: RoadProperties): RoadLevel {
   // A passage through a building or under a roof is still a street.
   return tunnel === "yes" ? "tunnel" : "ground";
 }
-
-export function isMajorRoad(properties: { highway?: string; type?: string }): boolean {
-  return properties.type === "highway" || MAJOR_HIGHWAY_CLASSES.has(properties.highway ?? "");
-}

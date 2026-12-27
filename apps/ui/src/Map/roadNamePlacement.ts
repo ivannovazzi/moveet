@@ -1,139 +1,20 @@
 /**
- * Where street names go: along the road, on a stretch straight enough to carry
- * them, repeated on long roads.
- *
- * A road is mapped in many short pieces, few of them long enough for its name,
- * so the pieces of one name are first joined end to end. That happens when a
- * name first comes into view and is kept, because a large network has a hundred
- * thousand pieces and a street-level view shows a few hundred.
- *
- * The spots depend on the zoom and never on the view, so a name does not slide
- * along its street while the map is panned.
+ * Where the name of the selected road goes, beside its line. The street names
+ * of the map itself are in `RoadNames/`.
  */
 import type { Position, RoadNetwork } from "@/types";
-import { estimateLabelSize } from "@/lib/mapLabels";
-import { METERS_PER_PIXEL_AT_Z0 } from "./Vehicle/vehicleAppearance";
-import { isMajorRoad } from "@/components/Map/components/roadStyle";
-import { computeFeatureBounds, type FeatureBounds } from "@/components/Map/components/roadCulling";
 
 type RoadFeature = RoadNetwork["features"][number];
 type LngLat = [number, number];
 
-export const ROAD_NAME_SIZE = 11;
-/** Room along the road beyond the text itself, in pixels. */
-const NAME_MARGIN_PX = 10;
-/** How far apart the same name is repeated, along the road and across to its other pieces. */
-const REPEAT_PX = 500;
 /** How much shorter than the road under it the straight line may be. */
 const MIN_STRAIGHTNESS = 0.985;
 const METERS_PER_DEGREE = 111_320;
-
-export interface RoadName {
-  id: string;
-  text: string;
-  position: LngLat;
-  /** Degrees counterclockwise from east, along the road. */
-  angle: number;
-  major: boolean;
-}
-
-export interface GeoBox {
-  west: number;
-  south: number;
-  east: number;
-  north: number;
-}
 
 /** Joined pieces of one road: vertices, and the metres along it to each. */
 interface Stretch {
   points: LngLat[];
   along: number[];
-  major: boolean;
-}
-
-export class RoadNameIndex {
-  private pieces = new Map<string, RoadFeature[]>();
-  private bounds: FeatureBounds[];
-  private stretches = new Map<string, Stretch[]>();
-
-  constructor(private features: readonly RoadFeature[]) {
-    this.bounds = computeFeatureBounds(features);
-    for (const feature of features) {
-      const name = feature.properties.name;
-      if (!name || feature.geometry.coordinates.length < 2) continue;
-      const same = this.pieces.get(name);
-      if (same) same.push(feature);
-      else this.pieces.set(name, [feature]);
-    }
-  }
-
-  /** The names to write inside `box` at `zoom`. */
-  place(box: GeoBox, zoom: number): RoadName[] {
-    const { west, south, east, north } = box;
-    const inView = new Set<string>();
-    this.features.forEach((feature, i) => {
-      const name = feature.properties.name;
-      if (!name || inView.has(name)) return;
-      const [minLng, minLat, maxLng, maxLat] = this.bounds[i];
-      if (maxLng < west || minLng > east || maxLat < south || minLat > north) return;
-      inView.add(name);
-    });
-
-    const names: RoadName[] = [];
-    for (const name of inView) {
-      const placed = this.placeOne(name, zoom);
-      for (const label of placed) {
-        const [lng, lat] = label.position;
-        if (lng >= west && lng <= east && lat >= south && lat <= north) names.push(label);
-      }
-    }
-    return names;
-  }
-
-  private placeOne(name: string, zoom: number): RoadName[] {
-    const placed: RoadName[] = [];
-    for (const { points, along, major } of this.stretchesOf(name)) {
-      const metersPerPixel =
-        (METERS_PER_PIXEL_AT_Z0 * Math.cos((points[0][1] * Math.PI) / 180)) / 2 ** zoom;
-      const need =
-        (estimateLabelSize(name, ROAD_NAME_SIZE).w + 2 * NAME_MARGIN_PX) * metersPerPixel;
-      const length = along[along.length - 1];
-      if (length < need) continue;
-      const repeat = REPEAT_PX * metersPerPixel;
-      const count = Math.max(1, Math.floor(length / repeat));
-      for (let i = 0; i < count; i++) {
-        const middle = (length * (i + 0.5)) / count;
-        const start = pointAt(points, along, middle - need / 2);
-        const end = pointAt(points, along, middle + need / 2);
-        const [dx, dy] = metersBetween(start, end);
-        if (Math.hypot(dx, dy) < need * MIN_STRAIGHTNESS) continue;
-        const position: LngLat = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2];
-        // The other carriageway, a parallel service road or the arms of a roundabout
-        // say the same thing.
-        const tooClose = placed.some(
-          (other) => Math.hypot(...metersBetween(other.position, position)) < repeat * 0.9
-        );
-        if (tooClose) continue;
-        placed.push({
-          id: `road-name-${name}-${position[0].toFixed(5)}-${position[1].toFixed(5)}`,
-          text: name,
-          position,
-          angle: (Math.atan2(dy, dx) * 180) / Math.PI,
-          major,
-        });
-      }
-    }
-    return placed;
-  }
-
-  private stretchesOf(name: string): Stretch[] {
-    let joined = this.stretches.get(name);
-    if (!joined) {
-      joined = join(this.pieces.get(name) ?? []);
-      this.stretches.set(name, joined);
-    }
-    return joined;
-  }
 }
 
 /** Where along a road to look for room for its name, nearest to the middle first. */
@@ -212,7 +93,7 @@ function join(pieces: RoadFeature[]): Stretch[] {
     for (let p = 1; p < points.length; p++) {
       along.push(along[p - 1] + Math.hypot(...metersBetween(points[p - 1], points[p])));
     }
-    joined.push({ points, along, major: isMajorRoad(pieces[i].properties) });
+    joined.push({ points, along });
   });
   return joined.sort((a, b) => b.along[b.along.length - 1] - a.along[a.along.length - 1]);
 }

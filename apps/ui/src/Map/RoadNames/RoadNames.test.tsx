@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoadNetwork } from "@/types";
 
@@ -17,6 +17,7 @@ vi.mock("@/components/Map/hooks", () => ({
     ],
   }),
 }));
+vi.mock("@/utils/client", () => ({ default: { getSignals: async () => ({ data: null }) } }));
 vi.mock("@/components/Map/hooks/useDeckLayers", () => ({
   useRegisterLayers: (_id: string, layers: typeof registered.layers) => {
     registered.layers = layers;
@@ -49,15 +50,16 @@ beforeEach(() => {
 });
 
 describe("RoadNames", () => {
-  it("names the streets in view at street zoom", () => {
-    ctx.zoom = ROAD_NAMES_MIN_ZOOM;
+  it("names the streets in view at street zoom", async () => {
+    ctx.zoom = 16;
     render(<RoadNames network={NETWORK} />);
-    expect(new Set(written())).toEqual(new Set(["Main Street"]));
+    await waitFor(() => expect(new Set(written())).toEqual(new Set(["Main Street"])));
   });
 
-  it("draws nothing from further out", () => {
+  it("draws nothing from further out", async () => {
     ctx.zoom = ROAD_NAMES_MIN_ZOOM - 0.5;
     render(<RoadNames network={NETWORK} />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(registered.layers).toHaveLength(0);
   });
 });
