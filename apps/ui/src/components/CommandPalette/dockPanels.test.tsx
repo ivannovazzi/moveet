@@ -192,7 +192,8 @@ describe("command palette → dock panels", () => {
     runPaletteAction("Open Tempo panel");
     expect(await screen.findByRole("region", { name: "Tempo" })).toBeInTheDocument();
     expect(openPanels()).toHaveLength(2);
-  });
+    // Opens the palette six times, and jsdom is slow at the selectors cmdk uses.
+  }, 15_000);
 
   it("offers Reset through the app's guarded handler, and the camera's tilt", () => {
     const deps = otherDeps();
