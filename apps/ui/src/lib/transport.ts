@@ -1,5 +1,6 @@
 import client from "@/utils/client";
 import { toast, toErrorMessage } from "@/lib/toast";
+import { failureText } from "@/utils/request";
 import type { StartOptions } from "@/types";
 
 /**
@@ -14,9 +15,9 @@ export async function runWithToast(
   { success, failure }: { success?: string; failure: string }
 ): Promise<boolean> {
   try {
-    const res = (await action()) as { error?: string } | undefined;
+    const res = (await action()) as { error?: string; unconfirmed?: boolean } | undefined;
     if (res && typeof res === "object" && "error" in res && res.error) {
-      toast.error(`${failure}: ${res.error}`);
+      toast.error(failureText(`${failure}: `, res));
       return false;
     }
     if (success) toast.success(success);

@@ -85,6 +85,8 @@ export interface ApiResponse<T> {
    * (400) from "refused, fix something first" (409) without parsing the text.
    */
   status?: number;
+  /** A change nobody answered for in time. It may have been made: `error` says so. */
+  unconfirmed?: boolean;
 }
 
 export type LatLng = {

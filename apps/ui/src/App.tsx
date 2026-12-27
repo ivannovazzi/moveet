@@ -23,6 +23,7 @@ import { useHeatzones } from "./hooks/useHeatzones";
 import { useHeatzoneAutoReveal } from "./hooks/useHeatzoneAutoReveal";
 import type { Fleet, Modifiers, Position } from "./types";
 import type { POI, Road } from "./types";
+import { failureText } from "./utils/request";
 import { isRoad } from "./utils/typeGuards";
 import { useVehicles } from "./hooks/useVehicles";
 import { clearHoveredVehicle, setHoveredVehicle } from "./hooks/hoveredVehicle";
@@ -480,7 +481,7 @@ export default function App() {
   const onStartFromHint = useCallback(async () => {
     const res = await client.start(options);
     if (res?.error) {
-      toast.error(`Failed to start simulation: ${res.error}`);
+      toast.error(failureText("Failed to start simulation: ", res));
       return;
     }
     toast.success("Simulation started");

@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { MapMeta } from "@moveet/shared-types";
 import { toast } from "@/lib/toast";
 import client from "@/utils/client";
+import { failureText } from "@/utils/request";
 import type { MapStatusPayload } from "@/utils/wsTypes";
 import {
   activateMap,
@@ -189,12 +190,12 @@ function addJob(job: MapJob): void {
 export async function addLand(id: string): Promise<void> {
   const res = await addMapLand(id);
   if (res.ok) addJob(res.data);
-  else toast.error(`Could not add water and parks to ${labelOf(id)}: ${res.error}`);
+  else toast.error(failureText(`Could not add water and parks to ${labelOf(id)}: `, res));
 }
 
 export async function cancelJob(id: string): Promise<void> {
   const res = await cancelMapJob(id);
-  if (!res.ok) toast.error(`Could not cancel the build: ${res.error}`);
+  if (!res.ok) toast.error(failureText("Could not cancel the build: ", res));
   await refreshJobs();
 }
 
@@ -263,7 +264,7 @@ export async function activate(id: string): Promise<void> {
       toast.info(res.data.warning, { duration: 10_000 });
     }
   } else {
-    toast.error(`Could not switch to ${labelOf(id)}: ${res.error}`);
+    toast.error(failureText(`Could not switch to ${labelOf(id)}: `, res));
   }
   await refreshLibrary();
 }
@@ -275,7 +276,7 @@ export async function remove(id: string): Promise<void> {
   const res = await deleteMap(id);
   update({ pending: null });
   if (res.ok) toast.success(`Deleted ${label}`);
-  else toast.error(`Could not delete ${label}: ${res.error}`);
+  else toast.error(failureText(`Could not delete ${label}: `, res));
   await refreshLibrary();
 }
 

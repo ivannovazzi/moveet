@@ -99,6 +99,16 @@ describe("describeSendOutcome", () => {
     });
   });
 
+  it("does not say a vehicle stayed behind when nobody answered in time", async () => {
+    const error = "POST /direction: request timed out; it may still have been carried out";
+    batchDirection.mockResolvedValue({ data: undefined, error, unconfirmed: true });
+    const outcome = await sendVehicles([36.8, -1.3], ["v1", "v2"]);
+    expect(describeSendOutcome(outcome, "Truck-1", "this point").message).toBe(error);
+    expect(describeSendOutcome(outcome, undefined, "this point").message).toBe(
+      `0 of 2 vehicles sent to this point. 2 not confirmed: ${error}`
+    );
+  });
+
   it("counts a fleet, and what stayed behind", () => {
     expect(
       describeSendOutcome({ sent: ["a", "b"], failed: [] }, undefined, "this point").message

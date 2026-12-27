@@ -1,5 +1,6 @@
 import client from "@/utils/client";
 import type { Position } from "@/types";
+import { failureText } from "./request";
 
 /** The most directions `POST /direction` takes in one request. */
 const MAX_PER_REQUEST = 100;
@@ -7,7 +8,8 @@ const MAX_PER_REQUEST = 100;
 export interface SendOutcome {
   /** Ids of the vehicles that got a route. */
   sent: string[];
-  failed: { vehicleId: string; error: string }[];
+  /** `unconfirmed`: nobody answered in time, so it may have got one after all. */
+  failed: { vehicleId: string; error: string; unconfirmed?: true }[];
 }
 
 /**
@@ -16,8 +18,10 @@ export interface SendOutcome {
  */
 export async function sendVehicles(position: Position, vehicleIds: string[]): Promise<SendOutcome> {
   const outcome: SendOutcome = { sent: [], failed: [] };
-  const fail = (ids: string[], error: string) => {
-    for (const vehicleId of ids) outcome.failed.push({ vehicleId, error });
+  const fail = (ids: string[], error: string, unconfirmed?: boolean) => {
+    for (const vehicleId of ids) {
+      outcome.failed.push({ vehicleId, error, ...(unconfirmed && { unconfirmed }) });
+    }
   };
 
   const node = await client.findNode(position);
@@ -31,7 +35,7 @@ export async function sendVehicles(position: Position, vehicleIds: string[]): Pr
     const ids = vehicleIds.slice(i, i + MAX_PER_REQUEST);
     const response = await client.batchDirection(ids.map((id) => ({ id, lat, lng })));
     if (!response.data) {
-      fail(ids, response.error ?? "No answer from the simulator");
+      fail(ids, response.error ?? "No answer from the simulator", response.unconfirmed);
       continue;
     }
     for (const { vehicleId, status, error } of response.data.results) {
@@ -53,12 +57,16 @@ export function describeSendOutcome(
 ): { ok: boolean; message: string } {
   const ok = failed.length === 0;
   const reason = failed[0]?.error;
+  const unconfirmed = failed[0]?.unconfirmed;
   if (vehicleName) {
     return {
       ok,
       message: ok
         ? `${vehicleName} sent to ${place}`
-        : `Could not send ${vehicleName} to ${place}: ${reason}`,
+        : failureText(`Could not send ${vehicleName} to ${place}: `, {
+            error: reason,
+            unconfirmed,
+          }),
     };
   }
   const count = sent.length.toLocaleString("en-US");
@@ -66,6 +74,6 @@ export function describeSendOutcome(
   const total = (sent.length + failed.length).toLocaleString("en-US");
   return {
     ok,
-    message: `${count} of ${total} vehicles sent to ${place}. ${failed.length.toLocaleString("en-US")} failed: ${reason}`,
+    message: `${count} of ${total} vehicles sent to ${place}. ${failed.length.toLocaleString("en-US")} ${unconfirmed ? "not confirmed" : "failed"}: ${reason}`,
   };
 }

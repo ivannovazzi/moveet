@@ -14,6 +14,7 @@ import type {
 import type { DispatchState } from "./useDispatchState";
 import { useDispatchState } from "./useDispatchState";
 import { toLatLng } from "@/utils/coordinates";
+import { failureText } from "@/utils/request";
 
 /** Geographic bounds of the road network in [lat, lng] space. */
 interface NetworkBounds {
@@ -241,7 +242,7 @@ export function useDispatchFlow({ active, onEnter, onExit }: DispatchFlowOptions
       if (session !== sessionRef.current) return;
       if (response.error) {
         setError(response.error);
-        toast.error(`Dispatch failed: ${response.error}`);
+        toast.error(failureText("Dispatch failed: ", response));
         return;
       }
       const results = response.data?.results ?? [];
