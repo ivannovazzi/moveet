@@ -146,7 +146,10 @@ export class RoadNetwork extends EventEmitter {
    */
   private landmarkCount: number;
   private freeFlowFactors: Record<HighwayType, number>;
-  /** The side traffic keeps to: for turn costs, lanes and the traffic colours alike. */
+  /**
+   * The side traffic keeps to: for turn costs, lanes and the traffic colours alike.
+   * Only {@link swapGraphWith} changes it, with the map.
+   */
   public readonly driveSide: DriveSide;
   private speedProfileRatio: number | null;
   private pathfindingKernel: PathfindingKernel;
@@ -781,7 +784,7 @@ export class RoadNetwork extends EventEmitter {
   /**
    * Exchanges everything built from the GeoJSON with `other`: graph, spatial
    * index, route engine (and so its route cache and incident edges), derived
-   * collections, heat zones and the worker pool. This instance keeps its
+   * collections, driving side, heat zones and the worker pool. This instance keeps its
    * identity, event listeners, route-request hook and weather factor, so every
    * module holding a reference to it now runs on the other graph without
    * being rewired. Calling it again with the same `other` swaps back, which is
@@ -805,6 +808,7 @@ export class RoadNetwork extends EventEmitter {
       "pathfindingPool",
       "geojsonPath",
       "speedOverrides",
+      "driveSide",
     ] as const;
     const self = this as unknown as Record<string, unknown>;
     const that = other as unknown as Record<string, unknown>;
