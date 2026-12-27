@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import client from "@/utils/client";
+import { loadOnEveryConnection } from "@/utils/loadAndResync";
 import { toast } from "@/lib/toast";
 import { nextBoundary } from "@/lib/conditions";
 import { onSimulatedTimeAnchor, realDelay, simulatedNow } from "@/lib/simulatedTime";
 import type { ConditionDTO, ConditionSpec } from "@moveet/shared-types";
+import { useSnapshot } from "./useSnapshot";
 
 /** Slack after a boundary so the phase check lands on the far side of it. */
 const BOUNDARY_SLACK_MS = 50;
@@ -44,43 +46,28 @@ export function useConditions(): UseConditions {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [clock, setClock] = useState(() => simulatedNow());
-  const mounted = useRef(true);
 
-  useEffect(() => {
-    mounted.current = true;
-
-    const load = () => {
-      client
-        .getConditions()
-        .then((res) => {
-          if (!mounted.current) return;
-          if (res.error || !res.data) {
-            setError(res.error ?? "Failed to load conditions");
-            return;
-          }
-          setConditions(res.data);
-          setError(null);
-        })
-        .finally(() => {
-          if (mounted.current) setLoading(false);
-        });
-    };
-
-    load();
-
-    const onList = (list: ConditionDTO[]) => {
-      setConditions(list);
+  useSnapshot({
+    fetch: client.getConditions,
+    receive: ({ data, error }) => {
+      setLoading(false);
+      if (error || !data) {
+        setError(error ?? "Failed to load conditions");
+        return;
+      }
+      setConditions(data);
       setError(null);
-    };
-    client.onConditions(onList);
-    client.onConnect(load);
-
-    return () => {
-      mounted.current = false;
-      client.offConditions(onList);
-      client.offConnect(load);
-    };
-  }, []);
+    },
+    listen: () => {
+      const onList = (list: ConditionDTO[]) => {
+        setConditions(list);
+        setError(null);
+      };
+      client.onConditions(onList);
+      return () => client.offConditions(onList);
+    },
+    resync: loadOnEveryConnection,
+  });
 
   // Wake at the next start or end so "active" flips without a frame. Simulated
   // time can stop, speed up or be corrected, so each new reading re-arms.

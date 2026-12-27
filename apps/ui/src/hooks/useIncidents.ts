@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import client from "@/utils/client";
-import { loadAndResync } from "@/utils/loadAndResync";
+import { runMutation } from "@/utils/runMutation";
 import {
   DEFAULT_INCIDENT_SETTINGS,
   durationFor,
@@ -9,6 +9,7 @@ import {
 } from "@/lib/incidents";
 import { toast, toErrorMessage } from "@/lib/toast";
 import type { IncidentDTO, IncidentType } from "@/types";
+import { useSnapshot } from "./useSnapshot";
 
 export interface UseIncidents {
   incidents: IncidentDTO[];
@@ -28,71 +29,39 @@ export function useIncidents(): UseIncidents {
   const [error, setError] = useState<string | null>(null);
   const [settings, setSettings] = useState(DEFAULT_INCIDENT_SETTINGS);
 
-  const load = useCallback(async () => {
-    try {
-      const res = await client.getIncidents();
-      setError(res.error ?? null);
-      if (res.data) setIncidents(res.data);
-      if (res.error) console.warn("useIncidents: failed to fetch incidents", res.error);
-      return !res.error;
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useIncidents: failed to fetch incidents", msg);
-      return false;
-    }
-  }, []);
+  const retry = useSnapshot({
+    fetch: client.getIncidents,
+    warning: "useIncidents: failed to fetch incidents",
+    receive: ({ data, error }) => {
+      setError(error ?? null);
+      if (data) setIncidents(data);
+    },
+    listen: () => {
+      const createdHandler = (incident: IncidentDTO) => {
+        // Seeking in a replay announces again what was open at that moment.
+        setIncidents((prev) => [...prev.filter((inc) => inc.id !== incident.id), incident]);
+      };
 
-  useEffect(() => {
-    const stopResync = loadAndResync(load);
+      const clearedHandler = ({ id }: { id: string }) => {
+        setIncidents((prev) => prev.filter((inc) => inc.id !== id));
+      };
 
-    const createdHandler = (incident: IncidentDTO) => {
-      // Seeking in a replay announces again what was open at that moment.
-      setIncidents((prev) => [...prev.filter((inc) => inc.id !== incident.id), incident]);
-    };
+      client.onIncidentCreated(createdHandler);
+      client.onIncidentCleared(clearedHandler);
 
-    const clearedHandler = ({ id }: { id: string }) => {
-      setIncidents((prev) => prev.filter((inc) => inc.id !== id));
-    };
-
-    client.onIncidentCreated(createdHandler);
-    client.onIncidentCleared(clearedHandler);
-
-    return () => {
-      stopResync();
-      client.offIncidentCreated(createdHandler);
-      client.offIncidentCleared(clearedHandler);
-    };
-  }, [load]);
+      return () => {
+        client.offIncidentCreated(createdHandler);
+        client.offIncidentCleared(clearedHandler);
+      };
+    },
+  });
 
   const createRandom = useCallback(async () => {
-    setError(null);
-    try {
-      const res = await client.createRandomIncident();
-      if (res.error) {
-        setError(res.error);
-        console.warn("useIncidents: createRandom failed", res.error);
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useIncidents: createRandom failed", msg);
-    }
+    await runMutation("useIncidents: createRandom", setError, client.createRandomIncident);
   }, []);
 
   const remove = useCallback(async (id: string) => {
-    setError(null);
-    try {
-      const res = await client.removeIncident(id);
-      if (res.error) {
-        setError(res.error);
-        console.warn("useIncidents: remove failed", res.error);
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useIncidents: remove failed", msg);
-    }
+    await runMutation("useIncidents: remove", setError, () => client.removeIncident(id));
   }, []);
 
   const createAtPosition = useCallback(
@@ -109,8 +78,6 @@ export function useIncidents(): UseIncidents {
     },
     [settings]
   );
-
-  const retry = useCallback(async () => void (await load()), [load]);
 
   return {
     incidents,

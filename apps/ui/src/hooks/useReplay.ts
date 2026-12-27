@@ -1,9 +1,11 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useRef, useCallback } from "react";
 import client from "@/utils/client";
 import { announceWorldChange } from "@/data/worldChange";
-import { loadAndResync } from "@/utils/loadAndResync";
+import { failureText } from "@/utils/request";
+import { runMutation } from "@/utils/runMutation";
 import { toast } from "@/lib/toast";
 import type { ReplayStatus } from "@/types";
+import { useSnapshot } from "./useSnapshot";
 
 /**
  * The simulator carries on with the run it stopped for the replay. When there
@@ -20,121 +22,54 @@ export function useReplay() {
   });
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let mode: ReplayStatus["mode"] = "live";
-    const handler = (data: ReplayStatus) => {
-      const changed = mode !== data.mode;
-      mode = data.mode;
-      setReplayStatus(data);
-      if (changed) announceWorldChange(mode === "replay" ? "replay-started" : "replay-ended");
-      return changed && mode === "live";
-    };
-    const onStatus = (data: ReplayStatus) => {
-      if (handler(data)) void sayIfPaused();
-    };
-    client.onReplayStatus(onStatus);
-    const stopResync = loadAndResync(async () => {
-      const { data } = await client.getReplayStatus();
-      if (data) handler(data);
-      return data !== undefined;
-    });
-
-    return () => {
-      stopResync();
-      client.offReplayStatus(onStatus);
-    };
-  }, []);
+  const mode = useRef<ReplayStatus["mode"]>("live");
+  /** Returns whether it ended a replay. */
+  const handle = (data: ReplayStatus) => {
+    const changed = mode.current !== data.mode;
+    mode.current = data.mode;
+    setReplayStatus(data);
+    if (changed) announceWorldChange(data.mode === "replay" ? "replay-started" : "replay-ended");
+    return changed && data.mode === "live";
+  };
+  useSnapshot({
+    fetch: client.getReplayStatus,
+    receive: ({ data }) => {
+      if (data) handle(data);
+    },
+    listen: () => {
+      const onStatus = (data: ReplayStatus) => {
+        if (handle(data)) void sayIfPaused();
+      };
+      client.onReplayStatus(onStatus);
+      return () => client.offReplayStatus(onStatus);
+    },
+  });
 
   const startReplay = useCallback(async (file: string, speed?: number) => {
-    setError(null);
-    try {
-      const res = await client.startReplay(file, speed);
-      if (res.error) {
-        setError(res.error);
-        console.warn("useReplay: startReplay failed", res.error);
-        toast.error(`Could not start the replay. ${res.error}`);
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useReplay: startReplay failed", msg);
-      toast.error(`Could not start the replay. ${msg}`);
-    }
+    const res = await runMutation("useReplay: startReplay", setError, () =>
+      client.startReplay(file, speed)
+    );
+    if (res.error) toast.error(failureText("Could not start the replay. ", res));
   }, []);
 
   const pauseReplay = useCallback(async () => {
-    setError(null);
-    try {
-      const res = await client.pauseReplay();
-      if (res.error) {
-        setError(res.error);
-        console.warn("useReplay: pauseReplay failed", res.error);
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useReplay: pauseReplay failed", msg);
-    }
+    await runMutation("useReplay: pauseReplay", setError, client.pauseReplay);
   }, []);
 
   const resumeReplay = useCallback(async () => {
-    setError(null);
-    try {
-      const res = await client.resumeReplay();
-      if (res.error) {
-        setError(res.error);
-        console.warn("useReplay: resumeReplay failed", res.error);
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useReplay: resumeReplay failed", msg);
-    }
+    await runMutation("useReplay: resumeReplay", setError, client.resumeReplay);
   }, []);
 
   const stopReplay = useCallback(async () => {
-    setError(null);
-    try {
-      const res = await client.stopReplay();
-      if (res.error) {
-        setError(res.error);
-        console.warn("useReplay: stopReplay failed", res.error);
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useReplay: stopReplay failed", msg);
-    }
+    await runMutation("useReplay: stopReplay", setError, client.stopReplay);
   }, []);
 
   const seekReplay = useCallback(async (timestamp: number) => {
-    setError(null);
-    try {
-      const res = await client.seekReplay(timestamp);
-      if (res.error) {
-        setError(res.error);
-        console.warn("useReplay: seekReplay failed", res.error);
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useReplay: seekReplay failed", msg);
-    }
+    await runMutation("useReplay: seekReplay", setError, () => client.seekReplay(timestamp));
   }, []);
 
   const setReplaySpeed = useCallback(async (speed: number) => {
-    setError(null);
-    try {
-      const res = await client.setReplaySpeed(speed);
-      if (res.error) {
-        setError(res.error);
-        console.warn("useReplay: setReplaySpeed failed", res.error);
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useReplay: setReplaySpeed failed", msg);
-    }
+    await runMutation("useReplay: setReplaySpeed", setError, () => client.setReplaySpeed(speed));
   }, []);
 
   return {

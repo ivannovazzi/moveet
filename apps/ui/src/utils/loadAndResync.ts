@@ -29,3 +29,14 @@ export function loadAndResync(load: () => Promise<boolean>): () => void {
     stopWatching();
   };
 }
+
+/**
+ * The same for what neither a map switch nor a replay replaces. It loads on the
+ * first connection too, whether or not the first load got through.
+ */
+export function loadOnEveryConnection(load: () => Promise<boolean>): () => void {
+  const onConnect = () => void load();
+  onConnect();
+  client.onConnect(onConnect);
+  return () => client.offConnect(onConnect);
+}

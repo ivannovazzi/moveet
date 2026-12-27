@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import client from "../utils/client";
-import { loadAndResync } from "../utils/loadAndResync";
+import { runMutation } from "../utils/runMutation";
 import type { Fleet } from "../types";
+import { useSnapshot } from "./useSnapshot";
 
 export interface UseFleets {
   fleets: Fleet[];
@@ -19,130 +20,76 @@ export function useFleets(): UseFleets {
   const [hiddenFleetIds, setHiddenFleetIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const stopResync = loadAndResync(() =>
-      client
-        .getFleets()
-        .then((res) => {
-          if (res.error) {
-            setError(res.error);
-            console.warn("useFleets: failed to fetch fleets", res.error);
-            return false;
-          }
-          setError(null);
-          if (res.data) setFleets(res.data);
-          return true;
-        })
-        .catch((e) => {
-          const msg = e instanceof Error ? e.message : "Unknown error";
-          setError(msg);
-          console.warn("useFleets: failed to fetch fleets", msg);
-          return false;
-        })
-    );
+  useSnapshot({
+    fetch: client.getFleets,
+    warning: "useFleets: failed to fetch fleets",
+    receive: ({ data, error }) => {
+      setError(error ?? null);
+      if (data) setFleets(data);
+    },
+    listen: () => {
+      const createdHandler = (fleet: Fleet) => {
+        setFleets((prev) => [...prev, fleet]);
+      };
 
-    const createdHandler = (fleet: Fleet) => {
-      setFleets((prev) => [...prev, fleet]);
-    };
+      const deletedHandler = ({ id }: { id: string }) => {
+        setFleets((prev) => prev.filter((f) => f.id !== id));
+        setHiddenFleetIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      };
 
-    const deletedHandler = ({ id }: { id: string }) => {
-      setFleets((prev) => prev.filter((f) => f.id !== id));
-      setHiddenFleetIds((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
-    };
+      const assignedHandler = ({
+        fleetId,
+        vehicleIds,
+      }: {
+        fleetId: string | null;
+        vehicleIds: string[];
+      }) => {
+        const vehicleIdSet = new Set(vehicleIds);
+        setFleets((prev) =>
+          prev.map((f) => {
+            const filtered = f.vehicleIds.filter((vid) => !vehicleIdSet.has(vid));
+            if (f.id === fleetId) {
+              return { ...f, vehicleIds: [...filtered, ...vehicleIds] };
+            }
+            return { ...f, vehicleIds: filtered };
+          })
+        );
+      };
 
-    const assignedHandler = ({
-      fleetId,
-      vehicleIds,
-    }: {
-      fleetId: string | null;
-      vehicleIds: string[];
-    }) => {
-      const vehicleIdSet = new Set(vehicleIds);
-      setFleets((prev) =>
-        prev.map((f) => {
-          const filtered = f.vehicleIds.filter((vid) => !vehicleIdSet.has(vid));
-          if (f.id === fleetId) {
-            return { ...f, vehicleIds: [...filtered, ...vehicleIds] };
-          }
-          return { ...f, vehicleIds: filtered };
-        })
-      );
-    };
+      client.onFleetCreated(createdHandler);
+      client.onFleetDeleted(deletedHandler);
+      client.onFleetAssigned(assignedHandler);
 
-    client.onFleetCreated(createdHandler);
-    client.onFleetDeleted(deletedHandler);
-    client.onFleetAssigned(assignedHandler);
-
-    return () => {
-      stopResync();
-      client.offFleetCreated(createdHandler);
-      client.offFleetDeleted(deletedHandler);
-      client.offFleetAssigned(assignedHandler);
-    };
-  }, []);
+      return () => {
+        client.offFleetCreated(createdHandler);
+        client.offFleetDeleted(deletedHandler);
+        client.offFleetAssigned(assignedHandler);
+      };
+    },
+  });
 
   const createFleet = useCallback(async (name: string) => {
-    setError(null);
-    try {
-      const res = await client.createFleet(name);
-      if (res.error) {
-        setError(res.error);
-        console.warn("useFleets: createFleet failed", res.error);
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useFleets: createFleet failed", msg);
-    }
+    await runMutation("useFleets: createFleet", setError, () => client.createFleet(name));
   }, []);
 
   const deleteFleet = useCallback(async (id: string) => {
-    setError(null);
-    try {
-      const res = await client.deleteFleet(id);
-      if (res.error) {
-        setError(res.error);
-        console.warn("useFleets: deleteFleet failed", res.error);
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useFleets: deleteFleet failed", msg);
-    }
+    await runMutation("useFleets: deleteFleet", setError, () => client.deleteFleet(id));
   }, []);
 
   const assignVehicle = useCallback(async (fleetId: string, vehicleIds: string[]) => {
-    setError(null);
-    try {
-      const res = await client.assignVehicles(fleetId, vehicleIds);
-      if (res.error) {
-        setError(res.error);
-        console.warn("useFleets: assignVehicle failed", res.error);
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useFleets: assignVehicle failed", msg);
-    }
+    await runMutation("useFleets: assignVehicle", setError, () =>
+      client.assignVehicles(fleetId, vehicleIds)
+    );
   }, []);
 
   const unassignVehicle = useCallback(async (fleetId: string, vehicleId: string) => {
-    setError(null);
-    try {
-      const res = await client.unassignVehicles(fleetId, [vehicleId]);
-      if (res.error) {
-        setError(res.error);
-        console.warn("useFleets: unassignVehicle failed", res.error);
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useFleets: unassignVehicle failed", msg);
-    }
+    await runMutation("useFleets: unassignVehicle", setError, () =>
+      client.unassignVehicles(fleetId, [vehicleId])
+    );
   }, []);
 
   const toggleFleetVisibility = useCallback((fleetId: string) => {
