@@ -41,11 +41,14 @@ export default function SignalMarkers({
   signals,
   zoom,
   visible,
+  opacity,
 }: {
   signals: readonly SignalDTO[];
   /** The settled zoom: the markers are thinned out for it. */
   zoom: number;
   visible: boolean;
+  /** They fade as the lights take over. */
+  opacity: number;
 }) {
   const palette = useMemo(ringPalette, []);
   const markers = useMemo(
@@ -73,6 +76,7 @@ export default function SignalMarkers({
       new SignalRingLayer<Marker>({
         id: "signal-markers",
         data: shown,
+        opacity,
         getPosition: ({ position }) => position,
         getTiming: ({ timing }) => timing,
         wrapSeconds,
@@ -88,7 +92,7 @@ export default function SignalMarkers({
         },
       }),
     ],
-    [palette, wrapSeconds, shown]
+    [palette, wrapSeconds, shown, opacity]
   );
 
   useRegisterLayers("signal-markers", layers);

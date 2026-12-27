@@ -2,11 +2,16 @@ import { act, render, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SignalUpdate } from "@moveet/shared-types";
 
+interface LayerLike {
+  id: string;
+  props: Record<string, unknown>;
+}
+
 const { registered, ctx, client, handlers } = vi.hoisted(() => {
   const handlers: Record<string, ((payload?: unknown) => void) | undefined> = {};
   return {
-    registered: {} as Record<string, { id: string; props: Record<string, unknown> }[]>,
-    ctx: { zoom: 17 },
+    registered: {} as Record<string, LayerLike[]>,
+    ctx: { zoom: 17, pitch: 0 },
     handlers,
     client: {
       getSignals: vi.fn(),
@@ -26,7 +31,9 @@ const { registered, ctx, client, handlers } = vi.hoisted(() => {
   };
 });
 vi.mock("@/utils/client", () => ({ default: client }));
-vi.mock("@/components/Map/hooks", () => ({ useMapContext: () => ({ getZoom: () => ctx.zoom }) }));
+vi.mock("@/components/Map/hooks", () => ({
+  useMapContext: () => ({ getZoom: () => ctx.zoom, getPitch: () => ctx.pitch }),
+}));
 vi.mock("@/components/Map/hooks/useDeckLayers", () => ({
   useRegisterLayers: (id: string, layers: (typeof registered)[string]) => {
     registered[id] = layers;
@@ -34,6 +41,7 @@ vi.mock("@/components/Map/hooks/useDeckLayers", () => ({
 }));
 
 import SignalsLayer, { MARKERS_MIN_ZOOM, SIGNALS_MIN_ZOOM } from "./SignalsLayer";
+import { lampOf, SIGNALS_FADE } from "./signalMesh";
 import {
   resetSignalsStore,
   signalsSubscribed,
@@ -66,11 +74,25 @@ const answer = (model: string, state = "GR") => ({
 const markers = () => registered["signal-markers"][0].props;
 const markedAt = () =>
   (markers().data as { position: [number, number] }[]).map(({ position }) => position);
-/** The colours of the heads drawn close in. */
+/** The colours of the lamps that are lit, one per light. */
 function shown(): unknown[] {
   return registered["traffic-signals"].flatMap(({ props }) =>
-    (props.data as unknown[]).map((head) => (props.getIcon as (h: unknown) => unknown)(head))
+    (props.data as unknown[]).map((head) => {
+      const lit = (props.getLit as (h: unknown) => number)(head);
+      return (["red", "amber", "green"] as const).find((color) => lampOf(color) === lit);
+    })
   );
+}
+const heads = () => registered["traffic-signals"][0];
+/** The accessors deck.gl runs again when `next` takes the place of `before`, by its own diff. */
+function rerun(before: LayerLike, next: LayerLike): string[] {
+  const names: string[] = [];
+  const layer = Object.assign(Object.create(next), {
+    invalidateAttribute: (name: string) => names.push(name),
+    setChangeFlags: () => {},
+  });
+  layer._diffProps(next.props, before.props);
+  return names;
 }
 const wanted = () => renderHook(() => useSignalsWanted()).result.current;
 const status = () => renderHook(() => useSignalsStatus()).result.current;
@@ -80,6 +102,7 @@ beforeEach(() => {
   act(() => resetSignalsStore());
   for (const id of Object.keys(registered)) delete registered[id];
   ctx.zoom = SIGNALS_MIN_ZOOM + 1;
+  ctx.pitch = 0;
   client.getSignals.mockResolvedValue(answer("realistic"));
 });
 
@@ -103,33 +126,33 @@ describe("SignalsLayer", () => {
     expect(markedAt()).toEqual([]);
   });
 
-  it("hands over between markers and heads, never both", async () => {
-    vi.useFakeTimers();
-    try {
-      ctx.zoom = 14;
-      const { rerender } = render(<SignalsLayer />);
-      const zoomTo = async (zoom: number) => {
-        ctx.zoom = zoom;
-        await act(async () => rerender(<SignalsLayer />));
-        const during = [markedAt(), shown()];
-        await act(async () => vi.advanceTimersByTime(400));
-        return { during, after: [markedAt(), shown()] };
-      };
-      await act(async () => {});
-      expect(await zoomTo(SIGNALS_MIN_ZOOM)).toEqual({
-        during: [[], ["green"]],
-        after: [[], ["green"]],
-      });
-      expect(wanted()).toBe(true);
+  it("fades from markers to lights, with the channel open in time", async () => {
+    ctx.zoom = 14;
+    const { rerender } = await act(async () => render(<SignalsLayer />));
+    const zoomTo = async (zoom: number) => {
+      ctx.zoom = zoom;
+      await act(async () => rerender(<SignalsLayer />));
+    };
+    expect(markers().opacity).toBe(1);
+    expect(wanted()).toBe(false);
 
-      client.getSignals.mockClear();
-      expect(await zoomTo(15)).toEqual({ during: [[], []], after: [[[36.8, -1.3]], []] });
-      expect(wanted()).toBe(false);
-      // Where they are is known by now.
-      expect(client.getSignals).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+    await zoomTo(SIGNALS_FADE.from);
+    expect(wanted()).toBe(true);
+    expect(markers().opacity).toBe(1);
+    expect(shown()).toEqual(["green"]);
+    await zoomTo((SIGNALS_FADE.from + SIGNALS_FADE.to) / 2);
+    expect(markers().data).toHaveLength(1);
+    expect(markers().opacity).toBeCloseTo(0.5);
+    await zoomTo(SIGNALS_FADE.to);
+    expect(markers().data).toEqual([]);
+
+    client.getSignals.mockClear();
+    await zoomTo(14);
+    expect(markers().data).toHaveLength(1);
+    expect(shown()).toEqual([]);
+    expect(wanted()).toBe(false);
+    // Where they are is known by now.
+    expect(client.getSignals).not.toHaveBeenCalled();
   });
 
   it("asks where they are again after a reset and a lost connection", async () => {
@@ -159,6 +182,35 @@ describe("SignalsLayer", () => {
 
     act(() => handlers.signals?.([["s1", "YR"]] satisfies SignalUpdate[]));
     expect(shown()).toEqual(["amber"]);
+  });
+
+  it("has deck.gl draw a change of the states, and only that", async () => {
+    await act(async () => void render(<SignalsLayer />));
+    const before = heads();
+    act(() => handlers.signals?.([["s1", "RG"]] satisfies SignalUpdate[]));
+    expect(heads().props.data).toBe(before.props.data);
+    expect(heads().props.mesh).toBe(before.props.mesh);
+    expect(rerun(before, heads())).toEqual(["getLit"]);
+  });
+
+  it("works nothing out again while the camera moves", async () => {
+    const { rerender } = await act(async () => render(<SignalsLayer />));
+    const before = heads();
+    // Or a click on one would not reach the vehicle behind it.
+    expect(before.props.pickable).toBe(false);
+    ctx.zoom += 0.7;
+    ctx.pitch = 45;
+    rerender(<SignalsLayer />);
+    expect(heads()).toBe(before);
+  });
+
+  it("keeps a change that arrives while the states load", async () => {
+    let load = (_: unknown) => {};
+    client.getSignals.mockReturnValue(new Promise((resolve) => (load = resolve)));
+    await act(async () => void render(<SignalsLayer />));
+    act(() => handlers.signals?.([["s1", "RG"]] satisfies SignalUpdate[]));
+    await act(async () => load(answer("realistic", "GR")));
+    expect(shown()).toEqual(["red"]);
   });
 
   it("loads the states again once the channel is open, and after a reset", async () => {
