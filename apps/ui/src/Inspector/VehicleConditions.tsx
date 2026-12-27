@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { simulatedNow } from "@/lib/simulatedTime";
-import { Button, NativeSelect, SquaredButton } from "@/components/Inputs";
+import { NativeSelect, SquaredButton } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import { CloseIcon } from "@/components/Icons";
 import { Eyebrow, ROW, Tag, mono } from "@/Dock/DockPanelKit";
 import {
@@ -89,7 +90,7 @@ export default function VehicleConditions({
             variant="outline"
             size="xs"
             onClick={onResume}
-            isDisabled={!resumable}
+            disabled={!resumable}
             title={
               resumable
                 ? "End the park conditions holding only this vehicle"
@@ -130,7 +131,7 @@ export default function VehicleConditions({
             variant="outline"
             size="xs"
             onClick={onRelocate}
-            isDisabled={onJob}
+            disabled={onJob}
             title={
               onJob
                 ? "On a job: cancel the job before relocating"

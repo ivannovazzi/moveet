@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { simulatedNow } from "@/lib/simulatedTime";
-import { Button, NativeSelect, SquaredButton } from "@/components/Inputs";
+import { NativeSelect, SquaredButton } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Chip, Eyebrow, LList, LRow, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
 import { count } from "@/lib/plural";
@@ -175,6 +176,7 @@ export default function ConditionsPanel({
       >
         {conditions.length > 0 && (
           <Button
+            size="sm"
             variant="ghost"
             onClick={() => void api.clear()}
             title="End every condition: parked vehicles resume, every fault layer lifts"
@@ -414,7 +416,7 @@ export default function ConditionsPanel({
             type="submit"
             variant="default"
             size="sm"
-            isDisabled={invalid !== null || submitting}
+            disabled={invalid !== null || submitting}
             title={invalid ?? undefined}
           >
             {submitting ? "Creating…" : "Put in force"}

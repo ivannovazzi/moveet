@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { HttpClient } from "./httpClient";
 
 const mockFetch = vi.fn();
@@ -20,7 +20,9 @@ describe("HttpClient", () => {
 
       const result = await client.get("/vehicles");
 
-      expect(mockFetch).toHaveBeenCalledWith("http://localhost:5010/vehicles");
+      expect(mockFetch).toHaveBeenCalledWith("http://localhost:5010/vehicles", {
+        signal: expect.any(AbortSignal),
+      });
       expect(result).toEqual({ data: { id: 1, name: "vehicle" } });
       expect(result.error).toBeUndefined();
     });
@@ -92,6 +94,7 @@ describe("HttpClient", () => {
 
       expect(mockFetch).toHaveBeenCalledWith("http://localhost:5010/heatzones/hz-1", {
         method: "DELETE",
+        signal: expect.any(AbortSignal),
       });
       expect(result).toEqual({ data: undefined });
       expect(result.error).toBeUndefined();
@@ -136,6 +139,7 @@ describe("HttpClient", () => {
 
       expect(mockFetch).toHaveBeenCalledWith("http://localhost:5010/start", {
         method: "POST",
+        signal: expect.any(AbortSignal),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
@@ -153,6 +157,7 @@ describe("HttpClient", () => {
 
       expect(mockFetch).toHaveBeenCalledWith("http://localhost:5010/stop", {
         method: "POST",
+        signal: expect.any(AbortSignal),
         headers: { "Content-Type": "application/json" },
         body: undefined,
       });
@@ -266,6 +271,7 @@ describe("HttpClient", () => {
 
       expect(mockFetch).toHaveBeenCalledWith("http://localhost:5010/faults/vehicles/v1", {
         method: "PUT",
+        signal: expect.any(AbortSignal),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ clockSkew: { offsetMs: 1000 } }),
       });
@@ -298,6 +304,74 @@ describe("HttpClient", () => {
         expect(init.headers.Authorization).toBe("Bearer tok-1");
       }
       expect(mockFetch.mock.calls[1][1].headers["Content-Type"]).toBe("application/json");
+    });
+  });
+
+  describe("timeout", () => {
+    /** The signal of the request, which only ends by being aborted. */
+    function hang(): AbortSignal[] {
+      const signals: AbortSignal[] = [];
+      mockFetch.mockImplementation(
+        (_url: string, { signal }: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            signals.push(signal!);
+            signal!.addEventListener("abort", () => reject(signal!.reason));
+          })
+      );
+      return signals;
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("aborts a read that gets no answer, and returns an error", async () => {
+      const signals = hang();
+      const result = client.get("/vehicles");
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await result).toEqual({
+        data: undefined,
+        error: "GET /vehicles: request timed out",
+      });
+      expect(signals.map((signal) => signal.aborted)).toEqual([true]);
+    });
+
+    it("does not claim that a change failed, and does not send it again", async () => {
+      const signals = hang();
+      const result = client.post("/fleets", { name: "A" });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await result).toEqual({
+        data: undefined,
+        error: "POST /fleets: request timed out; it may still have been carried out",
+        unconfirmed: true,
+      });
+      expect(signals).toHaveLength(1);
+    });
+
+    it.each([
+      ["GET", "/network"],
+      ["POST", "/direction"],
+      ["POST", "/recording/stop"],
+      ["POST", "/scenarios/load/rush-hour.json"],
+    ])("gives %s %s longer, as it can take minutes", async (method, path) => {
+      const signals = hang();
+      const result = method === "GET" ? client.get(path) : client.post(path);
+      await vi.advanceTimersByTimeAsync(179_999);
+      expect(signals[0].aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signals[0].aborted).toBe(true);
+      expect((await result).error).toContain("timed out");
+    });
+
+    it("clears the timer after an answer, a refusal and a failure", async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) });
+      mockFetch.mockRejectedValueOnce(new Error("Network error"));
+      for (let i = 0; i < 3; i++) await client.get("/vehicles");
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 });

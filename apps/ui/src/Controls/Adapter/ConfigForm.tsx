@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Switch } from "@/components/Inputs";
+import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -102,7 +102,10 @@ function renderInput(
           <span className="text-meta text-muted-foreground">
             {value === true ? "Enabled" : "Disabled"}
           </span>
-          <Switch isSelected={Boolean(value)} onChange={(selected) => set(field.name, selected)} />
+          <Switch
+            checked={Boolean(value)}
+            onCheckedChange={(selected) => set(field.name, selected)}
+          />
         </span>
       );
     case "number":

@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
-import { describe, it, expect } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, it, expect, vi } from "vitest";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -45,5 +46,65 @@ describe("shadcn primitives smoke", () => {
     // None of the rotated-square geometry may come back.
     expect(arrow?.getAttribute("class")).not.toContain("rotate-45");
     expect(arrow?.getAttribute("class")).not.toContain("fill-transparent");
+  });
+});
+
+describe("Button", () => {
+  it("renders with children text", () => {
+    render(<Button>Click Me</Button>);
+    expect(screen.getByRole("button", { name: "Click Me" })).toBeInTheDocument();
+  });
+
+  it("calls onClick handler", async () => {
+    const onClick = vi.fn();
+    const user = userEvent.setup();
+    render(<Button onClick={onClick}>Click</Button>);
+    await user.click(screen.getByRole("button"));
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("does not call onClick when disabled", async () => {
+    const onClick = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Button onClick={onClick} disabled>
+        Click
+      </Button>
+    );
+    await user.click(screen.getByRole("button"));
+    expect(onClick).not.toHaveBeenCalled();
+  });
+});
+
+describe("Switch", () => {
+  it("renders as switch role", () => {
+    render(<Switch checked={false} onCheckedChange={() => {}} />);
+    expect(screen.getByRole("switch")).toBeInTheDocument();
+  });
+
+  it("reflects selected state", () => {
+    render(<Switch checked={true} onCheckedChange={() => {}} />);
+    expect(screen.getByRole("switch")).toBeChecked();
+  });
+
+  it("reflects unselected state", () => {
+    render(<Switch checked={false} onCheckedChange={() => {}} />);
+    expect(screen.getByRole("switch")).not.toBeChecked();
+  });
+
+  it("calls onChange with boolean when clicked", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<Switch checked={false} onCheckedChange={onChange} />);
+    await user.click(screen.getByRole("switch"));
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+
+  it("does not call onChange when disabled", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<Switch checked={false} onCheckedChange={onChange} disabled />);
+    await user.click(screen.getByRole("switch"));
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

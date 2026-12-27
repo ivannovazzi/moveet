@@ -1,6 +1,8 @@
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { Button, NativeSelect, Switch } from "@/components/Inputs";
+import { NativeSelect } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { mono } from "@/Dock/DockPanelKit";
@@ -211,8 +213,8 @@ function LineField({ schema, value, path, name, label, required }: FieldProps) {
       <Switch
         {...invalid}
         size="sm"
-        isSelected={value === true}
-        onChange={(on) => onChange(path, on || (required ? false : undefined))}
+        checked={value === true}
+        onCheckedChange={(on) => onChange(path, on || (required ? false : undefined))}
       />
     );
   } else if (kind === "words") {
@@ -384,8 +386,8 @@ function GroupField({ schema, value, path, label, required }: FieldProps) {
           <Switch
             size="sm"
             aria-labelledby={id}
-            isSelected={present}
-            onChange={(on) => onChange(path, on ? initialValue(schema) : undefined)}
+            checked={present}
+            onCheckedChange={(on) => onChange(path, on ? initialValue(schema) : undefined)}
           />
         )}
       </div>
@@ -555,7 +557,7 @@ function ListField({ schema, value, path, name, label }: FieldProps) {
       ))}
       {error && <FieldError message={error} />}
       <div className="flex items-center gap-3">
-        <Button size="sm" onClick={() => append(initialValue(itemSchema) ?? {})}>
+        <Button variant="outline" size="sm" onClick={() => append(initialValue(itemSchema) ?? {})}>
           Add {one.toLowerCase()}
         </Button>
         {kindOf(itemSchema) === "point" && (

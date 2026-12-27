@@ -3,7 +3,8 @@ import { cn } from "@/lib/utils";
 import { formatSimulatedTime, simulatedNow } from "@/lib/simulatedTime";
 import { showOnMap } from "@/lib/mapFocus";
 import { formatClock, formatDuration } from "@/utils/duration";
-import { Button, NativeSelect, SquaredButton } from "@/components/Inputs";
+import { NativeSelect, SquaredButton } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Chip, LList, LRow, SegTabs, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
 import { useExternalDispatcher } from "@/hooks/useExternalDispatcher";
@@ -243,7 +244,7 @@ export default function JobsPanel({
           <CreateButton
             id="new-job"
             onClick={draft.start}
-            isDisabled={draft.submitting || jobDetailsError(draft.details) !== null}
+            disabled={draft.submitting || jobDetailsError(draft.details) !== null}
             aria-label="New job"
           >
             {draft.submitting ? "Creating…" : "New job"}

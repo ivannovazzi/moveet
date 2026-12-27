@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
-import { Button, NativeSelect, SquaredButton, Switch } from "@/components/Inputs";
+import { NativeSelect, SquaredButton } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Chip, Eyebrow, LList, LRow, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
 import { PanelErrorState, PanelLoadingState } from "./PanelPrimitives";
@@ -71,8 +73,8 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
           <label className="flex items-center gap-2 text-meta text-muted-foreground">
             <span>{enabled ? "Armed" : "Off"}</span>
             <Switch
-              isSelected={enabled}
-              onChange={(next) => void faults.configure({ enabled: next })}
+              checked={enabled}
+              onCheckedChange={(next) => void faults.configure({ enabled: next })}
               aria-label="Enable device fault injection"
             />
           </label>

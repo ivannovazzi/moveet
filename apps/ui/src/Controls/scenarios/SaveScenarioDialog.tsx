@@ -7,7 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { mono } from "@/Dock/DockPanelKit";
@@ -98,10 +98,11 @@ export default function SaveScenarioDialog({
             </p>
           )}
           <DialogFooter className="border-t border-border pt-3">
-            <Button type="button" onClick={onClose}>
+            <Button variant="outline" size="sm" type="button" onClick={onClose}>
               Cancel
             </Button>
             <Button
+              size="sm"
               type="submit"
               variant={replacing ? "destructive" : "default"}
               disabled={!fileName.trim() || saving}

@@ -1,9 +1,12 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 import client from "@/utils/client";
+import { failureText } from "@/utils/request";
+import { runMutation } from "@/utils/runMutation";
 import { toast } from "@/lib/toast";
 import { loadFailure } from "@/lib/scenarioRuns";
 import type { RecordingFile, RecordingMetadata } from "@/types";
-import { useReconnect } from "./useReconnect";
+import { watchReconnects } from "./useReconnect";
+import { useSnapshot } from "./useSnapshot";
 
 export function useRecording() {
   const [isRecording, setIsRecording] = useState(false);
@@ -12,92 +15,59 @@ export function useRecording() {
   /** Why the list may be missing or out of date, in words for the user. */
   const [listError, setListError] = useState<string | null>(null);
 
-  const refreshRecordings = useCallback(async () => {
-    try {
-      const res = await client.getRecordings();
+  const refreshRecordings = useSnapshot({
+    fetch: client.getRecordings,
+    warning: "useRecording: refreshRecordings failed",
+    receive: (res) => {
       setListError(res.data ? null : loadFailure("recordings", res));
-      if (res.error) {
-        setError(res.error);
-        console.warn("useRecording: refreshRecordings failed", res.error);
-        return;
-      }
-      if (res.data) setRecordings(res.data);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useRecording: refreshRecordings failed", msg);
-    }
-  }, []);
-
-  // A recording ends with the simulator that writes it, and may have been
-  // started before this page was opened.
-  const refresh = useCallback(() => {
-    void refreshRecordings();
-    void client.getRecordingStatus().then(({ data }) => {
-      if (data) setIsRecording(data.recording);
-    });
-  }, [refreshRecordings]);
-
-  useEffect(refresh, [refresh]);
-  useReconnect(refresh);
-
-  // The simulator ended it, for want of disk space for example.
-  useEffect(() => {
-    const onError = ({ error }: { error: string }) => {
-      setIsRecording(false);
-      setError(error);
-      toast.error(error);
-      void refreshRecordings();
-    };
-    client.onRecordingError(onError);
-    return () => client.offRecordingError(onError);
-  }, [refreshRecordings]);
+      if (res.error) setError(res.error);
+      else if (res.data) setRecordings(res.data);
+    },
+    // The simulator ended it, for want of disk space for example.
+    listen: (reload) => {
+      const onError = ({ error }: { error: string }) => {
+        setIsRecording(false);
+        setError(error);
+        toast.error(error);
+        void reload();
+      };
+      client.onRecordingError(onError);
+      return () => client.offRecordingError(onError);
+    },
+    // A recording ends with the simulator that writes it, and may have been
+    // started before this page was opened.
+    resync: (load) => {
+      const refresh = () => {
+        void load();
+        void client.getRecordingStatus().then(({ data }) => {
+          if (data) setIsRecording(data.recording);
+        });
+      };
+      refresh();
+      return watchReconnects(refresh);
+    },
+  });
 
   const startRecording = useCallback(async () => {
-    setError(null);
-    try {
-      const res = await client.startRecording();
-      if (res.error) {
-        setError(res.error);
-        console.warn("useRecording: startRecording failed", res.error);
-        toast.error(`Failed to start recording: ${res.error}`);
-        return;
-      }
-      if (res.data) {
-        setIsRecording(true);
-        toast.success("Recording started");
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useRecording: startRecording failed", msg);
-      toast.error(`Failed to start recording: ${msg}`);
+    const res = await runMutation("useRecording: startRecording", setError, client.startRecording);
+    if (res.error) {
+      toast.error(failureText("Failed to start recording: ", res));
+    } else if (res.data) {
+      setIsRecording(true);
+      toast.success("Recording started");
     }
   }, []);
 
   const stopRecording = useCallback(async (): Promise<RecordingMetadata | undefined> => {
-    setError(null);
-    try {
-      const res = await client.stopRecording();
-      if (res.error) {
-        setError(res.error);
-        console.warn("useRecording: stopRecording failed", res.error);
-        toast.error(`Failed to stop recording: ${res.error}`);
-        setIsRecording(false);
-        return undefined;
-      }
-      setIsRecording(false);
-      await refreshRecordings();
-      toast.success("Recording saved");
-      return res.data;
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      setError(msg);
-      console.warn("useRecording: stopRecording failed", msg);
-      toast.error(`Failed to stop recording: ${msg}`);
-      setIsRecording(false);
+    const res = await runMutation("useRecording: stopRecording", setError, client.stopRecording);
+    setIsRecording(false);
+    if (res.error) {
+      toast.error(failureText("Failed to stop recording: ", res));
       return undefined;
     }
+    await refreshRecordings();
+    toast.success("Recording saved");
+    return res.data;
   }, [refreshRecordings]);
 
   return {

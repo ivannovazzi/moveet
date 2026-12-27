@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { cn } from "@/lib/utils";
-import { Button, NativeSelect } from "@/components/Inputs";
+import { NativeSelect } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Chip, LList, LRow, mono } from "@/Dock/DockPanelKit";
 import { count } from "@/lib/plural";
@@ -89,7 +90,9 @@ export default function StartPointsPanel({ startPoints, pick, vehicles }: StartP
         }
       >
         {adding ? (
-          <Button onClick={pick.cancel}>Cancel</Button>
+          <Button variant="outline" size="sm" onClick={pick.cancel}>
+            Cancel
+          </Button>
         ) : (
           <CreateButton
             onClick={() => pick.start({ kind: "start-point" })}
@@ -170,7 +173,7 @@ export default function StartPointsPanel({ startPoints, pick, vehicles }: StartP
             variant="outline"
             size="sm"
             onClick={startPoints.revert}
-            isDisabled={!dirty || saving}
+            disabled={!dirty || saving}
           >
             Revert
           </Button>
@@ -178,7 +181,7 @@ export default function StartPointsPanel({ startPoints, pick, vehicles }: StartP
             variant="default"
             size="sm"
             onClick={() => void startPoints.save()}
-            isDisabled={!dirty || saving}
+            disabled={!dirty || saving}
           >
             {saving ? "Saving…" : "Save"}
           </Button>

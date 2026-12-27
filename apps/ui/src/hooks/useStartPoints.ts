@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import client from "@/utils/client";
+import { loadOnEveryConnection } from "@/utils/loadAndResync";
 import { onWorldChange } from "@/data/worldChange";
 import { toast } from "@/lib/toast";
 import type { Position, StartPoint } from "@moveet/shared-types";
+import { useSnapshot } from "./useSnapshot";
 
 /** Spread a new point starts with: enough to keep vehicles off one node. */
 export const DEFAULT_SPREAD_METERS = 200;
@@ -68,42 +70,37 @@ export function useStartPoints(): UseStartPoints {
 
   useEffect(() => {
     mounted.current = true;
-    const load = () => {
-      client
-        .getStartPoints()
-        .then((res) => {
-          if (!mounted.current) return;
-          if (res.error || !res.data) {
-            setError(res.error ?? "Failed to load start points");
-            return;
-          }
-          setSaved(res.data.startPoints);
-          // A reconnect must not throw away edits in progress.
-          if (!dirtyRef.current) setDraft(withKeys(res.data.startPoints));
-          setError(null);
-        })
-        .finally(() => {
-          if (mounted.current) setLoading(false);
-        });
-    };
-    load();
-    client.onConnect(load);
-    // Points lie on the map they were placed on, the unsaved ones included.
-    const stopWatching = onWorldChange((change) => {
-      if (change !== "map") return;
-      setSaved([]);
-      setDraft([]);
-      setSelectedKey(null);
-      setDirty(false);
-      dirtyRef.current = false;
-      load();
-    });
     return () => {
       mounted.current = false;
-      stopWatching();
-      client.offConnect(load);
     };
   }, []);
+
+  useSnapshot({
+    fetch: client.getStartPoints,
+    receive: ({ data, error }) => {
+      setLoading(false);
+      if (error || !data) {
+        setError(error ?? "Failed to load start points");
+        return;
+      }
+      setSaved(data.startPoints);
+      // A reconnect must not throw away edits in progress.
+      if (!dirtyRef.current) setDraft(withKeys(data.startPoints));
+      setError(null);
+    },
+    // Points lie on the map they were placed on, the unsaved ones included.
+    listen: (reload) =>
+      onWorldChange((change) => {
+        if (change !== "map") return;
+        setSaved([]);
+        setDraft([]);
+        setSelectedKey(null);
+        setDirty(false);
+        dirtyRef.current = false;
+        void reload();
+      }),
+    resync: loadOnEveryConnection,
+  });
 
   const add = useCallback((position: Position) => {
     const [point] = withKeys([{ all: true, position, spreadMeters: DEFAULT_SPREAD_METERS }]);

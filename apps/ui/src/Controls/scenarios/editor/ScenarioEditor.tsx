@@ -12,7 +12,8 @@ import {
   type JsonSchema,
   type Path,
 } from "@/lib/scenarioSchema";
-import { Button, NativeSelect } from "@/components/Inputs";
+import { NativeSelect } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Eyebrow, LList, LRow, Tag, mono } from "@/Dock/DockPanelKit";
 import { PanelErrorState, PanelLoadingState } from "@/Controls/PanelPrimitives";
@@ -54,7 +55,7 @@ export default function ScenarioEditor(props: ScenarioEditorProps) {
     return (
       <>
         <PanelErrorState onRetry={retry}>{error}</PanelErrorState>
-        <Button size="sm" className="self-start" onClick={hideDraft}>
+        <Button variant="outline" size="sm" className="self-start" onClick={hideDraft}>
           Back
         </Button>
       </>
@@ -152,17 +153,23 @@ function Editor({
       </datalist>
 
       <div className="flex items-center justify-between gap-2">
-        <Button ref={back} size="sm" onClick={hideDraft} title="The draft is kept">
+        <Button
+          variant="outline"
+          ref={back}
+          size="sm"
+          onClick={hideDraft}
+          title="The draft is kept"
+        >
           Back
         </Button>
         <div className="flex gap-1.5">
-          <Button size="sm" isDisabled={blocked} onClick={() => setSaving(true)}>
+          <Button variant="outline" size="sm" disabled={blocked} onClick={() => setSaving(true)}>
             Save
           </Button>
           <Button
             size="sm"
             variant="default"
-            isDisabled={blocked || busy || starting}
+            disabled={blocked || busy || starting}
             title={busy ? "Stop the current run first" : undefined}
             onClick={() => void run()}
           >
@@ -181,7 +188,7 @@ function Editor({
       {validation.warnings.map(({ path, message }) => (
         <div key={path.join(".")} className="flex items-start justify-between gap-2">
           <p className="text-meta text-status-warn">{message}</p>
-          <Button size="sm" onClick={() => setAt(path, undefined)}>
+          <Button variant="outline" size="sm" onClick={() => setAt(path, undefined)}>
             Remove {path.join(" ")}
           </Button>
         </div>

@@ -1,4 +1,5 @@
 import { config } from "@/utils/config";
+import { request as send, RequestTimeoutError } from "@/utils/request";
 
 const BASE_URL = config.adapterUrl;
 
@@ -96,31 +97,26 @@ async function errorDetail(res: Response): Promise<string> {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+  const withHeaders = {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(config.adapterApiToken && { Authorization: `Bearer ${config.adapterApiToken}` }),
+      ...init?.headers,
+    },
+  };
   try {
-    const res = await fetch(`${BASE_URL}${path}`, {
-      ...init,
-      signal: controller.signal,
-      headers: {
-        "Content-Type": "application/json",
-        ...(config.adapterApiToken && { Authorization: `Bearer ${config.adapterApiToken}` }),
-        ...init?.headers,
-      },
+    return await send(`${BASE_URL}${path}`, withHeaders, REQUEST_TIMEOUT, async (res) => {
+      if (!res.ok)
+        throw new AdapterHttpError(
+          `Adapter ${init?.method ?? "GET"} ${path}: ${res.status}${await errorDetail(res)}`,
+          res.status
+        );
+      return (await res.json()) as T;
     });
-    if (!res.ok)
-      throw new AdapterHttpError(
-        `Adapter ${init?.method ?? "GET"} ${path}: ${res.status}${await errorDetail(res)}`,
-        res.status
-      );
-    return (await res.json()) as T;
   } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") {
-      throw new Error(`Adapter ${path}: request timed out`);
-    }
+    if (err instanceof RequestTimeoutError) throw new Error(`Adapter ${path}: ${err.message}`);
     throw err;
-  } finally {
-    clearTimeout(timer);
   }
 }
 

@@ -2,7 +2,8 @@ import { Fragment, useState, useCallback, useMemo } from "react";
 import { count } from "@/lib/plural";
 import { cn } from "@/lib/utils";
 import type { Fleet, Vehicle } from "@/types";
-import { Button, SquaredButton } from "@/components/Inputs";
+import { SquaredButton } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CloseIcon, LayersIcon, PlusIcon, TrashIcon } from "@/components/Icons";
 import {
@@ -301,7 +302,7 @@ function AddVehicles({
             <Button
               size="sm"
               variant="default"
-              isDisabled={chosen.length === 0}
+              disabled={chosen.length === 0}
               onClick={() => void add(chosen)}
             >
               {chosen.length === 0 ? "Add ticked" : `Add ${count(chosen.length, "vehicle")}`}

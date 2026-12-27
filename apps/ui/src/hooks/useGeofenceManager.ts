@@ -4,6 +4,7 @@ import { onWorldChange } from "@/data/worldChange";
 import { loadAndResync } from "@/utils/loadAndResync";
 import { toast } from "@/lib/toast";
 import { paced } from "@/utils/paced";
+import { failureText } from "@/utils/request";
 import { useFallingEdge } from "./useFallingEdge";
 import type { GeoFence, GeoFenceEvent, CreateGeoFenceRequest } from "@moveet/shared-types";
 
@@ -145,13 +146,15 @@ export function useGeofenceManager({
     async (id: string) => {
       const prev = fences;
       setFences((f) => f.map((x) => (x.id === id ? { ...x, active: !x.active } : x)));
+      let failure = "Failed to toggle geofence";
       try {
         const res = await client.toggleGeofence(id);
+        if (res.unconfirmed && res.error) failure = res.error;
         if (res.error) throw new Error(res.error);
       } catch {
         setFences(prev);
-        console.warn("Failed to toggle geofence");
-        toast.error("Failed to toggle geofence");
+        console.warn(failure);
+        toast.error(failure);
       }
     },
     [fences]
@@ -162,15 +165,17 @@ export function useGeofenceManager({
       const prev = fences;
       setFences((f) => f.filter((x) => x.id !== id));
       setSelectedFenceId((sel) => (sel === id ? undefined : sel));
+      let failure = "Failed to delete geofence";
       try {
         const res = await client.deleteGeofence(id);
+        if (res.unconfirmed && res.error) failure = res.error;
         // Not there any more is what was asked for.
         if (res.error && res.status !== 404) throw new Error(res.error);
         dropAlertsOf(new Set([id]));
       } catch {
         setFences(prev);
-        console.warn("Failed to delete geofence");
-        toast.error("Failed to delete geofence");
+        console.warn(failure);
+        toast.error(failure);
       }
     },
     [fences, dropAlertsOf]
@@ -221,7 +226,7 @@ export function useGeofenceManager({
   const onCreateZone = useCallback((req: CreateGeoFenceRequest) => {
     client.createGeofence(req).then((response) => {
       if (response.error) {
-        toast.error(`Failed to create geofence: ${response.error}`);
+        toast.error(failureText("Failed to create geofence: ", response));
       } else if (response.data) {
         const created = response.data;
         // The simulator's list may have brought it already.

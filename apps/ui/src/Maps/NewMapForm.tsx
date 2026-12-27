@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Button, Switch } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Eyebrow, mono } from "@/Dock/DockPanelKit";
 import { cn } from "@/lib/utils";
@@ -318,7 +319,7 @@ export default function NewMapForm({
             htmlFor={ids.buildings}
             className="flex cursor-pointer items-center gap-2 text-meta text-muted-foreground"
           >
-            <Switch id={ids.buildings} isSelected={buildings} onChange={setBuildings} />
+            <Switch id={ids.buildings} checked={buildings} onCheckedChange={setBuildings} />
             Include 3D buildings
           </label>
           <label
@@ -327,8 +328,8 @@ export default function NewMapForm({
           >
             <Switch
               id={ids.activate}
-              isSelected={activateWhenDone}
-              onChange={setActivateWhenDone}
+              checked={activateWhenDone}
+              onCheckedChange={setActivateWhenDone}
             />
             Switch to it when done
           </label>
@@ -352,7 +353,7 @@ export default function NewMapForm({
       )}
 
       <div className="flex justify-end gap-2 px-4">
-        <Button size="sm" type="button" onClick={onClose}>
+        <Button variant="outline" size="sm" type="button" onClick={onClose}>
           Cancel
         </Button>
         <Button size="sm" variant="default" type="submit" disabled={!canBuild}>
@@ -497,7 +498,7 @@ function BoundsFields({ bbox, maxArea }: { bbox: Bbox | null; maxArea: number | 
           >
             {parsed.ok ? "Press Enter or Apply to use these bounds." : parsed.error}
           </p>
-          <Button size="xs" type="button" disabled={!parsed.ok} onClick={apply}>
+          <Button variant="outline" size="xs" type="button" disabled={!parsed.ok} onClick={apply}>
             Apply
           </Button>
         </div>

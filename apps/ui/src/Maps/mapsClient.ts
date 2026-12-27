@@ -13,6 +13,7 @@ import type {
   MapPreset,
 } from "@moveet/shared-types";
 import { config } from "@/utils/config";
+import { describeError, readErrorMessage, request as send } from "@/utils/request";
 
 /**
  * Every call the Maps panel makes, in one place, typed against the simulator's
@@ -45,7 +46,7 @@ export type Bbox = [number, number, number, number];
 export type MapsResponse<T> =
   | { ok: true; status: number; data: T }
   /** `status` is 0 when the request never got an HTTP answer. */
-  | { ok: false; status: number; error: string };
+  | { ok: false; status: number; error: string; unconfirmed?: boolean };
 
 /** `GET /maps`, with the build capabilities folded into one optional field. */
 export interface MapLibrary {
@@ -186,21 +187,6 @@ export function parseGeocode(body: unknown): GeocodeResponse | null {
 
 const REQUEST_TIMEOUT = 15_000;
 
-async function readError(res: Response, label: string): Promise<string> {
-  try {
-    const body = (await res.json()) as unknown;
-    if (isObj(body) && typeof body.error === "string") {
-      const details = Array.isArray(body.details)
-        ? body.details.filter((d): d is string => typeof d === "string").join("; ")
-        : "";
-      return details ? `${body.error}: ${details}` : body.error;
-    }
-  } catch {
-    // Not JSON: fall through to the status line.
-  }
-  return `${label} failed with status ${res.status}`;
-}
-
 async function request<T>(
   method: "GET" | "POST" | "DELETE",
   path: string,
@@ -208,29 +194,30 @@ async function request<T>(
   options: { body?: unknown; signal?: AbortSignal; timeout?: number } = {}
 ): Promise<MapsResponse<T>> {
   const label = `${method} ${path}`;
-  const timeout = AbortSignal.timeout(options.timeout ?? REQUEST_TIMEOUT);
-  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  const init: RequestInit = {
+    method,
+    signal: options.signal,
+    headers: {
+      ...(options.body !== undefined && { "Content-Type": "application/json" }),
+      ...(config.apiToken && { Authorization: `Bearer ${config.apiToken}` }),
+    },
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  };
+  const timeout = options.timeout ?? REQUEST_TIMEOUT;
   try {
-    const res = await fetch(`${config.apiUrl}${path}`, {
-      method,
-      signal,
-      headers: {
-        ...(options.body !== undefined && { "Content-Type": "application/json" }),
-        ...(config.apiToken && { Authorization: `Bearer ${config.apiToken}` }),
-      },
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    return await send<MapsResponse<T>>(`${config.apiUrl}${path}`, init, timeout, async (res) => {
+      const { status } = res;
+      if (!res.ok) return { ok: false, status, error: await readErrorMessage(res, label) };
+      const text = status === 204 ? "" : await res.text();
+      const body: unknown = text ? JSON.parse(text) : undefined;
+      const data = parse(body);
+      if (data === null) {
+        return { ok: false, status, error: `${label} returned an unexpected body` };
+      }
+      return { ok: true, status, data };
     });
-    if (!res.ok) return { ok: false, status: res.status, error: await readError(res, label) };
-    const text = res.status === 204 ? "" : await res.text();
-    const body: unknown = text ? JSON.parse(text) : undefined;
-    const data = parse(body);
-    if (data === null) {
-      return { ok: false, status: res.status, error: `${label} returned an unexpected body` };
-    }
-    return { ok: true, status: res.status, data };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return { ok: false, status: 0, error: message };
+    return { ok: false, status: 0, ...describeError(err, label) };
   }
 }
 

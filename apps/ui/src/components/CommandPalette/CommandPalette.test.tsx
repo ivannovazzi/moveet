@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createPOI, createRoad, createVehicle } from "@/test/mocks/types";
 import CommandPalette from "./CommandPalette";
 import type { PaletteAction } from "./types";
@@ -325,5 +326,75 @@ describe("CommandPalette Escape scoping", () => {
     pressChord();
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("CommandPalette focus and mouse", () => {
+  it("gives the focus back to what had it", async () => {
+    setup();
+    const before = document.body.appendChild(document.createElement("button"));
+    before.focus();
+    const input = openPalette();
+    expect(input).toHaveFocus();
+
+    fireEvent.keyDown(input, { key: "Escape" });
+    await waitFor(() => expect(before).toHaveFocus());
+    before.remove();
+  });
+
+  it("leaves the focus where the action that ran put it", async () => {
+    const before = document.body.appendChild(document.createElement("button"));
+    const target = document.body.appendChild(document.createElement("button"));
+    // As a dialog does once it is mounted, after the palette has gone.
+    const run = () => queueMicrotask(() => target.focus());
+    setup({ actions: [{ id: "a", label: "Open a dialog", run }] });
+    before.focus();
+
+    fireEvent.keyDown(openPalette(), { key: "Enter" });
+    await waitFor(() => expect(target).toHaveFocus());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(target).toHaveFocus();
+    before.remove();
+    target.remove();
+  });
+
+  it("closes on a press beside it, but not before the mouse button is down", () => {
+    setup();
+    openPalette();
+    const overlay = screen.getByRole("dialog").parentElement!;
+
+    fireEvent.pointerDown(overlay);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByText("Navigate"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.mouseDown(overlay);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("runs a row once when it is clicked", async () => {
+    const user = userEvent.setup();
+    const { onMonitor } = setup();
+    openPalette();
+    await user.click(screen.getByRole("option", { name: /Open Monitor panel/ }));
+    expect(onMonitor).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("does not move the highlight on Ctrl+K, which closes it", () => {
+    setup();
+    const input = openPalette();
+    const observer = new MutationObserver(() => {});
+    observer.observe(highlighted()!, { attributeFilter: ["aria-selected"] });
+    fireEvent.keyDown(input, { key: "k", ctrlKey: true });
+    expect(observer.takeRecords()).toHaveLength(0);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("goes back to the first row when the query changes", () => {
+    setup();
+    const input = openPalette();
+    fireEvent.keyDown(input, { key: "End" });
+    fireEvent.change(input, { target: { value: "sim" } });
+    expect(highlighted()).toHaveTextContent("Start simulation");
   });
 });

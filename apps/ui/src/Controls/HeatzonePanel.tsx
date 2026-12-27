@@ -4,7 +4,8 @@ import { useHeatzones } from "@/hooks/useHeatzones";
 import { useHeatzoneEditorContext } from "@/data/HeatzoneEditorContext";
 import { useModeEntry } from "@/data/ModeEntryContext";
 import { HeatZone as HeatZoneIcon, TrashIcon } from "@/components/Icons";
-import { Button, SquaredButton } from "@/components/Inputs";
+import { SquaredButton } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import { LList, LRow, Tag, mono } from "@/Dock/DockPanelKit";
 import { count } from "@/lib/plural";
 import { CreateButton, PanelBody, PanelEmptyState, PanelToolbar } from "./PanelPrimitives";
@@ -47,17 +48,22 @@ export default function HeatzonePanel({
         }
       >
         {editor.isDrawing ? (
-          <Button onClick={editor.stopDraw} title="Stop drawing">
+          <Button variant="outline" size="sm" onClick={editor.stopDraw} title="Stop drawing">
             Done
           </Button>
         ) : (
           <>
             {zones.length > 0 && (
-              <Button variant="ghost" onClick={handleClear} title="Remove all heat zones">
+              <Button size="sm" variant="ghost" onClick={handleClear} title="Remove all heat zones">
                 Clear all
               </Button>
             )}
-            <Button onClick={() => editor.seed()} title="Append randomly generated heat zones">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => editor.seed()}
+              title="Append randomly generated heat zones"
+            >
               Seed random
             </Button>
             <CreateButton
@@ -74,7 +80,7 @@ export default function HeatzonePanel({
       {hidden && zones.length > 0 && !editor.isDrawing && (
         <div className="flex items-center justify-between gap-2 text-meta text-muted-foreground">
           Not drawn on the map: the layer is off
-          <Button variant="ghost" onClick={onShow}>
+          <Button size="sm" variant="ghost" onClick={onShow}>
             Show on map
           </Button>
         </div>

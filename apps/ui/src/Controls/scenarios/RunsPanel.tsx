@@ -14,7 +14,7 @@ import {
 import { ASSERTION_STATE, VERDICT, describeSetup, loadFailure } from "@/lib/scenarioRuns";
 import { useRequestedRun } from "@/hooks/runFocus";
 import { useReconnect } from "@/hooks/useReconnect";
-import { Button } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import { ScenarioIcon } from "@/components/Icons";
 import {
   Eyebrow,
@@ -186,7 +186,7 @@ function RunList({
             <Button
               variant="default"
               size="sm"
-              isDisabled={selected.length !== 2}
+              disabled={selected.length !== 2}
               onClick={() => onOpen(selected)}
             >
               Compare
@@ -283,7 +283,7 @@ function BackRow({ onBack, children }: { onBack: () => void; children?: React.Re
   useEffect(() => ref.current?.focus(), []);
   return (
     <div className="flex items-center justify-between gap-2">
-      <Button ref={ref} size="sm" onClick={onBack}>
+      <Button variant="outline" ref={ref} size="sm" onClick={onBack}>
         All runs
       </Button>
       {children}
