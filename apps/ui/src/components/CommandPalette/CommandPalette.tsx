@@ -1,10 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { POI, Road, Vehicle } from "@/types";
-import { CarIcon, POI as POIIcon, Road as RoadIcon, Search } from "@/components/Icons";
+import { CarIcon, POI as POIIcon, Road as RoadIcon } from "@/components/Icons";
 import { isMappablePoi } from "@/Map/POI/categories";
 import { Highlight, score } from "@/SearchBar/fuzzy";
 import { Kbd } from "@/Dock/DockBarKit";
-import { cn } from "@/lib/utils";
+import {
+  CommandDialog,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 import type { PaletteAction } from "./types";
 
 /** Per-group result caps — the palette is a shortlist, not a browser. */
@@ -60,9 +66,9 @@ function isPaletteChord(e: KeyboardEvent): boolean {
  * Cmd/Ctrl+K command palette over entities (vehicles, roads, places) *and*
  * every action the dock exposes, in one grouped, arrow-navigable list.
  *
- * Escape scoping: the only always-on listener is the ⌘K chord. The Escape /
- * arrow / Enter handler is installed on `document` **only while the palette is
- * open** and torn down on close, so it can never swallow Escape from dispatch
+ * Escape scoping: the only always-on listener is the ⌘K chord. The Escape
+ * handler is installed on `document` **only while the palette is open** and torn
+ * down on close, so it can never swallow Escape from dispatch
  * mode or geofence drawing (both of which own Escape via their own window
  * listeners). While the palette *is* open it is the topmost modal surface, so
  * it stops the event there rather than letting those modes also react.
@@ -78,12 +84,6 @@ export default function CommandPalette({
 }: CommandPaletteProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [activeIdx, setActiveIdx] = useState(0);
-
-  const inputRef = useRef<HTMLInputElement>(null);
-  const restoreFocusRef = useRef<HTMLElement | null>(null);
-
-  const close = useCallback(() => setOpen(false), []);
 
   const [loadedActions, setLoadedActions] = useState<PaletteAction[]>([]);
   const loadActionsRef = useRef(loadActions);
@@ -209,26 +209,10 @@ export default function CommandPalette({
     [actionRows, vehicleRows, roadRows, placeRows]
   );
 
-  // Keyboard handling reads the latest rows/highlight through refs so the
-  // document listener is installed once per open, not once per keystroke.
-  const rowsRef = useRef(rows);
-  rowsRef.current = rows;
-  const activeIdxRef = useRef(activeIdx);
-  activeIdxRef.current = activeIdx;
-
-  // Reset the highlight when the query changes, and clamp it if the result
-  // count shrinks. Deliberately NOT keyed on `rows` identity: live vehicle
-  // ticks rebuild that array and would otherwise yank the highlight back to
-  // the top mid-navigation.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `query` is the trigger, not an input.
-  useEffect(() => setActiveIdx(0), [query]);
-  useEffect(() => setActiveIdx((i) => (i >= rows.length ? 0 : i)), [rows.length]);
-
-  const runRow = useCallback((row: Row | undefined) => {
-    if (!row) return;
+  const runRow = (row: Row) => {
     setOpen(false);
     row.run();
-  }, []);
+  };
 
   // ── ⌘K / Ctrl+K: the only always-on listener ─────────────────────
   useEffect(() => {
@@ -241,204 +225,96 @@ export default function CommandPalette({
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
-  // ── Navigation + Escape, installed ONLY while open ───────────────
+  // ── Escape, handled here ONLY while open ─────────────────────────
   useEffect(() => {
     if (!open) return;
-
     const handler = (e: KeyboardEvent) => {
-      const rows = rowsRef.current;
-      const move = (next: number) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (rows.length) setActiveIdx(((next % rows.length) + rows.length) % rows.length);
-      };
-
-      switch (e.key) {
-        case "Escape":
-          e.preventDefault();
-          // The palette is the topmost modal while open, so it consumes
-          // Escape here instead of letting dispatch mode / geofence drawing
-          // (window-level listeners) also unwind on the same press.
-          e.stopPropagation();
-          setOpen(false);
-          break;
-        case "ArrowDown":
-          move(activeIdxRef.current + 1);
-          break;
-        case "ArrowUp":
-          move(activeIdxRef.current - 1);
-          break;
-        case "Home":
-          move(0);
-          break;
-        case "End":
-          move(rows.length - 1);
-          break;
-        case "Tab":
-          // The input is the only focusable element inside the palette;
-          // trapping Tab keeps focus (and therefore typing) where it belongs.
-          e.preventDefault();
-          break;
-        case "Enter": {
-          const row = rows[activeIdxRef.current];
-          if (!row) return;
-          e.preventDefault();
-          e.stopPropagation();
-          runRow(row);
-          break;
-        }
-      }
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      // The palette is the topmost modal while open, so it consumes Escape
+      // here instead of letting dispatch mode / geofence drawing (window-level
+      // listeners) also unwind on the same press. Capture phase: it has to run
+      // before those listeners for that.
+      e.stopPropagation();
+      setOpen(false);
     };
-
-    // Capture phase: runs before the window-level `keydown` listeners owned by
-    // useDispatchShortcuts / GeofenceDrawTool, so `stopPropagation` above
-    // actually keeps Escape from reaching them while the palette is open.
     document.addEventListener("keydown", handler, true);
     return () => document.removeEventListener("keydown", handler, true);
-  }, [open, runRow]);
-
-  // ── Focus management ─────────────────────────────────────────────
-  useEffect(() => {
-    if (open) {
-      restoreFocusRef.current = document.activeElement as HTMLElement | null;
-      inputRef.current?.focus();
-      return;
-    }
-    setQuery("");
-    setActiveIdx(0);
-    restoreFocusRef.current?.focus?.();
-    restoreFocusRef.current = null;
   }, [open]);
 
-  // Keep the highlighted row visible during arrow navigation.
   useEffect(() => {
-    if (!open) return;
-    document.getElementById(`palette-row-${activeIdx}`)?.scrollIntoView?.({ block: "nearest" });
-  }, [open, activeIdx]);
-
-  if (!open) return null;
-
-  let rowIndex = -1;
+    if (!open) setQuery("");
+  }, [open]);
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-start justify-center">
-      {/* Click-out backdrop. Escape is the keyboard equivalent, so it carries
-          no keyboard handler of its own. */}
-      <div className="absolute inset-0 bg-black/60" onMouseDown={close} aria-hidden="true" />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Command palette"
-        className={cn(
-          "relative mt-[12vh] flex w-[min(640px,calc(100%-2rem))] flex-col overflow-hidden",
-          "origin-top animate-scale-in rounded-surface border border-border surface-glass glass-frost-strong",
-          "shadow-floating"
+    <CommandDialog
+      open={open}
+      onOpenChange={setOpen}
+      title="Command palette"
+      label="Search vehicles, roads, places and actions"
+      // The rows come ranked, grouped and capped from above.
+      shouldFilter={false}
+      loop
+      // Ctrl+K closes the palette; it must not also move the highlight.
+      vimBindings={false}
+    >
+      <CommandInput
+        value={query}
+        onValueChange={setQuery}
+        placeholder="Search vehicles, roads, places and actions…"
+      />
+
+      <CommandList label="Results">
+        {rows.length === 0 && (
+          <p className="px-2 py-6 text-center text-label text-muted-foreground">No matches</p>
         )}
-      >
-        {/* ── Input row ── */}
-        <div className="flex h-12 items-center gap-3 border-b border-border px-4">
-          <Search className="size-4 shrink-0 text-muted-foreground" />
-          <input
-            ref={inputRef}
-            role="combobox"
-            className="h-full w-full bg-transparent text-sm text-foreground caret-accent outline-none placeholder:text-muted-foreground"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search vehicles, roads, places and actions…"
-            aria-label="Search vehicles, roads, places and actions"
-            aria-expanded
-            aria-autocomplete="list"
-            aria-controls="command-palette-results"
-            aria-activedescendant={rows.length ? `palette-row-${activeIdx}` : undefined}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </div>
-
-        {/* ── Results ── */}
-        <div
-          id="command-palette-results"
-          role="listbox"
-          aria-label="Results"
-          className="max-h-[min(420px,60vh)] overflow-y-auto p-2"
-        >
-          {rows.length === 0 && (
-            <p className="px-2 py-6 text-center text-label text-muted-foreground">No matches</p>
-          )}
-          {GROUP_ORDER.map((group) => {
-            const groupRows = rows.filter((r) => r.group === group);
-            if (!groupRows.length) return null;
-            const headingId = `palette-group-${group}`;
-            return (
-              <div key={group} role="group" aria-labelledby={headingId}>
-                <div
-                  id={headingId}
-                  className="px-2 pb-1 pt-2 text-meta font-medium text-muted-foreground"
+        {GROUP_ORDER.map((group) => {
+          const groupRows = rows.filter((r) => r.group === group);
+          if (!groupRows.length) return null;
+          return (
+            <CommandGroup key={group} heading={GROUP_LABEL[group]}>
+              {groupRows.map((row) => (
+                <CommandItem
+                  key={row.key}
+                  value={row.key}
+                  onSelect={() => runRow(row)}
+                  onMouseDown={(e) => {
+                    // Keep focus in the input so Escape stays scoped here.
+                    e.preventDefault();
+                    runRow(row);
+                  }}
                 >
-                  {GROUP_LABEL[group]}
-                </div>
-                {groupRows.map((row) => {
-                  rowIndex += 1;
-                  const index = rowIndex;
-                  const active = index === activeIdx;
-                  return (
-                    // Rows are listbox options: the keyboard path goes through
-                    // the input's handler, the mouse path through onMouseDown.
-                    <div
-                      key={row.key}
-                      id={`palette-row-${index}`}
-                      role="option"
-                      aria-selected={active}
-                      className={cn(
-                        "flex min-h-8 phone:min-h-10 cursor-pointer select-none items-center gap-3 rounded-md px-2 py-1.5",
-                        "text-foreground transition-colors duration-fast ease-standard",
-                        active && "bg-press"
-                      )}
-                      onMouseDown={(e) => {
-                        // Keep focus in the input so Escape stays scoped here.
-                        e.preventDefault();
-                        runRow(row);
-                      }}
-                      onMouseEnter={() => setActiveIdx(index)}
-                    >
-                      <span
-                        className={cn(
-                          "flex size-3.5 shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-3.5",
-                          active && "text-foreground"
-                        )}
-                      >
-                        {row.icon}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-label leading-tight text-foreground">
-                        <Highlight text={row.label} positions={row.positions} />
-                      </span>
-                      {row.hint && (
-                        <span className="shrink-0 text-meta tabular-nums text-muted-foreground">
-                          {row.hint}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </div>
+                  <span className="flex size-3.5 shrink-0 items-center justify-center text-muted-foreground group-data-[selected=true]:text-foreground [&_svg]:size-3.5">
+                    {row.icon}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-label leading-tight text-foreground">
+                    <Highlight text={row.label} positions={row.positions} />
+                  </span>
+                  {row.hint && (
+                    <span className="shrink-0 text-meta tabular-nums text-muted-foreground">
+                      {row.hint}
+                    </span>
+                  )}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          );
+        })}
+      </CommandList>
 
-        {/* ── Footer hints ── */}
-        <div className="flex items-center gap-4 border-t border-border px-4 py-2 text-meta text-muted-foreground">
-          {[
-            ["↑↓", "Navigate"],
-            ["↵", "Run"],
-            ["Esc", "Close"],
-          ].map(([key, does]) => (
-            <span key={key} className="flex items-center gap-1.5">
-              <Kbd>{key}</Kbd>
-              {does}
-            </span>
-          ))}
-        </div>
+      {/* ── Footer hints ── */}
+      <div className="flex items-center gap-4 border-t border-border px-4 py-2 text-meta text-muted-foreground">
+        {[
+          ["↑↓", "Navigate"],
+          ["↵", "Run"],
+          ["Esc", "Close"],
+        ].map(([key, does]) => (
+          <span key={key} className="flex items-center gap-1.5">
+            <Kbd>{key}</Kbd>
+            {does}
+          </span>
+        ))}
       </div>
-    </div>
+    </CommandDialog>
   );
 }
