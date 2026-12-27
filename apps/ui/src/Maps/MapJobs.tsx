@@ -1,4 +1,4 @@
-import { Button } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import { ROW, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
 import { cn } from "@/lib/utils";
 import { formatBytes } from "./bbox";
@@ -87,6 +87,7 @@ export function MapJobs({
                 {/* Cancelling during the activate step would not stop the switch. */}
                 {active && job.step !== "activate" && (
                   <Button
+                    variant="outline"
                     size="xs"
                     onClick={() => onCancel(job.id)}
                     disabled={!canCancel}

@@ -8,7 +8,7 @@ import {
   Search,
 } from "@/components/Icons";
 import { isMappablePoi } from "@/Map/POI/categories";
-import { Button } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import { useRoadsContext } from "@/data/useData";
 import { usePois } from "@/hooks/usePois";
 import {
@@ -341,10 +341,11 @@ export default function SearchBar({
               one is disabled exactly when it has something to explain. */}
           <span className="flex shrink-0">
             <Button
+              size="sm"
               type="button"
               variant="ghost"
               onClick={onDestinationClick}
-              isDisabled={!selectedItem || !selectedVehicleName || sending}
+              disabled={!selectedItem || !selectedVehicleName || sending}
               className="h-full w-11 shrink-0 rounded-none border-0 border-l border-border text-muted-foreground hover:text-foreground disabled:cursor-not-allowed [&_svg]:size-4"
               aria-label={sendLabel}
             >

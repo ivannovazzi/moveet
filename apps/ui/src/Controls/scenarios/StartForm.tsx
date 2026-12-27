@@ -1,7 +1,8 @@
 import { useId, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { STRATEGY } from "@/lib/scenarioRuns";
-import { Button, NativeSelect } from "@/components/Inputs";
+import { NativeSelect } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import { Play } from "@/components/Icons";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -185,9 +186,10 @@ export default function StartForm({
       )}
 
       <Button
+        size="sm"
         type="submit"
         variant="default"
-        isDisabled={invalid}
+        disabled={invalid}
         className="mt-1 self-start"
         aria-label={live ? "Start scenario" : "Start repeatable run"}
       >

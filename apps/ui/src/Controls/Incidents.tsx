@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Shuffle } from "lucide-react";
 import type { IncidentDTO, IncidentType } from "@/types";
-import { Switch, SquaredButton } from "@/components/Inputs";
+import { SquaredButton } from "@/components/Inputs";
+import { Switch } from "@/components/ui/switch";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -133,8 +134,8 @@ export default function Incidents({
           >
             <span className="text-meta text-muted-foreground">Auto</span>
             <Switch
-              isSelected={autoGenerate}
-              onChange={toggleAutoGenerate}
+              checked={autoGenerate}
+              onCheckedChange={toggleAutoGenerate}
               aria-label="Auto-generate incidents"
             />
           </label>

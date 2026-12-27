@@ -7,7 +7,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input, NativeSelect } from "@/components/Inputs";
+import { NativeSelect } from "@/components/Inputs";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { GEOFENCE_COLORS } from "./geofenceColors";
@@ -80,7 +81,8 @@ export default function CreateZoneDialog({ polygon, onSubmit, onClose }: CreateZ
               id="zone-name"
               type="text"
               value={name}
-              onChange={setName}
+              onChange={(e) => setName(e.target.value)}
+              className="text-muted-foreground"
               placeholder="Geofence name"
               required
               autoFocus

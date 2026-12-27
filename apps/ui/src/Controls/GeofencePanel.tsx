@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { GeoFence, GeoFenceEvent } from "@moveet/shared-types";
-import { Button, Switch, SquaredButton } from "@/components/Inputs";
+import { SquaredButton } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { showOnMap } from "@/lib/mapFocus";
 import { count } from "@/lib/plural";
 import { formatSimulatedTime } from "@/lib/simulatedTime";
@@ -76,10 +78,16 @@ export default function GeofencePanel({
         <PanelToolbar summary={summary}>
           {drawingActive ? (
             <>
-              <Button onClick={onCancelDrawing} title="Cancel drawing (Esc)">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onCancelDrawing}
+                title="Cancel drawing (Esc)"
+              >
                 Cancel
               </Button>
               <Button
+                size="sm"
                 variant="default"
                 onClick={onConfirmDrawing}
                 disabled={!canConfirm}
@@ -128,8 +136,8 @@ export default function GeofencePanel({
                 meta={
                   <>
                     <Switch
-                      isSelected={fence.active}
-                      onChange={() => onFenceToggle(fence.id)}
+                      checked={fence.active}
+                      onCheckedChange={() => onFenceToggle(fence.id)}
                       aria-label={
                         fence.active ? `Deactivate ${fence.name}` : `Activate ${fence.name}`
                       }

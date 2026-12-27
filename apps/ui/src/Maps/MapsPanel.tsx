@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { MapMeta, MapSource } from "@moveet/shared-types";
-import { Button } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import { TrashIcon } from "@/components/Icons";
 import {
   CreateButton,
@@ -304,6 +304,7 @@ function MapRow({
         </div>
         {canAddLand && (
           <Button
+            variant="outline"
             size="xs"
             className="mt-1.5"
             onClick={() => void addLand(map.id)}
@@ -330,7 +331,7 @@ function MapRow({
             >
               Delete
             </Button>
-            <Button size="xs" onClick={() => setConfirming(false)}>
+            <Button variant="outline" size="xs" onClick={() => setConfirming(false)}>
               Keep
             </Button>
           </>
@@ -338,6 +339,7 @@ function MapRow({
           <>
             {!active && (
               <Button
+                variant="outline"
                 size="xs"
                 onClick={() => switchMap(() => void activate(map.id))}
                 disabled={busy}

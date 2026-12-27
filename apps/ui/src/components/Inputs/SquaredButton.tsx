@@ -22,8 +22,6 @@ type SquaredButtonBaseProps = Omit<
   title?: string;
   /** Standard HTML disabled attribute */
   disabled?: boolean;
-  /** Legacy react-aria alias — mapped to native disabled (isDisabled ?? disabled) */
-  isDisabled?: boolean;
 };
 
 /**
@@ -58,7 +56,6 @@ export function SquaredButton({
   iconClassName,
   children,
   disabled,
-  isDisabled,
   ...props
 }: SquaredButtonProps) {
   if (import.meta.env.DEV) {
@@ -83,7 +80,7 @@ export function SquaredButton({
       type="button"
       variant={variant === "ghost" ? "ghost" : "outline"}
       size="icon"
-      disabled={isDisabled ?? disabled}
+      disabled={disabled}
       className={cn(
         "aspect-square text-muted-foreground",
         size === "lg" && "size-9 [&_svg:not([class*='size-'])]:size-4",

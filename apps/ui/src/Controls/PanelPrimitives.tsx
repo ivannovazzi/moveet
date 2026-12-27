@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { PlusIcon } from "@/components/Icons";
-import { Button } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import { plainError } from "@/lib/plainError";
 import { cn } from "@/lib/utils";
 
@@ -251,7 +251,7 @@ export function PanelErrorState({ children, onRetry, className, ...props }: Pane
         {typeof children === "string" ? plainError(children) : children}
       </span>
       {onRetry && (
-        <Button size="xs" className="text-foreground" onClick={onRetry}>
+        <Button variant="outline" size="xs" className="text-foreground" onClick={onRetry}>
           Retry
         </Button>
       )}

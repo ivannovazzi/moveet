@@ -10,7 +10,8 @@ import {
   PanelSectionLabel,
   PanelToolbar,
 } from "./PanelPrimitives";
-import { Button, Switch } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import client from "@/utils/client";
@@ -368,7 +369,7 @@ export default function RecordReplay({
             size="sm"
             className="self-end"
             onClick={handleGenerate}
-            isDisabled={generating}
+            disabled={generating}
             aria-label="Generate historical recording"
           >
             {generating ? "Generating…" : "Generate"}
@@ -464,9 +465,10 @@ function EmitControl({ recording, reasonId }: EmitControlProps) {
   return (
     <>
       <Button
+        variant="outline"
         size="xs"
         onClick={handleEmit}
-        isDisabled={emitting || !canEmit}
+        disabled={emitting || !canEmit}
         aria-label={`Emit recording ${recording.fileName} to sinks`}
         aria-describedby={canEmit ? undefined : reasonId}
       >
@@ -479,9 +481,9 @@ function EmitControl({ recording, reasonId }: EmitControlProps) {
         >
           <Switch
             size="sm"
-            isSelected={realism}
-            onChange={setRealism}
-            isDisabled={emitting}
+            checked={realism}
+            onCheckedChange={setRealism}
+            disabled={emitting}
             aria-label="Realism"
           />
           Realism

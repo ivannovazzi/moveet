@@ -21,7 +21,7 @@ import {
 import RunResult from "./scenarios/RunResult";
 import StartForm from "./scenarios/StartForm";
 import { liveOptions, repeatableOptions, useStartForm } from "./scenarios/startOptions";
-import { Button } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import { Play, Pause, Stop, ScenarioIcon } from "@/components/Icons";
 import { count } from "@/lib/plural";
 import { formatClock, formatExactDuration } from "@/utils/duration";
@@ -225,7 +225,12 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
                   left={`${repeatable.status.scenario}, seed ${repeatable.status.seed}`}
                   right={`${Math.round(repeatable.status.progress * 100)}%`}
                 />
-                <Button size="sm" className="self-start" onClick={() => void repeatable.cancel()}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="self-start"
+                  onClick={() => void repeatable.cancel()}
+                >
                   Cancel run
                 </Button>
               </div>
@@ -233,25 +238,32 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
 
             <div className="flex gap-2 py-1 empty:hidden">
               {status.state === "idle" && !choices && (
-                <Button variant="default" onClick={() => void start()} aria-label="Start scenario">
+                <Button
+                  size="sm"
+                  variant="default"
+                  onClick={() => void start()}
+                  aria-label="Start scenario"
+                >
                   <Play className={controlIconClass} />
                   Start
                 </Button>
               )}
               {isRunning && (
-                <Button onClick={pause} aria-label="Pause scenario">
+                <Button variant="outline" size="sm" onClick={pause} aria-label="Pause scenario">
                   <Pause className={controlIconClass} />
                   Pause
                 </Button>
               )}
               {isPaused && (
-                <Button variant="default" onClick={resume} aria-label="Resume scenario">
+                <Button size="sm" variant="default" onClick={resume} aria-label="Resume scenario">
                   <Play className={controlIconClass} />
                   Resume
                 </Button>
               )}
               {isActive && (
                 <Button
+                  variant="outline"
+                  size="sm"
                   className="text-status-error hover:text-status-error"
                   onClick={stop}
                   aria-label="Stop scenario"
@@ -467,7 +479,7 @@ function DraftStrip({ draft }: { draft: Draft }) {
         >
           {confirming ? "Discard changes" : dirty ? "Discard" : "Close"}
         </Button>
-        <Button size="sm" onClick={showDraft}>
+        <Button variant="outline" size="sm" onClick={showDraft}>
           Edit draft
         </Button>
       </div>

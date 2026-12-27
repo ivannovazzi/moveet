@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import client from "@/utils/client";
 import { toast } from "@/lib/toast";
 import { slugify } from "@/lib/scenarioRuns";
-import { Button } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ApiResponse, ScenarioFile } from "@/types";
@@ -29,6 +29,7 @@ export default function RecordingToScenario({ fileName }: { fileName: string }) 
   return (
     <>
       <Button
+        variant="outline"
         size="xs"
         onClick={() => setOpen(true)}
         aria-label={`Save recording ${fileName} as a scenario`}

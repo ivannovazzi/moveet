@@ -3,7 +3,7 @@ import DeckGL from "@deck.gl/react";
 import { FlyToInterpolator, MapView, type PickingInfo } from "@deck.gl/core";
 import { PathLayer, PolygonLayer, TextLayer } from "@deck.gl/layers";
 import { webgl2Adapter } from "@luma.gl/webgl";
-import { Button } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import Attribution, { type Credit } from "@/Map/Attribution";
 import { useResizeObserver } from "@/hooks/useResizeObserver";
 import { resolveMapColor } from "@/lib/mapColor";
@@ -726,6 +726,7 @@ export default function PickerMap({
 
       <div className="absolute top-2 right-2 z-20">
         <Button
+          variant="outline"
           size="xs"
           type="button"
           aria-pressed={drawing}

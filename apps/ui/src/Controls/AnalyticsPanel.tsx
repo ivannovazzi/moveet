@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { Button } from "@/components/Inputs";
+import { Button } from "@/components/ui/button";
 import {
   SeriesTable,
   SmallMultiples,
@@ -345,7 +345,7 @@ export default function AnalyticsPanel({
                   </Chip>
                 ))}
               </div>
-              <Button size="xs" onClick={handleReset} type="button">
+              <Button variant="outline" size="xs" onClick={handleReset} type="button">
                 Reset
               </Button>
             </div>
