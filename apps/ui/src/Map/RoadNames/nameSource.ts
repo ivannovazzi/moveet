@@ -10,12 +10,17 @@ export interface NameSource {
   close(): void;
 }
 
+/** Where traffic lights are drawn, as `[lng, lat]`. */
+export interface SignalSpots {
+  /** One per approach, close up. */
+  lights: [number, number][];
+  /** One per signal, from further out. */
+  markers: [number, number][];
+}
+
 /** Finds the spots in a worker; where there are none, here. */
-export function createNameSource(
-  network: RoadNetwork,
-  obstacles: readonly [number, number][]
-): NameSource {
-  const roads = packRoads(network, obstacles);
+export function createNameSource(network: RoadNetwork, signals: SignalSpots): NameSource {
+  const roads = packRoads(network, signals);
   if (typeof Worker === "undefined") {
     const placer = new NamePlacer(roads);
     return { within: async (box, zoom) => placer.within(box, zoom), close: () => {} };
@@ -51,7 +56,7 @@ export function createNameSource(
 
 export function packRoads(
   { features }: RoadNetwork,
-  obstacles: readonly [number, number][] = []
+  { lights = [], markers = [] }: Partial<SignalSpots> = {}
 ): NamedRoads {
   const named = features.filter(
     ({ properties, geometry }) => properties.name && geometry.coordinates.length > 1
@@ -87,6 +92,7 @@ export function packRoads(
     ranks,
     starts,
     points,
-    obstacles: Float64Array.from(obstacles.flat()),
+    obstacles: Float64Array.from(lights.flat()),
+    markers: Float64Array.from(markers.flat()),
   };
 }

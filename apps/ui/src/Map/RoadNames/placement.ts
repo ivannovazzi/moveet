@@ -41,8 +41,10 @@ export interface NamedRoads {
   starts: Uint32Array;
   /** Longitude and latitude in turns. */
   points: Float64Array;
-  /** Longitude and latitude, in turns, of what names keep clear of. */
+  /** Longitude and latitude, in turns, of the traffic lights beside the roads. */
   obstacles: Float64Array;
+  /** And of the markers on junctions that stand for them further out. */
+  markers: Float64Array;
 }
 
 export interface PlacedName {
@@ -105,6 +107,9 @@ const OBSTACLE_PX = 12;
 const OBSTACLE_ZOOM = 15.5;
 /** Main roads are named even if it gets tight until here: they are wide, and full of lights. */
 const MAIN_OBSTACLE_ZOOM = 17;
+/** Around a marker, and the zoom at which the last of them has given way to the lights. */
+const MARKER_PX = 11;
+const MARKERS_UNTIL_ZOOM = 15.75;
 const MAIN_RANK = 2.5;
 /** More road for a name than it needs, if there is any: seen at a slant it takes longer. */
 const SPARE = [2.2, 1.8, 1.4, 1];
@@ -145,14 +150,14 @@ export class NamePlacer {
   private placed: Placed[] = [];
   private byStretch = new Map<Stretch, Placed[]>();
   private byName = new Map<number, Placed[]>();
-  private obstacles: Point[] = [];
+  private obstacles: Point[];
+  private markers: Point[];
   private nextZoom = FIRST_ZOOM;
 
   constructor(private roads: NamedRoads) {
     this.stretches = stretchesOf(roads);
-    for (let i = 0; i < roads.obstacles.length; i += 2) {
-      this.obstacles.push(toWorld(roads.obstacles[i], roads.obstacles[i + 1]));
-    }
+    this.obstacles = toPoints(roads.obstacles);
+    this.markers = toPoints(roads.markers);
   }
 
   /** The names in `box` that show at `zoom` or before. */
@@ -187,8 +192,9 @@ export class NamePlacer {
         taken.add(x, y, radius);
       }
     }
-    const lights = this.obstaclesAt(Math.max(zoom, OBSTACLE_ZOOM));
-    const mainLights = this.obstaclesAt(Math.max(zoom, MAIN_OBSTACLE_ZOOM));
+    const lights = discsAt(this.obstacles, OBSTACLE_PX, Math.max(zoom, OBSTACLE_ZOOM));
+    const mainLights = discsAt(this.obstacles, OBSTACLE_PX, Math.max(zoom, MAIN_OBSTACLE_ZOOM));
+    const markers = discsAt(zoom < MARKERS_UNTIL_ZOOM ? this.markers : [], MARKER_PX, zoom);
 
     for (const stretch of this.stretches) {
       const { from, scale } = styleOf(stretch.rank);
@@ -208,6 +214,7 @@ export class NamePlacer {
         const under = pointsUnder(stretch, at, width * size, size);
         const radius = HALF_HEIGHT_EM * size;
         if (under.some(([px, py]) => taken.hits(px, py, radius + GAP_PX * pixel))) return false;
+        if (under.some(([px, py]) => markers.discs.hits(px, py, radius))) return false;
         const { discs, em: nearEm } = stretch.rank >= MAIN_RANK ? mainLights : lights;
         const nearSize = nearEm * scale;
         const nearUnder = pointsUnder(stretch, at, width * nearSize, nearSize);
@@ -248,15 +255,6 @@ export class NamePlacer {
     }
   }
 
-  /** The obstacles as large as they are at `zoom`, and an em there. */
-  private obstaclesAt(zoom: number): { discs: Discs; em: number } {
-    const pixel = 1 / 2 ** zoom;
-    const em = nameSizePx(zoom) * pixel;
-    const discs = new Discs(OBSTACLE_PX * pixel + 1.08 * HALF_HEIGHT_EM * em);
-    for (const [x, y] of this.obstacles) discs.add(x, y, OBSTACLE_PX * pixel);
-    return { discs, em };
-  }
-
   /** How far to either side the road goes on well enough to write on. */
   private reachOf(stretch: Stretch, at: number, width: number, half: number, em: number): number {
     const room = Math.min(at, stretch.length - at);
@@ -278,6 +276,21 @@ export class NamePlacer {
     gaps.push([start, stretch.length - half]);
     return gaps.filter(([from, to]) => to >= from);
   }
+}
+
+function toPoints(lngLats: Float64Array): Point[] {
+  return Array.from({ length: lngLats.length / 2 }, (_, i) =>
+    toWorld(lngLats[2 * i], lngLats[2 * i + 1])
+  );
+}
+
+/** Things `px` around `points` as large as they are at `zoom`, and an em there. */
+function discsAt(points: Point[], px: number, zoom: number): { discs: Discs; em: number } {
+  const pixel = 1 / 2 ** zoom;
+  const em = nameSizePx(zoom) * pixel;
+  const discs = new Discs(px * pixel + 1.08 * HALF_HEIGHT_EM * em);
+  for (const [x, y] of points) discs.add(x, y, px * pixel);
+  return { discs, em };
 }
 
 function describe({ stretch, at, x, y, minZoom, scale, reach, text }: Placed): PlacedName {

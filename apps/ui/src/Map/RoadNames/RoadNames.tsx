@@ -16,8 +16,9 @@ import {
   type LabelItem,
 } from "@/lib/mapLabels";
 import { useSettledZoom } from "../hooks/useSettledZoom";
+import { headPosition, signalHeads } from "../Signals/signalHeads";
 import { NAME_FONT_SIZE, NAME_FONT_WEIGHT, letterMiddles } from "./letters";
-import { createNameSource, type NameSource } from "./nameSource";
+import { createNameSource, type NameSource, type SignalSpots } from "./nameSource";
 import {
   FADE_ZOOM,
   nameFontSettings,
@@ -79,33 +80,13 @@ function useArea(active: boolean): Area | null {
   return last.current;
 }
 
-const METERS_PER_DEGREE = 111_320;
-/** Where the marker of a traffic light stands: this far before its stop line and off the road. */
-const SIGNAL_BACK_M = 9;
-const SIGNAL_ASIDE_M = 1.2;
-
-/** Roughly where the traffic lights are drawn, at the kerb of each approach. */
-async function signalSpots(): Promise<[number, number][]> {
+async function signalSpots(network: RoadNetwork): Promise<SignalSpots> {
   const { data } = await client.getSignals();
-  const side = data?.driveSide === "left" ? -1 : 1;
-  return (data?.signals ?? []).flatMap(({ approaches }) =>
-    approaches.flatMap(({ edgeId, roadWidthMeters }): [number, number][] => {
-      // An edge id is `lat,lng-lat,lng`, and ends at the stop line.
-      const edge = /^(-?[\d.]+),(-?[\d.]+)-(-?[\d.]+),(-?[\d.]+)$/.exec(edgeId);
-      if (!edge) return [];
-      const [fromLat, fromLng, lat, lng] = edge.slice(1).map(Number);
-      const shrink = Math.cos((lat * Math.PI) / 180);
-      const heading = Math.atan2(lat - fromLat, (lng - fromLng) * shrink);
-      const [east, north] = [Math.cos(heading), Math.sin(heading)];
-      const aside = side * (roadWidthMeters / 2 + SIGNAL_ASIDE_M);
-      return [
-        [
-          lng + (north * aside - east * SIGNAL_BACK_M) / (METERS_PER_DEGREE * shrink),
-          lat + (-east * aside - north * SIGNAL_BACK_M) / METERS_PER_DEGREE,
-        ],
-      ];
-    })
-  );
+  const signals = data?.signals ?? [];
+  return {
+    lights: signalHeads(signals, data?.driveSide ?? "right", network).map(headPosition),
+    markers: signals.map(({ position: [lat, lng] }) => [lng, lat]),
+  };
 }
 
 function useNameSource(network: RoadNetwork, active: boolean): NameSource | null {
@@ -120,11 +101,13 @@ function useNameSource(network: RoadNetwork, active: boolean): NameSource | null
     let stale = false;
     const font = `${NAME_FONT_WEIGHT} ${NAME_FONT_SIZE}px ${labelFontFamily()}`;
     // Letters are measured, so their font has to be there.
-    Promise.all([signalSpots(), document.fonts?.load(font).catch(() => [])]).then(([spots]) => {
-      if (stale) return;
-      made = createNameSource(network, spots);
-      setSource(made);
-    });
+    Promise.all([signalSpots(network), document.fonts?.load(font).catch(() => [])]).then(
+      ([spots]) => {
+        if (stale) return;
+        made = createNameSource(network, spots);
+        setSource(made);
+      }
+    );
     return () => {
       stale = true;
       made?.close();

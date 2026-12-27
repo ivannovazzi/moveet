@@ -18,12 +18,12 @@ function road(name: string | undefined, metres: Metres[], highway = "residential
   } as unknown as Feature;
 }
 
-const placer = (features: Feature[], obstacles: Metres[] = []) =>
+const placer = (features: Feature[], lights: Metres[] = [], markers = lights) =>
   new NamePlacer(
-    packRoads(
-      { type: "FeatureCollection", features } as RoadNetwork,
-      obstacles.map(([x, y]) => [x * M, y * M])
-    )
+    packRoads({ type: "FeatureCollection", features } as RoadNetwork, {
+      lights: lights.map(([x, y]) => [x * M, y * M]),
+      markers: markers.map(([x, y]) => [x * M, y * M]),
+    })
   );
 const names = (features: Feature[], zoom = 17) => placer(features).within(EVERYWHERE, zoom);
 const at = ({ position: [lng, lat] }: PlacedName): Metres => [lng / M, lat / M];
