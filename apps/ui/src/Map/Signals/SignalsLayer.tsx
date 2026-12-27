@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { IconLayer } from "@deck.gl/layers";
 import type { Layer } from "@deck.gl/core";
 import type { SignalUpdate } from "@moveet/shared-types";
@@ -7,8 +7,10 @@ import { useMapRevision } from "@/data/mapRevision";
 import { useMapContext } from "@/components/Map/hooks";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
 import { FLAT_ON_GROUND } from "@/components/Map/flatOnGround";
+import { useReconnect } from "@/hooks/useReconnect";
 import { useSettledZoom } from "../hooks/useSettledZoom";
 import { metersPerPixelAt } from "../Vehicle/vehicleAppearance";
+import SignalMarkers, { type SignalSpot } from "./SignalMarkers";
 import { createSignalAtlas } from "./signalAtlas";
 import {
   applyUpdates,
@@ -23,53 +25,71 @@ import { setSignalsStatus, setSignalsWanted, useSignalsSubscribed } from "./sign
 
 /** From here in, a junction has room for a signal head per approach. */
 export const SIGNALS_MIN_ZOOM = 15.5;
+/**
+ * From here in, and until there is room for the heads, each signal has a marker.
+ * Half a level before the first POIs, or a whole town would open without them.
+ */
+export const MARKERS_MIN_ZOOM = 12;
 const HEAD_SIZE_PX = 22;
 
 const NO_LAYERS: Layer[] = [];
 const NO_HEADS: SignalHead[] = [];
+const NO_SPOTS: SignalSpot[] = [];
 const NO_STATES: SignalStates = new Map();
 
 /**
- * The traffic signals and what they show now, at street zoom.
+ * The traffic signals: a marker for each from further out, and at street zoom
+ * what they show now.
  *
- * Mounted while its key is on. Further out than `SIGNALS_MIN_ZOOM` it asks for
- * nothing and draws nothing: the `signals` channel is opt-in, and only wanted
- * while there is a signal to look at.
+ * Mounted while its key is on. Further out than `SIGNALS_MIN_ZOOM` it only needs
+ * to know where they are, which it asks once per map: the `signals` channel is
+ * opt-in, and only wanted while there is a colour to look at.
  */
 export default function SignalsLayer() {
   const { getZoom } = useMapContext();
   const active = getZoom() >= SIGNALS_MIN_ZOOM;
-  const { settledZoom } = useSettledZoom(getZoom());
+  const { settledZoom, isZooming } = useSettledZoom(getZoom());
   const mapRevision = useMapRevision();
   const subscribed = useSignalsSubscribed();
   const [heads, setHeads] = useState<SignalHead[]>(NO_HEADS);
+  const [spots, setSpots] = useState<SignalSpot[]>(NO_SPOTS);
   const [states, setStates] = useState<SignalStates>(NO_STATES);
   const [resets, setResets] = useState(0);
+  const world = `${mapRevision}|${resets}`;
+  const loadedWorld = useRef<string | null>(null);
+
+  // A reset restarts the timeline, and can change the traffic model. A simulator
+  // that comes back may be another one.
+  useReconnect(() => setResets((count) => count + 1));
+  useEffect(() => {
+    const onReset = () => setResets((count) => count + 1);
+    client.onReset(onReset);
+    return () => client.offReset(onReset);
+  }, []);
 
   useEffect(() => {
     if (!active) return;
     setSignalsWanted(true);
     const onSignals = (updates: SignalUpdate[]) => setStates((now) => applyUpdates(now, updates));
-    // A reset restarts the timeline, and can change the traffic model.
-    const onReset = () => setResets((count) => count + 1);
     client.onSignals(onSignals);
-    client.onReset(onReset);
     return () => {
       setSignalsWanted(false);
       client.offSignals(onSignals);
-      client.offReset(onReset);
     };
   }, [active]);
 
   // The channel sends changes only, so the states are read once it is open:
-  // read before, a change in between would be missed for a whole phase.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `subscribed`, `mapRevision` and `resets` are the refetch triggers.
+  // read before, a change in between would be missed for a whole phase. The
+  // markers need no states, and make do with what is loaded.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `subscribed` is a refetch trigger.
   useEffect(() => {
-    if (!active) return;
+    if (!active && loadedWorld.current === world) return;
     let stale = false;
     client.getSignals().then(({ data }) => {
       if (stale) return;
       const signals = data?.signals ?? [];
+      loadedWorld.current = data ? world : null;
+      setSpots(signals.map(({ position: [lat, lng] }) => [lng, lat]));
       setHeads(data ? signalHeads(signals, data.driveSide) : NO_HEADS);
       setStates(new Map(signals.map(({ id, state }) => [id, state])));
       if (!data) setSignalsStatus("idle");
@@ -79,7 +99,7 @@ export default function SignalsLayer() {
     return () => {
       stale = true;
     };
-  }, [active, subscribed, mapRevision, resets]);
+  }, [active, subscribed, world]);
 
   // Once, and not per change of state: a new atlas is a new image to decode.
   const atlas = useMemo(() => (active ? createSignalAtlas() : null), [active]);
@@ -107,5 +127,11 @@ export default function SignalsLayer() {
 
   useRegisterLayers("traffic-signals", layers);
 
-  return null;
+  return (
+    <SignalMarkers
+      spots={spots}
+      zoom={settledZoom}
+      visible={!active && !isZooming && settledZoom >= MARKERS_MIN_ZOOM}
+    />
+  );
 }

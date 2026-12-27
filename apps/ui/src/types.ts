@@ -109,7 +109,7 @@ export interface Modifiers {
    * `densityGate`).
    */
   showDensity?: boolean;
-  /** Traffic signals at street zoom. On unless switched off: absent reads as on. */
+  /** Traffic signals: markers, and their colours at street zoom. On unless switched off: absent reads as on. */
   showSignals?: boolean;
   /**
    * Pickup/dropoff markers and their link line for live jobs. Optional so

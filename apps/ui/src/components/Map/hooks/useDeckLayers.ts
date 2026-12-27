@@ -58,6 +58,8 @@ const LAYER_ORDER: Record<string, number> = {
   "road-names": 22,
   breadcrumbs: 30,
   heatmap: 40,
+  // Traffic lights from further out: with the POIs (45), under routes and vehicles.
+  "signal-markers": 44,
   // Density plate replaces vehicle sprites at low zoom — above the heatmap,
   // below routes so an inspected route still reads over it.
   "vehicle-density": 45,

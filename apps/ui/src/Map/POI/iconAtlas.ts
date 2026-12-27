@@ -47,7 +47,7 @@ function rgbString(token: string): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** The coloured disc every POI marker sits on: fill, soft shadow, white ring. */
+/** The coloured disc every marker sits on: fill, soft shadow, white ring. */
 function renderDisc(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -182,44 +182,56 @@ function renderGlyph(
   ctx.restore();
 }
 
-// ─── POI atlas ──────────────────────────────────────────────────────
+// ─── Marker atlas ───────────────────────────────────────────────────
 
 /** An atlas the GPU can still bind when there is no 2D context (jsdom). */
-function emptyPOIAtlas() {
+function emptyMarkerAtlas(names: readonly string[]) {
   const iconMapping: Record<string, IconMappingEntry> = {};
-  for (const group of POI_GROUPS) {
-    iconMapping[group] = { x: 0, y: 0, width: 0, height: 0, mask: false };
+  for (const name of names) {
+    iconMapping[name] = { x: 0, y: 0, width: 0, height: 0, mask: false };
   }
   return { iconAtlas: "", iconMapping };
 }
 
-export function createPOIIconAtlas(): {
+/** One round marker per name: a disc in the colour of its token, with its glyph. */
+export function createMarkerAtlas<Name extends string>(
+  names: readonly Name[],
+  look: (name: Name) => { token: string; glyph: IconNode }
+): {
   iconAtlas: string;
   iconMapping: Record<string, IconMappingEntry>;
 } {
-  if (typeof document === "undefined") return emptyPOIAtlas();
+  if (typeof document === "undefined") return emptyMarkerAtlas(names);
 
   const canvas = document.createElement("canvas");
-  canvas.width = ICON_SIZE * POI_GROUPS.length;
+  canvas.width = ICON_SIZE * names.length;
   canvas.height = ICON_SIZE;
   const ctx = canvas.getContext("2d");
   // jsdom has no 2D context, so the module still has to import cleanly for the
   // layer tests that mount POIs.
-  if (!ctx) return emptyPOIAtlas();
+  if (!ctx) return emptyMarkerAtlas(names);
 
   const iconMapping: Record<string, IconMappingEntry> = {};
 
-  POI_GROUPS.forEach((group, i) => {
+  names.forEach((name, i) => {
+    const { token, glyph } = look(name);
     const x = i * ICON_SIZE;
     const cx = x + ICON_SIZE / 2;
     const cy = ICON_SIZE / 2;
     const r = ICON_SIZE / 2 - ICON_PAD;
-    renderDisc(ctx, cx, cy, r, rgbString(GROUP_META[group].token));
-    renderGlyph(ctx, POI_GLYPHS[group], cx, cy, r, "rgba(255,255,255,0.98)");
-    iconMapping[group] = { x, y: 0, width: ICON_SIZE, height: ICON_SIZE, mask: false };
+    renderDisc(ctx, cx, cy, r, rgbString(token));
+    renderGlyph(ctx, glyph, cx, cy, r, "rgba(255,255,255,0.98)");
+    iconMapping[name] = { x, y: 0, width: ICON_SIZE, height: ICON_SIZE, mask: false };
   });
 
   return { iconAtlas: canvas.toDataURL(), iconMapping };
+}
+
+export function createPOIIconAtlas() {
+  return createMarkerAtlas(POI_GROUPS, (group) => ({
+    token: GROUP_META[group].token,
+    glyph: POI_GLYPHS[group],
+  }));
 }
 
 // ─── Speed-limit atlas ──────────────────────────────────────────────

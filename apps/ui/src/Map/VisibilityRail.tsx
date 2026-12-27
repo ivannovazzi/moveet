@@ -56,10 +56,10 @@ const SIGNALS_NOTES: Partial<Record<SignalsStatus, string>> = {
   simple: "Signals need the realistic traffic model",
 };
 
-/** Layers that only draw close in say so. */
+/** Layers that only draw close in, or show more there, say so. */
 const ZOOM_RANGES: Partial<Record<keyof Modifiers, string>> = {
   showBuildings: " (zoom 14+)",
-  showSignals: " (zoom 15.5+)",
+  showSignals: " (colours from zoom 15.5)",
 };
 
 /**

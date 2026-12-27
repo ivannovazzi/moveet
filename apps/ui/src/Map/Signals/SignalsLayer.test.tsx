@@ -5,7 +5,7 @@ import type { SignalUpdate } from "@moveet/shared-types";
 const { registered, ctx, client, handlers } = vi.hoisted(() => {
   const handlers: Record<string, ((payload?: unknown) => void) | undefined> = {};
   return {
-    registered: { layers: [] as { id: string; props: Record<string, unknown> }[] },
+    registered: {} as Record<string, { id: string; props: Record<string, unknown> }[]>,
     ctx: { zoom: 17 },
     handlers,
     client: {
@@ -18,18 +18,22 @@ const { registered, ctx, client, handlers } = vi.hoisted(() => {
         handlers.reset = fn;
       }),
       offReset: vi.fn(),
+      onConnectionStateChange: vi.fn((fn: (info: unknown) => void) => {
+        handlers.connection = fn;
+        return () => {};
+      }),
     },
   };
 });
 vi.mock("@/utils/client", () => ({ default: client }));
 vi.mock("@/components/Map/hooks", () => ({ useMapContext: () => ({ getZoom: () => ctx.zoom }) }));
 vi.mock("@/components/Map/hooks/useDeckLayers", () => ({
-  useRegisterLayers: (_id: string, layers: typeof registered.layers) => {
-    registered.layers = layers;
+  useRegisterLayers: (id: string, layers: (typeof registered)[string]) => {
+    registered[id] = layers;
   },
 }));
 
-import SignalsLayer, { SIGNALS_MIN_ZOOM } from "./SignalsLayer";
+import SignalsLayer, { MARKERS_MIN_ZOOM, SIGNALS_MIN_ZOOM } from "./SignalsLayer";
 import {
   resetSignalsStore,
   signalsSubscribed,
@@ -58,8 +62,11 @@ const answer = (model: string, state = "GR") => ({
   },
 });
 
+/** The markers drawn from further out. */
+const markers = () => registered["signal-markers"][0].props;
+/** The colours of the heads drawn close in. */
 function shown(): unknown[] {
-  return registered.layers.flatMap(({ props }) =>
+  return registered["traffic-signals"].flatMap(({ props }) =>
     (props.data as unknown[]).map((head) => (props.getIcon as (h: unknown) => unknown)(head))
   );
 }
@@ -69,19 +76,77 @@ const status = () => renderHook(() => useSignalsStatus()).result.current;
 beforeEach(() => {
   vi.clearAllMocks();
   act(() => resetSignalsStore());
-  registered.layers = [];
+  for (const id of Object.keys(registered)) delete registered[id];
   ctx.zoom = SIGNALS_MIN_ZOOM + 1;
   client.getSignals.mockResolvedValue(answer("realistic"));
 });
 
 describe("SignalsLayer", () => {
-  it("asks for nothing and draws nothing from further out", async () => {
+  it("draws a marker per signal from further out, without the live channel", async () => {
     ctx.zoom = SIGNALS_MIN_ZOOM - 0.1;
     await act(async () => void render(<SignalsLayer />));
-    expect(client.getSignals).not.toHaveBeenCalled();
+    expect(markers().data).toEqual([[36.8, -1.3]]);
+    // Or a click on one would not reach the map.
+    expect(markers().pickable).toBe(false);
+    expect(shown()).toEqual([]);
+    expect(status()).toBe("ready");
+    expect(client.getSignals).toHaveBeenCalledTimes(1);
     expect(client.onSignals).not.toHaveBeenCalled();
     expect(wanted()).toBe(false);
-    expect(registered.layers).toHaveLength(0);
+  });
+
+  it("draws no markers from too far out", async () => {
+    ctx.zoom = MARKERS_MIN_ZOOM - 0.1;
+    await act(async () => void render(<SignalsLayer />));
+    expect(markers().data).toEqual([]);
+  });
+
+  it("hands over between markers and heads, never both", async () => {
+    vi.useFakeTimers();
+    try {
+      ctx.zoom = 14;
+      const { rerender } = render(<SignalsLayer />);
+      const zoomTo = async (zoom: number) => {
+        ctx.zoom = zoom;
+        await act(async () => rerender(<SignalsLayer />));
+        const during = [markers().data, shown()];
+        await act(async () => vi.advanceTimersByTime(400));
+        return { during, after: [markers().data, shown()] };
+      };
+      await act(async () => {});
+      expect(await zoomTo(SIGNALS_MIN_ZOOM)).toEqual({
+        during: [[], ["green"]],
+        after: [[], ["green"]],
+      });
+      expect(wanted()).toBe(true);
+
+      client.getSignals.mockClear();
+      expect(await zoomTo(15)).toEqual({ during: [[], []], after: [[[36.8, -1.3]], []] });
+      expect(wanted()).toBe(false);
+      // Where they are is known by now.
+      expect(client.getSignals).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks where they are again after a reset and a lost connection", async () => {
+    ctx.zoom = 14;
+    client.getSignals.mockResolvedValue({ data: undefined });
+    await act(async () => void render(<SignalsLayer />));
+    expect(markers().data).toEqual([]);
+
+    client.getSignals.mockResolvedValue(answer("realistic"));
+    await act(async () => {
+      handlers.connection?.({ state: "disconnected" });
+      handlers.connection?.({ state: "connected" });
+    });
+    expect(markers().data).toHaveLength(1);
+
+    client.getSignals.mockResolvedValue({ data: { ...answer("simple").data, signals: [] } });
+    await act(async () => handlers.reset?.());
+    expect(markers().data).toEqual([]);
+    expect(status()).toBe("simple");
   });
 
   it("draws the states it loads, then every change", async () => {
