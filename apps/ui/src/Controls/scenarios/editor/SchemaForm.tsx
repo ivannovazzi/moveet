@@ -40,14 +40,13 @@ const Context = createContext<FormContext>({ issues: new Map(), onChange: () => 
 export const SchemaFormProvider = Context.Provider;
 
 export const inputClass = "h-7 min-w-0 px-2 text-meta md:text-meta";
-const linkClass =
-  "rounded-[2px] text-meta text-accent underline-offset-2 hover:underline focus-ring";
+const linkClass = "rounded-sm text-meta text-accent underline-offset-2 hover:underline focus-ring";
 const chipClass = (pressed: boolean) =>
   cn(
     "rounded-md px-2 py-[3px] text-micro font-medium transition-[color,background-color] duration-fast ease-standard",
     "focus-ring",
     pressed
-      ? "bg-foreground/[0.06] text-foreground shadow-[inset_0_0_0_1px_var(--color-border-soft)]"
+      ? "bg-foreground/[0.06] text-foreground shadow-[inset_0_0_0_var(--hairline)_var(--color-border-soft)]"
       : "text-muted-foreground hover:bg-hover hover:text-foreground"
   );
 

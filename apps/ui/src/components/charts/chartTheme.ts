@@ -13,8 +13,8 @@
  *    deliberately no categorical ramp: introducing one would spend the identity
  *    channel re-encoding what the facet title already says, and would need a
  *    legend per facet.
- *  • `--color-accent` (oklch 0.62 0.15 250 → #2f8adc) measures **4.86:1**
- *    against the panel surface (`surface-raised` ≈ #16191d) and clears the
+ *  • `--color-accent` is a line's hue and measures over **3:1**
+ *    against the panel surface (`card`) and clears the
  *    lightness-band, chroma-floor and 3:1 contrast checks in dark mode
  *    (verified with the data-viz palette validator).
  *  • Status tokens stay reserved for state. They appear only on the KPI delta
@@ -24,10 +24,10 @@
 export const chartTheme = {
   /** The single series hue for every data mark. */
   series: "var(--color-accent)",
-  /** Area wash under a line — a hint of the hue, never a saturated block. */
-  areaOpacity: 0.1,
+  /** Area wash under a line: the hue at its strongest under the line, gone at the baseline. */
+  areaOpacity: 0.26,
   /** Line weight in CSS px (kept non-scaling under a stretched viewBox). */
-  strokeWidth: 2,
+  strokeWidth: 1.5,
   /** Sparklines sit at tile scale; a hair thinner reads better there. */
   sparkStrokeWidth: 1.5,
   /** Hairline grid, one step off the surface. Solid, never dashed. */

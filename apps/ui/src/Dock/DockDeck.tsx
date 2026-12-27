@@ -105,7 +105,7 @@ export interface DockDeckProps {
   onSetReplaySpeed: (speed: number) => Promise<void>;
 }
 
-const Divider = () => <div className="mx-0.5 my-2 w-px shrink-0 self-stretch bg-border-soft" />;
+const Divider = () => <div className="w-(--hairline) shrink-0 self-stretch bg-border-soft" />;
 
 /**
  * The dock's contents: the keys the current activity needs, in a frame that
@@ -190,7 +190,7 @@ export default function DockDeck({
           snapping one row of buttons into another. */}
       <div
         key={activity}
-        className="relative flex min-w-0 flex-wrap items-center justify-center gap-0.5 motion-safe:animate-fade-in-fast"
+        className="relative flex min-w-0 flex-wrap items-center justify-center phone:w-full motion-safe:animate-fade-in-fast"
       >
         {activity === "guard" && guard.pending && (
           <GuardPrompt

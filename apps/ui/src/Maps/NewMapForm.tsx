@@ -46,7 +46,7 @@ const FOCUS_RING = "focus-ring";
 
 const OPTION_ROW = cn(
   "flex w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors duration-fast ease-standard hover:bg-hover",
-  "aria-pressed:bg-selected aria-pressed:shadow-[inset_0_0_0_1px_var(--color-accent)]",
+  "aria-pressed:bg-selected aria-pressed:shadow-[inset_0_0_0_var(--hairline)_var(--color-accent)]",
   FOCUS_RING
 );
 

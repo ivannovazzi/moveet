@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import { NativeSelect } from "@/components/Inputs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Chip, LList, LRow, mono } from "@/Dock/DockPanelKit";
+import { CHIP_GROUP, Chip, LList, LRow, mono } from "@/Dock/DockPanelKit";
 import { count } from "@/lib/plural";
 import {
   CreateButton,
@@ -223,7 +223,7 @@ function StartPointEditor({
     <div className="flex flex-col gap-2 px-4 pb-3" role="group" aria-label="Edit start point">
       <div className="flex items-center justify-between gap-2">
         <span className="text-meta text-muted-foreground">For</span>
-        <div className="flex gap-1" role="group" aria-label="Start point target">
+        <div className={CHIP_GROUP} role="group" aria-label="Start point target">
           {(["all", "types", "vehicles"] as const).map((t) => (
             <Chip key={t} pressed={target === t} onClick={() => setTarget(t)}>
               {t === "all" ? "All" : t === "types" ? "Types" : "Vehicles"}

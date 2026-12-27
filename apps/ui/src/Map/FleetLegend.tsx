@@ -53,7 +53,7 @@ export default function FleetLegend({
             onClick={() => onToggle(fleet.id)}
             aria-pressed={!hidden}
             className={cn(
-              "flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-left transition-colors duration-fast ease-standard hover:bg-hover active:bg-press",
+              "flex cursor-pointer items-center gap-2 rounded-control px-1 py-1 text-left transition-colors duration-fast ease-standard hover:bg-hover active:bg-press",
               "focus-ring",
               firstPaint && "animate-fade-up"
             )}

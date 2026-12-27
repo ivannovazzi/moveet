@@ -34,74 +34,88 @@
 }
 
 @theme {
-  --radius: 0.375rem;
+  /* One scale of corners: a mark (badge, key hint, tag) 6px, a control 10px, a menu
+     14px, a surface that holds controls 16px. They nest: a menu has 4px of padding,
+     and 14 less 4 is the 10 of its rows; what lights up in a bar stands 3px inside
+     it (`cell`, below) and has the bar's corner less those 3. The utilities Tailwind
+     names by size map onto the same steps; `xs` is the check box alone. */
+  --radius: 0.625rem;
+  --radius-xs: 0.3125rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1rem;
+  --radius-control: 0.625rem;
+  --radius-menu: 0.875rem;
+  --radius-surface: 1rem;
 
-  /* Professional dark palette: deep near-neutral base, clearly elevated
-     surfaces, visible borders, crisp text, one refined-blue accent
-     (primary = accent = ring for a single coherent highlight).
+  /* Every border in the interface is one device pixel. The width and the two
+     strengths come from `:root` below, which knows the density of the screen. */
+  --default-border-width: var(--hairline);
 
-     The whole ladder sits ~4 lightness points above where it started: the map
-     ground is no longer a near-black void (see `map-backdrop` below), so every
-     surface stacked on it had to come up with it to keep the same elevation
-     gaps. Read the numbers as a scale, not as absolutes: background < card <
-     popover < muted < secondary, ~4 points apart. */
-  --color-background: oklch(0.185 0.009 255);
-  --color-foreground: oklch(0.965 0.004 255);
-  --color-card: oklch(0.245 0.011 255);
-  --color-card-foreground: oklch(0.965 0.004 255);
-  --color-popover: oklch(0.258 0.012 255);
-  --color-popover-foreground: oklch(0.965 0.004 255);
-  --color-primary: oklch(0.62 0.15 250);
+  /* One slate, from the map up to a key under the pointer. The page is the ground
+     of the map, and every surface on it is a small step lighter, so nothing is
+     black and nothing is white. Surfaces are opaque: no street name shows through
+     one. Read the numbers as a scale: background < field < card < popover < muted
+     < secondary. One quiet blue, for what is active and for the primary action.
+     contrast.test.ts holds the text to WCAG AA on all of them. */
+  --color-background: oklch(0.258 0.024 268);
+  --color-foreground: oklch(0.935 0.008 266);
+  --color-card: oklch(0.305 0.027 268);
+  --color-card-foreground: oklch(0.935 0.008 266);
+  --color-popover: oklch(0.325 0.028 268);
+  --color-popover-foreground: oklch(0.935 0.008 266);
+  --color-primary: oklch(0.7 0.095 264);
   --color-primary-foreground: oklch(0.99 0 0);
-  --color-secondary: oklch(0.295 0.013 255);
-  --color-secondary-foreground: oklch(0.965 0.004 255);
-  --color-muted: oklch(0.275 0.011 255);
-  --color-muted-foreground: oklch(0.72 0.012 255);
-  --color-accent: oklch(0.62 0.15 250);
+  --color-secondary: oklch(0.37 0.029 268);
+  --color-secondary-foreground: oklch(0.935 0.008 266);
+  --color-muted: oklch(0.345 0.028 268);
+  --color-muted-foreground: oklch(0.785 0.018 266);
+  --color-accent: oklch(0.7 0.095 264);
   --color-accent-foreground: oklch(0.99 0 0);
-  /* The accent as ink. The fill above is 4.3:1 on a panel and 3.7:1 on its own
-     tint, which is not enough at the 10 to 12px most labels are set in. Only
-     the `text-*` utilities read these, so fills, rings and glows keep the
-     accent they had. Both hold 4.5:1 up to `secondary`, tinted or not. */
-  --text-color-accent: oklch(0.73 0.12 250);
-  --text-color-primary: oklch(0.73 0.12 250);
-  --text-color-status-error: oklch(0.73 0.15 22);
+  /* The accent and the error as ink, lighter than their fills because most
+     labels are set in 10 to 12px. Only the `text-*` utilities read these. They
+     hold 4.5:1 up to `secondary`, on the tint of their own colour too. */
+  --text-color-accent: oklch(0.815 0.072 264);
+  --text-color-primary: oklch(0.815 0.072 264);
+  --text-color-status-error: oklch(0.82 0.085 22);
   /* Fills that carry small white text: badges and the dock's filled keys. */
-  --color-accent-solid: oklch(0.55 0.15 250);
-  --color-error-solid: oklch(0.57 0.19 22);
-  --color-destructive: oklch(0.62 0.2 22);
+  --color-accent-solid: oklch(0.505 0.125 267);
+  /* The upper tone of the two gradients those fills have (`fill-accent`). */
+  --color-accent-solid-top: oklch(0.555 0.122 265);
+  --color-error-solid-top: oklch(0.56 0.12 22);
+  --color-error-solid: oklch(0.51 0.12 20);
+  --color-destructive: oklch(0.71 0.12 20);
   --color-destructive-foreground: oklch(0.99 0 0);
-  --color-border: oklch(1 0 0 / 10%);
-  /* Hairline variant for internal dividers (list rows, header rules) where
-     the full-strength border would compete with content instead of quietly
-     separating it. Panel/card outer edges keep --color-border for enough
-     definition against the near-black map/background. */
-  --color-border-soft: oklch(1 0 0 / 6%);
-  --color-input: oklch(1 0 0 / 16%);
+  /* The edge of a surface or a control, and the quieter line between two rows. */
+  --color-border: oklch(0.9 0.02 266 / 12%);
+  --color-border-soft: oklch(0.9 0.02 266 / 7%);
+  --color-input: oklch(0.9 0.02 266 / 18%);
   /* A row under the pointer, a row that is chosen, a control held down. */
-  --color-hover: oklch(1 0 0 / 5%);
-  --color-press: oklch(1 0 0 / 9%);
-  --color-selected: oklch(0.62 0.15 250 / 14%);
+  --color-hover: oklch(0.9 0.02 266 / 6%);
+  --color-press: oklch(0.9 0.02 266 / 10%);
+  --color-selected: oklch(0.7 0.095 264 / 14%);
+  /* What lies between a dialog and the page behind it. */
+  --color-scrim: oklch(0.17 0.02 266 / 62%);
   /* The inside of a field, a step below the surface it sits on. */
-  --color-field: oklch(0.205 0.01 255);
-  --color-ring: oklch(0.62 0.15 250);
+  --color-field: oklch(0.262 0.024 268);
+  --color-ring: oklch(0.7 0.095 264);
   /* The accent as a line that has to be seen: focus and the lit tab. */
-  --color-accent-ink: oklch(0.73 0.12 250);
+  --color-accent-ink: oklch(0.815 0.072 264);
 
   /* ── Map ground ────────────────────────────────────────────────────────
      The deck.gl canvas is transparent, so whatever sits behind it is the
-     map's ground: one flat field, a touch more chromatic than the chrome
-     neutrals so it reads as terrain rather than as one more panel. The edge
+     map's ground: one flat field, the same tone as the page around it. The edge
      tone only frames the modal-mode inset below. */
-  --color-map-ground: oklch(0.205 0.012 258);
-  --color-map-haze: oklch(0.225 0.016 256);
-  --color-map-edge: oklch(0.17 0.013 258 / 0.5);
+  --color-map-ground: oklch(0.258 0.024 268);
+  --color-map-haze: oklch(0.288 0.026 268);
+  --color-map-edge: oklch(0.19 0.018 266 / 0.5);
 
   /* Domain semantic status tokens (decoupled from deck.gl color ramps) */
-  --color-status-ok: oklch(0.74 0.15 152);
-  --color-status-warn: oklch(0.8 0.14 80);
-  --color-status-error: oklch(0.65 0.2 22);
-  --color-status-idle: oklch(0.7 0.02 255);
+  --color-status-ok: oklch(0.8 0.085 164);
+  --color-status-warn: oklch(0.85 0.085 84);
+  --color-status-error: oklch(0.71 0.12 20);
+  --color-status-idle: oklch(0.74 0.02 266);
 
   /* Shipped with the app (see `main.tsx`), so that every machine draws the same
      letters and the figures line up the same way. */
@@ -169,29 +183,13 @@
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
-  /* ── Polish layer: elevation ───────────────────────────────────────────
-     Layered soft shadows (Tailwind v4 `--shadow-*` namespace → `shadow-<name>`).
-     Each token BUNDLES an inset top edge-highlight (light catching the top lip)
-     with the ambient + key shadows, so one class delivers the full premium
-     treatment with no extra markup. Prefer these over raw `shadow-lg`.
-       • shadow-raised      → inline raised chrome (list rows, badges, segments)
-       • shadow-elevated    → panels, legends, docked surfaces
-       • shadow-floating    → things truly above the map (dialogs, menus, search)
-       • shadow-glow-accent → active / primary emphasis (accent ring + soft halo) */
-  --shadow-raised: inset 0 1px 0 0 oklch(1 0 0 / 0.04), 0 1px 2px 0 oklch(0 0 0 / 0.3);
+  /* ── Elevation ─────────────────────────────────────────────────────────
+     One soft shadow, in the hue of the ground, for whatever lies on the map or
+     opens over a panel. It lifts the edge off a pale road, where the hairline
+     alone is lost. Both names are the same level.                          */
   --shadow-elevated:
-    inset 0 1px 0 0 oklch(1 0 0 / 0.05), 0 1px 2px 0 oklch(0 0 0 / 0.35),
-    0 6px 16px -4px oklch(0 0 0 / 0.4);
-  --shadow-floating:
-    inset 0 1px 0 0 oklch(1 0 0 / 0.06), 0 2px 6px -1px oklch(0 0 0 / 0.4),
-    0 14px 34px -8px oklch(0 0 0 / 0.5);
-  /* Corners: a control, a surface that holds controls, a dock. */
-  --radius-control: 0.375rem;
-  --radius-surface: 0.625rem;
-
-  --shadow-glow-accent:
-    inset 0 1px 0 0 oklch(1 0 0 / 0.06), 0 0 0 1px oklch(0.62 0.15 250 / 0.3),
-    0 4px 18px -4px oklch(0.62 0.15 250 / 0.32);
+    0 1px 2px oklch(0.14 0.02 266 / 0.22), 0 10px 28px -10px oklch(0.14 0.02 266 / 0.5);
+  --shadow-floating: var(--shadow-elevated);
 
   /* ── Polish layer: curated entrance animations ─────────────────────────
      Registers `animate-<name>` utilities (Tailwind v4 `--animate-*` namespace).
@@ -207,31 +205,8 @@
      a plain crossfade at the mockup's 200ms, distinct from the entrance
      `fade-up` (which also translates and runs at the slow 400ms scale). */
   --animate-fade-in-fast: fade-in-fast var(--transition-duration-fast) var(--ease-emphasized) both;
-
-  /* Bottom stop of the `surface-glass` gradient, promoted to a token so the
-     cluster badge rings reference one value instead of re-inlining the oklch
-     literal. */
-  --color-glass-bot: oklch(0.25 0.011 255 / 0.55);
-  /* Bottom stop of the more-transparent `surface-glass-strong` — used by the
-     floating dock panel and its notch so it reads as frosted glass, not a
-     flat slab, at panel size. */
-  --color-glass-strong-bot: oklch(0.25 0.011 255 / 0.5);
 }
 
-/* ── Polish layer: whisper-soft surface gradients ────────────────────────
-   Custom utilities (Tailwind v4 `@utility`). Each is a ~2-3% lightness top→
-   bottom shift — barely perceptible, just enough to give surfaces a sense of
-   light direction. Translucent variants keep `backdrop-blur` reading through.
-     • surface-glass   → replaces `bg-card/80` on glass overlays (dock, legends,
-                         zoom, search, menus). Pair with backdrop-blur + border.
-     • surface-raised  → opaque raised chrome (sidebar panel shell, list rows).
-     • surface-accent  → primary / active emphasis (replaces flat `bg-primary`).
-
-   Both glasses run near 50% alpha. They used to sit at ~80%, which on a map this
-   dark meant the blur had nothing to show: 20% of a near-black backdrop is
-   near-black, so a perfectly working `backdrop-filter` read as flat paint. At
-   ~50%, paired with the brightened/saturated backdrop filters in `DockSurface`,
-   the routes, zones and vehicles under a surface actually frost through it. */
 /* Low and narrow at once: a zoomed browser with the console open. The keys stay,
    the start hint and the legends go; the dock has the same Start. */
 @custom-variant map-narrow {
@@ -268,41 +243,6 @@
     @slot;
   }
 }
-@utility surface-glass {
-  background-image: linear-gradient(
-    180deg,
-    oklch(0.285 0.013 255 / 0.6),
-    oklch(0.25 0.011 255 / 0.55)
-  );
-}
-/* A markedly more transparent glass for large floating surfaces (the dock
-   panel). At the panel's size even `surface-glass` reads as a slab, and the
-   panel is the surface most often over busy map, so it goes lower still and
-   leans on a heavier blur to keep its content legible. Pair with
-   `backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-110`. */
-@utility surface-glass-strong {
-  background-image: linear-gradient(
-    180deg,
-    oklch(0.285 0.013 255 / 0.56),
-    oklch(0.25 0.011 255 / 0.5)
-  );
-}
-/* ── The frosting itself ─────────────────────────────────────────────────
-   The blur half of the glass, as one definition instead of a `backdrop-blur-*`
-   picked per component. Blur alone is invisible on a map this dark, so each
-   recipe also lifts brightness and saturation: that is what makes a route, a
-   heat zone or a vehicle under a surface bloom softly through it rather than
-   vanish. Pair with `surface-glass` / `surface-glass-strong`, and do not add a
-   Tailwind `backdrop-*` utility on top — it would replace this filter, not add
-   to it.
-     • glass-frost        → small map chrome (search, legends, zoom, menus)
-     • glass-frost-strong → the docks and their panels, the biggest surfaces */
-@utility glass-frost {
-  backdrop-filter: blur(24px) saturate(1.5) brightness(1.2);
-}
-@utility glass-frost-strong {
-  backdrop-filter: blur(40px) saturate(1.7) brightness(1.35);
-}
 /* The console on a window too narrow to stand it beside the map: a sheet over
    the map's lower part, above the dock. The two offsets are the shell's own
    measured bands (see `shell/ShellGrid`). It stays under the shell grid, so
@@ -321,10 +261,10 @@
     z-index: 10;
     width: auto !important;
     height: auto !important;
-    border: 1px solid var(--color-border) !important;
+    border: var(--hairline) solid var(--color-border) !important;
     border-inline: 0 !important;
-    border-start-start-radius: 14px;
-    border-start-end-radius: 14px;
+    border-radius: var(--radius-surface) var(--radius-surface) 0 0 !important;
+    margin: 0 !important;
     overflow: hidden;
   }
 }
@@ -334,10 +274,6 @@
     visibility: hidden;
   }
 }
-@utility surface-raised {
-  background-image: linear-gradient(180deg, oklch(0.264 0.011 255), oklch(0.238 0.011 255));
-}
-
 /* ── The map ground ──────────────────────────────────────────────────────
    deck.gl clears its canvas transparent, so the element behind it paints the
    map's ground, replacing the flat near-black that used to read as an empty
@@ -429,8 +365,162 @@
   --mode-frame-color: var(--color-status-idle);
 }
 
-@utility surface-accent {
-  background-image: linear-gradient(180deg, oklch(0.57 0.15 250), oklch(0.54 0.15 250));
+/* ── Light ────────────────────────────────────────────────────────────────
+   Gradients of two close tones, and only here. A surface is a little lighter at
+   its top; the fade ends after 9rem, because stretched over a whole console its
+   few steps of tone would show as bands. */
+@utility sheen {
+  background-image: linear-gradient(
+    to bottom,
+    oklch(0.95 0.02 266 / 5.5%),
+    oklch(0.95 0.02 266 / 0%) min(100%, 9rem)
+  );
+  background-repeat: no-repeat;
+  /* Under the border too, or the tile starts again there. */
+  background-origin: border-box;
+}
+/* The primary action, and the one that destroys something. */
+@utility fill-accent {
+  color: white;
+  background-color: var(--color-accent-solid);
+  background-image: linear-gradient(
+    to bottom,
+    var(--color-accent-solid-top),
+    var(--color-accent-solid)
+  );
+  transition: filter var(--transition-duration-fast) var(--ease-standard);
+  &:hover {
+    filter: brightness(1.06);
+  }
+  &:active {
+    filter: brightness(0.92);
+  }
+}
+@utility fill-danger {
+  color: white;
+  background-color: var(--color-error-solid);
+  background-image: linear-gradient(
+    to bottom,
+    var(--color-error-solid-top),
+    var(--color-error-solid)
+  );
+  transition: filter var(--transition-duration-fast) var(--ease-standard);
+  &:hover {
+    filter: brightness(1.06);
+  }
+  &:active {
+    filter: brightness(0.92);
+  }
+}
+/* A bar that fills: the end, where the news is, is the lighter one. */
+@utility fill-progress {
+  border-radius: 9999px;
+  background-color: var(--color-accent);
+  background-image: linear-gradient(to right, var(--color-accent), var(--color-accent-ink));
+}
+
+/* ── Patterns ─────────────────────────────────────────────────────────────
+   Two, drawn in one ink. Dots are ground with nothing on it: the open map (drawn
+   by Map/GridLayer, so that it moves with the map), a list without rows, the page
+   before the map is there. Stripes are something that cannot be used or was not
+   measured: a layer without data, a field that is off, a gap in a chart. Neither
+   lies under a table or a paragraph. contrast.test.ts holds the text that does
+   stand on dots to WCAG AA. */
+@utility pattern-dots {
+  background-image: radial-gradient(
+    circle,
+    var(--pattern-ink) var(--pattern-dot),
+    transparent calc(var(--pattern-dot) + 0.5px)
+  );
+  background-size: var(--pattern-gap) var(--pattern-gap);
+  background-position: center;
+}
+@utility pattern-stripes {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--pattern-ink) 0 1px,
+    transparent 1.5px 5.5px,
+    var(--pattern-ink) 6px
+  );
+}
+/* Dots behind what a positioned element holds, gone before they reach its edges. */
+@utility dotted {
+  isolation: isolate;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    @apply pattern-dots;
+    mask-image: radial-gradient(ellipse 75% 24rem at 50% 6rem, black, transparent);
+  }
+}
+
+/* A key of a joined bar. Its ground is drawn a little inside the cell, with a
+   corner that follows the bar's, so that a lit key is a soft shape between two
+   hairlines and not a filled square. `--cell-inset` and `--cell-radius` fit it
+   to smaller cells. */
+@utility cell {
+  position: relative;
+  isolation: isolate;
+  outline: none;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: var(--cell-inset, 3px);
+    z-index: -1;
+    border-radius: var(--cell-radius, calc(var(--radius-surface) - 3px));
+    transition: background-color var(--transition-duration-fast) var(--ease-standard);
+  }
+  &:hover::before {
+    background-color: var(--color-hover);
+  }
+  &:active::before {
+    background-color: var(--color-press);
+  }
+  &:focus-visible::before {
+    outline: 2px solid var(--color-accent-ink);
+    outline-offset: -2px;
+  }
+}
+/* The key that is on. */
+@utility cell-on {
+  &::before {
+    background-image: linear-gradient(
+      to bottom,
+      oklch(0.7 0.095 264 / 24%),
+      oklch(0.7 0.095 264 / 13%)
+    );
+    box-shadow: inset 0 0 0 var(--hairline) oklch(0.78 0.08 264 / 30%);
+  }
+}
+/* The key that has nothing to switch. */
+@utility cell-void {
+  &::before {
+    @apply pattern-stripes;
+  }
+}
+/* A choice between a few, in a field: smaller cells, fitted to its corner. */
+@utility cells-inset {
+  --cell-inset: 2px;
+  --cell-radius: calc(var(--radius-control) - 2px);
+  background-color: var(--color-field);
+}
+
+/* Keys that belong together are one control: no gaps, a hairline between two. */
+@utility segmented {
+  display: flex;
+  & > * + * {
+    border-inline-start: var(--hairline) solid var(--color-border-soft);
+  }
+}
+@utility segmented-y {
+  display: flex;
+  flex-direction: column;
+  & > * + * {
+    border-block-start: var(--hairline) solid var(--color-border-soft);
+  }
 }
 
 /* One ring for whatever holds the keyboard. An outline, so it adds nothing to the
@@ -544,10 +634,10 @@
   }
   * {
     scrollbar-width: thin;
-    scrollbar-color: oklch(1 0 0 / 18%) transparent;
+    scrollbar-color: oklch(0.9 0.02 266 / 20%) transparent;
   }
   ::selection {
-    background-color: oklch(0.62 0.15 250 / 40%);
+    background-color: oklch(0.7 0.095 264 / 35%);
   }
   button:not(:disabled),
   [role="tab"]:not(:disabled),
@@ -574,22 +664,27 @@
       inset: -0.9375rem;
     }
   }
+  /* Drawn at 16px, a stroke of 1.5 on Lucide's 24 is one pixel wide. In a rule
+     and not on each icon, so that they all have it. */
+  .lucide {
+    stroke-width: 1.5;
+  }
   /* The one check box, the same as the tick in a dispatch row. */
   input[type="checkbox"] {
     appearance: none;
     flex-shrink: 0;
     width: 0.875rem;
     height: 0.875rem;
-    border: 1px solid oklch(1 0 0 / 30%);
-    border-radius: 0.25rem;
+    border: var(--hairline) solid oklch(0.9 0.02 266 / 55%);
+    border-radius: var(--radius-xs);
     background: center / 0.625rem no-repeat;
     transition:
       background-color var(--transition-duration-fast) var(--ease-standard),
       border-color var(--transition-duration-fast) var(--ease-standard);
   }
   input[type="checkbox"]:checked {
-    border-color: var(--color-accent);
-    background-color: var(--color-accent);
+    border-color: var(--color-accent-solid);
+    background-color: var(--color-accent-solid);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
   }
   input[type="checkbox"]:focus-visible {
@@ -602,6 +697,34 @@
 }
 
 :root {
+  /* One device pixel, the thinnest line there is: under a CSS pixel on every dense
+     screen. A thinner line has to be stronger to be seen as well, so the colour
+     goes with the width, and a 1x screen has the faintest. */
+  --hairline: 1px;
+  @media (resolution >= 1.5dppx) {
+    --hairline: 0.6667px;
+    --color-border: oklch(0.9 0.02 266 / 17%);
+    --color-border-soft: oklch(0.9 0.02 266 / 10%);
+    --color-input: oklch(0.9 0.02 266 / 24%);
+  }
+  @media (resolution >= 2dppx) {
+    --hairline: 0.5px;
+    --color-border: oklch(0.9 0.02 266 / 23%);
+    --color-border-soft: oklch(0.9 0.02 266 / 14%);
+    --color-input: oklch(0.9 0.02 266 / 30%);
+  }
+  @media (resolution >= 3dppx) {
+    --hairline: 0.3333px;
+    --color-border: oklch(0.9 0.02 266 / 30%);
+    --color-border-soft: oklch(0.9 0.02 266 / 19%);
+    --color-input: oklch(0.9 0.02 266 / 38%);
+  }
+
+  /* The ink, the size and the distance of both patterns. */
+  --pattern-ink: oklch(0.9 0.02 266 / 14%);
+  --pattern-dot: 0.75px;
+  --pattern-gap: 16px;
+
   color-scheme: dark;
   accent-color: var(--color-accent-solid);
   font-family: var(--font-sans);

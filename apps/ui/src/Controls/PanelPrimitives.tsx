@@ -109,7 +109,7 @@ interface PanelBadgeProps extends HTMLAttributes<HTMLSpanElement> {
 }
 
 const badgeToneClasses: Record<NonNullable<PanelBadgeProps["tone"]>, string> = {
-  neutral: "border-border bg-muted text-foreground",
+  neutral: "border-border text-foreground",
   active: "border-accent/40 bg-accent/10 text-accent",
   healthy: "border-status-ok/30 bg-status-ok/10 text-status-ok",
   warning: "border-status-warn/30 bg-status-warn/10 text-status-warn",
@@ -121,7 +121,7 @@ export function PanelBadge({ children, tone = "active", className, ...props }: P
       {...props}
       data-tone={tone}
       className={cn(
-        "inline-flex h-5 min-w-5 items-center justify-center rounded-full border px-2 text-micro font-medium tabular-nums",
+        "inline-flex h-5 min-w-5 items-center justify-center rounded-sm border px-1.5 text-micro font-medium tabular-nums",
         badgeToneClasses[tone],
         className
       )}
@@ -149,7 +149,7 @@ export function PanelToolbar({ summary, children, className, ...props }: PanelTo
       {...props}
       data-panel-toolbar=""
       className={cn(
-        "flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-soft px-4 py-1.5",
+        "flex min-h-10 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-soft px-4 py-1.5",
         className
       )}
     >
@@ -177,7 +177,7 @@ interface PanelEmptyStateProps extends Omit<HTMLAttributes<HTMLDivElement>, "tit
   icon?: ReactNode;
 }
 
-/** Nothing to list. Plain text on the panel, not a card inside it. */
+/** Nothing to list. Text on the panel, on the dots that stand for empty ground. */
 export function PanelEmptyState({
   children,
   title,
@@ -188,10 +188,15 @@ export function PanelEmptyState({
   return (
     <div
       {...props}
-      className={cn("flex flex-col items-center gap-1 px-6 py-10 text-center", className)}
+      // The last thing in a panel takes the rest of it, so that the dots end where the
+      // panel does.
+      className={cn(
+        "dotted relative flex flex-col items-center gap-1 px-6 py-12 text-center last:grow",
+        className
+      )}
     >
       {icon ? (
-        <span className="mb-2 text-muted-foreground [&_svg]:size-5 [&_svg]:stroke-[1.5]">
+        <span className="mb-3 flex size-10 items-center justify-center rounded-[0.75rem] border border-border bg-popover sheen text-muted-foreground [&_svg]:size-5 [&_svg]:stroke-[1.5]">
           {icon}
         </span>
       ) : null}
@@ -289,7 +294,7 @@ export function PanelProgress({ label, percent, left, right, className }: PanelP
         aria-valuenow={Math.round(value)}
       >
         <div
-          className="h-full rounded-full bg-accent transition-[width] duration-normal ease-standard"
+          className="h-full fill-progress transition-[width] duration-normal ease-standard"
           style={{ width: `${value}%` }}
         />
       </div>

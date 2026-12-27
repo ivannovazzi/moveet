@@ -55,6 +55,7 @@ import {
   Thermometer as ThermometerBase,
   Check as CheckBase,
   ChevronDown as ChevronDownBase,
+  ChevronRight as ChevronRightBase,
   ChevronUp as ChevronUpBase,
   createLucideIcon,
   type LucideIcon,
@@ -99,6 +100,7 @@ export const FastForward = aliasIcon(FastForwardBase);
 export const CarIcon = aliasIcon(CarBase);
 export const ExpandIcon = aliasIcon(ChevronUpBase);
 export const ShrinkIcon = aliasIcon(ChevronDownBase);
+export const SpreadIcon = aliasIcon(ChevronRightBase);
 export const LayersIcon = aliasIcon(LayersBase);
 export const AlertIcon = aliasIcon(BellBase);
 export const RecordCircleIcon = aliasIcon(CircleDotBase);

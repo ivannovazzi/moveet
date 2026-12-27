@@ -49,7 +49,7 @@ export interface StatusLedsProps {
  * attribute, which is fine next to a visible label — it adds detail nobody is
  * waiting on. Here the tooltip *is* the label, so an OS tooltip's ~1s delay, no
  * styling and no keyboard path would make the row unreadable. This uses the
- * Radix primitive at `components/ui/tooltip` instead: instant, glass-styled to
+ * Radix primitive at `components/ui/tooltip` instead: instant, styled to
  * match the surface it hangs off, and reachable by tab.
  */
 export default function StatusLeds({ leds, className }: StatusLedsProps) {
@@ -62,7 +62,7 @@ export default function StatusLeds({ leds, className }: StatusLedsProps) {
         className={cn(
           // Placed by the shell grid's top-right track, centred on the search
           // band rather than hung off the top edge (see `ShellGrid`).
-          "h-auto min-h-0 gap-px rounded-surface p-1",
+          "segmented",
           "pointer-events-none opacity-0 transition-opacity duration-700 ease-emphasized",
           // Hover and focus only once the app has painted in — the same gate
           // the reveal uses, stated here because the tooltips depend on it.
@@ -72,7 +72,7 @@ export default function StatusLeds({ leds, className }: StatusLedsProps) {
         role="status"
         aria-label="Run health"
       >
-        {leds.map(({ key, icon: Icon, tone, text, title }, i) => (
+        {leds.map(({ key, icon: Icon, tone, text, title }) => (
           <Tooltip key={key}>
             <TooltipTrigger asChild>
               {/*
@@ -84,14 +84,11 @@ export default function StatusLeds({ leds, className }: StatusLedsProps) {
               <span
                 tabIndex={0}
                 className={cn(
-                  "relative flex h-6 items-center gap-1.5 rounded-md px-2 focus-ring",
-                  // A line of its own: as a border it bent with the corners.
-                  i > 0 &&
-                    "before:absolute before:-left-px before:h-3 before:w-px before:bg-border-soft",
+                  "relative flex min-w-9 items-center justify-center gap-1.5 px-2.5 cell",
                   toneTextClass(tone)
                 )}
               >
-                <Icon className="size-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                <Icon className="size-3.5 shrink-0" aria-hidden />
                 {text && (
                   <span
                     aria-hidden

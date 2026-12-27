@@ -40,7 +40,7 @@ function CommandDialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay
           data-slot="command-overlay"
-          className="fixed inset-0 z-[100] flex items-start justify-center bg-black/60"
+          className="fixed inset-0 z-[100] flex items-start justify-center bg-scrim"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) onOpenChange(false);
           }}
@@ -51,7 +51,7 @@ function CommandDialog({
             aria-describedby={undefined}
             className={cn(
               "relative mt-[12vh] flex w-[min(640px,calc(100%-2rem))] flex-col overflow-hidden outline-none",
-              "origin-top animate-scale-in rounded-surface border border-border surface-glass glass-frost-strong",
+              "origin-top animate-scale-in rounded-surface border border-border bg-popover sheen",
               "shadow-floating"
             )}
             onPointerDownOutside={(e) => e.preventDefault()}
@@ -83,7 +83,7 @@ function CommandInput({
   return (
     <div
       data-slot="command-input-wrapper"
-      className="flex h-12 items-center gap-3 border-b border-border px-4"
+      className="flex h-11 items-center gap-3 border-b border-border px-4"
     >
       <Search className="size-4 shrink-0 text-muted-foreground" />
       <CommandPrimitive.Input
@@ -102,7 +102,7 @@ function CommandList({ className, ...props }: React.ComponentProps<typeof Comman
   return (
     <CommandPrimitive.List
       data-slot="command-list"
-      className={cn("max-h-[min(420px,60vh)] overflow-y-auto p-2 outline-none", className)}
+      className={cn("max-h-[min(420px,60vh)] overflow-y-auto p-1.5 outline-none", className)}
       {...props}
     />
   );
@@ -116,7 +116,7 @@ function CommandGroup({
     <CommandPrimitive.Group
       data-slot="command-group"
       className={cn(
-        "[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-meta [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground",
+        "[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-meta [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground",
         className
       )}
       {...props}
@@ -129,7 +129,7 @@ function CommandItem({ className, ...props }: React.ComponentProps<typeof Comman
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "group flex min-h-8 phone:min-h-10 cursor-pointer select-none items-center gap-3 rounded-md px-2 py-1.5",
+        "group flex min-h-8 phone:min-h-10 cursor-pointer select-none items-center gap-3 rounded-control px-2.5 py-1.5",
         "text-foreground transition-colors duration-fast ease-standard data-[selected=true]:bg-press",
         className
       )}

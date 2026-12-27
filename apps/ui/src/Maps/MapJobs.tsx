@@ -119,7 +119,7 @@ export function MapJobs({
                     className="h-1 overflow-hidden rounded-full bg-foreground/[0.09]"
                   >
                     <div
-                      className="h-full rounded-full bg-accent transition-[width] duration-normal ease-standard"
+                      className="h-full fill-progress transition-[width] duration-normal ease-standard"
                       style={{ width: `${pct}%` }}
                     />
                   </div>

@@ -85,8 +85,6 @@ export function StatTile({
         {label}
       </div>
       <div className="flex items-baseline gap-1">
-        {/* Proportional figures: tabular-nums makes a large standalone number
-            look loose, and nothing here has to align into a column. */}
         <span className="truncate text-[1.375rem] font-semibold leading-none tracking-[-0.015em] text-foreground">
           {value}
         </span>

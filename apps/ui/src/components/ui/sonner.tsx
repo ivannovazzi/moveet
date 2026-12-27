@@ -19,8 +19,8 @@ import { cn } from "@/lib/utils";
  *
  * `unstyled` turns off sonner's padding/background/border defaults (they are all
  * gated on `[data-styled=true]`) while keeping its stacking and animation, so the
- * card below is the same material as every other floating surface: one glass, one
- * blur, one edge. The type shows up as a coloured glyph and a whisper of tone
+ * card below is the same material as every other floating surface: one ground,
+ * one hairline. The type shows up as a coloured glyph and a whisper of tone
  * wash — never as a saturated block of colour.
  */
 
@@ -36,12 +36,10 @@ const TOP_OFFSET =
 
 const CARD = cn(
   "group pointer-events-auto relative flex w-full items-start gap-2.5 overflow-hidden",
-  "rounded-[12px] border border-border px-3 py-2.5",
-  "surface-glass glass-frost",
-  // Elevation plus the machined edge, the same one the dock bars carry.
-  "shadow-[0_20px_45px_-14px_oklch(0_0_0/0.7),inset_0_1px_0_oklch(1_0_0/0.07),inset_0_-1px_0_oklch(0_0_0/0.35)]",
-  // Tone wash. It has to be a pseudo-element: `surface-glass` paints a gradient
-  // *image*, so a background-colour tint would sit underneath it and never show.
+  "rounded-surface border border-border px-3 py-2.5",
+  "bg-popover sheen",
+  "shadow-floating",
+  // Tone wash, over the card's own opaque ground.
   "before:pointer-events-none before:absolute before:inset-0 before:content-['']",
   "data-[type=success]:before:bg-status-ok/[0.09]",
   "data-[type=error]:before:bg-status-error/[0.11]",
@@ -67,8 +65,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       // open the window's middle is its edge. Sonner lays phones out itself.
       className="min-[601px]:left-[max(var(--shell-center,50%),204px)]!"
       gap={8}
-      // Laid out as a column rather than sonner's collapsed deck: the cards are
-      // glass and each is as tall as its own message, so a stack of them peeked
+      // Laid out as a column rather than sonner's collapsed deck: each card is as tall as its own message, so a stack of them peeked
       // out from behind the front one in slivers of half-clipped text.
       expand
       // Three is a stack you can still read at a glance; more is a log, and the
@@ -91,13 +88,12 @@ const Toaster = ({ ...props }: ToasterProps) => {
           title: "text-label font-medium leading-[1.35] text-foreground",
           description: "text-meta leading-[1.4] text-muted-foreground",
           actionButton: cn(
-            "relative ml-1 shrink-0 self-center rounded-md bg-accent px-2.5 py-1",
-            "text-meta font-medium text-primary-foreground shadow-raised",
-            "transition-[filter] duration-fast ease-standard hover:brightness-110",
+            "relative ml-1 shrink-0 self-center rounded-control fill-accent px-2.5 py-1",
+            "text-meta font-medium",
             "focus-ring"
           ),
           cancelButton: cn(
-            "relative ml-1 shrink-0 self-center rounded-md border border-border bg-foreground/[0.04] px-2.5 py-1",
+            "relative ml-1 shrink-0 self-center rounded-md border border-border px-2.5 py-1",
             "text-meta font-medium text-muted-foreground",
             "transition-colors duration-fast ease-standard hover:bg-foreground/[0.08] hover:text-foreground"
           ),
@@ -108,7 +104,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
           // way out.
           // `bg-transparent!` / `text-…!`: sonner paints the close button through
           // `[data-sonner-toast] [data-close-button]`, which outranks a plain
-          // utility class, so it came through as a solid black chip on the glass.
+          // utility class, so it came through as a solid black chip on the card.
           closeButton: cn(
             "relative order-last flex size-5 shrink-0 items-center justify-center self-center rounded-md phone:-my-2.5 phone:-mr-2.5",
             "border-0! bg-transparent! text-muted-foreground!",

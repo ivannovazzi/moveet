@@ -20,7 +20,7 @@ export default function DockStateRail({ tone, recording, replayProgress }: DockS
     return (
       <Rail>
         <span
-          className="block h-full rounded-full bg-accent transition-[width] duration-1000 ease-linear"
+          className="block h-full fill-progress transition-[width] duration-1000 ease-linear"
           style={{ width: `${Math.min(Math.max(replayProgress, 0), 1) * 100}%` }}
         />
       </Rail>
@@ -30,7 +30,7 @@ export default function DockStateRail({ tone, recording, replayProgress }: DockS
   if (recording) {
     return (
       <Rail>
-        <span className="block h-full w-full rounded-full bg-status-error/70 motion-safe:animate-pulse" />
+        <span className="block h-full w-full bg-status-error/70 motion-safe:animate-pulse" />
       </Rail>
     );
   }
@@ -38,7 +38,7 @@ export default function DockStateRail({ tone, recording, replayProgress }: DockS
   if (tone) {
     return (
       <Rail>
-        <span className={cn("block h-full w-full rounded-full opacity-60", toneFillClass(tone))} />
+        <span className={cn("block h-full w-full opacity-60", toneFillClass(tone))} />
       </Rail>
     );
   }
@@ -50,7 +50,7 @@ function Rail({ children }: { children: React.ReactNode }) {
   return (
     <div
       aria-hidden
-      className="pointer-events-none absolute inset-x-3 bottom-[3px] h-[2px] overflow-hidden rounded-full"
+      className="pointer-events-none absolute inset-x-4 bottom-0 h-0.5 overflow-hidden rounded-full"
     >
       {children}
     </div>

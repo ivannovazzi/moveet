@@ -4,7 +4,16 @@ import { simulatedNow } from "@/lib/simulatedTime";
 import { NativeSelect, SquaredButton } from "@/components/Inputs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Chip, Eyebrow, LList, LRow, Tag, mono, type SevTone } from "@/Dock/DockPanelKit";
+import {
+  CHIP_GROUP,
+  Chip,
+  Eyebrow,
+  LList,
+  LRow,
+  Tag,
+  mono,
+  type SevTone,
+} from "@/Dock/DockPanelKit";
 import { count } from "@/lib/plural";
 import {
   PanelEmptyState,
@@ -253,7 +262,7 @@ export default function ConditionsPanel({
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-meta text-muted-foreground">Target</span>
-            <div className="flex gap-1" role="group" aria-label="Target">
+            <div className={CHIP_GROUP} role="group" aria-label="Target">
               {TARGET_MODES.map((mode) => (
                 <Chip
                   key={mode.value}

@@ -128,7 +128,7 @@ export default function FaultsPanel({ faults, vehicles, selectedVehicleId }: Fau
       {/* ── Live device state ─────────────────────────────────────── */}
       <div className="flex flex-col gap-2 px-4 pb-3">
         <Eyebrow>Live</Eyebrow>
-        <div className="grid grid-cols-3 gap-x-4 gap-y-2.5 rounded-md bg-foreground/[0.04] px-3 py-2.5">
+        <div className="grid grid-cols-3 gap-x-4 gap-y-2.5 rounded-control border border-border-soft px-3 py-2.5">
           {LIVE_METRICS.map(({ key, label, tone }) => {
             const value = (status?.[key] as number | undefined) ?? 0;
             return (

@@ -3,7 +3,7 @@ import { FitIcon, TiltIcon, ZoomIn, ZoomOut } from "@/components/Icons";
 import { useMapControls } from "@/components/Map/hooks";
 import { useNetworkContext } from "@/data/useData";
 import { useLayerNames } from "@/hooks/useLayerNames";
-import { RAIL_KEY } from "@/Map/railKey";
+import { RAIL_KEY, RAIL_KEY_BARE } from "@/Map/railKey";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import { networkBounds } from "@/utils/coordinates";
@@ -12,8 +12,9 @@ import { setFitNetwork } from "./fitNetwork";
 /** Rail-key styling, shared by the three cluster keys. */
 const KEY_CLASS = cn(
   RAIL_KEY,
-  "size-[2.125rem] justify-center text-muted-foreground",
-  "disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent",
+  RAIL_KEY_BARE,
+  "text-muted-foreground",
+  "disabled:cursor-default disabled:opacity-40",
   "disabled:hover:text-muted-foreground"
 );
 
@@ -27,10 +28,9 @@ const KEY_CLASS = cn(
  * it is why the cluster exists; the zoom pair rides along for touch and for
  * anyone who prefers a discrete step.
  *
- * Styled as rail keys (34px, `rounded-md`, muted icon) in the same glass box as
- * the visibility rail directly above it, and stacked the same way — so the left
- * edge is one 44px column of keys on one left edge, rather than two clusters
- * that happen to be near each other. The rail says what the map draws; the
+ * Rail keys in a box of the visibility rail's own width, directly under it, so the
+ * left edge is one column of keys rather than two clusters that happen to be near
+ * each other. The rail says what the map draws; the
  * cluster says where the camera is looking.
  *
  * It used to sit *beside* the rail, offset by `left-beside-rail` — a token
@@ -64,12 +64,13 @@ export default function Zoom() {
       role="group"
       aria-label="Map controls"
       className={cn(
-        "flex animate-fade-up gap-0.5 rounded-surface border border-border surface-glass glass-frost p-1 shadow-elevated",
+        "animate-fade-up overflow-hidden rounded-surface border border-border bg-card sheen shadow-elevated",
         // As wide as the layer keys above it, whichever way they are drawn.
         named
-          ? "w-40 justify-between map-low:w-auto map-low:flex-col map-low:justify-start map-low:map-short:grid map-low:map-short:grid-cols-2"
-          : "flex-col map-short:grid map-short:grid-cols-2",
-        "phone:flex phone:w-auto phone:flex-col phone:justify-start"
+          ? "segmented w-40 map-low:grid map-low:w-auto map-low:[&>*]:border-s-0! map-low:map-short:grid-cols-2 [&>*]:flex-1"
+          : "segmented-y map-short:grid map-short:grid-cols-2 map-short:[&>*]:border-t-0!",
+        "phone:flex phone:w-auto phone:flex-col phone:[&>*]:flex-none",
+        "phone:[&>*]:border-s-0! phone:[&>*+*]:border-t! phone:[&>*+*]:border-border-soft!"
       )}
     >
       <Tip label="Fit network" keys="0" side={named ? "top" : "right"}>

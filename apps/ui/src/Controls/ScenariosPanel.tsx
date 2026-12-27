@@ -185,7 +185,7 @@ export default function ScenariosPanel({ pick, vehicles }: ScenariosPanelProps) 
         {/* ── Loaded scenario info + controls ── */}
         {hasScenario && (
           <>
-            <div className="flex flex-col gap-2 rounded-md bg-foreground/[0.04] p-3">
+            <div className="flex flex-col gap-2 rounded-control border border-border-soft p-3">
               <div className="text-label font-semibold text-foreground">
                 {status.scenario!.name}
               </div>
@@ -462,7 +462,7 @@ function DraftStrip({ draft }: { draft: Draft }) {
   return (
     <section
       aria-label="Scenario draft"
-      className="flex items-center justify-between gap-2 rounded-md border border-border-soft bg-foreground/[0.03] px-3 py-2"
+      className="flex items-center justify-between gap-2 rounded-control border border-border-soft px-3 py-2"
     >
       <div className="min-w-0">
         <div className="truncate text-label font-medium text-foreground">{draft.doc.name}</div>

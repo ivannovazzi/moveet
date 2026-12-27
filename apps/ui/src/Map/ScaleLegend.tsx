@@ -130,9 +130,9 @@ export default function ScaleLegend({
       {/*
         Solid track behind the swatches: the ramp encodes magnitude partly in
         alpha, and without a fixed backdrop the low steps would composite
-        against whatever the glass panel happens to be sitting over.
+        against the panel instead of against nothing.
       */}
-      <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-background ring-1 ring-inset ring-border-soft legend-line:order-2 legend-line:mt-0 legend-line:w-16 legend-line:shrink-0">
+      <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-background legend-line:order-2 legend-line:mt-0 legend-line:w-16 legend-line:shrink-0">
         {colorRange.map((color, i) => (
           <div
             // biome-ignore lint/suspicious/noArrayIndexKey: ramp steps are positional by definition

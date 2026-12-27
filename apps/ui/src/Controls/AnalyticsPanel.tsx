@@ -9,7 +9,16 @@ import {
   type FacetSeries,
   type StatDelta,
 } from "@/components/charts";
-import { Chip, Eyebrow, LRow, SegTabs, Tag, mono, type SegTab } from "@/Dock/DockPanelKit";
+import {
+  CHIP_GROUP,
+  Chip,
+  Eyebrow,
+  LRow,
+  SegTabs,
+  Tag,
+  mono,
+  type SegTab,
+} from "@/Dock/DockPanelKit";
 import type { Fleet } from "@/types";
 import type { AnalyticsHistoryMeta } from "@moveet/shared-types";
 import type { AnalyticsSummary, FleetAnalytics } from "@/hooks/analyticsStore";
@@ -144,7 +153,7 @@ function FleetCard({ fleetId, fleet, history }: FleetCardProps) {
       <LRow
         lead={
           <span
-            className="size-2.5 rounded-full bg-status-idle"
+            className="size-2 rounded-full bg-status-idle"
             style={fleet && { backgroundColor: fleet.color }}
           />
         }
@@ -333,7 +342,7 @@ export default function AnalyticsPanel({
               ) : null}
             </div>
             <div className="flex items-center gap-1.5">
-              <div className="flex gap-1" role="group" aria-label="Analytics view">
+              <div className={CHIP_GROUP} role="group" aria-label="Analytics view">
                 {(["chart", "table"] as const).map((v) => (
                   <Chip
                     key={v}

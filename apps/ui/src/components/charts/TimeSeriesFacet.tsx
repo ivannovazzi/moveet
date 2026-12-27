@@ -1,7 +1,8 @@
-import { useCallback, useId, useMemo, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useMemo, type KeyboardEvent, type PointerEvent } from "react";
 import { cn } from "@/lib/utils";
+import { useAreaFill } from "./AreaFill";
 import { chartTheme } from "./chartTheme";
-import { buildSeries, nearestIndexForFraction, type Insets } from "./geometry";
+import { buildSeries, gapSpans, nearestIndexForFraction, type Insets } from "./geometry";
 
 /**
  * One measure plotted against the *shared* time axis. `values` is parallel to
@@ -57,8 +58,6 @@ export function TimeSeriesFacet({
   activeIndex,
   onActiveIndexChange,
 }: TimeSeriesFacetProps) {
-  const gradientId = useId();
-
   const geom = useMemo(() => {
     const data = series.values.map((y, i) => ({ x: timestamps[i], y }));
     return buildSeries(data, {
@@ -71,6 +70,8 @@ export function TimeSeriesFacet({
       yMinSpan: series.minSpan,
     });
   }, [series.values, series.bounds, series.minSpan, timestamps, width, height, xDomain]);
+
+  const area = useAreaFill(chartTheme.series);
 
   const handlePointer = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
@@ -165,25 +166,31 @@ export function TimeSeriesFacet({
         onKeyDown={handleKeyDown}
         onBlur={() => onActiveIndexChange(null)}
       >
+        {/* Striped where there is no reading, so that a gap is not taken for a
+            line that was lost. */}
+        {gapSpans(geom).map(([from, to]) => (
+          <span
+            key={from}
+            aria-hidden
+            data-testid={`facet-gap-${series.id}`}
+            className="pattern-stripes absolute rounded-xs"
+            style={{
+              left: from,
+              width: to - from,
+              top: geom.box.y0,
+              height: geom.box.y1 - geom.box.y0,
+            }}
+          />
+        ))}
         <svg
           width={width}
           height={height}
           viewBox={`0 0 ${width} ${height}`}
           aria-hidden="true"
           focusable="false"
-          className="block"
+          className="relative block"
         >
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop
-                offset="0%"
-                stopColor={chartTheme.series}
-                stopOpacity={chartTheme.areaOpacity}
-              />
-              <stop offset="100%" stopColor={chartTheme.series} stopOpacity={0} />
-            </linearGradient>
-          </defs>
-
+          {area.definition}
           {/* Hairline gridlines, solid, one step off the surface. */}
           {geom.yTicks.map((tick) => (
             <line
@@ -193,7 +200,7 @@ export function TimeSeriesFacet({
               y1={geom.scaleY(tick)}
               y2={geom.scaleY(tick)}
               stroke={chartTheme.grid}
-              strokeWidth={1}
+              style={{ strokeWidth: "var(--hairline)" }}
               shapeRendering="crispEdges"
             />
           ))}
@@ -219,7 +226,7 @@ export function TimeSeriesFacet({
             {series.format(bottomTick)}
           </text>
 
-          <path d={geom.area} fill={`url(#${gradientId})`} stroke="none" />
+          <path d={geom.area} fill={area.fill} stroke="none" />
           <path
             d={geom.line}
             data-testid={`facet-line-${series.id}`}
@@ -249,7 +256,7 @@ export function TimeSeriesFacet({
                 y1={geom.box.y0}
                 y2={geom.box.y1}
                 stroke={chartTheme.axis}
-                strokeWidth={1}
+                style={{ strokeWidth: "var(--hairline)" }}
                 shapeRendering="crispEdges"
               />
               <circle

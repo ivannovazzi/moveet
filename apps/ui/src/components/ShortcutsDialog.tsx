@@ -29,7 +29,7 @@ export default function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogP
                       {keys.map((key) => (
                         <kbd
                           key={key}
-                          className="min-w-5 rounded border border-border bg-foreground/[0.04] px-1.5 py-0.5 text-center font-sans text-micro font-medium text-foreground"
+                          className="min-w-5 rounded-sm border border-border px-1.5 py-0.5 text-center font-sans text-micro font-medium text-foreground"
                         >
                           {key}
                         </kbd>

@@ -13,7 +13,14 @@ import VehicleTypeKey from "./VehicleTypeKey";
 import { useBuildingsStatus } from "./Buildings/buildingsStatus";
 import { useSignalsStatus, type SignalsStatus } from "./Signals/signalsStore";
 import { useDensityReplacing, useDensityTooClose } from "./Vehicle/densityGate";
-import { RAIL_KEY, RAIL_KEY_NAMED, RailName, railKeyState } from "./railKey";
+import {
+  RAIL_KEY,
+  RAIL_KEY_BARE,
+  RAIL_KEY_NAMED,
+  RailLamp,
+  RailName,
+  railKeyState,
+} from "./railKey";
 import { isLayerOn, VISIBILITY_LAYERS } from "./visibilityLayers";
 
 /**
@@ -22,15 +29,15 @@ import { isLayerOn, VISIBILITY_LAYERS } from "./visibilityLayers";
  * a key growing something to say never moves the keys below it.
  */
 const BADGE_CLASS = cn(
-  "absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center",
-  "rounded-full border-[1.5px] border-glass-bot px-[3px]",
+  "absolute right-0.5 top-0.5 flex h-3.5 min-w-3.5 items-center justify-center",
+  "rounded-sm px-[3px]",
   "text-badge font-semibold leading-none tabular-nums"
 );
 
 /** Beside a name there is room at the end of the row for it. */
 const BADGE_NAMED = cn(
-  "right-1.5 top-1/2 -translate-y-1/2 border-0",
-  "map-low:-right-0.5 map-low:-top-0.5 map-low:translate-y-0 map-low:border-[1.5px]"
+  "right-6 top-1/2 -translate-y-1/2",
+  "map-low:right-0.5 map-low:top-0.5 map-low:translate-y-0"
 );
 
 /**
@@ -40,7 +47,7 @@ const BADGE_NAMED = cn(
  */
 const NOTE_CLASS = cn(
   "pointer-events-none invisible absolute left-full top-1/2 z-10 ml-2 w-max max-w-[200px] -translate-y-1/2",
-  "rounded-md border border-border surface-glass glass-frost px-2.5 py-1.5 text-meta text-foreground shadow-elevated",
+  "rounded-surface border border-border bg-popover sheen px-2.5 py-1.5 text-meta text-foreground shadow-elevated",
   "group-hover/key:visible group-has-[:focus-visible]/key:visible"
 );
 
@@ -137,15 +144,15 @@ export interface VisibilityRailProps {
  *
  * Everything a key has to say beyond lit/unlit rides as a corner badge *on* the
  * key (the type key's hidden count, the trail length, Density's threshold), so
- * the rail is one 34px key per row whichever of them are on. Chips in
+ * the rail is one key per row whichever of them are on. Chips in
  * the flow moved every key below them down ~17px the moment one appeared — the
  * operator clicked Trails and the key they were aiming at next had moved.
  *
- * It stands on the floor of the shell's left region, directly above the `Zoom`
- * cluster (8px gap) and in the same 44px width, so the left edge reads as one
- * column of keys rather than several clusters near each other. In a window too
- * low for both, the cluster stands beside it. The legends have a column of their
- * own next to it (see `LegendStack`).
+ * It hangs from the top of the shell's left region, under the mark and above the
+ * `Zoom` cluster (8px gap), all three of one width, so the left edge reads as one
+ * column rather than several clusters near each other. In a window too low for
+ * both, the cluster stands beside it. The legends have a column of their own next
+ * to it (see `LegendStack`).
  */
 export default function VisibilityRail({
   modifiers,
@@ -186,9 +193,9 @@ export default function VisibilityRail({
       // Takes the focus when the keys open on a phone (see `MapInstruments`).
       tabIndex={-1}
       className={cn(
-        "flex animate-fade-up flex-col gap-0.5 rounded-surface outline-none border border-border surface-glass glass-frost p-1 shadow-elevated",
+        "flex animate-fade-up flex-col rounded-surface border border-border bg-card sheen shadow-elevated outline-none",
         named
-          ? "w-40 map-low:w-auto map-low:map-short:grid map-low:map-short:grid-cols-2 map-low:map-squat:grid-cols-4"
+          ? "w-40 pb-1 map-low:w-auto map-low:pb-0 map-low:map-short:grid map-low:map-short:grid-cols-2 map-low:map-squat:grid-cols-4"
           : "map-short:grid map-short:grid-cols-2 map-squat:grid-cols-4",
         // Two rows of keys leave the legends their room above them. In the least
         // room of all those are gone, and keys the size of a finger take three.
@@ -203,8 +210,10 @@ export default function VisibilityRail({
           onClick={toggleNames}
           className={cn(
             RAIL_KEY,
-            "text-muted-foreground map-low:hidden phone:hidden",
-            named ? "h-7 w-full px-2" : "size-[2.125rem] justify-center map-short:hidden"
+            "border-b border-border-soft text-muted-foreground map-low:hidden phone:hidden",
+            named
+              ? "h-8 w-full pl-3 pr-2 [--cell-inset:3px_4px] [--cell-radius:0.8125rem]"
+              : cn(RAIL_KEY_BARE, "map-short:hidden")
           )}
         >
           {named ? (
@@ -269,8 +278,8 @@ export default function VisibilityRail({
               <div
                 aria-hidden
                 className={cn(
-                  "mx-1 my-0.5 h-px bg-border-soft phone:col-span-2",
-                  named ? "map-low:map-short:hidden" : "map-short:hidden"
+                  "h-(--hairline) bg-border-soft phone:col-span-2",
+                  named ? "my-1 map-low:my-0 map-low:map-short:hidden" : "map-short:hidden"
                 )}
               />
             )}
@@ -298,14 +307,15 @@ export default function VisibilityRail({
                   onClick={press}
                   className={cn(
                     RAIL_KEY,
-                    named ? RAIL_KEY_NAMED : "size-[2.125rem] justify-center",
+                    named ? RAIL_KEY_NAMED : RAIL_KEY_BARE,
                     railKeyState(on, named),
                     (densityStarved || note) && "opacity-55",
-                    buildingsMissing && "cursor-not-allowed"
+                    buildingsMissing && "cell-void cursor-not-allowed"
                   )}
                 >
                   {icon}
                   {named && <RailName>{label}</RailName>}
+                  {named && <RailLamp on={on} />}
                 </button>
               </Tip>
 
@@ -318,7 +328,7 @@ export default function VisibilityRail({
                 <span
                   id={densityHintId}
                   data-testid="density-threshold-chip"
-                  className={cn(badge, "bg-muted-foreground text-background")}
+                  className={cn(badge, "bg-secondary text-foreground")}
                 >
                   <span aria-hidden>{`${DENSITY_MIN_VEHICLES}+`}</span>
                   <span className="sr-only">
@@ -334,7 +344,7 @@ export default function VisibilityRail({
                   className={cn(
                     badge,
                     "pointer-events-none",
-                    on ? "bg-accent text-white" : "bg-muted-foreground text-background"
+                    on ? "bg-accent-solid text-white" : "bg-secondary text-foreground"
                   )}
                 >
                   <span aria-hidden>A</span>
@@ -349,12 +359,9 @@ export default function VisibilityRail({
                   {tooClose && (
                     <span
                       aria-hidden
-                      className={cn(
-                        badge,
-                        "pointer-events-none bg-muted-foreground px-0 text-background"
-                      )}
+                      className={cn(badge, "pointer-events-none bg-secondary px-0 text-foreground")}
                     >
-                      <ZoomOut className="size-2.5" strokeWidth={3} />
+                      <ZoomOut className="size-2.5 stroke-3" />
                     </span>
                   )}
                   <span id={hintId} data-testid="rail-note" className={NOTE_CLASS}>
@@ -382,14 +389,14 @@ export default function VisibilityRail({
                         "focus-ring",
                         trailOpen
                           ? "bg-accent-solid text-white"
-                          : "bg-muted-foreground text-background hover:bg-foreground"
+                          : "bg-secondary text-foreground hover:bg-accent-solid hover:text-white"
                       )}
                     >
                       {trail.value}
                     </button>
                   </Tip>
                   {trailOpen && (
-                    <div className="absolute left-full top-0 z-10 ml-2 w-[184px] phone:left-0 phone:top-full phone:ml-0 phone:mt-1 phone:bg-card phone:bg-none animate-fade-in-fast rounded-surface border border-border surface-glass glass-frost p-3 shadow-elevated">
+                    <div className="absolute left-full top-0 z-10 ml-2 w-[184px] phone:left-0 phone:top-full phone:ml-0 phone:mt-1 animate-fade-in-fast rounded-surface border border-border bg-popover sheen p-3 shadow-floating">
                       <Range
                         label="Trail length"
                         value={trail.value}

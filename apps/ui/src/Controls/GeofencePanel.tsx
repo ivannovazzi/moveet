@@ -120,7 +120,7 @@ export default function GeofencePanel({
                   <span
                     aria-hidden="true"
                     data-testid={`swatch-${fence.id}`}
-                    className={cn("size-2.5 rounded-[3px]", !fence.active && "opacity-40")}
+                    className={cn("size-2.5 rounded-sm", !fence.active && "opacity-40")}
                     style={{ backgroundColor: geofenceColor(fence) }}
                   />
                 }

@@ -31,8 +31,8 @@ export interface StartHintProps {
  *
  * Sits top-centre, under the search bar, rather than above the dock: that
  * shelf is now Tempo/section-panel/launcher-popover territory, all of which
- * would cover it there. It is a small glass pill on the same visual system as
- * the dock (surface-glass + border + elevation), and only its own box takes
+ * would cover it there. It is a small panel of the same make as the dock
+ * (opaque, one hairline), and only its own box takes
  * pointer events, so the map stays fully draggable.
  */
 export default function StartHint({ running, ready, onStart, className }: StartHintProps) {
@@ -88,7 +88,7 @@ export default function StartHint({ running, ready, onStart, className }: StartH
         // Placed by the shell grid's middle-centre track, which already starts
         // below the search band (see `ShellGrid`).
         "relative flex max-w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-surface border border-border py-2 pl-4 pr-11 @max-[30rem]/shell:pr-3",
-        "surface-glass glass-frost shadow-elevated",
+        "bg-card sheen shadow-elevated",
         presenceClass(state),
         className
       )}

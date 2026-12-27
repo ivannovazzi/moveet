@@ -36,7 +36,7 @@ function TooltipContent({
         data-slot="tooltip-content"
         sideOffset={sideOffset}
         className={cn(
-          "z-50 w-fit origin-(--radix-tooltip-content-transform-origin) rounded-md border border-border bg-popover px-2 py-1 text-meta text-balance text-foreground shadow-floating overlay-motion",
+          "z-50 w-fit origin-(--radix-tooltip-content-transform-origin) rounded-md border border-border bg-popover sheen px-2 py-1 text-meta text-balance text-foreground shadow-floating overlay-motion",
           className
         )}
         {...props}
@@ -46,25 +46,19 @@ function TooltipContent({
           Radix's own polygon, filled — not a rotated, bordered square.
 
           This used to style the svg BOX into the arrow: `rotate-45`, two
-          borders, a glass background, and a negative `translate-y` to tuck it
+          borders, a background, and a negative `translate-y` to tuck it
           under the bubble. That geometry only works for `side="top"`. Radix
           wraps the arrow in a span it rotates per side (180deg for a tooltip
           below its trigger), so on any other side the same classes drew the
           wrong two edges and pushed the diamond OUT of the bubble instead of
           into it. The polygon inside, meanwhile, had no `fill`, so it painted
-          solid black over the glass.
+          solid black over the map.
 
           Letting Radix's polygon be the arrow makes all four sides correct for
           free. It costs the 1px border the square had; at 11x5 over a bubble
           this dark, that is not a trade worth four sides of geometry.
 
-          Filled with the OPAQUE `popover` token, not one of the translucent
-          `glass-*` stops. The bubble only reads light because `glass-frost`
-          brightens the map showing through it; an arrow is a bare polygon with
-          no backdrop-filter of its own, so at the glass stops' ~55% alpha it
-          sank into the map and the tooltip looked like it had no arrow at all.
-          `popover` sits between the gradient's two stops, so an opaque fill
-          lands on the bubble's apparent tone.
+          Filled with the bubble's own `popover` token.
 
           `-translate-y-px` tucks it one pixel INTO the bubble, so its base
           covers the content's 1px top border instead of perching on top of it

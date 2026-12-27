@@ -62,13 +62,13 @@ export default function TempoPanel({ clock, reached = null, onSetMultiplier }: T
   });
 
   return (
-    <div className="flex flex-col gap-[15px] p-[15px]">
+    <div className="flex flex-col gap-4 p-4">
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
           <div
             className={cn(
               mono,
-              "text-[34px] font-semibold leading-[0.9] tracking-[-0.02em] text-foreground"
+              "text-[2rem] font-medium leading-none tracking-[-0.02em] text-foreground"
             )}
           >
             {clock.speedMultiplier}
@@ -82,9 +82,7 @@ export default function TempoPanel({ clock, reached = null, onSetMultiplier }: T
           <Eyebrow className={TIME_OF_DAY_TONE[clock.timeOfDay]}>
             {dayPart(clock.timeOfDay, now.getHours())}
           </Eyebrow>
-          <div
-            className={cn(mono, "mt-[3px] text-[26px] font-semibold leading-none text-foreground")}
-          >
+          <div className={cn(mono, "mt-1 text-[1.5rem] font-medium leading-none text-foreground")}>
             {timeStr}
           </div>
         </div>
@@ -104,7 +102,7 @@ export default function TempoPanel({ clock, reached = null, onSetMultiplier }: T
         aria-label="Simulation tempo"
       />
 
-      <div className="grid grid-cols-4 gap-1.5">
+      <div className="segmented cells-inset overflow-hidden rounded-control border border-input">
         {SPEED_PRESETS.map((preset) => {
           const active = clock.speedMultiplier === preset;
           return (
@@ -115,11 +113,9 @@ export default function TempoPanel({ clock, reached = null, onSetMultiplier }: T
               onClick={() => onSetMultiplier(preset)}
               className={cn(
                 mono,
-                "rounded-[7px] border py-[7px] text-label font-semibold",
-                "transition-[color,background-color,box-shadow] duration-fast ease-standard",
-                active
-                  ? "border-transparent surface-accent text-white shadow-glow-accent"
-                  : "border-border-soft bg-foreground/[0.04] text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground"
+                "cell h-8 flex-1 text-label font-medium",
+                "transition-colors duration-fast ease-standard",
+                active ? "cell-on text-foreground" : "text-muted-foreground hover:text-foreground"
               )}
             >
               {preset}×

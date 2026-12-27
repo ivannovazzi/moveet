@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { over, readToken, type Rgb } from "@/test/color";
+import { ALL_EYES, difference, oklch, over, readToken, type Rgb } from "@/test/color";
 
 /**
  * Text colours against the surfaces they are printed on, read from the tokens
@@ -19,7 +19,13 @@ function contrast(x: Rgb, y: Rgb): number {
 }
 
 const AA = 4.5;
-const SURFACES = ["--color-card", "--color-popover", "--color-muted", "--color-secondary"];
+const SURFACES = [
+  "--color-field",
+  "--color-card",
+  "--color-popover",
+  "--color-muted",
+  "--color-secondary",
+];
 const WHITE: Rgb = [1, 1, 1];
 
 describe("text contrast", () => {
@@ -34,6 +40,20 @@ describe("text contrast", () => {
     expect(contrast(ink, tinted)).toBeGreaterThanOrEqual(AA);
   });
 
+  it.each(["--color-background", "--color-card"])(
+    "text reads on a dot or a stripe of the pattern on %s",
+    (surface) => {
+      const [, l, c, h, percent] =
+        css.match(/--pattern-ink: oklch\((\S+) (\S+) (\S+) \/ (\S+)%\)/) ?? [];
+      const dot = over(
+        oklch(Number(l), Number(c), Number(h)),
+        token(surface),
+        Number(percent) / 100
+      );
+      expect(contrast(token("--color-muted-foreground"), dot)).toBeGreaterThanOrEqual(AA);
+    }
+  );
+
   it.each(["--color-card", "--color-popover", "--color-muted"])(
     "error text reads on the error tint of %s",
     (surface) => {
@@ -42,7 +62,32 @@ describe("text contrast", () => {
     }
   );
 
-  it.each(["--color-accent-solid", "--color-error-solid"])("white reads on %s", (fill) => {
+  it.each([
+    "--color-accent-solid",
+    "--color-accent-solid-top",
+    "--color-error-solid",
+    "--color-error-solid-top",
+  ])("white reads on %s", (fill) => {
     expect(contrast(WHITE, token(fill))).toBeGreaterThanOrEqual(AA);
+  });
+});
+
+describe("the traffic levels", () => {
+  const css = readFileSync(`${import.meta.dirname}/tokens.css`, "utf8");
+  const LEVELS = ["free", "slow", "heavy", "jam"].map((level) =>
+    readToken(css, `--color-traffic-${level}`)
+  );
+
+  it.each(ALL_EYES)("are told apart with %s", (eyes) => {
+    for (const [i, level] of LEVELS.entries()) {
+      for (const other of LEVELS.slice(i + 1)) {
+        expect(difference(level, other, eyes)).toBeGreaterThanOrEqual(12);
+      }
+    }
+  });
+
+  it("are lighter than the ground the roads lie on", () => {
+    const ground = token("--color-map-ground");
+    for (const level of LEVELS) expect(contrast(level, ground)).toBeGreaterThanOrEqual(2);
   });
 });

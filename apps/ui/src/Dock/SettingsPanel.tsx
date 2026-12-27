@@ -79,7 +79,7 @@ function AdapterTab({
         </div>
       )}
 
-      {loading && <div className="mx-4 h-0.5 animate-pulse rounded-full bg-accent" aria-hidden />}
+      {loading && <div className="mx-4 h-0.5 animate-pulse bg-accent" aria-hidden />}
 
       {error && (
         <div className="mx-4 mt-3 rounded-md bg-status-error/10 px-3 py-2 text-meta text-status-error">

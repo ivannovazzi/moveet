@@ -303,7 +303,7 @@ export default function CommandPalette({
       </CommandList>
 
       {/* ── Footer hints ── */}
-      <div className="flex items-center gap-4 border-t border-border px-4 py-2 text-meta text-muted-foreground">
+      <div className="flex items-center gap-4 border-t border-border-soft px-4 py-2 text-meta text-muted-foreground">
         {[
           ["↑↓", "Navigate"],
           ["↵", "Run"],

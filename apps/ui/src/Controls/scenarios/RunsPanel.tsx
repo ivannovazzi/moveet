@@ -517,7 +517,7 @@ function RunCard({ letter, run }: { letter: "A" | "B"; run: ScenarioRunRecord })
   return (
     <section
       aria-label={`Run ${letter}`}
-      className="flex min-w-0 flex-col gap-1 rounded-md bg-foreground/[0.04] p-3"
+      className="flex min-w-0 flex-col gap-1 rounded-control border border-border-soft p-3"
     >
       <div className="flex items-center justify-between gap-2">
         <Eyebrow>Run {letter}</Eyebrow>

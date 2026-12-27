@@ -35,13 +35,13 @@ function Slider({
       <SliderPrimitive.Track
         data-slot="slider-track"
         className={cn(
-          "relative grow overflow-hidden rounded-full bg-input data-[orientation=horizontal]:h-1 data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-1.5"
+          "relative grow overflow-hidden rounded-full bg-foreground/15 data-[orientation=horizontal]:h-1 data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-1"
         )}
       >
         <SliderPrimitive.Range
           data-slot="slider-range"
           className={cn(
-            "absolute surface-accent data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full"
+            "absolute fill-progress data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full"
           )}
         />
       </SliderPrimitive.Track>
@@ -52,7 +52,7 @@ function Slider({
           aria-label={ariaLabel}
           aria-labelledby={ariaLabelledby}
           aria-describedby={ariaDescribedby}
-          className="phone:relative phone:after:absolute phone:after:-inset-3.5 block size-3.5 shrink-0 rounded-full bg-foreground shadow-raised ring-ring/40 transition-[box-shadow] duration-fast ease-standard focus-ring hover:ring-4 disabled:pointer-events-none disabled:opacity-50"
+          className="phone:relative phone:after:absolute phone:after:-inset-3.5 block size-3.5 shrink-0 rounded-full bg-foreground bg-[linear-gradient(to_bottom,white,var(--color-foreground))] shadow-elevated transition-colors duration-fast ease-standard focus-ring disabled:pointer-events-none disabled:opacity-50"
         />
       ))}
     </SliderPrimitive.Root>

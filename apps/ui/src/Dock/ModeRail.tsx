@@ -34,7 +34,7 @@ export default function ModeRail({ descriptor }: ModeRailProps) {
     <div
       role="status"
       aria-live="polite"
-      className="flex min-h-[2.625rem] min-w-0 flex-wrap items-center gap-3 pl-3 pr-1.5"
+      className="flex min-h-10 min-w-0 flex-wrap items-center gap-3 pl-3 pr-1.5"
     >
       <span className={cn("flex shrink-0 items-center gap-1.5", toneText)}>
         <span className="flex items-center [&_svg]:size-4">{busy ? <RailSpinner /> : icon}</span>

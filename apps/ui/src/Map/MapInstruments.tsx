@@ -55,7 +55,7 @@ export default function MapInstruments({
 
   return (
     <div className="contents" onKeyDown={closeOnEscape}>
-      <div className="pointer-events-auto relative z-10 flex shrink-0 flex-col items-start gap-2 self-end map-narrow:z-auto map-narrow:order-last map-narrow:mt-auto map-narrow:self-start map-squat:flex-row map-squat:items-end phone:contents">
+      <div className="pointer-events-auto relative z-10 flex shrink-0 flex-col items-start gap-2 self-start map-squat:self-end map-narrow:z-auto map-narrow:order-last map-narrow:mt-auto map-narrow:self-start map-squat:flex-row map-squat:items-end phone:contents">
         <div
           ref={layersRef}
           id={layersId}
@@ -68,7 +68,7 @@ export default function MapInstruments({
           {layers}
         </div>
         <div className="flex flex-col items-start gap-2 phone:pointer-events-auto phone:col-start-1 phone:row-span-2 phone:row-start-1 phone:self-end">
-          <div className="hidden rounded-surface border border-border surface-glass glass-frost p-1 shadow-elevated phone:flex">
+          <div className="hidden rounded-surface border border-border bg-card sheen shadow-elevated phone:flex">
             <Tip label={open ? "Hide layers" : "Layers"} side="right">
               <button
                 ref={keyRef}

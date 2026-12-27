@@ -17,14 +17,14 @@
      palette (index.css), so POI colors sit coherently next to
      --color-primary/--color-status-*. */
   --color-poi-transit: oklch(0.78 0.07 250);
-  --color-poi-shop: oklch(0.7 0.15 55);
-  --color-poi-food: oklch(0.72 0.16 30);
-  --color-poi-health: oklch(0.68 0.19 15);
-  --color-poi-education: oklch(0.7 0.13 210);
-  --color-poi-civic: oklch(0.7 0.12 75);
-  --color-poi-worship: oklch(0.66 0.12 300);
-  --color-poi-leisure: oklch(0.72 0.14 152);
-  --color-poi-fuel: oklch(0.8 0.15 95);
+  --color-poi-shop: oklch(0.72 0.115 58);
+  --color-poi-food: oklch(0.73 0.12 32);
+  --color-poi-health: oklch(0.7 0.14 15);
+  --color-poi-education: oklch(0.72 0.1 212);
+  --color-poi-civic: oklch(0.72 0.095 78);
+  --color-poi-worship: oklch(0.69 0.1 300);
+  --color-poi-leisure: oklch(0.74 0.1 156);
+  --color-poi-fuel: oklch(0.82 0.115 95);
 
   /* Vehicle rendering — resolved at runtime by VehiclesLayer.resolveCSSColor()
      and mirrored in the vehicle legend and the rail's VehicleTypeKey icons.
@@ -32,90 +32,94 @@
      belong to the traffic on the roads alone, so vehicles are white, blue and
      purple. Measured like the traffic colours below: about 10 or more from each
      of those and from each other, colour blind or not (vehicleColors.test.ts). */
-  --color-vehicle-fill: oklch(0.86 0.005 255);
-  --color-vehicle-car: oklch(0.86 0.005 255);
-  --color-vehicle-truck: oklch(0.74 0.14 290);
-  --color-vehicle-motorcycle: oklch(0.56 0.16 310);
-  --color-vehicle-ambulance: oklch(0.66 0.14 337);
-  --color-vehicle-bus: oklch(0.58 0.22 260);
+  --color-vehicle-fill: oklch(0.908 0.009 262);
+  --color-vehicle-car: oklch(0.908 0.009 262);
+  --color-vehicle-truck: oklch(0.751 0.134 288);
+  --color-vehicle-motorcycle: oklch(0.567 0.137 310);
+  --color-vehicle-ambulance: oklch(0.684 0.108 332);
+  --color-vehicle-bus: oklch(0.602 0.191 260);
 
   /* Overlay severity — "road danger" family for incidents, resolved at
      runtime via src/lib/mapColor.ts (deck.gl layers need numeric [r,g,b,a],
      not CSS strings). Kept separate from --color-status-* (chrome/UI state)
      so map-overlay colors can be tuned independently even though they start
      aligned. */
-  --color-overlay-danger: oklch(0.65 0.2 22);
-  --color-overlay-warning: oklch(0.8 0.14 80);
-  --color-overlay-ok: oklch(0.74 0.15 152);
+  --color-overlay-danger: oklch(0.69 0.13 22);
+  --color-overlay-warning: oklch(0.83 0.095 82);
+  --color-overlay-ok: oklch(0.78 0.095 162);
 
   /* Traffic on the roads (TrafficOverlay), free flow to jammed. Picked by
-     measuring: the closest two are 12 apart (OKLab x 100) in protanopia,
+     measuring: the closest two are 13 apart (OKLab x 100) in protanopia,
      deuteranopia and tritanopia, and nothing below 8 is told apart safely. */
-  --color-traffic-free: oklch(0.74 0.12 165);
-  --color-traffic-slow: oklch(0.78 0.165 65);
-  --color-traffic-heavy: oklch(0.62 0.2 29);
-  --color-traffic-jam: oklch(0.48 0.16 26);
+  --color-traffic-free: oklch(0.786 0.109 171);
+  --color-traffic-slow: oklch(0.821 0.153 90);
+  --color-traffic-heavy: oklch(0.667 0.151 51);
+  --color-traffic-jam: oklch(0.517 0.135 19);
   /* A closed road: bands of these two, told from the levels by the pattern. */
-  --color-traffic-closed: oklch(0.55 0.21 27);
-  --color-traffic-closed-gap: oklch(0.95 0.01 80);
+  --color-traffic-closed: oklch(0.582 0.185 34);
+  --color-traffic-closed-gap: oklch(0.92 0.012 80);
 
   /* Heatzones — vehicle-density metric, deliberately a different hue family
      from --color-overlay-danger so stacked overlays stay visually distinct. */
-  --color-overlay-density: oklch(0.62 0.19 300);
+  --color-overlay-density: oklch(0.65 0.15 300);
 
   /* Vehicle routes (Direction). Selected is the committed blue; hover is a
      pale cyan preview, kept clear of the warm traffic ramp and the trail. */
-  --color-route-selected: oklch(0.68 0.16 250);
-  --color-route-hover: oklch(0.87 0.08 200);
+  --color-route-selected: oklch(0.72 0.12 256);
+  --color-route-hover: oklch(0.88 0.06 205);
 
   /* Route/breadcrumb trail tint — distinct from all of the above. */
-  --color-overlay-trail: oklch(0.68 0.16 235);
+  --color-overlay-trail: oklch(0.72 0.115 240);
 
   /* Interaction overlays — hover feedback (vehicle rings, dispatch handles) and
      the geofence draw tool's in-progress polygon. Their own family so pointer
      affordances never read as a data colour; `draw-close` is the green
      "click here to close the polygon" target on the first vertex. */
-  --color-overlay-hover: oklch(0.85 0.17 90);
-  --color-overlay-draw: oklch(0.68 0.16 250);
-  --color-overlay-draw-close: oklch(0.74 0.15 152);
+  --color-overlay-hover: oklch(0.86 0.13 92);
+  --color-overlay-draw: oklch(0.72 0.12 256);
+  --color-overlay-draw-close: oklch(0.78 0.095 162);
 
   /* Map furniture — the near-black casing drawn under routes and traffic lines
      (and used as the label halo), and the neutral label ink drawn on top of it.
      Every map TextLayer takes these through src/lib/mapLabels.ts. */
-  --color-map-casing: oklch(0.12 0.01 255);
-  --color-map-label: oklch(0.95 0.005 255);
+  --color-map-casing: oklch(0.195 0.018 266);
+  --color-map-label: oklch(0.92 0.008 264);
 
   /* Optional 3D buildings (Map/Buildings). A neutral, before the
      light on it: well under the label ink, so the city fabric reads as context and never competes with roads, routes or units. */
-  --color-map-building: oklch(0.47 0.014 258);
+  --color-map-building: oklch(0.5 0.02 266);
 
   /* The ground (Map/Land). Green and water have to be found at a glance, from the
      whole city down to a street, so they are clearly off the plain map; and all
      of it is darker than the smallest road, so that it never competes with one.
      The green leans to yellow, away from the "Free flow" of the traffic. */
-  --color-map-land-built: oklch(0.218 0.016 266);
-  --color-map-land-park: oklch(0.272 0.05 148);
-  --color-map-land-wood: oklch(0.3 0.06 148);
-  --color-map-land-water: oklch(0.32 0.07 245);
-  --color-map-land-paved: oklch(0.262 0.014 262);
+  --color-map-land-built: oklch(0.272 0.025 270);
+  --color-map-land-park: oklch(0.34 0.037 168);
+  --color-map-land-wood: oklch(0.356 0.042 168);
+  --color-map-land-water: oklch(0.382 0.066 243);
+  --color-map-land-paved: oklch(0.31 0.018 266);
+
+  /* The dot grid on the empty map (Map/GridLayer): where nothing is mapped there
+     is still a ground, and it moves with the map. */
+  --color-map-dot: oklch(0.42 0.03 268);
 
   /* Roads (components/Map), in four steps of importance, with the dark casing
      that sets them off from the ground, and close up their kerb and markings. */
-  --color-map-road-minor: oklch(0.35 0.013 260);
-  --color-map-road-street: oklch(0.38 0.014 260);
-  --color-map-road-major: oklch(0.42 0.016 258);
-  --color-map-road-highway: oklch(0.46 0.018 256);
-  --color-map-road-casing: oklch(0.155 0.012 258);
-  --color-map-road-kerb: oklch(0.56 0.012 258);
-  --color-map-road-marking: oklch(0.76 0.01 258);
+  --color-map-road-minor: oklch(0.405 0.024 268);
+  --color-map-road-street: oklch(0.43 0.025 268);
+  --color-map-road-major: oklch(0.468 0.026 268);
+  --color-map-road-highway: oklch(0.505 0.027 268);
+  --color-map-road-casing: oklch(0.212 0.018 266);
+  --color-map-road-kerb: oklch(0.6 0.016 266);
+  --color-map-road-marking: oklch(0.75 0.012 264);
 
   /* New map area picker (Maps/picker): the world map's sea, land and borders,
      and the searched place's outline. A quiet ground a step off the map
      ground, so the box (draw blue) and the extract highlight (accent) carry
      the colour. Read by deck.gl via mapColor.ts. */
-  --color-picker-sea: oklch(0.175 0.012 250);
-  --color-picker-land: oklch(0.255 0.012 258);
-  --color-picker-border: oklch(0.42 0.012 258);
+  --color-picker-sea: oklch(0.245 0.024 256);
+  --color-picker-land: oklch(0.32 0.02 266);
+  --color-picker-border: oklch(0.45 0.016 264);
   --color-picker-outline: oklch(0.78 0.08 205);
   /* The picker's optional overlays, each toggled from its legend: preset
      areas (warm), library map extents (green; the active map drawn bolder),
@@ -127,11 +131,11 @@
   /* Heat ramp (HeatLayer), cool/sparse → hot/dense. A warm sequential ramp of
      its own so density reads as intensity rather than as the categorical
      overlay hues above. */
-  --color-heat-1: oklch(0.85 0.12 80);
-  --color-heat-2: oklch(0.8 0.15 65);
-  --color-heat-3: oklch(0.72 0.18 45);
-  --color-heat-4: oklch(0.62 0.21 30);
-  --color-heat-5: oklch(0.5 0.19 25);
+  --color-heat-1: oklch(0.86 0.095 84);
+  --color-heat-2: oklch(0.8 0.12 68);
+  --color-heat-3: oklch(0.72 0.14 48);
+  --color-heat-4: oklch(0.62 0.155 32);
+  --color-heat-5: oklch(0.51 0.14 24);
 }
 
 /* The app ships dark-only (`dark` is hard-set on <html>). Should that class

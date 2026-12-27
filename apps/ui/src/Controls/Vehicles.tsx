@@ -284,11 +284,11 @@ const VehicleRow = memo(function VehicleRow({
             <span
               aria-hidden="true"
               className={cn(
-                "grid size-3.5 shrink-0 place-items-center rounded-[4px] border border-foreground/30 text-white transition-colors duration-fast ease-standard",
+                "grid size-3.5 shrink-0 place-items-center rounded-sm border border-foreground/30 text-white transition-colors duration-fast ease-standard",
                 isChecked && "border-accent bg-accent"
               )}
             >
-              {isChecked && <CheckIcon className="size-2.5" strokeWidth={3.5} />}
+              {isChecked && <CheckIcon className="size-2.5 stroke-[3.5]" />}
             </span>
           ) : (
             fleetColor && (
@@ -298,24 +298,19 @@ const VehicleRow = memo(function VehicleRow({
               />
             )
           )}
-          <span
-            className={cn(
-              mono,
-              "min-w-0 flex-auto truncate text-label font-medium text-foreground"
-            )}
-          >
+          <span className="min-w-0 flex-auto truncate text-label font-medium text-foreground">
             {name}
           </span>
           {/* The badges give way first, and all the way: a unit is told from the
               next by its name. */}
           {type && type !== "car" && (
-            <span className="min-w-0 shrink-[9999] truncate rounded-[4px] bg-foreground/[0.08] px-1 py-px text-micro font-medium text-muted-foreground">
+            <span className="min-w-0 shrink-[9999] truncate rounded-sm bg-foreground/[0.08] px-1 py-px text-micro font-medium text-muted-foreground">
               {VEHICLE_TYPE_LABELS[type] ?? type}
             </span>
           )}
           {faultSummary && (
             <span
-              className="min-w-0 shrink-[9999] truncate rounded-[4px] bg-status-warn/12 px-1 py-px text-micro font-medium text-status-warn"
+              className="min-w-0 shrink-[9999] truncate rounded-sm bg-status-warn/12 px-1 py-px text-micro font-medium text-status-warn"
               title={`Device fault: ${faultSummary}`}
             >
               {faultSummary}
@@ -597,7 +592,7 @@ export default function VehicleList({
             <button
               type="button"
               onClick={() => onFilterChange("")}
-              className="absolute right-1.5 flex size-5 shrink-0 items-center justify-center rounded-[4px] text-muted-foreground transition-colors duration-fast ease-standard hover:bg-press hover:text-foreground focus-ring"
+              className="absolute right-1.5 flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-fast ease-standard hover:bg-press hover:text-foreground focus-ring"
               aria-label="Clear search"
             >
               <CloseIcon className="size-3.5" />

@@ -15,11 +15,10 @@ export interface SectionPillProps {
 }
 
 /**
- * One of the four section keys, always in the same place, its name under its
+ * One of the four section keys, always in the same place, its name beside its
  * icon: four pictures do not say which of them holds the jobs.
  *
- * Selected, the key takes the selected ground and a 2px accent bar at the bottom
- * edge.
+ * Selected, the key is lit: a soft accent ground inside its cell (`cell-on`).
  *
  * A lit key is also the way back: pressing it collapses the section, which is
  * why its buttons carry no close button of their own.
@@ -43,30 +42,21 @@ const SectionPill = forwardRef<HTMLButtonElement, SectionPillProps>(function Sec
         aria-controls="console-panel"
         onClick={onClick}
         className={cn(
-          "group relative flex h-[2.625rem] w-14 shrink-0 flex-col items-center justify-center gap-1 self-center rounded-md",
-          "transition-[background-color,color,box-shadow] duration-fast ease-standard",
-          "focus-ring",
-          "[&_svg]:relative [&_svg]:size-[1.0625rem]",
+          "group relative flex h-10 shrink-0 items-center justify-center gap-1.5 px-3 phone:grow phone:px-1.5",
+          "cell transition-colors duration-fast ease-standard",
+          "[&_svg]:size-4",
           active
-            ? "bg-selected text-foreground [&_svg]:text-accent-ink"
-            : "text-muted-foreground hover:bg-hover hover:text-foreground active:bg-press"
+            ? "cell-on text-foreground [&_svg]:text-accent-ink"
+            : "text-muted-foreground hover:text-foreground"
         )}
       >
         {section.icon}
-        <span className="text-micro font-medium leading-none">{section.label}</span>
-        {/* the key's lit edge, seated where its buttons unfold */}
-        <span
-          aria-hidden
-          className={cn(
-            "absolute inset-x-4 bottom-0 h-[2px] rounded-full transition-[opacity,scale] duration-normal ease-emphasized",
-            active ? "bg-accent opacity-100" : "scale-x-50 bg-accent opacity-0"
-          )}
-        />
+        <span className="text-meta font-medium leading-none">{section.label}</span>
         {badge && badge.count > 0 && (
           <span
             className={cn(
-              "absolute right-1.5 top-0.5 flex h-[0.9375rem] min-w-[0.9375rem] items-center justify-center rounded-full",
-              "border-[1.5px] border-glass-bot px-[3px] text-badge font-semibold leading-none tabular-nums text-white",
+              "absolute left-[1.125rem] top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-sm",
+              "px-[3px] text-badge font-semibold leading-none tabular-nums text-white",
               badge.tone === "error" ? "bg-error-solid" : "bg-accent-solid"
             )}
           >

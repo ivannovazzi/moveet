@@ -3,13 +3,14 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/utils";
 import type { VehicleType } from "@/types";
 import { VEHICLE_TYPES } from "./Vehicle/vehicleTypes";
-import { RAIL_KEY, RAIL_KEY_NAMED, RailName, railKeyState } from "./railKey";
+import { RAIL_KEY, RAIL_KEY_BARE, RAIL_KEY_NAMED, RailName, railKeyState } from "./railKey";
 import {
   AmbulanceIcon,
   Bus,
   CarIcon,
   FilterIcon,
   MotorcycleIcon,
+  SpreadIcon,
   TruckIcon,
 } from "@/components/Icons";
 
@@ -100,19 +101,24 @@ export default function VehicleTypeKey({
           onClick={() => setOpen((wasOpen) => !wasOpen)}
           className={cn(
             RAIL_KEY,
-            named ? RAIL_KEY_NAMED : "size-[2.125rem] justify-center",
+            named ? RAIL_KEY_NAMED : RAIL_KEY_BARE,
             railKeyState(filtering || open, named)
           )}
         >
           <FilterIcon />
-          {named && <RailName>Vehicle types</RailName>}
+          {named && (
+            <>
+              <RailName>Vehicle types</RailName>
+              <SpreadIcon className="-mr-[3px] ml-auto size-3! map-low:hidden" />
+            </>
+          )}
           {filtering && (
             <span
               className={cn(
-                "absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center",
-                "rounded-full border-[1.5px] border-glass-bot bg-accent-solid px-[3px]",
+                "absolute right-0.5 top-0.5 flex h-3.5 min-w-3.5 items-center justify-center",
+                "rounded-sm bg-accent-solid px-[3px]",
                 "text-badge font-semibold leading-none tabular-nums text-white",
-                named && "right-1.5 top-1.5 map-low:-right-0.5 map-low:-top-0.5"
+                named && "right-7 top-1.5 map-low:right-0.5 map-low:top-0.5"
               )}
             >
               {hiddenCount}
@@ -129,7 +135,7 @@ export default function VehicleTypeKey({
           <div
             role="group"
             aria-label="Vehicle type filters"
-            className="flex w-max max-w-[min(24rem,80vw)] animate-fade-in-fast flex-wrap gap-0.5 rounded-surface border border-border bg-card p-1 shadow-elevated"
+            className="flex w-max max-w-[min(30rem,80vw)] animate-fade-in-fast flex-wrap gap-(--hairline) overflow-hidden rounded-surface border border-border bg-popover bg-[linear-gradient(var(--color-border-soft)_0_0)] shadow-floating"
           >
             {VEHICLE_TYPES.map(({ type, label, color }) => {
               const hidden = hiddenVehicleTypes.has(type);
@@ -141,13 +147,13 @@ export default function VehicleTypeKey({
                     aria-label={label}
                     onClick={() => onToggle(type)}
                     className={cn(
-                      "flex h-[1.875rem] shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-meta",
-                      "transition-[background-color,color,opacity] duration-fast ease-standard",
-                      "focus-ring",
+                      "flex h-8 shrink-0 grow cursor-pointer items-center gap-1.5 px-2.5 text-meta",
+                      "transition-colors duration-fast ease-standard",
+                      "focus-ring-inset",
                       "[&_svg]:size-4",
                       hidden
-                        ? "text-muted-foreground line-through hover:bg-hover hover:text-foreground"
-                        : "bg-hover text-foreground hover:bg-press"
+                        ? "bg-popover text-muted-foreground line-through hover:bg-muted hover:text-foreground"
+                        : "bg-popover text-foreground hover:bg-muted"
                     )}
                   >
                     <span aria-hidden="true" style={hidden ? undefined : { color }}>

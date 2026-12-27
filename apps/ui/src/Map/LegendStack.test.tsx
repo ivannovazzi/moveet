@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import LegendStack, { getLegendHost, LEGEND_ORDER, renderInSlot } from "./LegendStack";
 
@@ -57,18 +58,44 @@ describe("LegendStack", () => {
     // The overlays live inside DeckGLMap and the column lives in the shell, so
     // they find each other through the module store rather than a ref threaded
     // down the map tree.
-    expect(getLegendHost()).toBe(stack.firstElementChild);
+    const heading = screen.getByRole("button", { name: "Legend" });
+    expect(getLegendHost()).toBe(document.getElementById(heading.getAttribute("aria-controls")!));
+    expect(stack).toContainElement(getLegendHost());
     unmount();
     expect(getLegendHost()).toBeNull();
   });
 
   it("keeps the column click-through until it actually has to scroll", () => {
-    const { container } = render(<LegendStack />);
-    const column = container.querySelector("[role='group'] > div") as HTMLElement;
+    render(<LegendStack />);
+    const column = getLegendHost()!;
     // jsdom reports no layout, so nothing overflows: the column stays out of
     // the pointer's way and only clips.
     expect(column.className).not.toContain("pointer-events-auto");
     expect(column.className).toContain("overflow-hidden");
+  });
+});
+
+describe("the legend's heading", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("folds the legends and remembers it", async () => {
+    const { unmount } = render(<LegendStack />);
+    const heading = screen.getByRole("button", { name: "Legend" });
+    // Open until folded: the colours are explained to whoever has not asked.
+    expect(heading).toHaveAttribute("aria-expanded", "true");
+
+    await userEvent.click(heading);
+    expect(heading).toHaveAttribute("aria-expanded", "false");
+    expect(getLegendHost()!.className).toContain("hidden");
+    // On a phone they are a line each, with no heading to bring them back.
+    expect(getLegendHost()!.className).toContain("legend-line:flex");
+
+    unmount();
+    render(<LegendStack />);
+    expect(screen.getByRole("button", { name: "Legend" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
   });
 });
 

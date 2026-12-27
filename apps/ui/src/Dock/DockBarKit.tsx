@@ -2,14 +2,14 @@ import { cn } from "@/lib/utils";
 import type { StatusTone } from "./DockPanelKit";
 
 /**
- * Shared chrome for the dock *bar* (the 54px transport strip), as distinct from
+ * Shared chrome for the dock *bar* (the 40px transport strip), as distinct from
  * `DockPanelKit`, which dresses the panel that opens above it. Everything the
  * bar draws — transport buttons, keycaps, rail actions, tone tints — comes from
  * here so the three centre-slot states (launcher, mode rail, replay rail) read
  * as one instrument rather than three components that happen to be adjacent.
  */
 
-/** A 36×42 dock icon button — the transport/rail unit of the bar. */
+/** A 40px cell of the bar holding one icon — the transport/rail unit. */
 export function IconButton({
   children,
   className,
@@ -19,12 +19,10 @@ export function IconButton({
     <button
       type="button"
       className={cn(
-        "flex h-[2.625rem] w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground",
-        "transition-[color,background-color,opacity] duration-fast ease-standard",
-        "hover:bg-hover hover:text-foreground active:bg-press",
-        "focus-ring",
-        "disabled:pointer-events-none disabled:opacity-35",
-        "[&_svg]:size-[1.0625rem]",
+        "flex h-10 w-10 shrink-0 items-center justify-center text-muted-foreground",
+        "cell transition-colors duration-fast ease-standard hover:text-foreground",
+        "disabled:pointer-events-none disabled:opacity-40",
+        "[&_svg]:size-4",
         className
       )}
       {...rest}
@@ -39,7 +37,7 @@ export function Kbd({ children, className }: { children: React.ReactNode; classN
   return (
     <kbd
       className={cn(
-        "rounded border border-border bg-foreground/[0.04] px-1 py-px",
+        "rounded-sm border border-border bg-foreground/[0.04] px-1 py-0.5",
         "font-sans text-micro font-medium leading-none text-muted-foreground",
         className
       )}
@@ -51,17 +49,14 @@ export function Kbd({ children, className }: { children: React.ReactNode; classN
 
 const RAIL_BUTTON_VARIANT = {
   /** The mode's Enter action. One per rail, filled, accent. */
-  primary: cn(
-    "bg-accent-solid text-primary-foreground shadow-raised",
-    "hover:brightness-110 disabled:pointer-events-none disabled:opacity-40"
-  ),
+  primary: cn("fill-accent", "disabled:pointer-events-none disabled:opacity-40"),
   /** Leaving / cancelling. Quiet, bordered. */
   quiet: cn(
-    "border border-input text-foreground hover:bg-hover active:bg-press",
+    "border border-input text-foreground hover:border-foreground/50 hover:bg-hover active:bg-press",
     "disabled:pointer-events-none disabled:opacity-40"
   ),
   /** Destructive confirmation inside the guard prompt. */
-  danger: "bg-error-solid text-white shadow-raised hover:brightness-110",
+  danger: "fill-danger",
 } as const;
 
 /** A compact action button sized for the bar (28px tall). */
@@ -80,8 +75,8 @@ export function RailButton({
     <button
       type="button"
       className={cn(
-        "flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5",
-        "text-meta font-medium transition-[background-color,color,filter,opacity] duration-fast ease-standard",
+        "flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-2.5",
+        "text-meta font-medium transition-[background-color,border-color,color,filter] duration-fast ease-standard",
         "focus-ring",
         RAIL_BUTTON_VARIANT[variant],
         className
@@ -90,12 +85,7 @@ export function RailButton({
     >
       {children}
       {keycap && (
-        <Kbd
-          className={cn(
-            "phone:hidden",
-            variant === "primary" && "border-white/25 bg-white/10 text-white/80"
-          )}
-        >
+        <Kbd className={cn("phone:hidden", variant === "primary" && "border-white/50 text-white")}>
           {keycap}
         </Kbd>
       )}

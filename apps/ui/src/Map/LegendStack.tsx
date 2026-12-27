@@ -15,6 +15,10 @@
  * register their deck.gl layers), so they can't be moved into this subtree.
  * They portal their legend here instead, via `renderInSlot`.
  *
+ * They share one panel, a hairline between two, with one heading that folds them
+ * all. Each used to be a box of its own, and three boxes of the same weight as
+ * the controls were the first thing seen on the map.
+ *
  * `FleetLegend` is the one exception: App renders it as a sibling of `Map`,
  * not as a child overlay, and has no way to hand it this stack's slot ref
  * without a change to App.tsx. `fleets` still has a reserved `LEGEND_ORDER`
@@ -30,6 +34,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -39,6 +44,9 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { ShrinkIcon } from "@/components/Icons";
+import { useLegendOpen } from "@/hooks/useLegendOpen";
+import { cn } from "@/lib/utils";
 
 /** The stack element an overlay portals its legend into, once mounted. */
 export type LegendSlot = RefObject<HTMLElement | null>;
@@ -124,7 +132,7 @@ export function renderInSlot(
     <div
       // Full height or scrolled to, never squeezed: a legend shrunk to a sliver
       // still had its buttons in the tab order.
-      className="pointer-events-none shrink-0"
+      className="pointer-events-none shrink-0 border-t border-border-soft legend-line:border-t-0"
       style={{ order: LEGEND_ORDER[slotKey] }}
       data-legend-slot={slotKey}
     >
@@ -143,7 +151,9 @@ interface LegendStackProps {
 
 export default function LegendStack({ children, ref }: LegendStackProps) {
   const columnRef = useRef<HTMLDivElement | null>(null);
+  const columnId = useId();
   const [overflowing, setOverflowing] = useState(false);
+  const [open, toggleOpen] = useLegendOpen();
 
   // The column is both the portal host (so flex `order` applies to portalled
   // children) and the element we measure, so the caller's ref and ours share
@@ -184,7 +194,7 @@ export default function LegendStack({ children, ref }: LegendStackProps) {
         // region (see `ShellGrid`), so the search band above it and the dock
         // below it are grid tracks. `min-h-0` is what lets the inner scroller
         // shrink inside that.
-        "flex min-h-0 w-44 flex-col map-tiny:hidden phone:flex phone:w-full",
+        "flex min-h-0 w-46 flex-col map-tiny:hidden phone:flex phone:w-full",
         // In a low map it lies at the foot, between the keys and the credit, and
         // takes the room there is without asking for any (see `legend-line`).
         "map-squat:w-0 map-squat:grow map-squat:self-end",
@@ -198,19 +208,49 @@ export default function LegendStack({ children, ref }: LegendStackProps) {
       ].join(" ")}
     >
       <div
-        ref={attach}
-        className={[
-          "flex max-h-full min-h-0 flex-col gap-2 legend-line:gap-1",
-          // Every legend at once can outgrow a small window, so the column
-          // scrolls rather than clipping the last one away. Only then does it
-          // need the pointer, to catch the wheel and the scrollbar. Below that
-          // it stays click-through like its parent.
-          overflowing
-            ? "pointer-events-auto overflow-y-auto overscroll-contain [scrollbar-width:thin]"
-            : "overflow-hidden",
-        ].join(" ")}
+        className={cn(
+          // No legend, no panel. The column inside stays mounted for the next one.
+          "hidden max-h-full min-h-0 flex-col overflow-hidden has-[[data-legend-slot]]:flex",
+          "rounded-surface border border-border bg-card sheen shadow-elevated legend-line:w-fit legend-line:max-w-full"
+        )}
       >
-        {children}
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={columnId}
+          onClick={toggleOpen}
+          className={cn(
+            "pointer-events-auto flex h-8 shrink-0 items-center justify-between pl-3 pr-2 legend-line:hidden",
+            "text-meta font-semibold text-foreground/90 transition-colors duration-fast ease-standard",
+            "cell [--cell-inset:3px_4px]"
+          )}
+        >
+          Legend
+          <ShrinkIcon
+            className={cn(
+              "size-3.5 text-muted-foreground transition-[rotate] duration-fast ease-standard",
+              !open && "-rotate-90"
+            )}
+          />
+        </button>
+        <div
+          ref={attach}
+          id={columnId}
+          className={[
+            "flex max-h-full min-h-0 flex-col",
+            // In a line they have no heading to fold them.
+            open ? "" : "hidden legend-line:flex",
+            // Every legend at once can outgrow a small window, so the column
+            // scrolls rather than clipping the last one away. Only then does it
+            // need the pointer, to catch the wheel and the scrollbar. Below that
+            // it stays click-through like its parent.
+            overflowing
+              ? "pointer-events-auto overflow-y-auto overscroll-contain [scrollbar-width:thin]"
+              : "overflow-hidden",
+          ].join(" ")}
+        >
+          {children}
+        </div>
       </div>
     </div>
   );

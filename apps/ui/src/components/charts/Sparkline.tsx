@@ -1,5 +1,6 @@
-import { useId, useMemo } from "react";
+import { useMemo } from "react";
 import { cn } from "@/lib/utils";
+import { useAreaFill } from "./AreaFill";
 import { chartTheme } from "./chartTheme";
 import { buildSeries } from "./geometry";
 
@@ -48,7 +49,7 @@ function countReadings(data: SparkPoint[]): number {
 }
 
 /**
- * A 2px trend line with a ~10% area wash and an emphasised end dot — a micro
+ * A trend line with an area wash that fades out below it and an emphasised end dot — a micro
  * chart, not a standalone one: no axes, no gridlines, no labels.
  *
  * Used both as the `trend` slot of a stat tile (where the value it trends is
@@ -74,8 +75,8 @@ export function Sparkline({
   label,
   className,
 }: SparklineProps) {
-  const gradientId = useId();
   const hue = color ?? chartTheme.series;
+  const area = useAreaFill(hue);
 
   const geom = useMemo(() => {
     if (countReadings(data) < 2) return null;
@@ -100,20 +101,10 @@ export function Sparkline({
         aria-hidden={label ? undefined : true}
         focusable="false"
       >
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={hue} stopOpacity={chartTheme.areaOpacity * 2.2} />
-            <stop offset="100%" stopColor={hue} stopOpacity={0} />
-          </linearGradient>
-        </defs>
+        {area.definition}
         {/* One path holding every run's closed subpath — the wash breaks with
             the line rather than washing across a stretch with no readings. */}
-        <path
-          d={geom.area}
-          data-testid="sparkline-area"
-          fill={`url(#${gradientId})`}
-          stroke="none"
-        />
+        <path d={geom.area} data-testid="sparkline-area" fill={area.fill} stroke="none" />
         <path
           d={geom.line}
           data-testid="sparkline-line"
