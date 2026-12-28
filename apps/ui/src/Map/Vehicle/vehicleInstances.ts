@@ -111,19 +111,22 @@ export class SpriteInstances extends Instances {
 
   /**
    * The finished rows. `revision` counts the changes of the vehicles' looks and
-   * of the atlas; `iconDefOf` gives a slot's row of the icon atlas.
+   * of the atlas; `iconDefOf` gives a slot's row of the icon atlas and `strengthOf`
+   * how much of its opacity a vehicle keeps.
    */
   data(
     styles: VehicleStyles,
     revision: number,
-    iconDefOf: (slot: number) => Float32Array
+    iconDefOf: (slot: number) => Float32Array,
+    strengthOf: (slot: number) => number = () => 1
   ): BinaryData {
     if (this.takeStale(revision)) {
       this.colors.fill(255, 0, this.count * 4);
       for (let i = 0; i < this.count; i++) {
         const slot = this.slots[i];
         // The sprite carries the colour; white at less than full alpha dims it.
-        this.colors[i * 4 + 3] = styles.idle[slot] ? IDLE_ICON_ALPHA : MOVING_ICON_ALPHA;
+        const alpha = styles.idle[slot] ? IDLE_ICON_ALPHA : MOVING_ICON_ALPHA;
+        this.colors[i * 4 + 3] = alpha * strengthOf(slot);
         this.iconDefs.set(iconDefOf(slot), i * ICON_DEF_SIZE);
       }
       this.looks = {

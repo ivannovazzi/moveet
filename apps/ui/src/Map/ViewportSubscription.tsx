@@ -22,7 +22,10 @@ function subscribe(listener: () => void): () => void {
  * Tells the simulator which part of the map this page shows. Renders nothing: it is a
  * component so that a pan re-renders this and not the app around it.
  */
-export default function ViewportSubscription() {
-  useSubscribeFilter(useSyncExternalStore(subscribe, () => viewport));
+export default function ViewportSubscription({ wholeMap }: { wholeMap?: boolean }) {
+  useSubscribeFilter(
+    useSyncExternalStore(subscribe, () => viewport),
+    wholeMap
+  );
   return null;
 }

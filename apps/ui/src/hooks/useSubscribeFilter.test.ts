@@ -49,6 +49,18 @@ describe("useSubscribeFilter", () => {
     expect(client.subscribe).toHaveBeenCalledWith(null);
   });
 
+  it("asks for the whole map while something adds up all moves", () => {
+    const view = { minLat: 0, maxLat: 1, minLng: 0, maxLng: 1 };
+    const { rerender } = renderHook(({ whole }) => useSubscribeFilter(view, whole), {
+      initialProps: { whole: false },
+    });
+    act(() => void vi.advanceTimersByTime(200));
+    expect(client.subscribe).toHaveBeenLastCalledWith(around(view));
+    rerender({ whole: true });
+    act(() => void vi.advanceTimersByTime(200));
+    expect(client.subscribe).toHaveBeenLastCalledWith(null);
+  });
+
   it("asks for signal changes only while the signals are shown", () => {
     renderHook(() => useSubscribeFilter(null));
     const answered = renderHook(() => useSignalsSubscribed());

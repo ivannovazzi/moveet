@@ -56,14 +56,19 @@ const shared = {
   extensions: [laneOffset],
 };
 
+/** Opacity of the green while the heatmap is what to look at. deck.gl takes it to the power of 1/2.2. */
+const QUIET_FREE = 0.05;
+
 interface TrafficOverlayProps {
   network: RoadNetwork;
+  /** The roads that run freely step back. */
+  quiet?: boolean;
   /** Where the legend is portalled; inline when absent (tests, no stack yet). */
   legendSlot?: LegendSlot;
 }
 
 /** How the traffic runs, painted on the roads: each direction on its own half. */
-export default function TrafficOverlay({ network, legendSlot }: TrafficOverlayProps) {
+export default function TrafficOverlay({ network, quiet, legendSlot }: TrafficOverlayProps) {
   const slot = useLegendSlot();
   const latest = useTraffic();
   const { getZoom } = useMapContext();
@@ -129,6 +134,7 @@ export default function TrafficOverlay({ network, legendSlot }: TrafficOverlayPr
           new PathLayer<TrafficLine, Props>({
             ...props,
             visible: from <= detail,
+            opacity: quiet ? QUIET_FREE : 1,
             widthScale,
             // The offset counts in line widths, and each half stays where it is.
             laneSpread: spread / widthScale,
@@ -173,7 +179,7 @@ export default function TrafficOverlay({ network, legendSlot }: TrafficOverlayPr
         widthMinPixels: between(SLOW_MIN_PX, spread),
       }),
     ];
-  }, [free, freeLayers, slow, detail, spread, widthScale]);
+  }, [free, freeLayers, slow, detail, spread, widthScale, quiet]);
 
   useRegisterLayers("traffic-overlay", layers);
 

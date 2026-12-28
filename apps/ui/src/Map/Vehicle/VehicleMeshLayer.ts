@@ -19,6 +19,11 @@ export interface PickedVehicle {
   id: string;
 }
 
+/** What deck.gl tells a layer about the pass it draws. */
+export interface PassParams {
+  shaderModuleProps?: { picking?: { isActive?: boolean } };
+}
+
 /** Looks up the vehicle drawn at an instance index. */
 export type VehicleAt = (index: number) => PickedVehicle | undefined;
 
@@ -283,9 +288,7 @@ export class VehicleMeshLayer extends SimpleMeshLayer<PickedVehicle, VehicleMesh
     return [model, ground].filter((each) => each !== undefined);
   }
 
-  draw({
-    shaderModuleProps,
-  }: { shaderModuleProps?: { picking?: { isActive?: boolean } } } & object) {
+  draw({ shaderModuleProps }: PassParams & object) {
     const { model, ground } = this.state as { model?: Model; ground?: Model };
     if (!model || !ground) return;
     const { renderPass } = this.context;

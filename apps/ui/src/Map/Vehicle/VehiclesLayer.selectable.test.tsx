@@ -70,7 +70,7 @@ function clickSprite() {
   return onClick({ object: { id: "v1" } });
 }
 
-function renderLayer(selectable?: boolean) {
+function renderLayer(selectable?: boolean, quiet?: boolean) {
   const onClick = vi.fn();
   render(
     <VehiclesLayer
@@ -79,6 +79,7 @@ function renderLayer(selectable?: boolean) {
       hiddenVehicleTypes={new Set<VehicleType>()}
       onClick={onClick}
       selectable={selectable}
+      quiet={quiet}
     />
   );
   return onClick;
@@ -133,6 +134,27 @@ describe("VehiclesLayer sprite selection", () => {
     // still reaches whichever mode is picking coordinates.
     expect(clickSprite()).toBe(false);
     expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("is as easy to hit when vehicles step back", () => {
+    seedVehicle();
+    renderLayer();
+    pumpFrames();
+    const drawn = () => {
+      const { data, hitGrowth } = (iconLayer() as LayerLike).props as {
+        data: { attributes: { instanceSizes: { value: Float32Array } } };
+        hitGrowth: number;
+      };
+      return { size: data.attributes.instanceSizes.value[0], hitGrowth };
+    };
+    const full = drawn();
+    expect(full.hitGrowth).toBe(1);
+
+    renderLayer(true, true);
+    pumpFrames();
+    const quiet = drawn();
+    expect(quiet.size).toBeLessThan(full.size);
+    expect(quiet.size * quiet.hitGrowth).toBeCloseTo(full.size, 4);
   });
 
   it("does not select on a right click", () => {

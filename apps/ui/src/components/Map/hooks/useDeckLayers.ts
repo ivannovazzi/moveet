@@ -50,6 +50,8 @@ const LAYER_ORDER: Record<string, number> = {
   // Heat zones are areas: a wash under the roads, so that however many overlap
   // they never hide what drives there.
   "traffic-zones": 3,
+  // Heat lies on the ground too: roads, names and lights are read over it.
+  heatmap: 4,
   geofences: 10,
   "traffic-overlay": 20,
   // Optional 3D buildings: over what lies on the ground, which they stand on,
@@ -57,11 +59,10 @@ const LAYER_ORDER: Record<string, number> = {
   buildings: 21,
   "road-names": 22,
   breadcrumbs: 30,
-  heatmap: 40,
   // Traffic lights from further out: with the POIs (45), under routes and vehicles.
   "signal-markers": 44,
-  // Density plate replaces vehicle sprites at low zoom — above the heatmap,
-  // below routes so an inspected route still reads over it.
+  // Density plate replaces vehicle sprites at low zoom — below
+  // routes so an inspected route still reads over it.
   "vehicle-density": 45,
   directions: 50,
   "selected-road": 55,

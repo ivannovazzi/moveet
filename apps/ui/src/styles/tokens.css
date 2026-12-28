@@ -128,14 +128,14 @@
   --color-picker-library: oklch(0.76 0.12 152);
   --color-picker-region: oklch(0.7 0.08 300);
 
-  /* Heat ramp (HeatLayer), cool/sparse → hot/dense. A warm sequential ramp of
-     its own so density reads as intensity rather than as the categorical
-     overlay hues above. */
-  --color-heat-1: oklch(0.86 0.095 84);
-  --color-heat-2: oklch(0.8 0.12 68);
-  --color-heat-3: oklch(0.72 0.14 48);
-  --color-heat-4: oklch(0.62 0.155 32);
-  --color-heat-5: oklch(0.51 0.14 24);
+  /* Heat ramp (Map/Heat), little to much traffic. It gets lighter all the way,
+     so on the dark ground brighter is more, and starts far from the greens and
+     yellows of the traffic colours. */
+  --color-heat-1: oklch(0.43 0.15 274);
+  --color-heat-2: oklch(0.52 0.22 318);
+  --color-heat-3: oklch(0.65 0.23 5);
+  --color-heat-4: oklch(0.79 0.16 55);
+  --color-heat-5: oklch(0.96 0.09 98);
 }
 
 /* The app ships dark-only (`dark` is hard-set on <html>). Should that class

@@ -80,8 +80,7 @@ export function resolveMapColor(color: string, alpha = 255): [number, number, nu
  * Drop the resolved-colour cache.
  *
  * Only fully resolved colours are cached, so this exists for tests that
- * restyle a token between renders — and for callers that memoize a ramp of
- * their own, which must reset both (see `resetHeatColorRange`).
+ * restyle a token between renders.
  */
 export function resetMapColorCache(): void {
   cache.clear();

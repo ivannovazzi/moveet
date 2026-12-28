@@ -74,6 +74,11 @@ interface VehiclesLayerProps {
   dispatchIds?: ReadonlySet<string>;
   /** Buildings are shown: outline the vehicles they hide. */
   seeThrough?: boolean;
+  /**
+   * The heatmap is what to look at: vehicles step back, except those that are
+   * selected, pointed at or picked.
+   */
+  quiet?: boolean;
 }
 
 /**
@@ -99,6 +104,11 @@ const QUEUED_CAR_PX = 7;
 
 /** How much larger the selected vehicle is drawn, as long as it is not at true scale. */
 const SELECTED_GROWTH = 0.35;
+
+/** Opacity and size of the vehicles while they step back. */
+const QUIET_STRENGTH = 0.45;
+const QUIET_DOT = 0.55;
+const QUIET_SPRITE = 0.8;
 
 const METERS_PER_DEGREE = 111_320;
 /** By index into `MESH_VEHICLE_TYPES`. */
@@ -222,6 +232,7 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
     let lastCrowding = Number.NEGATIVE_INFINITY;
     let lastLight = currentMapLight();
     let lastSeeThrough: boolean | undefined;
+    let lastQuiet = false;
     let shown: Representation = "sprites";
     // The representation being left, on its way out.
     let leaving: Representation | null = null;
@@ -239,6 +250,7 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
         dispatchIds,
         densityMode,
         seeThrough = false,
+        quiet = false,
         ...rest
       } = propsRef.current;
       const zoom = mapRef.current.getZoom();
@@ -302,11 +314,15 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
         aggregated !== lastAggregated ||
         light !== lastLight ||
         seeThrough !== lastSeeThrough ||
+        quiet !== lastQuiet ||
         leaving !== null ||
         next !== shown;
       if (!isDirty || frame - lastPublish < PUBLISH_INTERVAL_MS) return;
 
-      if (restyled) revision++;
+      // While the others step back, who does not is part of the looks.
+      const spotlit = selectedId !== lastSelected || hoveredId !== lastHovered;
+      const repicked = dispatchIds !== lastPicked;
+      if (restyled || quiet !== lastQuiet || (quiet && (spotlit || repicked))) revision++;
       // The first publish has nothing to fade from.
       if (next !== shown && lastPublish !== Number.NEGATIVE_INFINITY) {
         leaving = shown;
@@ -329,6 +345,7 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
       lastAggregated = aggregated;
       lastLight = light;
       lastSeeThrough = seeThrough;
+      lastQuiet = quiet;
 
       moved = false;
       motion.beginDrawing();
@@ -381,6 +398,8 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
         const lng = motion.at[1];
         const isSelected = slot === selectedSlot;
         const isHovered = slot === hoveredSlot;
+        const isPicked = hasPicked && dispatchIds.has(info.id);
+        const stepsBack = quiet && !isSelected && !isHovered && !isPicked;
         if (
           cull &&
           !isSelected &&
@@ -412,15 +431,17 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
         // Heading is compass degrees (0 = north, CW); both deck.gl's icon
         // rotation and the mesh's yaw turn CCW, so the same negated value
         // drives either representation.
-        if (asDots) dots.add(slot, drawnLng, drawnLat, 0, DOT_PX / DOT_CELL_SHARE);
+        if (asDots) {
+          const px = stepsBack ? DOT_PX * QUIET_DOT : DOT_PX;
+          dots.add(slot, drawnLng, drawnLat, 0, px / DOT_CELL_SHARE);
+        }
         if (asSprites) {
-          const px = (LENGTHS[type] * scale) / metersPerPixel;
+          const px = ((stepsBack ? QUIET_SPRITE : 1) * LENGTHS[type] * scale) / metersPerPixel;
           sprites.add(slot, drawnLng, drawnLat, -heading, px / SPRITE_CELL_SHARE);
         }
         if (asMeshes) meshes[type].add(slot, drawnLng, drawnLat, -heading, scale);
 
         const mark = styles.mark[slot] as VehicleMark;
-        const isPicked = hasPicked && dispatchIds.has(info.id);
         if (isSelected || isHovered || isPicked || mark !== 0) {
           const datum: MarkedVehicle = {
             id: info.id,
@@ -446,6 +467,11 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
       }
       if (queues.isMeasuring) queues.measure(QUEUES_PER_FRAME, lengthOf);
 
+      const strengthOf = (slot: number) => {
+        if (!quiet || slot === selectedSlot || slot === hoveredSlot) return 1;
+        const id = vehicleStore.infoAt(slot)?.id;
+        return hasPicked && id !== undefined && dispatchIds.has(id) ? 1 : QUIET_STRENGTH;
+      };
       // Resolved on the first publish, when the stylesheet is applied.
       markColors ??= resolveMarkColors();
       const layers = [
@@ -466,12 +492,14 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
           iconDefs = new Map();
           revision++;
         }
-        const data = instances.data(styles, revision, (slot) => iconDefOf(keyOf(slot)));
-        const [id, at] =
+        const data = instances.data(styles, revision, (slot) => iconDefOf(keyOf(slot)), strengthOf);
+        const [id, at, shrunk] =
           representation === "dots"
-            ? ([DOTS_LAYER_ID, dotAt] as const)
-            : ([VEHICLES_LAYER_ID, spriteAt] as const);
-        layers.push(spriteLayer(id, data, atlas, opacity, at, handlers));
+            ? ([DOTS_LAYER_ID, dotAt, QUIET_DOT] as const)
+            : ([VEHICLES_LAYER_ID, spriteAt, QUIET_SPRITE] as const);
+        // Those that step back are no harder to click.
+        const hitGrowth = quiet ? 1 / shrunk : 1;
+        layers.push(spriteLayer(id, data, atlas, opacity, at, handlers, hitGrowth));
       };
       const drawMeshes = (opacity: number) => {
         // One mesh layer per vehicle type present: a mesh layer draws a single
