@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.3.1](https://github.com/ivannovazzi/moveet/compare/v0.3.0...v0.3.1) (2026-12-28)
+
+
+### Features
+
+* **adapter:** add Redis Streams, RabbitMQ, NATS and PostgreSQL sinks ([#427](https://github.com/ivannovazzi/moveet/issues/427)) ([091c8db](https://github.com/ivannovazzi/moveet/commit/091c8db17a5155866fc0ce15b4745b1071928d2a))
+* give roads their real height and vehicles an altitude ([#428](https://github.com/ivannovazzi/moveet/issues/428)) ([c5ddcc9](https://github.com/ivannovazzi/moveet/commit/c5ddcc98edf4b3ada3cc62f8e74edc74e291cb46))
+* live traffic lights on the map, in 3D and as timer markers ([#424](https://github.com/ivannovazzi/moveet/issues/424)) ([4e26cc4](https://github.com/ivannovazzi/moveet/commit/4e26cc488ce3ecb35b31f445ac37cc7a1ef3b7e9))
+* **simulator:** search routes with a contraction hierarchy ([#432](https://github.com/ivannovazzi/moveet/issues/432)) ([a919f75](https://github.com/ivannovazzi/moveet/commit/a919f75aad342c5a0e9c77a179b30e1a4bbb52be))
+* **ui:** draw the density hexagons in our own shaders ([#437](https://github.com/ivannovazzi/moveet/issues/437)) ([1447f2a](https://github.com/ivannovazzi/moveet/commit/1447f2ac3e3e59e3e5a8650072094c1c10826066))
+* **ui:** show where traffic builds up in the heatmap ([#436](https://github.com/ivannovazzi/moveet/issues/436)) ([470df09](https://github.com/ivannovazzi/moveet/commit/470df09b6e73ff5d7a288462e75f9136203f4f39))
+* **ui:** soften the dashboard with a new palette, rounder shapes and a dot grid ([#423](https://github.com/ivannovazzi/moveet/issues/423)) ([c0220fd](https://github.com/ivannovazzi/moveet/commit/c0220fdab03f53ff725439e5003ca49548439d93))
+
+
+### Bug Fixes
+
+* **adapter:** keep the vehicle type through realism and replay ([#434](https://github.com/ivannovazzi/moveet/issues/434)) ([e705cb6](https://github.com/ivannovazzi/moveet/commit/e705cb6195fee2d8ca903dc72ad68135cac19b51))
+* **ui:** let the heatmap follow jammed main roads ([#438](https://github.com/ivannovazzi/moveet/issues/438)) ([0e12613](https://github.com/ivannovazzi/moveet/commit/0e12613e61e8975d58d6969a2433eb981fd04406))
+* **ui:** write street names along their roads and keep them in place ([#426](https://github.com/ivannovazzi/moveet/issues/426)) ([f77adf2](https://github.com/ivannovazzi/moveet/commit/f77adf2cf0e6966d38f28182e98de836a95267f8))
+
+
+### Performance Improvements
+
+* **simulator:** keep lanes as linked queues and incidents on the road ([#442](https://github.com/ivannovazzi/moveet/issues/442)) ([194e520](https://github.com/ivannovazzi/moveet/commit/194e52051f9b5c4a0b69935cd58b9e43aa0b4067))
+* **simulator:** keep the prices of a route only where the vehicle is ([#443](https://github.com/ivannovazzi/moveet/issues/443)) ([ed674ec](https://github.com/ivannovazzi/moveet/commit/ed674ec19a7d66b0edd0b0eac0c86da0821dd7ee))
+* **simulator:** let the list of visited roads grow as needed ([#441](https://github.com/ivannovazzi/moveet/issues/441)) ([db629f5](https://github.com/ivannovazzi/moveet/commit/db629f5c1a7e7e80070e4a19fa6c73956676dc5a))
+* **simulator:** load a map once and share it with the pathfinding workers ([#433](https://github.com/ivannovazzi/moveet/issues/433)) ([7e5c9fe](https://github.com/ivannovazzi/moveet/commit/7e5c9fe23269f2c300b51f4370270c9c2a35e621))
+* **simulator:** plan routes with 8 landmarks and make the worker count a setting ([#429](https://github.com/ivannovazzi/moveet/issues/429)) ([8ebad69](https://github.com/ivannovazzi/moveet/commit/8ebad692440463459b1150e52de1c9100b440ca3))
+* **simulator:** price routes and find the place on them faster ([#439](https://github.com/ivannovazzi/moveet/issues/439)) ([197f383](https://github.com/ivannovazzi/moveet/commit/197f38378514eac6a58722cd2150f35d723a5f2b))
+* **simulator:** work out lane positions with less work and garbage ([#440](https://github.com/ivannovazzi/moveet/issues/440)) ([a3d1e98](https://github.com/ivannovazzi/moveet/commit/a3d1e98420714263300d09c24ca030f2b1a1126c))
+
 ## [0.3.0](https://github.com/ivannovazzi/moveet/compare/v0.2.1...v0.3.0) (2026-12-25)
 
 
