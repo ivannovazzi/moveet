@@ -2,8 +2,7 @@
 import { NamePlacer, type GeoBox, type NamedRoads } from "./placement";
 
 export type PlacementRequest =
-  | { type: "roads"; roads: NamedRoads }
-  | { type: "names"; id: number; box: GeoBox; zoom: number };
+  { type: "roads"; roads: NamedRoads } | { type: "names"; id: number; box: GeoBox; zoom: number };
 
 let placer: NamePlacer | null = null;
 

@@ -44,6 +44,7 @@ export function preloadable<P extends object>(
     return (attempt && !retry ? attempt : start()).Lazy;
   };
 
+  // biome-ignore lint/correctness/noComponentHookFactories: a factory by design; callers run it once, at module level.
   function Component(props: P) {
     // Decided once per mount: changing over later would mount the panel again
     // and lose what was typed in it.

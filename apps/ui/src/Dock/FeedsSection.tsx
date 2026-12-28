@@ -16,12 +16,7 @@ import type { StatusTone } from "./DockPanelKit";
 
 /** Coarse, user-facing health readout shared with the dock's FEED chip. */
 export type FeedHealth =
-  | "Healthy"
-  | "Needs attention"
-  | "Unconfigured"
-  | "Not answering"
-  | "Not configured"
-  | "Checking";
+  "Healthy" | "Needs attention" | "Unconfigured" | "Not answering" | "Not configured" | "Checking";
 
 export const FEED_HEALTH_TONE: Record<FeedHealth, StatusTone> = {
   Healthy: "ok",

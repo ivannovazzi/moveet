@@ -30,22 +30,7 @@ const FAILING = new Set(["high", "critical"]);
  * dependency chain that pulls it in: the finding is accepted only when the
  * chain still matches, so the exception cannot silently widen.
  */
-const ALLOWED = [
-  {
-    id: "GHSA-w3rx-r6r6-pgpr",
-    via: "image-size",
-    through: "@deck.gl/mesh-layers",
-    reason:
-      "ICNS parser infinite loop. Reached only through the glTF/texture path " +
-      "of @deck.gl/mesh-layers (gltf -> textures -> texture-compressor). " +
-      "Moveet renders procedural geometry and never loads a glTF asset, a " +
-      "texture or an image through that path, and the whole chain is " +
-      "tree-shaken out of the browser bundle. No version combination removes " +
-      "it: @loaders.gl/textures dropped texture-compressor in 4.5.1, but " +
-      "@luma.gl/gltf pins ~4.4.0, and every 4.4.x textures depends on it.",
-    review: "Revisit when @luma.gl/gltf accepts @loaders.gl 4.5.x.",
-  },
-];
+const ALLOWED = [];
 
 function runAudit() {
   try {

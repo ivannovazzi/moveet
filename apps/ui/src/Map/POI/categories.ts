@@ -13,15 +13,7 @@
  */
 
 export type PoiGroup =
-  | "transit"
-  | "shop"
-  | "food"
-  | "health"
-  | "education"
-  | "civic"
-  | "worship"
-  | "leisure"
-  | "fuel";
+  "transit" | "shop" | "food" | "health" | "education" | "civic" | "worship" | "leisure" | "fuel";
 
 export const POI_GROUPS: readonly PoiGroup[] = [
   "transit",

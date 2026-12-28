@@ -20,15 +20,15 @@
     "test:watch": "vitest watch"
   },
   "dependencies": {
-    "commander": "^15.0.0",
-    "inquirer": "^14.2.0",
-    "zod": "^4.5.1"
+    "commander": "^15.1.0",
+    "inquirer": "^16.0.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.5.1",
-    "@vitest/coverage-v8": "^5.0.0",
-    "tsx": "^4.23.13",
-    "typescript": "^7.0.2",
-    "vitest": "^5.0.0"
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }

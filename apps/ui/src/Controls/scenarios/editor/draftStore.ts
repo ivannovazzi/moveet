@@ -85,8 +85,7 @@ export const select = (selected: DraftState["selected"]) => set({ ...state, sele
 export const setAt = (path: Path, value: unknown) => change((doc) => setIn(doc, path, value));
 
 type Item =
-  | ScenarioDocument["events"][number]
-  | NonNullable<ScenarioDocument["assertions"]>[number];
+  ScenarioDocument["events"][number] | NonNullable<ScenarioDocument["assertions"]>[number];
 
 /** Adds an event or assertion and opens its form. */
 export function addItem(list: ItemList, item: Item): void {
