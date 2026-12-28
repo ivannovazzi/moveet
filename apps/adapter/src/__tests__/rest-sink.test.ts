@@ -21,7 +21,7 @@ describe("RestSink", () => {
   it("has correct type and name", () => {
     const sink = new RestSink();
     expect(sink.type).toBe("rest");
-    expect(sink.name).toBe("REST API");
+    expect(sink.name).toBe("REST");
   });
 
   it("requires url", async () => {

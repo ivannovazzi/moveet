@@ -282,6 +282,7 @@ export class NatsSink implements DataSink {
     },
     {
       name: "maxInflight",
+      advanced: "delivery",
       label: "Max In-flight",
       type: "number",
       default: DEFAULT_MAX_INFLIGHT,
@@ -290,8 +291,20 @@ export class NatsSink implements DataSink {
     },
     ...PAYLOAD_FIELDS,
     ...BATCH_FIELDS,
-    { name: "connectTimeoutMs", label: "Connect Timeout (ms)", type: "number", default: 5000 },
-    { name: "publishTimeoutMs", label: "Publish Timeout (ms)", type: "number", default: 5000 },
+    {
+      name: "connectTimeoutMs",
+      label: "Connect Timeout (ms)",
+      type: "number",
+      default: 5000,
+      advanced: "connection",
+    },
+    {
+      name: "publishTimeoutMs",
+      label: "Publish Timeout (ms)",
+      type: "number",
+      default: 5000,
+      advanced: "delivery",
+    },
     RECONNECT_FIELD,
     ...TLS_FIELDS,
   ];

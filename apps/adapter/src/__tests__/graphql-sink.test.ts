@@ -20,7 +20,7 @@ describe("GraphQLSink", () => {
   it("has correct type and name", () => {
     const sink = new GraphQLSink();
     expect(sink.type).toBe("graphql");
-    expect(sink.name).toBe("GraphQL API");
+    expect(sink.name).toBe("GraphQL");
   });
 
   it("requires url", async () => {

@@ -263,7 +263,7 @@ class RabbitMqLink implements Link {
 
 export class RabbitMqSink implements DataSink {
   readonly type = "rabbitmq";
-  readonly name = "RabbitMQ (AMQP 0-9-1)";
+  readonly name = "RabbitMQ";
   readonly configSchema: ConfigField[] = [
     {
       name: "url",
@@ -296,6 +296,7 @@ export class RabbitMqSink implements DataSink {
     },
     {
       name: "declareExchange",
+      advanced: "delivery",
       label: "Declare Exchange",
       type: "boolean",
       default: true,
@@ -303,6 +304,7 @@ export class RabbitMqSink implements DataSink {
     },
     {
       name: "durable",
+      advanced: "delivery",
       label: "Durable Exchange",
       type: "boolean",
       default: true,
@@ -318,6 +320,7 @@ export class RabbitMqSink implements DataSink {
     },
     {
       name: "persistent",
+      advanced: "delivery",
       label: "Persistent Messages",
       type: "boolean",
       default: true,
@@ -325,6 +328,7 @@ export class RabbitMqSink implements DataSink {
     },
     {
       name: "mandatory",
+      advanced: "delivery",
       label: "Require a Queue",
       type: "boolean",
       default: false,
@@ -335,15 +339,29 @@ export class RabbitMqSink implements DataSink {
     ...BATCH_FIELDS,
     {
       name: "maxInflight",
+      advanced: "delivery",
       label: "Max In-flight",
       type: "number",
       default: DEFAULT_MAX_INFLIGHT,
       description: "Messages one publish call sends before the broker has confirmed them.",
     },
-    { name: "heartbeatSeconds", label: "Heartbeat (s)", type: "number", default: 30 },
-    { name: "connectTimeoutMs", label: "Connect Timeout (ms)", type: "number", default: 5000 },
+    {
+      name: "heartbeatSeconds",
+      label: "Heartbeat (s)",
+      type: "number",
+      default: 30,
+      advanced: "connection",
+    },
+    {
+      name: "connectTimeoutMs",
+      label: "Connect Timeout (ms)",
+      type: "number",
+      default: 5000,
+      advanced: "connection",
+    },
     {
       name: "publishTimeoutMs",
+      advanced: "delivery",
       label: "Publish Timeout (ms)",
       type: "number",
       default: 5000,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HealthResponse, ConfigResponse } from "./adapterClient";
 import * as api from "./adapterClient";
+import { pluginName } from "./pluginName";
 import client from "@/utils/client";
 import { toast, toErrorMessage } from "@/lib/toast";
 
@@ -121,8 +122,9 @@ export function useAdapterConfig(isOpen: boolean) {
     if (isOpen && reachable) void fetchConfig();
   }, [isOpen, reachable, fetchConfig]);
 
+  /** Resolves to why the adapter refused, or nothing when it is done. */
   const setSource = useCallback(
-    async (type: string, config?: Record<string, unknown>) => {
+    async (type: string, config?: Record<string, unknown>): Promise<string | undefined> => {
       setState((prev) => ({ ...prev, loading: true, error: null }));
       try {
         const res = await api.setSource(type, config);
@@ -130,28 +132,31 @@ export function useAdapterConfig(isOpen: boolean) {
         await fetchConfig();
         // Reset simulator so it re-fetches vehicles from the new source
         await client.reset();
-        toast.success(`Source set to ${type}`);
+        toast.success(`Source set to ${pluginName(res.status.availableSources, type)}`);
       } catch (e) {
         const message = toErrorMessage(e, "Failed to set source");
         setState((prev) => ({ ...prev, loading: false, error: message }));
         toast.error(message);
+        return message;
       }
     },
     [fetchConfig]
   );
 
+  /** Resolves to why the adapter refused, or nothing when it is done. */
   const addSink = useCallback(
-    async (type: string, config?: Record<string, unknown>) => {
+    async (type: string, config?: Record<string, unknown>): Promise<string | undefined> => {
       setState((prev) => ({ ...prev, loading: true, error: null }));
       try {
         const res = await api.addSink(type, config);
         setState((prev) => ({ ...prev, health: res.status, loading: false }));
         await fetchConfig();
-        toast.success(`Sink "${type}" added`);
+        toast.success(`${pluginName(res.status.availableSinks, type)} sink added`);
       } catch (e) {
         const message = toErrorMessage(e, "Failed to add sink");
         setState((prev) => ({ ...prev, loading: false, error: message }));
         toast.error(message);
+        return message;
       }
     },
     [fetchConfig]
@@ -164,7 +169,7 @@ export function useAdapterConfig(isOpen: boolean) {
         const res = await api.removeSink(type);
         setState((prev) => ({ ...prev, health: res.status, loading: false }));
         await fetchConfig();
-        toast.success(`Sink "${type}" removed`);
+        toast.success(`${pluginName(res.status.availableSinks, type)} sink removed`);
       } catch (e) {
         const message = toErrorMessage(e, "Failed to remove sink");
         setState((prev) => ({ ...prev, loading: false, error: message }));

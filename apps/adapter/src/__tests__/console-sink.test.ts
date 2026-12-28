@@ -9,7 +9,7 @@ describe("ConsoleSink", () => {
   it("has correct type and name", () => {
     const sink = new ConsoleSink();
     expect(sink.type).toBe("console");
-    expect(sink.name).toBe("Console Logger");
+    expect(sink.name).toBe("Console");
   });
 
   it("logs summary in non-verbose mode", async () => {

@@ -28,7 +28,7 @@ describe("PostgresSource", () => {
   it("has correct type and name", () => {
     const source = new PostgresSource();
     expect(source.type).toBe("postgres");
-    expect(source.name).toBe("PostgreSQL Database");
+    expect(source.name).toBe("PostgreSQL");
   });
 
   it("fetches and maps vehicles", async () => {

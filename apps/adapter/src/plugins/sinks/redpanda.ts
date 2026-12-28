@@ -113,7 +113,7 @@ const SASL_MECHANISMS = ["plain", "scram-sha-256", "scram-sha-512"] as const;
 
 export class RedpandaSink implements DataSink {
   readonly type = "redpanda";
-  readonly name = "Redpanda/Kafka Message Broker";
+  readonly name = "Redpanda / Kafka";
   readonly configSchema: ConfigField[] = [
     {
       name: "brokers",
@@ -129,9 +129,10 @@ export class RedpandaSink implements DataSink {
       type: "string",
       default: "dispatch.vehicle.positions",
     },
-    { name: "batchSize", label: "Batch Size", type: "number", default: 500 },
+    { name: "batchSize", label: "Batch Size", type: "number", default: 500, advanced: "delivery" },
     {
       name: "acks",
+      advanced: "delivery",
       label: "Acks",
       type: "select",
       default: 1,
@@ -165,6 +166,7 @@ export class RedpandaSink implements DataSink {
     },
     {
       name: "tlsCa",
+      advanced: "tls",
       label: "TLS CA",
       type: "string",
       placeholder: "/certs/ca (path) or inline PEM",
@@ -173,6 +175,7 @@ export class RedpandaSink implements DataSink {
     },
     {
       name: "tlsCert",
+      advanced: "tls",
       label: "TLS Client Cert",
       type: "string",
       placeholder: "/certs/crt (path) or inline PEM",
@@ -180,6 +183,7 @@ export class RedpandaSink implements DataSink {
     },
     {
       name: "tlsKey",
+      advanced: "tls",
       label: "TLS Client Key",
       type: "string",
       placeholder: "/certs/key (path) or inline PEM",
@@ -187,6 +191,7 @@ export class RedpandaSink implements DataSink {
     },
     {
       name: "tlsRejectUnauthorized",
+      advanced: "tls",
       label: "TLS Reject Unauthorized",
       type: "boolean",
       default: true,
@@ -194,6 +199,7 @@ export class RedpandaSink implements DataSink {
     },
     {
       name: "saslMechanism",
+      advanced: "connection",
       label: "SASL Mechanism",
       type: "select",
       options: [
@@ -203,10 +209,11 @@ export class RedpandaSink implements DataSink {
       ],
       description: "Presence of SASL fields enables SASL auth.",
     },
-    { name: "saslUsername", label: "SASL Username", type: "string" },
-    { name: "saslPassword", label: "SASL Password", type: "password" },
+    { name: "saslUsername", label: "SASL Username", type: "string", advanced: "connection" },
+    { name: "saslPassword", label: "SASL Password", type: "password", advanced: "connection" },
     {
       name: "sourceService",
+      advanced: "payload",
       label: "Source Service",
       type: "string",
       default: "moveet-simulator",
@@ -214,6 +221,7 @@ export class RedpandaSink implements DataSink {
     },
     {
       name: "sourceEnvironment",
+      advanced: "payload",
       label: "Source Environment",
       type: "string",
       default: "dev",
@@ -221,6 +229,7 @@ export class RedpandaSink implements DataSink {
     },
     {
       name: "keyField",
+      advanced: "delivery",
       label: "Message Key Field",
       type: "string",
       default: "id",
@@ -228,6 +237,7 @@ export class RedpandaSink implements DataSink {
     },
     {
       name: "payloadTemplate",
+      advanced: "payload",
       label: "Payload Template (JSON)",
       type: "json",
       placeholder:
@@ -235,6 +245,7 @@ export class RedpandaSink implements DataSink {
     },
     {
       name: "fanOut",
+      advanced: "payload",
       label: "Fan-out Array Path",
       type: "string",
       placeholder: "e.g. metadata.devices",
@@ -243,6 +254,7 @@ export class RedpandaSink implements DataSink {
     },
     {
       name: "defaultAltitude",
+      advanced: "payload",
       label: "Default Altitude (m)",
       type: "number",
       default: 0,
@@ -250,6 +262,7 @@ export class RedpandaSink implements DataSink {
     },
     {
       name: "defaultAccuracy",
+      advanced: "payload",
       label: "Default Accuracy (m)",
       type: "number",
       default: 5,

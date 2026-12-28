@@ -196,6 +196,12 @@ To measure a change here, run `npm run bench:map` from the monorepo root: the bu
 
 Path alias: `@/` → `./src/` (configured in `vite.config.ts` and `tsconfig.app.json`).
 
+## Trademarks
+
+The product logos beside the sources and sinks (`src/Controls/Adapter/PluginIcon.tsx`) are trademarks of their owners and only show which products Moveet can talk to. Moveet is not endorsed by, supported by or affiliated with any of them.
+
+Redis is a registered trademark of Redis Ltd. Any rights therein are reserved to Redis Ltd. NATS is a trademark of The Linux Foundation. GraphQL is a trademark of LF Projects, LLC. Redpanda is a trademark of Redpanda Data, Inc.
+
 ## License
 
 MIT

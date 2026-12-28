@@ -4,6 +4,9 @@ export interface PluginConfig {
   [key: string]: unknown;
 }
 
+/** The headings under which a form groups its advanced fields. */
+export type AdvancedGroup = "connection" | "delivery" | "payload" | "vehicles" | "tls";
+
 export interface ConfigField {
   name: string;
   label: string;
@@ -13,6 +16,11 @@ export interface ConfigField {
   placeholder?: string;
   description?: string;
   options?: Array<{ label: string; value: string }>;
+  /**
+   * Most setups leave this field alone: the form keeps it in a closed section,
+   * under this heading. Ignored on a required field, which is always shown.
+   */
+  advanced?: AdvancedGroup;
 }
 
 export interface HealthCheckResult {

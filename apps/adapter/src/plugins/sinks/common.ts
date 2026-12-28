@@ -156,25 +156,34 @@ export function tlsOptions(tls: TlsSettings, label: string) {
 export const TLS_FIELDS: ConfigField[] = [
   {
     name: "tlsCa",
+    advanced: "tls",
     label: "TLS CA",
     type: "string",
     placeholder: "/certs/ca.pem (path) or inline PEM",
   },
   {
     name: "tlsCert",
+    advanced: "tls",
     label: "TLS Client Cert",
     type: "string",
     placeholder: "/certs/client.pem (path) or inline PEM",
   },
   {
     name: "tlsKey",
+    advanced: "tls",
     label: "TLS Client Key",
     type: "password",
     placeholder: "/certs/client.key (path) or inline PEM",
   },
-  { name: "tlsKeyPassphrase", label: "TLS Client Key Passphrase", type: "password" },
+  {
+    name: "tlsKeyPassphrase",
+    label: "TLS Client Key Passphrase",
+    type: "password",
+    advanced: "tls",
+  },
   {
     name: "tlsRejectUnauthorized",
+    advanced: "tls",
     label: "TLS Reject Unauthorized",
     type: "boolean",
     default: true,
@@ -185,6 +194,7 @@ export const TLS_FIELDS: ConfigField[] = [
 export const PAYLOAD_FIELDS: ConfigField[] = [
   {
     name: "payloadTemplate",
+    advanced: "payload",
     label: "Payload Template (JSON)",
     type: "json",
     placeholder:
@@ -192,6 +202,7 @@ export const PAYLOAD_FIELDS: ConfigField[] = [
   },
   {
     name: "fanOut",
+    advanced: "payload",
     label: "Fan-out Array Path",
     type: "string",
     placeholder: "e.g. metadata.devices",
@@ -200,6 +211,7 @@ export const PAYLOAD_FIELDS: ConfigField[] = [
   },
   {
     name: "defaultAltitude",
+    advanced: "payload",
     label: "Default Altitude (m)",
     type: "number",
     default: 0,
@@ -207,6 +219,7 @@ export const PAYLOAD_FIELDS: ConfigField[] = [
   },
   {
     name: "defaultAccuracy",
+    advanced: "payload",
     label: "Default Accuracy (m)",
     type: "number",
     default: 5,
@@ -217,6 +230,7 @@ export const PAYLOAD_FIELDS: ConfigField[] = [
 export const BATCH_FIELDS: ConfigField[] = [
   {
     name: "batchMode",
+    advanced: "delivery",
     label: "Batch Mode",
     type: "boolean",
     default: false,
@@ -224,6 +238,7 @@ export const BATCH_FIELDS: ConfigField[] = [
   },
   {
     name: "batchSize",
+    advanced: "delivery",
     label: "Max Batch Size",
     type: "number",
     default: 500,

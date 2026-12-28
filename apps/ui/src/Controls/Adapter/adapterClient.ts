@@ -3,6 +3,9 @@ import { request as send, RequestTimeoutError } from "@/utils/request";
 
 const BASE_URL = config.adapterUrl;
 
+/** The headings under which a form groups its advanced fields. */
+export type AdvancedGroup = "connection" | "delivery" | "payload" | "vehicles" | "tls";
+
 export interface ConfigField {
   name: string;
   label: string;
@@ -11,10 +14,14 @@ export interface ConfigField {
   default?: unknown;
   placeholder?: string;
   options?: Array<{ label: string; value: string }>;
+  /** Kept in the form's closed section, under this heading. Not for required fields. */
+  advanced?: AdvancedGroup;
 }
 
 export interface PluginInfo {
   type: string;
+  /** What people call it: "Redis Streams" for `redis_streams`. */
+  name: string;
   configSchema: ConfigField[];
 }
 

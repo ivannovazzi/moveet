@@ -6,7 +6,7 @@ import { probeHttp } from "../httpHealth";
 
 export class WebhookSink implements DataSink {
   readonly type = "webhook";
-  readonly name = "Generic Webhook";
+  readonly name = "Webhook";
   readonly configSchema: ConfigField[] = [
     { name: "url", label: "URL", type: "string", required: true },
     { name: "headers", label: "Headers", type: "json" },

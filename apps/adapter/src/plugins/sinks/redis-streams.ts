@@ -112,7 +112,7 @@ export class RedisStreamsSink implements DataSink {
     { name: "port", label: "Port", type: "number", default: 6379 },
     { name: "username", label: "Username", type: "string" },
     { name: "password", label: "Password", type: "password" },
-    { name: "db", label: "Database", type: "number", default: 0 },
+    { name: "db", label: "Database", type: "number", default: 0, advanced: "connection" },
     {
       name: "stream",
       label: "Stream",
@@ -123,6 +123,7 @@ export class RedisStreamsSink implements DataSink {
     },
     {
       name: "maxLength",
+      advanced: "delivery",
       label: "Max Stream Length",
       type: "number",
       default: DEFAULT_MAX_LENGTH,
@@ -133,13 +134,26 @@ export class RedisStreamsSink implements DataSink {
     ...BATCH_FIELDS,
     {
       name: "pipelineSize",
+      advanced: "delivery",
       label: "Pipeline Size",
       type: "number",
       default: DEFAULT_PIPELINE_SIZE,
       description: "Entries sent to the server in one go.",
     },
-    { name: "connectTimeoutMs", label: "Connect Timeout (ms)", type: "number", default: 5000 },
-    { name: "publishTimeoutMs", label: "Publish Timeout (ms)", type: "number", default: 5000 },
+    {
+      name: "connectTimeoutMs",
+      label: "Connect Timeout (ms)",
+      type: "number",
+      default: 5000,
+      advanced: "connection",
+    },
+    {
+      name: "publishTimeoutMs",
+      label: "Publish Timeout (ms)",
+      type: "number",
+      default: 5000,
+      advanced: "delivery",
+    },
     RECONNECT_FIELD,
     ...TLS_FIELDS,
   ];

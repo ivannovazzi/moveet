@@ -3,7 +3,7 @@ import type { ExportVehicle, Fleet, VehicleType } from "../../types";
 
 export class StaticSource implements DataSource {
   readonly type = "static";
-  readonly name = "Static Test Data";
+  readonly name = "Static";
   readonly configSchema: ConfigField[] = [
     { name: "count", label: "Count", type: "number", default: 10 },
   ];

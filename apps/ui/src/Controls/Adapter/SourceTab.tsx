@@ -11,12 +11,15 @@ import { count } from "@/lib/plural";
 import { Eyebrow, LList, LRow, Tag } from "@/Dock/DockPanelKit";
 import type { HealthResponse, ConfigResponse } from "./adapterClient";
 import ConfigForm from "./ConfigForm";
+import PluginIcon from "./PluginIcon";
+import { pluginName } from "./pluginName";
 
 interface SourceTabProps {
   health: HealthResponse;
   config: ConfigResponse | null;
   loading: boolean;
-  onConnect: (type: string, config?: Record<string, unknown>) => void;
+  /** Resolves to why the adapter refused, or nothing when it is done. */
+  onConnect: (type: string, config?: Record<string, unknown>) => Promise<string | undefined>;
 }
 
 export default function SourceTab({ health, config, loading, onConnect }: SourceTabProps) {
@@ -34,7 +37,14 @@ export default function SourceTab({ health, config, loading, onConnect }: Source
       <LList>
         <LRow
           tone={sourceTone}
-          primary={health.source?.type ?? "No source connected"}
+          lead={
+            health.source ? <PluginIcon type={health.source.type} className="-mt-1" /> : undefined
+          }
+          primary={
+            health.source
+              ? pluginName(health.availableSources, health.source.type)
+              : "No source connected"
+          }
           secondary={`${count(health.availableSources.length, "source")} available`}
           meta={<Tag tone={sourceTone}>{sourceTag}</Tag>}
         />
@@ -50,7 +60,8 @@ export default function SourceTab({ health, config, loading, onConnect }: Source
             <SelectContent>
               {health.availableSources.map((s) => (
                 <SelectItem key={s.type} value={s.type}>
-                  {s.type}
+                  <PluginIcon type={s.type} />
+                  {s.name || s.type}
                   {health.source?.type === s.type ? " (active)" : ""}
                 </SelectItem>
               ))}

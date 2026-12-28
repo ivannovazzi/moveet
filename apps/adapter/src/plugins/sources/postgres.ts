@@ -33,7 +33,7 @@ const CONNECTION_TIMEOUT_MS = 10_000;
 
 export class PostgresSource implements DataSource {
   readonly type = "postgres";
-  readonly name = "PostgreSQL Database";
+  readonly name = "PostgreSQL";
   readonly configSchema: ConfigField[] = [
     {
       name: "connectionString",

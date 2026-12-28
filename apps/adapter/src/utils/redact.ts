@@ -13,7 +13,7 @@ import type { ConfigField, PluginConfig } from "../plugins/types";
 const SENSITIVE_NAME_PATTERN = /token|password|passphrase|secret|key|auth|credential|cookie/i;
 
 /** Names the pattern above matches although they hold no secret. */
-const NON_SECRET_NAMES = new Set(["keyField"]);
+const NON_SECRET_NAMES = new Set(["keyField", "routingKey", "tlsRejectUnauthorized"]);
 
 const HEADERS_FIELD = /headers$/i;
 const URL_FIELD = /(?:url|uri|endpoint)$/i;

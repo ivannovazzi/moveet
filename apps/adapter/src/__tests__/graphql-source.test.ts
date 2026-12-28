@@ -20,7 +20,7 @@ describe("GraphQLSource", () => {
   it("has correct type and name", () => {
     const source = new GraphQLSource();
     expect(source.type).toBe("graphql");
-    expect(source.name).toBe("GraphQL API");
+    expect(source.name).toBe("GraphQL");
   });
 
   it("requires url", async () => {

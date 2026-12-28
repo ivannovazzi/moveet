@@ -72,7 +72,7 @@ const DEFAULT_FIELD_MAP: FieldMap = {
 
 export class RestSource implements DataSource {
   readonly type = "rest";
-  readonly name = "REST API";
+  readonly name = "REST";
   readonly configSchema: ConfigField[] = [
     { name: "url", label: "URL", type: "string", required: true },
     {
@@ -84,18 +84,19 @@ export class RestSource implements DataSource {
         { label: "POST", value: "POST" },
       ],
     },
-    { name: "headers", label: "Headers", type: "json" },
-    { name: "body", label: "Body", type: "json" },
+    { name: "headers", label: "Headers", type: "json", advanced: "connection" },
+    { name: "body", label: "Body", type: "json", advanced: "connection" },
     {
       name: "vehiclePath",
       label: "Vehicle Path",
       type: "string",
       default: "vehicles",
     },
-    { name: "fieldMap", label: "Field Map", type: "json" },
-    { name: "metadataMap", label: "Metadata Map", type: "json" },
+    { name: "fieldMap", label: "Field Map", type: "json", advanced: "vehicles" },
+    { name: "metadataMap", label: "Metadata Map", type: "json", advanced: "vehicles" },
     {
       name: "groupBy",
+      advanced: "vehicles",
       label: "Group By",
       type: "string",
       placeholder: "e.g. vehicleId",
@@ -104,6 +105,7 @@ export class RestSource implements DataSource {
     },
     {
       name: "filter",
+      advanced: "vehicles",
       label: "Filter",
       type: "json",
       placeholder: '{"deviceType":"tracker"}',
@@ -112,6 +114,7 @@ export class RestSource implements DataSource {
     },
     {
       name: "limit",
+      advanced: "vehicles",
       label: "Limit",
       type: "number",
       placeholder: "0",

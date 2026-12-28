@@ -149,7 +149,7 @@ function insertStatement(table: string, columns: string[], rows: number): string
 
 export class PostgresSink implements DataSink {
   readonly type = "postgres";
-  readonly name = "PostgreSQL Table";
+  readonly name = "PostgreSQL";
   readonly configSchema: ConfigField[] = [
     {
       name: "connectionString",
@@ -180,6 +180,7 @@ export class PostgresSink implements DataSink {
     },
     {
       name: "columns",
+      advanced: "payload",
       label: "Columns (JSON)",
       type: "json",
       placeholder: '{"ts":"time","vehicle":"id","lat":"lat","lon":"lon","raw":"payload"}',
@@ -189,15 +190,23 @@ export class PostgresSink implements DataSink {
     ...PAYLOAD_FIELDS,
     {
       name: "batchSize",
+      advanced: "delivery",
       label: "Batch Size",
       type: "number",
       default: DEFAULT_BATCH_SIZE,
       description: "Most rows in one INSERT. A failed INSERT writes none of its rows.",
     },
-    { name: "poolSize", label: "Pool Size", type: "number", default: 4 },
-    { name: "connectTimeoutMs", label: "Connect Timeout (ms)", type: "number", default: 5000 },
+    { name: "poolSize", label: "Pool Size", type: "number", default: 4, advanced: "connection" },
+    {
+      name: "connectTimeoutMs",
+      label: "Connect Timeout (ms)",
+      type: "number",
+      default: 5000,
+      advanced: "connection",
+    },
     {
       name: "publishTimeoutMs",
+      advanced: "delivery",
       label: "Publish Timeout (ms)",
       type: "number",
       default: 5000,
@@ -205,6 +214,7 @@ export class PostgresSink implements DataSink {
     },
     {
       name: "tls",
+      advanced: "tls",
       label: "TLS",
       type: "boolean",
       default: false,

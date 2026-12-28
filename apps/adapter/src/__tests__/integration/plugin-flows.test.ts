@@ -524,11 +524,11 @@ describe("Plugin flow integration tests", () => {
 
       const staticInfo = status.availableSources.find((s) => s.type === "static");
       expect(staticInfo).toBeDefined();
-      expect(staticInfo!.name).toBe("Static Test Data");
+      expect(staticInfo!.name).toBe("Static");
 
       const consoleInfo = status.availableSinks.find((s) => s.type === "console");
       expect(consoleInfo).toBeDefined();
-      expect(consoleInfo!.name).toBe("Console Logger");
+      expect(consoleInfo!.name).toBe("Console");
     });
 
     it("health status updates after dynamic reconfiguration", async () => {

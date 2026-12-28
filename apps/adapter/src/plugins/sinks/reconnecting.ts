@@ -1,4 +1,5 @@
 import type { Logger } from "pino";
+import type { ConfigField } from "../types";
 import { errorText } from "./mqtt-connection";
 
 /** One network connection that is used until it ends and never reconnects by itself. */
@@ -104,10 +105,11 @@ export class Reconnecting<L extends Link> {
   }
 }
 
-export const RECONNECT_FIELD = {
+export const RECONNECT_FIELD: ConfigField = {
   name: "reconnectPeriodMs",
+  advanced: "connection",
   label: "Reconnect Delay (ms)",
-  type: "number" as const,
+  type: "number",
   default: 1000,
   description:
     "First delay after losing the server; doubles up to 30 s. 0 = leave it to the adapter's reconnect sweep.",
