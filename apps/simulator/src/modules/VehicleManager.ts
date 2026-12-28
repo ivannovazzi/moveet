@@ -172,10 +172,10 @@ export class VehicleManager extends EventEmitter {
         if (this.trafficFlow.enabled) return this.trafficFlow.laneOf(vehicle);
         return vehicle.dwellUntil === undefined ? 0 : null;
       },
-      edgeAhead: (vehicle, k) =>
+      edgesAhead: (vehicle, take) =>
         this.routeManager.hasRoute(vehicle.id)
-          ? this.routeManager.edgeAhead(vehicle, k)
-          : this.trafficFlow.wanderEdge(vehicle, k),
+          ? this.routeManager.edgesAhead(vehicle, take)
+          : this.trafficFlow.edgesAhead(vehicle, take),
       roomBeside: (vehicle, atKerbSide) => this.trafficFlow.roomBeside(vehicle, atKerbSide),
       hasDestination: (vehicle) => this.routeManager.hasRoute(vehicle.id),
     });

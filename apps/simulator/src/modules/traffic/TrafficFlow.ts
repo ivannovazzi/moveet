@@ -539,9 +539,13 @@ export class TrafficFlow implements SimulationSystem {
     return Infinity;
   }
 
-  /** The `k`-th edge a vehicle without a route takes after its own, if it has chosen one. */
-  wanderEdge(vehicle: Vehicle, k: number): Edge | undefined {
-    return this.vehicles.get(vehicle.id)?.wander[k]?.edge;
+  /**
+   * Hands over the edges a vehicle without a route has chosen to take after its
+   * own, until `take` returns false.
+   */
+  edgesAhead(vehicle: Vehicle, take: (edge: Edge) => boolean): void {
+    const wander = this.vehicles.get(vehicle.id)?.wander ?? [];
+    for (const { edge } of wander) if (!take(edge)) return;
   }
 
   /** Whether the vehicle is under way in this step, even if traffic holds it still. */
