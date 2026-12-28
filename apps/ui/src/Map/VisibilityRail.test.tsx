@@ -36,6 +36,7 @@ afterEach(() => {
   act(() => {
     setBuildingsStatus("idle");
     resetSignalsStore();
+    densityGate.setCovered(false);
     densityGate.reset();
     resetLayerNames();
   });
@@ -269,6 +270,7 @@ describe("VisibilityRail", () => {
   it("says on the Vehicles key when the density view stands in for them", () => {
     renderRail({ showVehicles: true }, undefined, 3000);
     expect(key("Vehicles")).not.toHaveAttribute("aria-describedby");
+    densityGate.setCovered(true);
     act(() => void densityGate.update(true, 10, 3000, { vehicles: 3000, perSpot: 9 }));
     const note = screen.getByText(/drawn as density/i);
     expect(key("Vehicles")).toHaveAttribute("aria-describedby", note.id);

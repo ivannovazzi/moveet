@@ -5,13 +5,12 @@
  * sprites is unreadable no matter how good the frame rate is: icons overlap,
  * headings are meaningless at 3 px, and the eye can't count. Below a zoom
  * threshold the map therefore swaps the `IconLayer` of sprites for a
- * `HexagonLayer` of binned counts.
+ * `DensityLayer` of vehicles per hexagon.
  *
  * This module holds the parts that both sides of that swap need — the switch
  * predicate (`shouldAggregate`) and the bin geometry/colour — so
- * `VehiclesLayer` (which evaluates it inside its RAF loop) and
- * `VehicleDensityLayer` (which evaluates it on React renders) can never
- * disagree about what "density mode is engaged" means.
+ * `VehiclesLayer` and `VehicleDensityLayer`, which each evaluate it in their
+ * frame loop, can never disagree about what "density mode is engaged" means.
  */
 import { resolveMapColor } from "@/lib/mapColor";
 import type { Crowding } from "./crowding";
@@ -36,7 +35,7 @@ export const DENSITY_ZOOM_THRESHOLD = 15;
 export const DENSITY_MIN_VEHICLES = 200;
 
 /** Target on-screen hexagon radius, in pixels, at any zoom. */
-const HEX_TARGET_PX = 36;
+const HEX_TARGET_PX = 24;
 
 /** Clamp so a degenerate/extreme zoom can't produce a useless bin size. */
 const MIN_HEX_RADIUS_M = 100;
@@ -98,10 +97,10 @@ export function nextAutoDensity(
  * Hexagon radius in metres that keeps bins at a roughly constant on-screen
  * size as the user zooms.
  *
- * Zoom is bucketed to half-steps first: `HexagonLayer` re-runs its whole
- * binning pass whenever `radius` changes, and a continuously-varying radius
- * would re-aggregate on every wheel tick. Half-steps cap the on-screen size
- * drift at ~41 % while reducing re-aggregation to a handful of discrete jumps.
+ * Zoom is bucketed to half-steps first: hexagons of another size need another
+ * count, and with a radius that follows the zoom every wheel tick would move
+ * all of them. Half-steps cap the on-screen size drift at ~41 % and leave a
+ * handful of changes, which fade over.
  */
 export function hexRadiusMetersForZoom(zoom: number): number {
   const bucket = Math.round((Number.isFinite(zoom) ? zoom : 0) * 2) / 2;

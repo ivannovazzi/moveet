@@ -46,7 +46,7 @@ describe("shouldAggregate", () => {
 });
 
 describe("hexRadiusMetersForZoom", () => {
-  it("draws bins of about 36 px radius on the map as deck.gl projects it", () => {
+  it("draws bins of about 24 px radius on the map as deck.gl projects it", () => {
     for (const zoom of [10, 12, 14]) {
       const { metersPerPixel } = new WebMercatorViewport({
         width: 800,
@@ -55,7 +55,7 @@ describe("hexRadiusMetersForZoom", () => {
         latitude: 0,
         zoom,
       });
-      expect(hexRadiusMetersForZoom(zoom) / metersPerPixel).toBeCloseTo(36, 0);
+      expect(hexRadiusMetersForZoom(zoom) / metersPerPixel).toBeCloseTo(24, 0);
     }
   });
 

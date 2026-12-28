@@ -99,6 +99,7 @@ beforeEach(() => {
   rafQueue = [];
   clock = 1000;
   ctx.zoom = 11;
+  densityGate.setCovered(false);
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => rafQueue.push(cb));
   vi.stubGlobal("cancelAnimationFrame", () => {});
   // The RAF loop reads performance.now(), not the frame timestamp, so the
@@ -177,15 +178,29 @@ describe("VehiclesLayer density mode", () => {
   it("suppresses sprites when density mode is on and the view is aggregated", () => {
     seedVehicles(DENSITY_MIN_VEHICLES + 50);
     ctx.zoom = DENSITY_ZOOM_THRESHOLD - 3;
+    densityGate.setCovered(true);
     renderLayer({ densityMode: true });
     pumpFrames();
 
     expect(iconLayerData()).toHaveLength(0);
   });
 
+  it("keeps sprites until the plate that was asked for is on screen", () => {
+    seedVehicles(DENSITY_MIN_VEHICLES + 50);
+    ctx.zoom = DENSITY_ZOOM_THRESHOLD - 3;
+    renderLayer({ densityMode: true });
+    pumpFrames();
+    expect(iconLayerData()).toHaveLength(DENSITY_MIN_VEHICLES + 50);
+
+    densityGate.setCovered(true);
+    pumpFrames();
+    expect(iconLayerData()).toHaveLength(0);
+  });
+
   it("keeps sprites at the zoom boundary even with density mode on", () => {
     seedVehicles(DENSITY_MIN_VEHICLES + 50);
     ctx.zoom = DENSITY_ZOOM_THRESHOLD; // inclusive on the sprite side
+    densityGate.setCovered(true);
     renderLayer({ densityMode: true });
     pumpFrames();
 
@@ -195,6 +210,7 @@ describe("VehiclesLayer density mode", () => {
   it("keeps sprites below the vehicle-count threshold even with density mode on", () => {
     seedVehicles(DENSITY_MIN_VEHICLES - 1);
     ctx.zoom = DENSITY_ZOOM_THRESHOLD - 3;
+    densityGate.setCovered(true);
     renderLayer({ densityMode: true });
     pumpFrames();
 
@@ -204,6 +220,7 @@ describe("VehiclesLayer density mode", () => {
   it("restores sprites when the user zooms back in", () => {
     seedVehicles(DENSITY_MIN_VEHICLES + 50);
     ctx.zoom = DENSITY_ZOOM_THRESHOLD - 3;
+    densityGate.setCovered(true);
     renderLayer({ densityMode: true });
     pumpFrames();
     expect(iconLayerData()).toHaveLength(0);
@@ -218,6 +235,7 @@ describe("VehiclesLayer density mode", () => {
   it("still tracks positions while aggregated, so returning to sprites is up to date", () => {
     seedVehicles(DENSITY_MIN_VEHICLES + 50);
     ctx.zoom = DENSITY_ZOOM_THRESHOLD - 3;
+    densityGate.setCovered(true);
     renderLayer({ densityMode: true });
     pumpFrames();
     expect(iconLayerData()).toHaveLength(0);

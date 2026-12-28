@@ -23,7 +23,10 @@ const swatch = (name: string) => {
   return item.querySelector("svg") as SVGElement;
 };
 
-afterEach(() => act(() => densityGate.reset()));
+afterEach(() => {
+  densityGate.setCovered(false);
+  act(() => densityGate.reset());
+});
 
 describe("VehicleLegend", () => {
   it("names every type that is on the map, each with a shape and a colour of its own", () => {
@@ -50,6 +53,7 @@ describe("VehicleLegend", () => {
 
   it("makes way for the density view and comes back after it", () => {
     renderLegend();
+    densityGate.setCovered(true);
     act(() => void densityGate.update(true, 10, 3000, CROWD));
     expect(screen.queryByTestId("vehicle-legend")).toBeNull();
     act(() => void densityGate.update(true, 17, 3000, CROWD));

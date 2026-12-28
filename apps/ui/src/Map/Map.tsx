@@ -338,6 +338,7 @@ export default function Map({
           {(densityMode ?? autoDensity) && (
             <Suspense fallback={null}>
               <VehicleDensityLayer
+                network={network}
                 vehicleFleetMap={vehicleFleetMap}
                 hiddenFleetIds={hiddenFleetIds}
                 hiddenVehicleTypes={hiddenVehicleTypes}

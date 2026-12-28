@@ -1,30 +1,62 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render, screen } from "@testing-library/react";
-import type { Fleet, VehicleType } from "@/types";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Fleet, RoadNetwork, VehicleType } from "@/types";
 
-// ── Capture registered layers by id ────────────────────────────────
-const { registeredLayers } = vi.hoisted(() => ({
-  registeredLayers: new Map<string, unknown[]>(),
+const { ctx, layers } = vi.hoisted(() => ({
+  ctx: { zoom: 11 },
+  layers: [] as {
+    props: Record<string, unknown>;
+    isCovering: boolean;
+    counts: number[];
+    radii: number[];
+    hide: () => void;
+  }[],
 }));
-
-vi.mock("@/components/Map/hooks/useDeckLayers", () => ({
-  useRegisterLayers: (id: string, layers: unknown[]) => {
-    registeredLayers.set(id, layers);
+vi.mock("@/components/Map/hooks/useDeckLayers", () => ({ useRegisterLayers: () => {} }));
+vi.mock("@/components/Map/hooks", () => ({
+  useMapContext: () => ({ getZoom: () => ctx.zoom }),
+}));
+vi.mock("./DensityLayer", () => ({
+  DensityLayer: class {
+    isReady = true;
+    isCovering = false;
+    /** Vehicles in each count that was shown, and the size of its hexagons. */
+    counts: number[] = [];
+    radii: number[] = [];
+    hide = vi.fn(() => {
+      this.isCovering = false;
+    });
+    constructor(readonly props: Record<string, unknown>) {
+      layers.push(this);
+    }
+    show({ counts, cells, radius }: { counts: Uint32Array; cells: number; radius: number }) {
+      this.counts.push(counts.subarray(0, cells).reduce((a, b) => a + b, 0));
+      this.radii.push(radius);
+    }
   },
 }));
 
-// ── Mock viewport (zoom is the switch input) ───────────────────────
-const { ctx } = vi.hoisted(() => ({ ctx: { zoom: 11 } }));
-vi.mock("@/components/Map/hooks", () => ({
-  useMapContext: () => ({ viewState: { zoom: ctx.zoom } }),
-}));
-
 import { vehicleStore } from "@/hooks/vehicleStore";
-import VehicleDensityLayer, { DENSITY_LAYER_ID } from "./VehicleDensityLayer";
+import VehicleDensityLayer from "./VehicleDensityLayer";
 import { densityGate } from "./densityGate";
 import { DENSITY_MIN_VEHICLES, DENSITY_ZOOM_THRESHOLD, densityColorRange } from "./densityView";
 
-// ── Helpers ────────────────────────────────────────────────────────
+const network = {
+  type: "FeatureCollection",
+  features: [
+    {
+      type: "Feature",
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [36.8, -1.3],
+          [36.9, -1.2],
+        ],
+      },
+      properties: {},
+    },
+  ],
+} as unknown as RoadNetwork;
 
 function seedVehicles(count: number, type: VehicleType = "car") {
   vehicleStore.replace(
@@ -32,7 +64,6 @@ function seedVehicles(count: number, type: VehicleType = "car") {
       id: `v${i}`,
       name: `V${i}`,
       type,
-      // [lat, lng] in store order, spread over a small Nairobi-ish box.
       position: [-1.28 + (i % 20) * 0.001, 36.82 + Math.floor(i / 20) * 0.001],
       speed: 30,
       heading: 90,
@@ -44,316 +75,171 @@ interface Overrides {
   vehicleFleetMap?: Map<string, Fleet>;
   hiddenFleetIds?: Set<string>;
   hiddenVehicleTypes?: Set<VehicleType>;
+  auto?: boolean;
 }
 
-function renderLayer(overrides: Overrides = {}) {
-  return render(
-    <VehicleDensityLayer
-      vehicleFleetMap={overrides.vehicleFleetMap ?? new Map()}
-      hiddenFleetIds={overrides.hiddenFleetIds ?? new Set()}
-      hiddenVehicleTypes={overrides.hiddenVehicleTypes ?? new Set()}
-    />
-  );
-}
+const nothing = { fleets: new Map(), fleetIds: new Set<string>(), types: new Set<VehicleType>() };
+const element = (overrides: Overrides = {}) => (
+  <VehicleDensityLayer
+    network={network}
+    vehicleFleetMap={nothing.fleets}
+    hiddenFleetIds={nothing.fleetIds}
+    hiddenVehicleTypes={nothing.types}
+    {...overrides}
+  />
+);
 
-type LayerLike = { id: string; props: Record<string, unknown> };
-
-function densityLayer(): LayerLike | undefined {
-  return registeredLayers.get(DENSITY_LAYER_ID)?.[0] as LayerLike | undefined;
-}
-
-function densityPoints(): [number, number][] {
-  return (densityLayer()?.props.data ?? []) as [number, number][];
+let frames: Map<number, FrameRequestCallback>;
+let now: number;
+function run(ms: number) {
+  act(() => {
+    for (const end = now + ms; now < end; ) {
+      now += 100;
+      const due = [...frames.values()];
+      frames.clear();
+      for (const frame of due) frame(now);
+    }
+  });
 }
 
 beforeEach(() => {
-  registeredLayers.clear();
+  layers.length = 0;
   vehicleStore.replace([]);
   ctx.zoom = 11;
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-});
-
-// ── Tests ──────────────────────────────────────────────────────────
-
-describe("VehicleDensityLayer on by itself", () => {
-  // The gate has decided already, on thresholds of its own.
-  const auto = () =>
-    render(
-      <VehicleDensityLayer
-        vehicleFleetMap={new Map()}
-        hiddenFleetIds={new Set()}
-        hiddenVehicleTypes={new Set()}
-        auto
-      />
-    );
-
-  it("draws without asking its own thresholds, and tells the gate once it does", () => {
-    seedVehicles(5);
-    densityGate.update(undefined, 10, 10_000, { vehicles: 10_000, perSpot: 10 });
-    expect(densityGate.update(undefined, 10, 10_000, { vehicles: 10_000, perSpot: 10 })).toBe(
-      false
-    ); // engaged, not covered
-    const { unmount } = auto();
-    expect(densityPoints()).toHaveLength(5);
-    expect(densityGate.update(undefined, 10, 10_000, { vehicles: 10_000, perSpot: 10 })).toBe(true);
-    unmount();
-    expect(densityGate.update(undefined, 10, 10_000, { vehicles: 10_000, perSpot: 10 })).toBe(
-      false
-    );
-    densityGate.reset();
+  frames = new Map();
+  now = 10_000;
+  let id = 0;
+  vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => {
+    frames.set(++id, frame);
+    return id;
   });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  densityGate.reset();
 });
 
 describe("VehicleDensityLayer", () => {
-  it("constructs a HexagonLayer with the expected aggregation props", () => {
-    seedVehicles(DENSITY_MIN_VEHICLES + 50);
-    renderLayer();
-
-    const layer = densityLayer();
-    expect(layer).toBeDefined();
-    expect(layer?.id).toBe(DENSITY_LAYER_ID);
-    expect(layer?.constructor.name).toBe("HexagonLayer");
-
-    const props = layer?.props as Record<string, unknown>;
-    expect(props.colorAggregation).toBe("SUM");
-    expect(props.colorScaleType).toBe("quantize");
-    expect(props.getColorWeight).toBe(1);
-    expect(props.extruded).toBe(false);
-    expect(props.coverage).toBe(0.92);
-    expect(props.pickable).toBe(false);
-    // The GPU path draws a frame without colours when the number of bins changes.
-    expect(props.gpuAggregation).toBe(false);
-    // Bin size is a real, zoom-derived metre radius.
-    expect(props.radius).toBeGreaterThan(0);
-    expect(props.radius).toBeLessThanOrEqual(20000);
-    // Colour comes from the token-derived sequential ramp, not a rainbow.
-    expect(props.colorRange).toEqual(densityColorRange());
-  });
-
-  it("feeds every visible vehicle in as a [lng, lat] point", () => {
+  it("counts the vehicles once a second", () => {
     seedVehicles(DENSITY_MIN_VEHICLES);
-    renderLayer();
-
-    const data = densityPoints();
-    expect(data).toHaveLength(DENSITY_MIN_VEHICLES);
-    // Store holds [lat, lng]; deck.gl needs [lng, lat].
-    expect(data[0][0]).toBeCloseTo(36.82, 5);
-    expect(data[0][1]).toBeCloseTo(-1.28, 5);
+    render(element());
+    run(100);
+    expect(layers[0].counts).toEqual([DENSITY_MIN_VEHICLES]);
+    seedVehicles(DENSITY_MIN_VEHICLES + 40);
+    run(800);
+    expect(layers[0].counts).toHaveLength(1);
+    run(300);
+    expect(layers[0].counts).toEqual([DENSITY_MIN_VEHICLES, DENSITY_MIN_VEHICLES + 40]);
   });
 
-  it("registers no layer when zoomed in past the threshold", () => {
-    seedVehicles(DENSITY_MIN_VEHICLES + 500);
-    ctx.zoom = DENSITY_ZOOM_THRESHOLD + 2;
-    renderLayer();
-
-    expect(registeredLayers.get(DENSITY_LAYER_ID)).toEqual([]);
+  it("counts a very large fleet over several frames", () => {
+    seedVehicles(25_000);
+    render(element());
+    run(200);
+    expect(layers[0].counts).toHaveLength(0);
+    run(100);
+    expect(layers[0].counts).toEqual([25_000]);
   });
 
-  it("registers no layer below the vehicle-count threshold", () => {
-    seedVehicles(DENSITY_MIN_VEHICLES - 1);
-    renderLayer();
-
-    expect(registeredLayers.get(DENSITY_LAYER_ID)).toEqual([]);
-  });
-
-  it("switches on exactly at the count boundary", () => {
+  it("counts again at once when the hexagons change size, with the same layer", () => {
     seedVehicles(DENSITY_MIN_VEHICLES);
-    renderLayer();
-    expect(densityLayer()).toBeDefined();
+    const { rerender } = render(element());
+    run(100);
+    ctx.zoom = 11.1;
+    run(100);
+    expect(layers[0].radii).toHaveLength(1);
+    ctx.zoom = 12;
+    rerender(element());
+    run(100);
+    expect(layers[0].radii).toHaveLength(2);
+    expect(layers[0].radii[1] / layers[0].radii[0]).toBeCloseTo(0.5, 2);
+    expect(layers).toHaveLength(1);
   });
 
-  it("does not switch on exactly at the zoom boundary", () => {
-    seedVehicles(DENSITY_MIN_VEHICLES + 500);
-    ctx.zoom = DENSITY_ZOOM_THRESHOLD;
-    renderLayer();
-    expect(registeredLayers.get(DENSITY_LAYER_ID)).toEqual([]);
-  });
-
-  it("excludes vehicles hidden by the fleet and type filters", () => {
+  it("follows the filters at once", () => {
     seedVehicles(DENSITY_MIN_VEHICLES + 10);
-    // Hide the first 5 vehicles via a hidden fleet.
-    const fleet: Fleet = { id: "f1", name: "Hidden", color: "#fff" } as unknown as Fleet;
-    const vehicleFleetMap = new Map<string, Fleet>();
-    for (let i = 0; i < 5; i++) vehicleFleetMap.set(`v${i}`, fleet);
-
-    renderLayer({ vehicleFleetMap, hiddenFleetIds: new Set(["f1"]) });
-
-    const data = densityPoints();
-    expect(data).toHaveLength(DENSITY_MIN_VEHICLES + 10 - 5);
+    const { rerender } = render(element());
+    run(100);
+    const fleet = { id: "f1" } as Fleet;
+    const vehicleFleetMap = new Map([0, 1, 2, 3, 4].map((i) => [`v${i}`, fleet]));
+    rerender(element({ vehicleFleetMap, hiddenFleetIds: new Set(["f1"]) }));
+    run(100);
+    expect(layers[0].counts).toEqual([DENSITY_MIN_VEHICLES + 10, DENSITY_MIN_VEHICLES + 5]);
+    // The filters hide everyone: nothing to draw, although the fleet is large enough.
+    rerender(element({ hiddenVehicleTypes: new Set<VehicleType>(["car"]) }));
+    run(100);
+    expect(layers[0].hide).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("density-legend")).toBeNull();
   });
 
-  it("hides everything when the vehicle type is filtered out, but still counts for the switch", () => {
-    seedVehicles(DENSITY_MIN_VEHICLES + 10, "truck");
-    renderLayer({ hiddenVehicleTypes: new Set<VehicleType>(["truck"]) });
-
-    // All points filtered out → nothing to draw.
-    expect(registeredLayers.get(DENSITY_LAYER_ID)).toEqual([]);
-  });
-
-  it("re-samples the store on an interval", () => {
-    vi.useFakeTimers();
+  it("draws nothing close in or for a small fleet", () => {
     seedVehicles(DENSITY_MIN_VEHICLES);
-    renderLayer();
-    expect(densityPoints().length).toBe(DENSITY_MIN_VEHICLES);
-
-    seedVehicles(DENSITY_MIN_VEHICLES + 40);
-    act(() => {
-      vi.advanceTimersByTime(1000);
-    });
-    expect(densityPoints().length).toBe(DENSITY_MIN_VEHICLES + 40);
+    ctx.zoom = DENSITY_ZOOM_THRESHOLD;
+    render(element());
+    run(100);
+    expect(layers[0].counts).toHaveLength(0);
+    ctx.zoom = DENSITY_ZOOM_THRESHOLD - 0.1;
+    run(100);
+    expect(layers[0].counts).toHaveLength(1);
+    seedVehicles(DENSITY_MIN_VEHICLES - 1);
+    run(100);
+    expect(layers[0].hide).toHaveBeenCalledTimes(1);
   });
 
-  it("hands the legend the very same colour array it hands the layer", () => {
-    seedVehicles(DENSITY_MIN_VEHICLES);
-    renderLayer();
-
-    const ramp = densityLayer()?.props.colorRange as unknown[];
-    expect(ramp).toBe(densityColorRange()); // identity, not just equality
-    expect(screen.getAllByTestId("density-legend-step")).toHaveLength(ramp.length);
+  it("goes by the gate and not by its own thresholds when it is on by itself", () => {
+    seedVehicles(5);
+    render(element({ auto: true }));
+    run(100);
+    expect(layers[0].counts).toEqual([5]);
   });
 
-  it("stops sampling after unmount", () => {
-    vi.useFakeTimers();
+  it("tells the gate when it covers the vehicles, and when it no longer does", () => {
+    const isReplacing = () =>
+      densityGate.update(true, 11, DENSITY_MIN_VEHICLES, { vehicles: 0, perSpot: 0 });
     seedVehicles(DENSITY_MIN_VEHICLES);
-    const { unmount } = renderLayer();
-    const before = densityPoints().length;
-
+    const { unmount } = render(element());
+    run(100);
+    expect(isReplacing()).toBe(false); // still fading in
+    layers[0].isCovering = true;
+    run(100);
+    expect(isReplacing()).toBe(true);
     unmount();
-    seedVehicles(DENSITY_MIN_VEHICLES + 40);
-    act(() => {
-      vi.advanceTimersByTime(5000);
-    });
-
-    expect(densityPoints().length).toBe(before);
+    expect(isReplacing()).toBe(false);
+    expect(frames.size).toBe(0);
   });
 });
 
-// ── Legend ─────────────────────────────────────────────────────────
-
-/** Push a domain through the exact callback deck.gl would call. */
-function reportDomain(min: number, max: number) {
-  const onSetColorDomain = densityLayer()?.props.onSetColorDomain as (d: [number, number]) => void;
-  act(() => {
-    onSetColorDomain([min, max]);
-  });
-}
-
 describe("VehicleDensityLayer legend", () => {
-  it("is absent when zoomed in past the density threshold", () => {
-    seedVehicles(DENSITY_MIN_VEHICLES + 500);
-    ctx.zoom = DENSITY_ZOOM_THRESHOLD + 2;
-    renderLayer();
-
+  it("has the colours, the range and the size of what is drawn", () => {
+    // All in one hexagon but for three, a good way off.
+    vehicleStore.replace(
+      Array.from({ length: DENSITY_MIN_VEHICLES + 3 }, (_, i) => ({
+        id: `v${i}`,
+        name: "",
+        type: "car",
+        position: i < 3 ? [-1.21, 36.89] : [-1.29, 36.81],
+        speed: 0,
+        heading: 0,
+      }))
+    );
+    render(element());
     expect(screen.queryByTestId("density-legend")).toBeNull();
-  });
-
-  it("is absent below the vehicle-count threshold", () => {
-    seedVehicles(DENSITY_MIN_VEHICLES - 1);
-    renderLayer();
-
-    expect(screen.queryByTestId("density-legend")).toBeNull();
-  });
-
-  it("is absent when the filters leave no vehicles to bin", () => {
-    seedVehicles(DENSITY_MIN_VEHICLES + 10, "truck");
-    renderLayer({ hiddenVehicleTypes: new Set<VehicleType>(["truck"]) });
-
-    expect(screen.queryByTestId("density-legend")).toBeNull();
-  });
-
-  it("appears with the plate and names what the colour means", () => {
-    seedVehicles(DENSITY_MIN_VEHICLES);
-    renderLayer();
-
-    const legend = screen.getByTestId("density-legend");
-    expect(legend).toHaveAttribute("aria-label", "Vehicles per hexagon");
-    // Bin size is stated so a colour can be read as a density, not a raw count
-    // over an unknown area.
-    expect(legend.textContent).toMatch(/hexagons/);
-  });
-
-  it("renders exactly as many steps as the ramp the layer was given", () => {
-    seedVehicles(DENSITY_MIN_VEHICLES);
-    renderLayer();
-
+    run(100);
+    expect(screen.getByTestId("density-legend")).toHaveAttribute(
+      "aria-label",
+      "Vehicles per hexagon"
+    );
+    expect(screen.getByTestId("density-legend")).toHaveTextContent(/hexagons/);
+    expect(screen.getByTestId("density-legend-min")).toHaveTextContent("3");
+    expect(screen.getByTestId("density-legend-max")).toHaveTextContent(
+      String(DENSITY_MIN_VEHICLES)
+    );
+    expect(layers[0].props.colorRange).toBe(densityColorRange());
     expect(screen.getAllByTestId("density-legend-step")).toHaveLength(densityColorRange().length);
-  });
 
-  it("shows no numbers until deck.gl reports a domain", () => {
-    seedVehicles(DENSITY_MIN_VEHICLES);
-    renderLayer();
-
-    // No numbers at all rather than dashes: the ramp is on screen, the scale
-    // it is quantizing over is not known yet.
-    expect(screen.queryByTestId("density-legend-min")).toBeNull();
-    expect(screen.queryByTestId("density-legend-max")).toBeNull();
-  });
-
-  it("labels the domain deck.gl actually coloured against", () => {
-    seedVehicles(DENSITY_MIN_VEHICLES);
-    renderLayer();
-
-    reportDomain(2, 74);
-
-    expect(screen.getByTestId("density-legend-min")).toHaveTextContent("2");
-    expect(screen.getByTestId("density-legend-max")).toHaveTextContent("74");
-  });
-
-  it("maps each ramp step to the bin range that step colours", () => {
-    seedVehicles(DENSITY_MIN_VEHICLES);
-    renderLayer();
-
-    reportDomain(0, 60); // 6 steps → width 10
-
-    const rows = screen.getByTestId("density-legend-table").querySelectorAll("li");
-    expect(rows).toHaveLength(densityColorRange().length);
-    expect(rows[0].textContent).toBe("Step 1 of 6: 0 to 10");
-    expect(rows[2].textContent).toBe("Step 3 of 6: 20 to 30");
-    expect(rows[5].textContent).toBe("Step 6 of 6: 50 to 60");
-  });
-
-  it("follows the domain when the data moves under it", () => {
-    seedVehicles(DENSITY_MIN_VEHICLES);
-    renderLayer();
-
-    reportDomain(1, 20);
-    expect(screen.getByTestId("density-legend-max")).toHaveTextContent("20");
-
-    reportDomain(1, 340);
-    expect(screen.getByTestId("density-legend-max")).toHaveTextContent("340");
-  });
-
-  it("ignores the empty-aggregation domain instead of printing Infinity", () => {
-    seedVehicles(DENSITY_MIN_VEHICLES);
-    renderLayer();
-
-    reportDomain(Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY);
-
-    expect(screen.queryByTestId("density-legend-max")).toBeNull();
-  });
-
-  it("drops a stale domain when the density view switches off", () => {
-    vi.useFakeTimers();
-    seedVehicles(DENSITY_MIN_VEHICLES);
-    renderLayer();
-    reportDomain(1, 99);
-    expect(screen.getByTestId("density-legend-max")).toHaveTextContent("99");
-
-    // Fleet shrinks below the switch threshold → plate and legend both go.
-    seedVehicles(DENSITY_MIN_VEHICLES - 50);
-    act(() => {
-      vi.advanceTimersByTime(1000);
-    });
+    ctx.zoom = DENSITY_ZOOM_THRESHOLD;
+    run(100);
     expect(screen.queryByTestId("density-legend")).toBeNull();
-
-    // Back above it: the ramp returns without last time's numbers.
-    seedVehicles(DENSITY_MIN_VEHICLES);
-    act(() => {
-      vi.advanceTimersByTime(1000);
-    });
-    expect(screen.queryByTestId("density-legend-max")).toBeNull();
   });
 });
