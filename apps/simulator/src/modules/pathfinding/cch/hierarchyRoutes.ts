@@ -1,5 +1,5 @@
 /**
- * Route searches on a packed graph through a contraction hierarchy ({@link "./cch"}).
+ * Route searches on the road graph through a contraction hierarchy ({@link "./cch"}).
  *
  * The hierarchy itself is built once per map. What changes while the simulator
  * runs is the price of its arcs, one set per combination of barred road classes.
@@ -11,9 +11,9 @@
  * loaded or traps, in TypeScript, over the same data and with the same result.
  */
 
-import type { FlatGraph } from "../flatGraph";
+import type { RoadGraph, RouteIncidents } from "../roadGraph";
 import { type BloodCch, loadBloodCch } from "./bloodQuery";
-import { CchMetric, CchTopology } from "./cch";
+import { CchMetric, type CchTables, contract } from "./cch";
 import { CchRouter } from "./query";
 
 /**
@@ -29,6 +29,8 @@ export const MAX_PRICE_SETS = 4;
  */
 const REFRESH_SHARE = 0.01;
 
+const NO_INCIDENTS: RouteIncidents = { edges: new Int32Array(0), factors: new Float64Array(0) };
+
 interface PriceSet {
   metric: CchMetric;
   /** Edges whose cost has changed since the set was priced. */
@@ -40,6 +42,8 @@ interface PriceSet {
 export interface HierarchyRoutesOptions {
   /** The compiled Blood module, or null to search in TypeScript. */
   wasmPath: string | null;
+  /** The hierarchy of this graph; worked out when missing. */
+  tables?: CchTables;
   /** Told why, at most once, when Blood was asked for and TypeScript is used. */
   onFallback?: (reason: string) => void;
 }
@@ -47,7 +51,7 @@ export interface HierarchyRoutesOptions {
 export class HierarchyRoutes {
   /** States visited by the last search. */
   visited = 0;
-  private readonly topology: CchTopology;
+  readonly tables: CchTables;
   private readonly router: CchRouter;
   private readonly blood: BloodCch | null;
   private readonly onFallback: ((reason: string) => void) | undefined;
@@ -57,22 +61,18 @@ export class HierarchyRoutes {
   private readonly costs: Float64Array;
   private readonly refreshLimit: number;
   private version: number;
-  private incidents: Record<string, number> = {};
-  private incidentEdges: number[] = [];
+  private incidents: RouteIncidents = NO_INCIDENTS;
 
-  /** @param edgesOf  The edges with a given id, of which parallel roads share one. */
   constructor(
-    private readonly graph: FlatGraph,
-    private readonly edgesOf: (id: string) => number[],
-    { wasmPath, onFallback }: HierarchyRoutesOptions
+    private readonly graph: RoadGraph,
+    { wasmPath, tables, onFallback }: HierarchyRoutesOptions
   ) {
     this.onFallback = onFallback;
-    this.topology = new CchTopology(graph);
+    this.tables = tables ?? contract(graph.roads);
     this.blood = wasmPath === null ? null : this.loadBlood(wasmPath);
-    this.router = new CchRouter(graph, this.topology, this.blood?.scratch, this.blood?.search);
+    this.router = new CchRouter(graph, this.tables, this.blood?.scratch, this.blood?.search);
     this.version = graph.costVersion;
-    this.costs = new Float64Array(graph.edgeCount);
-    for (let e = 0; e < graph.edgeCount; e++) this.costs[e] = graph.edgeF[e * 4];
+    this.costs = graph.cost.slice();
     this.refreshLimit = Math.ceil(graph.edgeCount * REFRESH_SHARE);
     // Most vehicles may use every road, so the first request finds this one ready.
     this.metricFor(0);
@@ -89,7 +89,7 @@ export class HierarchyRoutes {
     target: number,
     arrival: number,
     mask: number,
-    incidents: Record<string, number> = {}
+    incidents: RouteIncidents = NO_INCIDENTS
   ): number[] | null {
     this.applyConditions(incidents);
     const metric = this.metricFor(mask);
@@ -107,7 +107,7 @@ export class HierarchyRoutes {
 
   private loadBlood(wasmPath: string): BloodCch | null {
     try {
-      return loadBloodCch(wasmPath, this.topology, MAX_PRICE_SETS);
+      return loadBloodCch(wasmPath, this.tables, MAX_PRICE_SETS);
     } catch (err) {
       this.onFallback?.(`could not load it: ${(err as Error).message}`);
       return null;
@@ -119,34 +119,28 @@ export class HierarchyRoutes {
    * which edges cost something else than the price sets assume. Weather and
    * learned speeds were set on the graph already, which its version tells.
    */
-  private applyConditions(wanted: Record<string, number>): void {
+  private applyConditions(wanted: RouteIncidents): void {
     const { graph, costs } = this;
     const repriced = this.version !== graph.costVersion;
     if (!repriced && sameIncidents(wanted, this.incidents)) return;
 
-    const previous = this.incidentEdges;
+    const previous = this.incidents;
     graph.clearIncidents();
-    this.incidentEdges = [];
-    for (const id in wanted) {
-      for (const edge of this.edgesOf(id)) {
-        graph.setIncident(edge, wanted[id]);
-        this.incidentEdges.push(edge);
-      }
-    }
+    wanted.edges.forEach((edge, i) => graph.setIncident(edge, wanted.factors[i]));
     this.incidents = wanted;
     this.version = graph.costVersion;
 
     const changed: number[] = [];
     const compare = (edge: number) => {
-      const cost = graph.edgeF[edge * 4];
+      const cost = graph.cost[edge];
       if (cost === costs[edge]) return;
       costs[edge] = cost;
       changed.push(edge);
     };
     if (repriced) for (let e = 0; e < graph.edgeCount; e++) compare(e);
     else {
-      previous.forEach(compare);
-      this.incidentEdges.forEach(compare);
+      previous.edges.forEach(compare);
+      wanted.edges.forEach(compare);
     }
     for (const set of this.sets.values()) {
       if (set.stale) continue;
@@ -177,7 +171,7 @@ export class HierarchyRoutes {
 
   private newMetric(mask: number): CchMetric {
     if (this.sets.size < MAX_PRICE_SETS) {
-      return new CchMetric(this.graph, this.topology, mask, this.blood?.prices[this.sets.size]);
+      return new CchMetric(this.graph, this.tables, mask, this.blood?.prices[this.sets.size]);
     }
     const [unused, { metric }] = this.sets.entries().next().value!;
     this.sets.delete(unused);
@@ -186,7 +180,9 @@ export class HierarchyRoutes {
   }
 }
 
-function sameIncidents(a: Record<string, number>, b: Record<string, number>): boolean {
-  const ids = Object.keys(a);
-  return ids.length === Object.keys(b).length && ids.every((id) => a[id] === b[id]);
+function sameIncidents(a: RouteIncidents, b: RouteIncidents): boolean {
+  return (
+    a.edges.length === b.edges.length &&
+    a.edges.every((edge, i) => edge === b.edges[i] && a.factors[i] === b.factors[i])
+  );
 }

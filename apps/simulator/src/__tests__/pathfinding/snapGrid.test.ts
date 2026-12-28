@@ -1,12 +1,8 @@
 import { describe, it, expect } from "vitest";
-import fs from "fs";
-import os from "os";
-import path from "path";
 import type { Feature, FeatureCollection } from "geojson";
 import { SnapGrid } from "../../modules/pathfinding/snapGrid";
 import { GraphBuilder } from "../../modules/roadnetwork/GraphBuilder";
 import { MAX_CONTROL_SNAP_KM } from "../../modules/roadnetwork/types";
-import { buildGraph } from "../../workers/pathfinding-worker";
 import { calculateDistance } from "../../utils/helpers";
 import type { Node } from "../../types";
 
@@ -234,7 +230,7 @@ function buildWithLinearScan(fc: FeatureCollection) {
 }
 
 describe("graph build with SnapGrid equals the linear-scan build", () => {
-  it("attaches the same controls to the same nodes (main thread and worker)", () => {
+  it("attaches the same controls to the same nodes", () => {
     const fc = controlFixture();
     // build() stamps streetId onto features, so give each build its own copy.
     const reference = buildWithLinearScan(structuredClone(fc));
@@ -251,25 +247,5 @@ describe("graph build with SnapGrid equals the linear-scan build", () => {
     const delayed = delays(reference.edges).filter(([, d]) => (d as number) > 0).length;
     expect(delayed).toBeGreaterThan(20);
     expect(delayed).toBeLessThan(reference.edges.size);
-
-    const tmp = path.join(os.tmpdir(), `snapgrid-${process.pid}-${Date.now()}.geojson`);
-    fs.writeFileSync(tmp, JSON.stringify(fc));
-    try {
-      const workerNodes = buildGraph(tmp, 0);
-      const workerDelays = new Map<string, number>();
-      for (const node of workerNodes.values()) {
-        for (const edge of node.edges) workerDelays.set(edge.id, edge.nodeDelayH);
-      }
-      for (const [id, delay] of delays(reference.edges)) {
-        expect(workerDelays.get(id as string)).toBe(delay);
-      }
-      const workerSignals = [...workerNodes.values()]
-        .filter((n) => n.trafficSignal)
-        .map((n) => n.id)
-        .sort();
-      expect(workerSignals).toEqual(signals(reference.nodes).sort());
-    } finally {
-      fs.rmSync(tmp, { force: true });
-    }
   });
 });

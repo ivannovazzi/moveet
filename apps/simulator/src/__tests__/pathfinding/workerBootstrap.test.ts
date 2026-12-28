@@ -7,13 +7,13 @@ import { builtinModules } from "module";
 /**
  * How configuration reaches a pathfinding worker.
  *
- * `PATHFINDING_LANDMARKS` is parsed once by the zod schema in `utils/config.ts`,
- * but the worker runs as a self-contained esbuild bundle that must NOT import
- * that module — pulling in zod/dotenv/pino would balloon the bundle and drag a
- * dotenv/logger boot into every worker thread. So the resolved number travels in
- * `workerData`. These tests pin both halves of that contract:
+ * The settings are parsed once by the zod schema in `utils/config.ts`, but the
+ * worker runs as a self-contained esbuild bundle that must NOT import that module:
+ * pulling in zod/dotenv/pino would balloon the bundle and drag a dotenv/logger boot
+ * into every worker thread. So what they lead to travels in `workerData`. These
+ * tests pin both halves of that contract:
  *
- *  1. `PathfindingPool` actually puts the count in `workerData` (Worker mocked).
+ *  1. `PathfindingPool` puts the roads and settings in `workerData` (Worker mocked).
  *  2. The built bundle still requires nothing but Node builtins.
  */
 
@@ -39,14 +39,15 @@ vi.mock("worker_threads", async (importOriginal) => {
 });
 
 import { PathfindingPool } from "../../modules/PathfindingPool";
-import { DEFAULT_LANDMARK_COUNT } from "../../modules/pathfinding/landmarks";
 import { PATHFINDING_KERNELS } from "../../modules/pathfinding/routeKernel";
 import { RoadNetwork } from "../../modules/RoadNetwork";
 import { config } from "../../utils/config";
 import logger from "../../utils/logger";
 import type { PathfindingWorkerData } from "../../workers/pathfinding-worker";
+import { roadTablesOf, WorkerGraph } from "../fixtures/workerGraph";
 
 const geojsonPath = path.join(__dirname, "..", "fixtures", "test-network.geojson");
+const { roads } = new WorkerGraph(geojsonPath);
 
 function spawnedWorkerData(): PathfindingWorkerData[] {
   return workerSpawns.map((s) => s.options.workerData as PathfindingWorkerData);
@@ -57,32 +58,34 @@ describe("PathfindingPool → worker bootstrap (workerData)", () => {
     workerSpawns.length = 0;
   });
 
-  it("gives every worker the geojson path and the resolved landmark count", async () => {
-    const pool = new PathfindingPool(geojsonPath, { poolSize: 2, landmarkCount: 7 });
+  it("gives every worker the same roads, in shared memory", async () => {
+    const pool = new PathfindingPool(roads, { poolSize: 2, kernel: "blood" });
 
     expect(workerSpawns).toHaveLength(2);
-    for (const data of spawnedWorkerData()) {
-      expect(data.geojsonPath).toBe(geojsonPath);
-      expect(data.landmarkCount).toBe(7);
+    for (const data of spawnedWorkerData()) expect(data.roads).toBe(roads);
+    for (const [name, table] of Object.entries(roads)) {
+      if (ArrayBuffer.isView(table)) expect(table.buffer, name).toBeInstanceOf(SharedArrayBuffer);
     }
 
     await pool.shutdown();
   });
 
-  it("passes an explicit 0 through instead of falling back to the default", async () => {
-    // 0 disables ALT preprocessing entirely; a `||` fallback anywhere on this
-    // path would silently re-enable it.
-    const pool = new PathfindingPool(geojsonPath, { poolSize: 1, landmarkCount: 0 });
-
-    expect(spawnedWorkerData()[0].landmarkCount).toBe(0);
-
-    await pool.shutdown();
+  it("works out as many landmarks as configured for A*, and none for a hierarchy", async () => {
+    for (const [pathfindingKernel, landmarkCount, expected] of [
+      ["blood", undefined, config.pathfindingLandmarks],
+      ["blood", 3, 3],
+      ["blood", 0, undefined],
+      ["hierarchy", undefined, undefined],
+    ] as const) {
+      const network = new RoadNetwork(geojsonPath, { pathfindingKernel, landmarkCount });
+      expect(roadTablesOf(network).landmarks?.count).toBe(expected);
+    }
   });
 
   it("passes the requested kernel through", async () => {
     for (const kernel of PATHFINDING_KERNELS) {
       workerSpawns.length = 0;
-      const pool = new PathfindingPool(geojsonPath, { poolSize: 1, kernel });
+      const pool = new PathfindingPool(roads, { poolSize: 1, kernel });
       expect(spawnedWorkerData()[0].kernel).toBe(kernel);
       await pool.shutdown();
     }
@@ -102,7 +105,7 @@ describe("PathfindingPool → worker bootstrap (workerData)", () => {
   });
 
   it("starts as many workers as configured", async () => {
-    const network = new RoadNetwork(geojsonPath);
+    const network = new RoadNetwork(geojsonPath, { pathfindingKernel: "blood" });
     network.assertRoutingAvailable();
     expect(workerSpawns).toHaveLength(config.pathfindingWorkers);
     await network.shutdownWorkers();
@@ -110,7 +113,7 @@ describe("PathfindingPool → worker bootstrap (workerData)", () => {
 
   it("logs a kernel fallback once, however many workers report it", async () => {
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    const pool = new PathfindingPool(geojsonPath, { poolSize: 3 });
+    const pool = new PathfindingPool(roads, { poolSize: 3, kernel: "blood" });
     // @ts-expect-error: private, to speak as the workers would.
     for (const { worker } of pool.slots) {
       (worker as unknown as EventEmitter).emit("message", {
@@ -120,14 +123,6 @@ describe("PathfindingPool → worker bootstrap (workerData)", () => {
     }
     expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("no such file"));
     warn.mockRestore();
-    await pool.shutdown();
-  });
-
-  it("falls back to the module default under the legacy (geojsonPath, poolSize) signature", async () => {
-    const pool = new PathfindingPool(geojsonPath, 1);
-
-    expect(spawnedWorkerData()[0].landmarkCount).toBe(DEFAULT_LANDMARK_COUNT);
-
     await pool.shutdown();
   });
 });
@@ -171,6 +166,6 @@ describe("the built pathfinding worker bundle", () => {
       expect(source.includes(marker), `worker bundle mentions "${marker}"`).toBe(false);
     }
     // Sanity check that this is the real bundle and not an empty file.
-    expect(source).toContain("buildLandmarkIndex");
+    expect(source).toContain("RouteKernel");
   });
 });

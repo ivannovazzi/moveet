@@ -1,8 +1,6 @@
 import { describe, it, expect, afterAll } from "vitest";
 import fs from "fs";
 import { RoadNetwork } from "../../modules/RoadNetwork";
-import { buildGraph, findRoute as workerFindRoute } from "../../workers/pathfinding-worker";
-import { DEFAULT_FREE_FLOW_FACTORS } from "../../modules/roadnetwork/types";
 import type { Edge, Route } from "../../types";
 import {
   gridFeatures,
@@ -12,6 +10,7 @@ import {
   colWay,
   writeTmpNetwork,
 } from "../fixtures/turnGrid";
+import { WorkerGraph } from "../fixtures/workerGraph";
 
 // Turn restrictions + turn penalties through the full graph build and both A*
 // implementations (fleetsim-all-1ajn.3). See fixtures/turnGrid.ts for the layout.
@@ -149,8 +148,8 @@ describe("main-thread and worker A* agree with restrictions and turn penalties",
   for (const driveSide of ["right", "left"] as const) {
     it(`produces identical routes for every node pair (${driveSide}-hand traffic)`, () => {
       const { file, rn } = network(features, driveSide);
-      const workerNodes = buildGraph(file, 2, DEFAULT_FREE_FLOW_FACTORS, driveSide);
-      const nodeIds = [...workerNodes.keys()];
+      const graph = new WorkerGraph(file, { landmarkCount: 2, driveSide });
+      const nodeIds = graph.nodeIds;
 
       let compared = 0;
       for (const a of nodeIds) {
@@ -159,7 +158,7 @@ describe("main-thread and worker A* agree with restrictions and turn penalties",
           const [alat, alon] = a.split(",").map(Number);
           const [blat, blon] = b.split(",").map(Number);
           const main = route(rn, [alat, alon], [blat, blon]);
-          const worker = workerFindRoute(workerNodes, a, b);
+          const worker = graph.findRoute(a, b);
           expect(Boolean(main)).toBe(Boolean(worker));
           if (main && worker) {
             expectLegal(rn, main);
@@ -250,11 +249,8 @@ describe("arrival edge: turn rules apply at a moving vehicle's next node", () =>
     const r = rn.findRoute(rn.findNearestNode(b), rn.findNearestNode(a), arrival);
     expect(ids(r)).toEqual([hop(rn, b, a)]);
 
-    const workerNodes = buildGraph(file, 2, DEFAULT_FREE_FLOW_FACTORS, "right");
-    const w = workerFindRoute(workerNodes, nodeId(rn, b), nodeId(rn, a), undefined, undefined, {
-      edgeId: arrival.id,
-      startId: arrival.start.id,
-    });
+    const graph = new WorkerGraph(file, { landmarkCount: 2, driveSide: "right" });
+    const w = graph.findRoute(nodeId(rn, b), nodeId(rn, a), undefined, arrival.id);
     expect(w?.edgeIds).toEqual([hop(rn, b, a)]);
   });
 
@@ -266,8 +262,8 @@ describe("arrival edge: turn rules apply at a moving vehicle's next node", () =>
         restriction("no_u_turn", rowWay(1, 1), centre, rowWay(1, 1)),
       ];
       const { file, rn } = network(all, driveSide);
-      const workerNodes = buildGraph(file, 2, DEFAULT_FREE_FLOW_FACTORS, driveSide);
-      const nodeIds = [...workerNodes.keys()];
+      const graph = new WorkerGraph(file, { landmarkCount: 2, driveSide });
+      const nodeIds = graph.nodeIds;
       const toPos = (id: string) => id.split(",").map(Number) as [number, number];
 
       let compared = 0;
@@ -280,10 +276,7 @@ describe("arrival edge: turn rules apply at a moving vehicle's next node", () =>
           for (const endId of nodeIds) {
             if (endId === startId) continue;
             const main = rn.findRoute(start, rn.findNearestNode(toPos(endId)), arrival);
-            const worker = workerFindRoute(workerNodes, startId, endId, undefined, undefined, {
-              edgeId: arrival.id,
-              startId: arrival.start.id,
-            });
+            const worker = graph.findRoute(startId, endId, undefined, arrival.id);
             expect(Boolean(main)).toBe(Boolean(worker));
             if (main && worker) {
               expectLegal(rn, { edges: [arrival, ...main.edges], distance: 0 });

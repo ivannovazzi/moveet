@@ -5,8 +5,7 @@
  * with a kept way used to fall back to a linear scan over EVERY graph node to
  * find the nearest one, which was then discarded unless it lay within
  * `MAX_CONTROL_SNAP_KM`. On large extracts that is O(points x nodes): Rome
- * (315k nodes) spent minutes there, on the main thread and again in every
- * pathfinding worker. Only nodes inside the snap radius can ever be returned,
+ * (315k nodes) spent minutes there. Only nodes inside the snap radius can ever be returned,
  * so a uniform lat/lon grid sized to that radius answers the same question by
  * looking at a handful of cells.
  *
@@ -16,8 +15,7 @@
  * window is derived from the haversine geometry with a safety margin, so no
  * point within the radius is ever left out.
  *
- * Self-contained (no config, no logger) because the pathfinding worker bundle
- * imports it too.
+ * Self-contained (no config, no logger).
  */
 
 /** Mean Earth radius (km), as used by every haversine in the simulator. */

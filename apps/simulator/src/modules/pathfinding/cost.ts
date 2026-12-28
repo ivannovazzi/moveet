@@ -17,11 +17,9 @@
  *    factor and the node-control delay (traffic signal / stop / give-way /
  *    crossing / level crossing / traffic calming) at the destination node.
  *    The node-control delay itself is precomputed per edge at graph-build time
- *    (see {@link nodeDelayHours}, called from `GraphBuilder`/the worker's
- *    `buildGraph`). It stays out of `computeBaseTravelTime` (so the incident /
+ *    (see {@link nodeDelayHours}, called from `GraphBuilder`). It stays out of `computeBaseTravelTime` (so the incident /
  *    weather factor never scales it, see {@link applyDynamicCost}), but it IS
- *    added to the ALT landmark edge weights (`GraphBuilder.buildLandmarks`, the
- *    worker's `buildWorkerLandmarks`): it is static, >= 0 and charged on every
+ *    added to the ALT landmark edge weights (`GraphBuilder.buildLandmarks`): it is static, >= 0 and charged on every
  *    relaxation of that edge, so `landmarkLowerBoundCost(...) + nodeDelayH`
  *    still lower-bounds the edge's search cost. The delay is attributed to the
  *    edge (arrival at its end node), so the same weight serves both the
@@ -39,10 +37,10 @@
 // at graph-build time, to a `NodeControl` describing what kind of control it
 // is and — for the two kinds where it matters — a road-class-dependent or
 // tag-dependent modifier. `nodeDelayHours` turns that into an expected-value
-// delay in hours, which `GraphBuilder`/the worker precompute PER EDGE (the
+// delay in hours, which `GraphBuilder` precomputes PER EDGE (the
 // delay for a signal/stop/etc. can depend on which road you approach it on,
 // e.g. a major-road approach at a signalized intersection gets more green
-// time than a minor-road approach) and store on the edge, so the A* loop only
+// time than a minor-road approach) and stores on the edge, so the A* loop only
 // ever adds a plain non-negative number — never re-derives it from tags.
 
 import type { HighwayType } from "../../types";

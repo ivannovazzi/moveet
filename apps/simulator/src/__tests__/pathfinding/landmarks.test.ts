@@ -18,12 +18,8 @@ import {
   resolveLandmarkCount,
   sortedNodeIds,
 } from "../../modules/pathfinding/landmarks";
-import {
-  buildGraph,
-  findRoute as workerFindRoute,
-  landmarkHeuristic,
-} from "../../workers/pathfinding-worker";
 import { parseEnv } from "../../utils/config";
+import { WorkerGraph } from "../fixtures/workerGraph";
 
 /**
  * ALT (A*, Landmarks, Triangle inequality) heuristic.
@@ -36,8 +32,7 @@ import { parseEnv } from "../../utils/config";
  *
  * The count is passed explicitly rather than smuggled through `process.env`:
  * `PATHFINDING_LANDMARKS` is parsed once by the zod schema in `utils/config.ts`
- * and threaded down through `RoadNetwork` → `GraphBuilder` / `PathfindingPool` →
- * `workerData`, so that is the seam these tests drive.
+ * and threaded down through `RoadNetwork` → `GraphBuilder` → `RoadTables`, so that is the seam these tests drive.
  */
 
 const fixture = path.join(__dirname, "..", "fixtures", "test-network.geojson");
@@ -390,18 +385,15 @@ describe("main-thread routes are byte-identical with and without landmarks", () 
 
 describe("worker routes are byte-identical with and without landmarks", () => {
   it("matches for every node pair in the fixture", () => {
-    // buildGraph installs the module-level heuristic, so these two passes must
-    // stay sequential — build, exhaust, rebuild. The count is the one the pool
-    // puts in `workerData`.
-    const plainNodes = buildGraph(fixture, 0);
-    expect(landmarkHeuristic()).toBeNull();
+    const plain = new WorkerGraph(fixture, { landmarkCount: 0 });
+    expect(plain.roads.landmarks).toBeNull();
 
-    const ids = [...plainNodes.keys()].sort();
+    const ids = plain.nodeIds.toSorted();
     const before = new Map<string, string>();
     for (const startId of ids) {
       for (const endId of ids) {
         if (startId === endId) continue;
-        const route = workerFindRoute(plainNodes, startId, endId);
+        const route = plain.findRoute(startId, endId);
         before.set(
           `${startId}->${endId}`,
           route ? `${route.distance.toFixed(12)}|${route.edgeIds.join(">")}` : "NO_ROUTE"
@@ -410,31 +402,17 @@ describe("worker routes are byte-identical with and without landmarks", () => {
     }
     expect(before.size).toBeGreaterThan(0);
 
-    const altNodes = buildGraph(fixture, 4);
-    expect(landmarkHeuristic()).not.toBeNull();
-    expect([...altNodes.keys()].sort()).toEqual(ids);
+    const alt = new WorkerGraph(fixture, { landmarkCount: 4 });
+    expect(alt.roads.landmarks).not.toBeNull();
+    expect(alt.nodeIds.toSorted()).toEqual(ids);
 
     for (const [key, expected] of before) {
       const [startId, endId] = key.split("->");
-      const route = workerFindRoute(altNodes, startId, endId);
+      const route = alt.findRoute(startId, endId);
       const actual = route
         ? `${route.distance.toFixed(12)}|${route.edgeIds.join(">")}`
         : "NO_ROUTE";
       expect(`${key}: ${actual}`).toBe(`${key}: ${expected}`);
-    }
-  });
-
-  it("assigns the same sorted ALT indices as the main-thread GraphBuilder", () => {
-    // This is what lets both sides select the same landmarks — and therefore run
-    // the identical search — without exchanging any preprocessed data.
-    const workerNodes = buildGraph(fixture, 4);
-    const data = JSON.parse(fs.readFileSync(fixture, "utf8")) as FeatureCollection;
-    const built = new GraphBuilder({ landmarkCount: 4 }).build(data);
-
-    expect([...workerNodes.keys()].sort()).toEqual(sortedNodeIds(built.nodes.keys()));
-    for (const [id, workerNode] of workerNodes) {
-      const mainNode = built.nodes.get(id) as Node & AltIndexed;
-      expect(workerNode.altIndex).toBe(mainNode.altIndex);
     }
   });
 });

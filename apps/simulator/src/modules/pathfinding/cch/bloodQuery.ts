@@ -5,7 +5,7 @@
  */
 
 import fs from "fs";
-import type { CchPrices, CchTopology } from "./cch";
+import type { CchPrices, CchTables } from "./cch";
 import type { CchScratch, CchSearch } from "./query";
 
 interface CchExports {
@@ -20,7 +20,7 @@ export interface BloodCch {
   /** Price arrays to build each `CchMetric` on; only those can be searched. */
   prices: CchPrices[];
   scratch: CchScratch;
-  /** The module's copy of `CchTopology.head`. */
+  /** The module's copy of `CchTables.head`. */
   heads: Int32Array;
   search: CchSearch;
 }
@@ -31,12 +31,12 @@ export interface BloodCch {
  * system hands out a page when it is first written. Throws when the file is
  * missing or invalid, or when the memory cannot hold the hierarchy.
  */
-export function loadBloodCch(wasmPath: string, topology: CchTopology, metrics: number): BloodCch {
+export function loadBloodCch(wasmPath: string, tables: CchTables, metrics: number): BloodCch {
   const module = new WebAssembly.Module(fs.readFileSync(wasmPath));
   const kernel = new WebAssembly.Instance(module, {}).exports as unknown as CchExports;
   kernel.__wasm_call_ctors?.();
 
-  const { stateCount: states, arcCount: arcs, maxEnds } = topology;
+  const { stateCount: states, arcCount: arcs, maxEnds } = tables;
   // One block, doubles first: allocating again would detach the views into it.
   const doubles = metrics * 2 * arcs + 2 * states;
   const words = states + 1 + arcs + 2 * states + maxEnds + 2;
@@ -56,9 +56,9 @@ export function loadBloodCch(wasmPath: string, topology: CchTopology, metrics: n
   const from = f64(states).fill(Infinity);
   const to = f64(states).fill(Infinity);
   const first = i32(states + 1);
-  first.set(topology.first);
+  first.set(tables.first);
   const head = i32(arcs);
-  head.set(topology.head);
+  head.set(tables.head);
   const scratch = { from, to, fromArc: i32(states), toArc: i32(states), ends: i32(maxEnds) };
   const out = i32(2);
 

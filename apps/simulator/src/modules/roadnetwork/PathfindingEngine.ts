@@ -15,7 +15,7 @@
  * cost is precomputed at graph-build time (see GraphBuilder); this engine only
  * applies the dynamic incident/signal terms during the relaxation loop, exactly
  * as before. The cost, turn, heuristic and heap-order rules are shared with the
- * worker kernels (`pathfinding/routeKernel`), which run the same search over a
+ * worker kernels (`pathfinding/routeKernel`), which work on a
  * packed copy of the graph. This one, over the object graph, is the reference
  * they are tested against: the same request returns the same route everywhere.
  */
@@ -24,6 +24,7 @@ import type { Node, Edge, Route } from "../../types";
 import { LRUCache, type CacheStats } from "../../utils/LRUCache";
 import { runSliced, runToEnd, SLICE_MASK } from "../../utils/sliced";
 import { applyDynamicCost, clampLearnedSpeed, clampWeatherFactor } from "../pathfinding/cost";
+import { packRoads, type RoadTables } from "../pathfinding/roadTables";
 import type { SpeedOverrideTable } from "../speedprofiles/SpeedProfileStore";
 import { chord, EARTH_RADIUS_KM, spherePoint } from "../pathfinding/geo";
 import { EdgeSearchScratch } from "../pathfinding/search";
@@ -76,6 +77,8 @@ export class PathfindingEngine {
    * is re-pinned at the top of every search.
    */
   private readonly alt: AltHeuristic | null;
+  private readonly landmarks: LandmarkIndex | null;
+  private roadTables: RoadTables | null = null;
   /** Whether the ALT bound applies to the search currently in progress. */
   private altActive = false;
 
@@ -130,6 +133,7 @@ export class PathfindingEngine {
     this.driveSide = deps.driveSide ?? DEFAULT_DRIVE_SIDE;
     this.maxNetworkSpeed = deps.maxNetworkSpeed;
     this.speedProfileRatio = deps.speedProfileRatio ?? null;
+    this.landmarks = deps.landmarks ?? null;
     this.alt = deps.landmarks ? new AltHeuristic(deps.landmarks) : null;
 
     this.routeCache = new LRUCache<Route>({
@@ -322,11 +326,13 @@ export class PathfindingEngine {
   }
 
   /**
-   * Indexes the graph now, in time slices (see {@link runSliced}), so a map
-   * loaded while the server is live does not pay for it on its first query.
+   * Indexes the graph and packs it for the workers now, in time slices (see
+   * {@link runSliced}), so a map loaded while the server is live does not pay for
+   * it on its first query.
    */
   public async indexSliced(): Promise<void> {
     if (!this.indexed) await runSliced(this.indexSteps());
+    this.roadTables ??= await runSliced(this.packSteps());
   }
 
   private *indexSteps(): Generator<void, void> {
@@ -376,6 +382,21 @@ export class PathfindingEngine {
     return { from, edges };
   }
 
+  /** The graph written down for the workers, which read nothing else of the map. */
+  public getRoadTables(): RoadTables {
+    this.roadTables ??= runToEnd(this.packSteps());
+    return this.roadTables;
+  }
+
+  private packSteps(): Generator<void, RoadTables> {
+    return packRoads(this.nodes, {
+      turnBans: this.turnBans,
+      driveSide: this.driveSide,
+      maxNetworkSpeed: this.maxNetworkSpeed,
+      landmarks: this.landmarks,
+    });
+  }
+
   // ─── Learned speed profiles (fleetsim-all-1ajn.4) ─────────────────
 
   /** Number of searchable edges (the dense index range). */
@@ -386,7 +407,7 @@ export class PathfindingEngine {
 
   /**
    * Dense index of a graph edge — node insertion order, then each node's
-   * connections, exactly the order the worker assigns `WorkerEdge.index` — or -1
+   * connections, exactly the order of the worker's `RoadTables` — or -1
    * for an edge that is not part of the graph (e.g. a synthetic U-turn fallback,
    * which is a spread copy and so carries its original's stamp).
    */
@@ -394,6 +415,12 @@ export class PathfindingEngine {
     this.ensureIndexed();
     const i = (edge as Edge & SearchIndexed).searchIndex;
     return i !== undefined && this.searchEdges[i] === edge ? i : -1;
+  }
+
+  /** Dense index, in insertion order, of the graph's node with this id, or -1. */
+  public nodeIndexOf({ id }: Node): number {
+    this.ensureIndexed();
+    return (this.nodes.get(id) as (Node & SearchIndexed) | undefined)?.searchIndex ?? -1;
   }
 
   public edgeAt(index: number): Edge | undefined {

@@ -12,12 +12,7 @@ import {
   type NodeControl,
 } from "../../modules/pathfinding/cost";
 import { PathNodeHeap } from "../../modules/pathfinding/heap";
-import {
-  buildGraph,
-  findRoute as workerFindRoute,
-  computeBaseTravelTime as workerBase,
-  applyDynamicCost as workerDynamic,
-} from "../../workers/pathfinding-worker";
+import { WorkerGraph } from "../fixtures/workerGraph";
 
 const fixture = path.join(__dirname, "..", "fixtures", "test-network.geojson");
 
@@ -215,67 +210,6 @@ describe("mergeNodeControl", () => {
   });
 });
 
-// ─── Worker inline cost matches the shared canonical cost ─────────────
-
-describe("worker inline cost stays in lockstep with the shared module", () => {
-  const samples: Array<{
-    distance: number;
-    maxSpeed: number;
-    surface: string;
-    capacity: number;
-    smoothnessFactor: number;
-  }> = [
-    {
-      distance: 1,
-      maxSpeed: 60,
-      surface: "asphalt",
-      capacity: 1800,
-      smoothnessFactor: 1.0,
-    },
-    {
-      distance: 2.5,
-      maxSpeed: 40,
-      surface: "unpaved",
-      capacity: 3600,
-      smoothnessFactor: 0.6,
-    },
-    {
-      distance: 0.3,
-      maxSpeed: 110,
-      surface: "dirt",
-      capacity: 1800,
-      smoothnessFactor: 0.9,
-    },
-    {
-      distance: 5,
-      maxSpeed: 30,
-      surface: "asphalt",
-      capacity: 5400,
-      smoothnessFactor: 0.3,
-    },
-  ];
-
-  it("computeBaseTravelTime matches across flow values", () => {
-    for (const edge of samples) {
-      for (const flow of [0, 1, 4, 9, 20]) {
-        expect(workerBase(edge, flow)).toBe(sharedBase(edge, flow));
-      }
-    }
-  });
-
-  it("applyDynamicCost matches across incident/node-delay combinations", () => {
-    for (const base of [0.005, 0.02, 0.5]) {
-      for (const factor of [undefined, 0.2, 0.5, 1] as const) {
-        for (const nodeDelayH of [0, 15 / 3600, 25 / 3600]) {
-          expect(workerDynamic(base, factor, nodeDelayH)).toBe(
-            sharedDynamic(base, factor, nodeDelayH)
-          );
-        }
-      }
-    }
-  });
-});
-
 // ─── Heap ─────────────────────────────────────────────────────────────
 
 describe("PathNodeHeap", () => {
@@ -294,11 +228,11 @@ describe("PathNodeHeap", () => {
 describe("main-thread and worker A* return equivalent routes", () => {
   it("produces identical edge sequences for the same start/end pairs", () => {
     const network = new RoadNetwork(fixture);
-    const workerNodes = buildGraph(fixture);
+    const graph = new WorkerGraph(fixture, { landmarkCount: 4 });
 
     // Use the worker graph's node ids (same snapped-coordinate key scheme) as
     // the start/end set so both implementations resolve the same nodes.
-    const nodeIds = [...workerNodes.keys()];
+    const nodeIds = graph.nodeIds;
     expect(nodeIds.length).toBeGreaterThan(2);
 
     let comparisons = 0;
@@ -312,7 +246,7 @@ describe("main-thread and worker A* return equivalent routes", () => {
         const endNode = network.findNearestNode(parseKey(endId));
 
         const mainRoute = network.findRoute(startNode, endNode);
-        const workerRoute = workerFindRoute(workerNodes, startId, endId);
+        const workerRoute = graph.findRoute(startId, endId);
 
         // Both must agree on reachability.
         expect(Boolean(mainRoute)).toBe(Boolean(workerRoute));
@@ -331,30 +265,11 @@ describe("main-thread and worker A* return equivalent routes", () => {
 
 // ─── Turn model inputs: main-thread graph vs worker graph (fleetsim-all-1ajn.3) ──
 
-describe("main-thread and worker graphs agree on turn-model inputs", () => {
-  it("stamps identical node degrees, signal flags and edge bearings/oneway", () => {
-    const network = new RoadNetwork(fixture);
-    const workerNodes = buildGraph(fixture);
-    // @ts-expect-error — private graph, as the other RoadNetwork tests do.
-    const mainNodes = network.nodes as Map<string, import("../../types").Node>;
-
-    expect([...workerNodes.keys()]).toEqual([...mainNodes.keys()]);
-    for (const [id, workerNode] of workerNodes) {
-      const mainNode = mainNodes.get(id)!;
-      expect(workerNode.degree).toBe(mainNode.degree);
-      expect(Boolean(workerNode.trafficSignal)).toBe(Boolean(mainNode.trafficSignal));
-      expect(workerNode.edges.map((e) => e.id)).toEqual(mainNode.connections.map((e) => e.id));
-      workerNode.edges.forEach((edge, i) => {
-        expect(edge.bearing).toBe(mainNode.connections[i].bearing);
-        expect(edge.oneway).toBe(mainNode.connections[i].oneway);
-      });
-    }
-  });
-
+describe("main-thread and worker graphs agree on the turn model", () => {
   it("returns identical routes in left-hand traffic too", () => {
     const network = new RoadNetwork(fixture, { driveSide: "left" });
-    const workerNodes = buildGraph(fixture, undefined, undefined, "left");
-    const nodeIds = [...workerNodes.keys()];
+    const graph = new WorkerGraph(fixture, { landmarkCount: 4, driveSide: "left" });
+    const nodeIds = graph.nodeIds;
     for (const a of nodeIds) {
       for (const b of nodeIds) {
         if (a === b) continue;
@@ -362,7 +277,7 @@ describe("main-thread and worker graphs agree on turn-model inputs", () => {
           network.findNearestNode(parseKey(a)),
           network.findNearestNode(parseKey(b))
         );
-        const worker = workerFindRoute(workerNodes, a, b);
+        const worker = graph.findRoute(a, b);
         expect(main ? main.edges.map((e) => e.id) : null).toEqual(worker ? worker.edgeIds : null);
       }
     }

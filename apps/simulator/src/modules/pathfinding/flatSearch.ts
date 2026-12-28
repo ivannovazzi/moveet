@@ -8,7 +8,8 @@
  * to when the WebAssembly one cannot be used.
  */
 
-import { type FlatGraph, NODE_BITS, NODE_HEAD, NODE_MASK } from "./flatGraph";
+import { type FlatGraph, NODE_HEAD } from "./flatGraph";
+import { NODE_BITS, NODE_MASK } from "./roadTables";
 
 /** Result of one search; the route is read back through the `prev` links. */
 export interface SearchOutcome {
@@ -31,6 +32,7 @@ export type SearchFunction = (
 
 export const flatSearch: SearchFunction = (graph, start, target, arrival, highwayMask) => {
   const { edgeF, edgeI, turnF, turnI, nodeF, nodeStride, rows } = graph;
+  const { firstEdge } = graph.roads;
   const { heapKeys: keys, heapIds: ids, target: row, search } = graph;
   const reached = search * 2;
   const done = reached + 1;
@@ -105,7 +107,7 @@ export const flatSearch: SearchFunction = (graph, start, target, arrival, highwa
     highwayMask !== 0 && ((highwayMask >>> (edgeI[e * 8 + 6] >>> NODE_BITS)) & 1) !== 0;
 
   if (arrival < 0) {
-    for (let e = graph.firstEdge[start]; e < graph.firstEdge[start + 1]; e++) {
+    for (let e = firstEdge[start]; e < firstEdge[start + 1]; e++) {
       const cost = edgeF[e * 4];
       if (cost !== Infinity && !restricted(e)) reach(e, cost, -1);
     }

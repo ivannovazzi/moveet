@@ -1,13 +1,11 @@
 import path from "path";
 import { describe, expect, it } from "vitest";
 import { loadBloodKernel } from "../../modules/pathfinding/bloodKernel";
-import {
-  FlatGraph,
-  type FlatGraphOptions,
-  type FlatSourceNode,
-  NODE_MASK,
-} from "../../modules/pathfinding/flatGraph";
+import { FlatGraph } from "../../modules/pathfinding/flatGraph";
 import { flatSearch, type SearchFunction } from "../../modules/pathfinding/flatSearch";
+import { NODE_MASK, packRoads, type RoadTables } from "../../modules/pathfinding/roadTables";
+import type { Edge, Node } from "../../types";
+import { runToEnd } from "../../utils/sliced";
 import { mulberry32 } from "../../utils/rng";
 
 /**
@@ -22,37 +20,20 @@ const SIZE = 9;
 /** A node no road leads to: a search for it empties the frontier. */
 const UNREACHABLE = SIZE * SIZE;
 
-const OPTIONS: FlatGraphOptions = {
-  turnBans: new Map(),
-  driveSide: "right",
-  maxNetworkSpeed: 100,
-  landmarks: null,
-  speedProfileRatio: null,
-};
-
 /** A square grid of two-way roads, all nodes in one spot. */
-function grid(): FlatSourceNode[] {
-  const nodes = Array.from({ length: SIZE * SIZE + 1 }, (_, index): FlatSourceNode => {
-    return { id: String(index), lat: 0, lon: 0, edges: [], degree: 4, index, altIndex: index };
+function grid(): RoadTables {
+  const nodes = Array.from({ length: SIZE * SIZE + 1 }, (_, index): Node => {
+    return { id: String(index), coordinates: [0, 0], connections: [], degree: 4 };
   });
   for (let row = 0; row < SIZE; row++) {
     for (let col = 0; col < SIZE; col++) {
-      const from = nodes[row * SIZE + col];
+      const start = nodes[row * SIZE + col];
       const link = (r: number, c: number) => {
         if (r < 0 || c < 0 || r >= SIZE || c >= SIZE) return;
-        const endNode = nodes[r * SIZE + c];
-        from.edges.push({
-          id: `${from.id}-${endNode.id}`,
-          endNode,
-          distance: 1,
-          bearing: 0,
-          oneway: false,
-          freeFlowSpeed: 50,
-          highway: "residential",
-          smoothnessFactor: 1,
-          baseTravelTime: 1,
-          nodeDelayH: 0,
-        });
+        const end = nodes[r * SIZE + c];
+        const road = { highway: "residential", maxSpeed: 50, surface: "asphalt", distance: 1 };
+        const id = `${start.id}-${end.id}`;
+        start.connections.push({ ...road, id, start, end, bearing: 0, oneway: false } as Edge);
       };
       link(row, col + 1);
       link(row + 1, col);
@@ -60,7 +41,14 @@ function grid(): FlatSourceNode[] {
       link(row - 1, col);
     }
   }
-  return nodes;
+  return runToEnd(
+    packRoads(new Map(nodes.map((node) => [node.id, node])), {
+      turnBans: new Map(),
+      driveSide: "right",
+      maxNetworkSpeed: 100,
+      landmarks: null,
+    })
+  );
 }
 
 /**
@@ -71,7 +59,7 @@ function tie(graph: FlatGraph, seed: number): void {
   const { next: random } = mulberry32(seed);
   const { edgeF, edgeI, turnF, turnI } = graph;
   for (let e = 0; e < graph.edgeCount; e++) edgeF[e * 4] = random() < 0.8 ? 1 : 2;
-  for (let t = 0; t < graph.turnCount; t++) turnF[t * 2] = random() < 0.8 ? 0 : 1;
+  for (let t = 0; t < graph.roads.turnCount; t++) turnF[t * 2] = random() < 0.8 ? 0 : 1;
   for (let e = 0; e < graph.edgeCount; e++) {
     const first = edgeI[e * 8 + 7];
     for (let t = edgeI[e * 8 + 15] - 1; t > first; t--) {
@@ -117,7 +105,8 @@ function reference(graph: FlatGraph, start: number, target: number, arrival: num
 
   if (arrival >= 0) turnsOff(arrival, 0, -1);
   else {
-    for (let e = graph.firstEdge[start]; e < graph.firstEdge[start + 1]; e++) {
+    const { firstEdge } = graph.roads;
+    for (let e = firstEdge[start]; e < firstEdge[start + 1]; e++) {
       reach(e, edgeF[e * 4], -1);
     }
   }
@@ -151,8 +140,8 @@ function trace(
 function kernels() {
   const wasm = path.join(__dirname, "..", "..", "..", "kernel", "pathfinding.wasm");
   return {
-    typescript: { graph: new FlatGraph(grid(), OPTIONS), search: flatSearch },
-    blood: loadBloodKernel(wasm, grid(), OPTIONS),
+    typescript: { graph: new FlatGraph(grid(), null), search: flatSearch },
+    blood: loadBloodKernel(wasm, grid(), null),
   };
 }
 

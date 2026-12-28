@@ -1,15 +1,11 @@
-import { describe, it, expect, afterAll, afterEach } from "vitest";
+import { describe, it, expect, afterAll } from "vitest";
 import fs from "fs";
 import path from "path";
 import { RoadNetwork } from "../../modules/RoadNetwork";
 import { MIN_WEATHER_FACTOR } from "../../modules/pathfinding/cost";
-import {
-  buildGraph,
-  findRoute as workerFindRoute,
-  applyWeatherFactor as workerApplyWeatherFactor,
-} from "../../workers/pathfinding-worker";
 import type { Node, Route } from "../../types";
 import { gridFeatures, gridPos, writeTmpNetwork } from "../fixtures/turnGrid";
+import { WorkerGraph } from "../fixtures/workerGraph";
 
 // Global weather speed factor applied to routing cost / ALT admissibility
 // (fleetsim-all-1ajn.5). Uses the same 3x3 grid fixture as
@@ -111,12 +107,6 @@ describe("RoadNetwork.setWeatherFactor / getWeatherFactor", () => {
 });
 
 describe("weather keeps ALT admissible and main/worker equivalent", () => {
-  afterEach(() => {
-    // Module-level worker state persists across graphs built in-process
-    // (mirrors _driveSide/_speedProfileRatio) — reset between tests.
-    workerApplyWeatherFactor(1);
-  });
-
   function pathCost(rn: RoadNetwork, route: Route): number {
     let hours = 0;
     const weatherFactor = rn.getWeatherFactor();
@@ -161,10 +151,10 @@ describe("weather keeps ALT admissible and main/worker equivalent", () => {
   it("returns identical routes on the main thread and in the worker under the same weather factor", () => {
     const rn = new RoadNetwork(integrationFixture, { landmarkCount: 4 });
     rn.setWeatherFactor(0.6);
-    const workerNodes = buildGraph(integrationFixture, 4);
-    workerApplyWeatherFactor(0.6);
+    const worker = new WorkerGraph(integrationFixture, { landmarkCount: 4 });
+    worker.search.graph.setWeatherFactor(0.6);
 
-    const nodeIds = [...workerNodes.keys()];
+    const nodeIds = worker.nodeIds;
     let compared = 0;
     for (let i = 0; i < nodeIds.length; i += 2) {
       for (let j = 1; j < nodeIds.length; j += 3) {
@@ -172,8 +162,8 @@ describe("weather keeps ALT admissible and main/worker equivalent", () => {
         const [la, lo] = nodeIds[i].split(",").map(Number);
         const [lb, lob] = nodeIds[j].split(",").map(Number);
         const main = rn.findRoute(rn.findNearestNode([la, lo]), rn.findNearestNode([lb, lob]));
-        const worker = workerFindRoute(workerNodes, nodeIds[i], nodeIds[j]);
-        expect(ids(main)).toEqual(worker ? worker.edgeIds : null);
+        const route = worker.findRoute(nodeIds[i], nodeIds[j]);
+        expect(ids(main)).toEqual(route ? route.edgeIds : null);
         compared++;
       }
     }
@@ -182,21 +172,21 @@ describe("weather keeps ALT admissible and main/worker equivalent", () => {
 
   it("restores static costs on both sides when the factor is reset to 1", () => {
     const rn = new RoadNetwork(integrationFixture, { landmarkCount: 4 });
-    const workerNodes = buildGraph(integrationFixture, 4);
+    const worker = new WorkerGraph(integrationFixture, { landmarkCount: 4 });
 
     rn.setWeatherFactor(0.5);
-    workerApplyWeatherFactor(0.5);
+    worker.search.graph.setWeatherFactor(0.5);
     rn.setWeatherFactor(1);
-    workerApplyWeatherFactor(1);
+    worker.search.graph.setWeatherFactor(1);
 
     const plain = new RoadNetwork(integrationFixture, { landmarkCount: 4 });
-    const nodeIds = [...workerNodes.keys()];
+    const nodeIds = worker.nodeIds;
     for (let i = 0; i < nodeIds.length; i += 4) {
       const [la, lo] = nodeIds[i].split(",").map(Number);
       const [lb, lob] = nodeIds[nodeIds.length - 1 - i].split(",").map(Number);
       const a = rn.findRoute(rn.findNearestNode([la, lo]), rn.findNearestNode([lb, lob]));
       const b = plain.findRoute(plain.findNearestNode([la, lo]), plain.findNearestNode([lb, lob]));
-      const w = workerFindRoute(workerNodes, nodeIds[i], nodeIds[nodeIds.length - 1 - i]);
+      const w = worker.findRoute(nodeIds[i], nodeIds[nodeIds.length - 1 - i]);
       expect(ids(a)).toEqual(ids(b));
       expect(ids(a)).toEqual(w ? w.edgeIds : null);
     }

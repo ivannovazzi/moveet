@@ -7,12 +7,16 @@ import {
   type PathfindingPoolOptions,
   type PathfindingWorkerHandle,
 } from "../modules/PathfindingPool";
+import type { CchTables } from "../modules/pathfinding/cch/cch";
+import type { RoadTables } from "../modules/pathfinding/roadTables";
 import type { PathfindingWorkerData } from "../workers/pathfinding-worker";
+import { WorkerGraph } from "./fixtures/workerGraph";
 import { EventEmitter } from "events";
 import os from "os";
 import path from "path";
 
-const testGeojsonPath = path.join(__dirname, "fixtures", "test-network.geojson");
+const map = new WorkerGraph(path.join(__dirname, "fixtures", "test-network.geojson"));
+const at = (id: string) => map.nodeIds.indexOf(id);
 
 describe("PathfindingPool", () => {
   let pool: PathfindingPool;
@@ -24,34 +28,34 @@ describe("PathfindingPool", () => {
   });
 
   it("should find a route between two connected nodes", async () => {
-    pool = new PathfindingPool(testGeojsonPath, 1);
+    pool = new PathfindingPool(map.roads, { poolSize: 1 });
 
     // Main Street goes: 45.5017000,-73.5673000 -> 45.5020000,-73.5670000 -> 45.5023000,-73.5667000
     // First Avenue goes: 45.5023000,-73.5667000 -> 45.5026000,-73.5664000 -> 45.5029000,-73.5661000
     // Main Street is one-way, so route from start of Main to end of First Avenue
-    const result = await pool.findRoute("45.5017000,-73.5673000", "45.5029000,-73.5661000");
+    const result = await pool.findRoute(at("45.5017000,-73.5673000"), at("45.5029000,-73.5661000"));
 
     expect(result).not.toBeNull();
-    expect(result!.edgeIds.length).toBeGreaterThan(0);
+    expect(result!.edges.length).toBeGreaterThan(0);
     expect(result!.distance).toBeGreaterThan(0);
   });
 
   it("should return null for disconnected nodes", async () => {
-    pool = new PathfindingPool(testGeojsonPath, 1);
+    pool = new PathfindingPool(map.roads, { poolSize: 1 });
 
-    // Use a node ID that doesn't exist in the graph
-    const result = await pool.findRoute("45.5017000,-73.5673000", "99.99,99.99");
+    // Main Street is one-way, and there is no way round
+    const result = await pool.findRoute(at("45.5029000,-73.5661000"), at("45.5017000,-73.5673000"));
     expect(result).toBeNull();
   });
 
   it("should handle concurrent requests", async () => {
-    pool = new PathfindingPool(testGeojsonPath, 2);
+    pool = new PathfindingPool(map.roads, { poolSize: 2 });
 
     const requests = [
-      pool.findRoute("45.5017000,-73.5673000", "45.5029000,-73.5661000"),
-      pool.findRoute("45.5017000,-73.5673000", "45.5023000,-73.5667000"),
-      pool.findRoute("45.5020000,-73.5670000", "45.5026000,-73.5664000"),
-      pool.findRoute("45.5023000,-73.5667000", "45.5029000,-73.5661000"),
+      pool.findRoute(at("45.5017000,-73.5673000"), at("45.5029000,-73.5661000")),
+      pool.findRoute(at("45.5017000,-73.5673000"), at("45.5023000,-73.5667000")),
+      pool.findRoute(at("45.5020000,-73.5670000"), at("45.5026000,-73.5664000")),
+      pool.findRoute(at("45.5023000,-73.5667000"), at("45.5029000,-73.5661000")),
     ];
 
     const results = await Promise.all(requests);
@@ -64,41 +68,34 @@ describe("PathfindingPool", () => {
   });
 
   it("should terminate workers cleanly on shutdown", async () => {
-    pool = new PathfindingPool(testGeojsonPath, 2);
+    pool = new PathfindingPool(map.roads, { poolSize: 2 });
 
     // Verify pool works before shutdown
-    const result = await pool.findRoute("45.5017000,-73.5673000", "45.5023000,-73.5667000");
+    const result = await pool.findRoute(at("45.5017000,-73.5673000"), at("45.5023000,-73.5667000"));
     expect(result).not.toBeNull();
 
     // Shutdown should not throw
     await pool.shutdown();
 
     // After shutdown, findRoute returns null (no workers available)
-    const afterShutdown = await pool.findRoute("45.5017000,-73.5673000", "45.5023000,-73.5667000");
+    const afterShutdown = await pool.findRoute(
+      at("45.5017000,-73.5673000"),
+      at("45.5023000,-73.5667000")
+    );
     expect(afterShutdown).toBeNull();
   });
 
-  it("should return valid edge IDs that match the graph", async () => {
-    pool = new PathfindingPool(testGeojsonPath, 1);
+  it("should return edges of the graph, one after the other", async () => {
+    pool = new PathfindingPool(map.roads, { poolSize: 1 });
 
-    const result = await pool.findRoute("45.5017000,-73.5673000", "45.5023000,-73.5667000");
+    const result = await pool.findRoute(at("45.5017000,-73.5673000"), at("45.5023000,-73.5667000"));
     expect(result).not.toBeNull();
 
-    // Edge IDs follow the format "startNodeId-endNodeId"
-    for (const edgeId of result!.edgeIds) {
-      expect(edgeId).toMatch(/^.+-.+$/);
-    }
-
-    // Edge chain should be contiguous: edge[n] endNodeId == edge[n+1] startNodeId
-    for (let i = 0; i < result!.edgeIds.length - 1; i++) {
-      const currentEnd = result!.edgeIds[i].split("-").slice(1).join("-");
-      const nextStart = result!.edgeIds[i + 1].split("-")[0];
-      // For node IDs like "45.5017000,-73.5673000", the edge ID is "45.5017000,-73.5673000-45.5020000,-73.5670000"
-      // We need a smarter split. The edge ID has format "lat1,lon1-lat2,lon2"
-      // so the separator is the third "-" conceptually. Let's just verify start of route.
-      expect(currentEnd).toBeDefined();
-      expect(nextStart).toBeDefined();
-    }
+    // The edges join up, from the start to the end.
+    const edges = result!.edges.map((edge) => map.edges[edge]);
+    expect(edges[0].start.id).toBe("45.5017000,-73.5673000");
+    expect(edges.at(-1)!.end.id).toBe("45.5023000,-73.5667000");
+    for (let i = 1; i < edges.length; i++) expect(edges[i].start).toBe(edges[i - 1].end);
   });
 });
 
@@ -122,22 +119,27 @@ class MockWorker extends EventEmitter {
     return this.postMessage.mock.calls.map(([message]) => message).filter((m) => m.type === type);
   }
 
-  answer(id: number, route: { edgeIds: string[]; distance: number } | null = null): void {
+  answer(id: number, route: { edges: number[]; distance: number } | null = null): void {
     this.emit("message", { type: "result", id, route });
   }
 }
 
-/** Every worker started, replacements included, in order. */
+/** Every worker started, replacements included, in order, and what each was given. */
 let mockWorkers: MockWorker[];
+let handedOver: PathfindingWorkerData[];
 
 function createPool(options: PathfindingPoolOptions = {}): PathfindingPool {
   mockWorkers = [];
-  return new PathfindingPool("unused.geojson", {
+  handedOver = [];
+  return new PathfindingPool({} as RoadTables, {
     poolSize: 1,
+    // With A* all workers start at once, whatever the others do.
+    kernel: "blood",
     ...options,
-    createWorker: () => {
+    createWorker: ({ workerData }) => {
       const worker = new MockWorker();
       mockWorkers.push(worker);
+      handedOver.push({ ...workerData });
       return worker as unknown as PathfindingWorkerHandle;
     },
   });
@@ -151,7 +153,7 @@ describe("PathfindingPool - worker crash handling", () => {
 
   it("should reject pending requests when a worker emits an error", async () => {
     const pool = createPool({ maxAttempts: 1 });
-    const routePromise = pool.findRoute("nodeA", "nodeB");
+    const routePromise = pool.findRoute(1, 2);
 
     mockWorkers[0].emit("error", new Error("Worker segfault"));
 
@@ -162,10 +164,10 @@ describe("PathfindingPool - worker crash handling", () => {
   it("should reject only the request the crashed worker was on", async () => {
     const pool = createPool({ poolSize: 2, maxAttempts: 1 });
 
-    const promise0 = pool.findRoute("a", "b"); // worker 0
-    const promise1 = pool.findRoute("c", "d"); // worker 1
-    const promise2 = pool.findRoute("e", "f"); // worker 0, waiting behind request 0
-    const promise3 = pool.findRoute("g", "h"); // worker 1
+    const promise0 = pool.findRoute(1, 2); // worker 0
+    const promise1 = pool.findRoute(3, 4); // worker 1
+    const promise2 = pool.findRoute(5, 6); // worker 0, waiting behind request 0
+    const promise3 = pool.findRoute(7, 8); // worker 1
     expect(mockWorkers[0].handed).toEqual([0, 2]);
 
     mockWorkers[0].emit("error", new Error("crash"));
@@ -173,22 +175,22 @@ describe("PathfindingPool - worker crash handling", () => {
     await expect(promise0).rejects.toThrow("Pathfinding worker 0 crashed");
 
     // Worker 1 is unaffected
-    mockWorkers[1].answer(1, { edgeIds: ["x"], distance: 1 });
+    mockWorkers[1].answer(1, { edges: [7], distance: 1 });
     mockWorkers[1].answer(3);
-    await expect(promise1).resolves.toEqual({ edgeIds: ["x"], distance: 1 });
+    await expect(promise1).resolves.toEqual({ edges: [7], distance: 1 });
     await expect(promise3).resolves.toBeNull();
 
     // The one that was only waiting moves to the replacement
     expect(mockWorkers[2].handed).toEqual([2]);
-    mockWorkers[2].answer(2, { edgeIds: ["y"], distance: 2 });
-    await expect(promise2).resolves.toEqual({ edgeIds: ["y"], distance: 2 });
+    mockWorkers[2].answer(2, { edges: [8], distance: 2 });
+    await expect(promise2).resolves.toEqual({ edges: [8], distance: 2 });
 
     await pool.shutdown();
   });
 
   it("should reject pending requests when a worker exits with non-zero code", async () => {
     const pool = createPool({ maxAttempts: 1 });
-    const routePromise = pool.findRoute("a", "b");
+    const routePromise = pool.findRoute(1, 2);
 
     mockWorkers[0].emit("exit", 1);
 
@@ -198,7 +200,7 @@ describe("PathfindingPool - worker crash handling", () => {
 
   it("should not reject requests on clean exit (code 0)", async () => {
     const pool = createPool();
-    const routePromise = pool.findRoute("a", "b");
+    const routePromise = pool.findRoute(1, 2);
 
     mockWorkers[0].emit("exit", 0);
 
@@ -210,7 +212,7 @@ describe("PathfindingPool - worker crash handling", () => {
 
   it("restarts a crashed worker and searches its requests again, once per crash", async () => {
     const pool = createPool();
-    const routePromise = pool.findRoute("a", "b");
+    const routePromise = pool.findRoute(1, 2);
 
     // Node reports a crash as an "error" followed by an "exit".
     mockWorkers[0].emit("error", new Error("boom"));
@@ -218,19 +220,19 @@ describe("PathfindingPool - worker crash handling", () => {
 
     expect(mockWorkers).toHaveLength(2);
     expect(mockWorkers[1].messages("findRoute")).toEqual([
-      expect.objectContaining({ id: 0, startId: "a", endId: "b" }),
+      expect.objectContaining({ id: 0, start: 1, end: 2 }),
     ]);
     // An answer from the dead worker no longer counts.
-    mockWorkers[0].answer(0, { edgeIds: ["stale"], distance: 9 });
-    mockWorkers[1].answer(0, { edgeIds: ["e"], distance: 1 });
-    await expect(routePromise).resolves.toEqual({ edgeIds: ["e"], distance: 1 });
+    mockWorkers[0].answer(0, { edges: [99], distance: 9 });
+    mockWorkers[1].answer(0, { edges: [5], distance: 1 });
+    await expect(routePromise).resolves.toEqual({ edges: [5], distance: 1 });
     await pool.shutdown();
   });
 
   it("reports the crash once a request has failed on every attempt", async () => {
     vi.useFakeTimers();
     const pool = createPool({ maxAttempts: 3 });
-    const outcome = pool.findRoute("a", "b").catch((error: Error) => error.message);
+    const outcome = pool.findRoute(1, 2).catch((error: Error) => error.message);
 
     for (let attempt = 0; attempt < 3; attempt++) {
       await vi.advanceTimersByTimeAsync(5_000);
@@ -244,8 +246,8 @@ describe("PathfindingPool - worker crash handling", () => {
   it("gives up when workers keep dying, and says why to everyone", async () => {
     vi.useFakeTimers();
     const pool = createPool();
-    const errors = ["a", "b", "c"].map((id) =>
-      pool.findRoute(id, "z").catch((error: Error) => error)
+    const errors = [1, 2, 3].map((start) =>
+      pool.findRoute(start, 26).catch((error: Error) => error)
     );
 
     for (let i = 0; i < 20 && !pool.unavailable; i++) {
@@ -257,7 +259,7 @@ describe("PathfindingPool - worker crash handling", () => {
     for (const error of await Promise.all(errors)) {
       expect((error as Error).message).toContain("no graph");
     }
-    await expect(pool.findRoute("a", "b")).rejects.toThrow("Pathfinding is unavailable");
+    await expect(pool.findRoute(1, 2)).rejects.toThrow("Pathfinding is unavailable");
     await pool.shutdown();
   });
 
@@ -271,7 +273,7 @@ describe("PathfindingPool - worker crash handling", () => {
   it("should timeout requests that never receive a response", async () => {
     vi.useFakeTimers();
     const pool = createPool({ requestTimeoutMs: 500, maxAttempts: 1 });
-    const routePromise = pool.findRoute("a", "b");
+    const routePromise = pool.findRoute(1, 2);
 
     vi.advanceTimersByTime(501);
 
@@ -285,10 +287,10 @@ describe("PathfindingPool - worker crash handling", () => {
   it("should not timeout requests that complete in time", async () => {
     vi.useFakeTimers();
     const pool = createPool({ requestTimeoutMs: 5000 });
-    const routePromise = pool.findRoute("a", "b");
+    const routePromise = pool.findRoute(1, 2);
 
-    mockWorkers[0].answer(0, { edgeIds: ["edge1"], distance: 42 });
-    await expect(routePromise).resolves.toEqual({ edgeIds: ["edge1"], distance: 42 });
+    mockWorkers[0].answer(0, { edges: [5], distance: 42 });
+    await expect(routePromise).resolves.toEqual({ edges: [5], distance: 42 });
 
     // Advance past timeout - nothing should happen (timer was cleared)
     vi.advanceTimersByTime(6000);
@@ -299,8 +301,8 @@ describe("PathfindingPool - worker crash handling", () => {
   it("does not count the time a request waits in the queue towards its timeout", async () => {
     vi.useFakeTimers();
     const pool = createPool({ requestTimeoutMs: 500, maxInFlightPerWorker: 1, maxAttempts: 1 });
-    const first = pool.findRoute("a", "b");
-    const second = pool.findRoute("c", "d");
+    const first = pool.findRoute(1, 2);
+    const second = pool.findRoute(3, 4);
 
     vi.advanceTimersByTime(400);
     mockWorkers[0].answer(0);
@@ -315,7 +317,7 @@ describe("PathfindingPool - worker crash handling", () => {
   it("should clear timers on shutdown", async () => {
     vi.useFakeTimers();
     const pool = createPool({ requestTimeoutMs: 5000 });
-    const routePromise = pool.findRoute("a", "b");
+    const routePromise = pool.findRoute(1, 2);
     const rejected = expect(routePromise).rejects.toThrow("PathfindingPool shutting down");
     // Withdrawn, not failed: a map switch or shutdown must not log a failure per vehicle.
     const withdrawn = expect(routePromise).rejects.toBeInstanceOf(RouteRequestCancelledError);
@@ -330,11 +332,9 @@ describe("PathfindingPool - worker crash handling", () => {
   it("should handle multiple pending requests timing out", async () => {
     vi.useFakeTimers();
     const pool = createPool({ requestTimeoutMs: 200, maxAttempts: 1 });
-    const outcomes = [
-      pool.findRoute("a", "b"),
-      pool.findRoute("c", "d"),
-      pool.findRoute("e", "f"),
-    ].map((promise) => promise.catch((error: Error) => error.message));
+    const outcomes = [pool.findRoute(1, 2), pool.findRoute(3, 4), pool.findRoute(5, 6)].map(
+      (promise) => promise.catch((error: Error) => error.message)
+    );
 
     await vi.advanceTimersByTimeAsync(2_000);
 
@@ -346,7 +346,7 @@ describe("PathfindingPool - worker crash handling", () => {
 describe("PathfindingPool - queue", () => {
   it("queues any number of requests instead of refusing them", async () => {
     const pool = createPool();
-    const promises = Array.from({ length: 5_000 }, (_, i) => pool.findRoute(`n${i}`, "z"));
+    const promises = Array.from({ length: 5_000 }, (_, i) => pool.findRoute(i, 26));
 
     expect(pool.pendingCount).toBe(5_000);
     // Only a couple are committed to the worker at a time.
@@ -362,7 +362,7 @@ describe("PathfindingPool - queue", () => {
     const pool = createPool({ maxInFlightPerWorker: 1 });
     const priorities = ["wander", "wander", "reroute", "dispatch", "wander", "dispatch"] as const;
     const promises = priorities.map((priority, i) =>
-      pool.findRoute(`n${i}`, "z", undefined, undefined, undefined, { priority })
+      pool.findRoute(i, 26, undefined, undefined, undefined, { priority })
     );
 
     for (let i = 0; i < priorities.length; i++) mockWorkers[0].answer(mockWorkers[0].handed[i]);
@@ -375,12 +375,12 @@ describe("PathfindingPool - queue", () => {
 
   it("never searches a request cancelled while it was queued", async () => {
     const pool = createPool({ maxInFlightPerWorker: 1 });
-    const first = pool.findRoute("a", "z");
+    const first = pool.findRoute(1, 26);
     const abort = new AbortController();
-    const second = pool.findRoute("b", "z", undefined, undefined, undefined, {
+    const second = pool.findRoute(2, 26, undefined, undefined, undefined, {
       signal: abort.signal,
     });
-    const third = pool.findRoute("c", "z");
+    const third = pool.findRoute(3, 26);
 
     abort.abort();
     await expect(second).rejects.toBeInstanceOf(RouteRequestCancelledError);
@@ -396,14 +396,14 @@ describe("PathfindingPool - queue", () => {
   it("ignores the answer to a request cancelled while it was searched", async () => {
     const pool = createPool({ maxInFlightPerWorker: 1 });
     const abort = new AbortController();
-    const cancelled = pool.findRoute("a", "z", undefined, undefined, undefined, {
+    const cancelled = pool.findRoute(1, 26, undefined, undefined, undefined, {
       signal: abort.signal,
     });
-    const next = pool.findRoute("b", "z");
+    const next = pool.findRoute(2, 26);
     abort.abort();
     await expect(cancelled).rejects.toBeInstanceOf(RouteRequestCancelledError);
 
-    mockWorkers[0].answer(0, { edgeIds: ["late"], distance: 1 });
+    mockWorkers[0].answer(0, { edges: [99], distance: 1 });
     mockWorkers[0].answer(1);
     await expect(next).resolves.toBeNull();
     await pool.shutdown();
@@ -411,9 +411,9 @@ describe("PathfindingPool - queue", () => {
 
   it("searches a waiting request under the weather it was asked under", async () => {
     const pool = createPool({ maxInFlightPerWorker: 1 });
-    const promises = [pool.findRoute("a", "z"), pool.findRoute("b", "z")];
+    const promises = [pool.findRoute(1, 26), pool.findRoute(2, 26)];
     pool.setWeatherFactor(0.5);
-    promises.push(pool.findRoute("c", "z"));
+    promises.push(pool.findRoute(3, 26));
 
     for (const id of [0, 1, 2]) mockWorkers[0].answer(id);
     await Promise.all(promises);
@@ -428,7 +428,7 @@ describe("PathfindingPool - queue", () => {
   it("gives a replacement worker the current weather before anything else", async () => {
     const pool = createPool();
     pool.setWeatherFactor(0.7);
-    const promise = pool.findRoute("a", "z");
+    const promise = pool.findRoute(1, 26);
     mockWorkers[0].emit("error", new Error("boom"));
 
     expect(mockWorkers[1].postMessage.mock.calls.map(([m]) => m.type)).toEqual([
@@ -442,9 +442,9 @@ describe("PathfindingPool - queue", () => {
 
   it("holds results until settle and then hands them out in request order", async () => {
     const pool = createPool({ poolSize: 2, holdResults: true });
-    const order: string[] = [];
-    const promises = ["a", "b", "c"].map((id) =>
-      pool.findRoute(id, "z").then(() => order.push(id))
+    const order: number[] = [];
+    const promises = [1, 2, 3].map((start) =>
+      pool.findRoute(start, 26).then(() => order.push(start))
     );
 
     mockWorkers[1].answer(1);
@@ -456,7 +456,7 @@ describe("PathfindingPool - queue", () => {
     mockWorkers[0].answer(0);
     await settled;
     await Promise.all(promises);
-    expect(order).toEqual(["a", "b", "c"]);
+    expect(order).toEqual([1, 2, 3]);
     expect(pool.pendingCount).toBe(0);
     await pool.shutdown();
   });
@@ -465,8 +465,8 @@ describe("PathfindingPool - queue", () => {
     const pool = createPool();
     expect(pool.pendingCount).toBe(0);
 
-    const p1 = pool.findRoute("a", "b");
-    const p2 = pool.findRoute("c", "d");
+    const p1 = pool.findRoute(1, 2);
+    const p2 = pool.findRoute(3, 4);
     expect(pool.pendingCount).toBe(2);
 
     mockWorkers[0].answer(0);
@@ -484,7 +484,7 @@ describe("PathfindingPool - queue", () => {
     // Nothing pending: drains immediately
     await expect(pool.drain(100)).resolves.toBe(true);
 
-    const p1 = pool.findRoute("a", "b");
+    const p1 = pool.findRoute(1, 2);
 
     // Still pending: bounded wait returns false
     await expect(pool.drain(120)).resolves.toBe(false);
@@ -495,5 +495,71 @@ describe("PathfindingPool - queue", () => {
 
     await p1;
     await pool.shutdown();
+  });
+});
+
+describe("PathfindingPool - shared hierarchy", () => {
+  const tables = { arcCount: 3 } as CchTables;
+  const ready = (worker: MockWorker) => worker.emit("message", { type: "hierarchy", tables });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("has the first worker prepare it and starts the others with the result", async () => {
+    const pool = createPool({ poolSize: 3, kernel: "hierarchy" });
+    const promises = [1, 2, 3, 4].map((start) => pool.findRoute(start, 26));
+    expect(mockWorkers).toHaveLength(1);
+    expect(handedOver[0].hierarchy).toBeUndefined();
+    expect(mockWorkers[0].handed).toEqual([0, 1]);
+
+    ready(mockWorkers[0]);
+    expect(mockWorkers).toHaveLength(3);
+    expect(handedOver.slice(1).map((data) => data.hierarchy)).toEqual([tables, tables]);
+    // What was waiting goes to them.
+    expect(
+      mockWorkers
+        .slice(1)
+        .flatMap((worker) => worker.handed)
+        .sort()
+    ).toEqual([2, 3]);
+
+    for (const worker of mockWorkers) worker.handed.forEach((id) => worker.answer(id));
+    await Promise.all(promises);
+    await pool.shutdown();
+  });
+
+  it("gives it to replacements", async () => {
+    const pool = createPool({ kernel: "hierarchy" });
+    ready(mockWorkers[0]);
+    mockWorkers[0].emit("error", new Error("boom"));
+    expect(handedOver[1].hierarchy).toBe(tables);
+    await pool.shutdown();
+  });
+
+  it("has another worker prepare it once the first is given up on", async () => {
+    vi.useFakeTimers();
+    const pool = createPool({ poolSize: 2, kernel: "hierarchy", maxAttempts: 100 });
+    const promise = pool.findRoute(1, 2);
+    let crashes = 0;
+    // @ts-expect-error: private, to see when the first one is given up on.
+    while (!pool.slots[0].retired && ++crashes < 20) {
+      mockWorkers.at(-1)!.emit("error", new Error("boom"));
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    expect(pool.unavailable).toBeNull();
+    expect(mockWorkers).toHaveLength(crashes + 1);
+
+    ready(mockWorkers.at(-1)!);
+    mockWorkers.at(-1)!.answer(0);
+    await expect(promise).resolves.toBeNull();
+    await pool.shutdown();
+  });
+
+  it("starts nothing more after a shutdown", async () => {
+    const pool = createPool({ poolSize: 2, kernel: "hierarchy" });
+    await pool.shutdown();
+    ready(mockWorkers[0]);
+    expect(mockWorkers).toHaveLength(1);
   });
 });
