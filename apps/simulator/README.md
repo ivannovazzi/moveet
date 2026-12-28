@@ -117,6 +117,8 @@ All config is parsed and validated through a single zod schema in `src/utils/con
 | `SYNC_ADAPTER_TIMEOUT`        | Timeout (ms) for each adapter sync request                                               | 5000                   |
 | `PATHFIND_COOLDOWN_MS`        | Minimum time (ms) between pathfinding retries for an unrouted vehicle; grows up to 64 times on a road cut off from the main part of the map | 3000 |
 | `PATHFINDING_KERNEL`          | A* implementation of the pathfinding workers: `blood` (WebAssembly) or `typescript`      | blood                  |
+| `PATHFINDING_LANDMARKS`       | Reference points that speed up the route search (0-32). More of them narrow the search but take longer to prepare and more memory; routes stay the same | 8 |
+| `PATHFINDING_WORKERS`         | Worker threads that search routes (1-64). Each holds its own copy of the road graph, so weigh memory on a large map | one per CPU core, up to 4 |
 | `MAX_SYNC_BACKOFF_MS`         | Maximum backoff delay (ms) between adapter sync attempts after consecutive failures      | 60000                  |
 | `SECTORS_N`                   | Size (N x N) of the coarse sector grid for geographically-uniform spawn/POI selection    | 10                     |
 | `HEAT_ZONE_REGEN_INTERVAL_MS` | How often (ms) heat zones auto-regenerate                                                | 300000                 |

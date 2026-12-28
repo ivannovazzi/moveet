@@ -698,6 +698,7 @@ export class RoadNetwork extends EventEmitter {
   private ensurePool(): PathfindingPool {
     if (!this.pathfindingPool) {
       this.pathfindingPool = new PathfindingPool(this.geojsonPath, {
+        poolSize: config.pathfindingWorkers,
         landmarkCount: this.landmarkCount,
         freeFlowFactors: this.freeFlowFactors,
         driveSide: this.driveSide,

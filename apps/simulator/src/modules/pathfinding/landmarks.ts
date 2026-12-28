@@ -64,7 +64,7 @@
 import { NumericHeap } from "./heap";
 
 /** Landmarks used when `PATHFINDING_LANDMARKS` is unset. */
-export const DEFAULT_LANDMARK_COUNT = 4;
+export const DEFAULT_LANDMARK_COUNT = 8;
 /** Hard ceiling — preprocessing cost and memory are both linear in this. */
 export const MAX_LANDMARK_COUNT = 32;
 

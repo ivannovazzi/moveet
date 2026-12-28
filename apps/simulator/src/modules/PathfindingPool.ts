@@ -17,11 +17,11 @@
 
 import { Worker } from "worker_threads";
 import fs from "fs";
-import os from "os";
 import { DEFAULT_LANDMARK_COUNT } from "./pathfinding/landmarks";
 import type { PathfindingWorkerData } from "../workers/pathfinding-worker";
 import type { HighwayType } from "../types";
 import type { PathfindingKernel } from "./pathfinding/routeKernel";
+import { defaultPathfindingWorkers } from "./pathfinding/workerCount";
 import type { DriveSide } from "./pathfinding/turns";
 import type { SpeedOverrideTable } from "./speedprofiles/SpeedProfileStore";
 import logger from "../utils/logger";
@@ -118,6 +118,7 @@ export function createPathfindingWorker({ path, workerData }: PathfindingWorkerI
 }
 
 export interface PathfindingPoolOptions {
+  /** Worker threads; `RoadNetwork` passes `config.pathfindingWorkers` (`PATHFINDING_WORKERS`). */
   poolSize?: number;
   requestTimeoutMs?: number;
   /** Defaults to 120 s, or to `requestTimeoutMs` when that is given. */
@@ -275,7 +276,7 @@ export class PathfindingPool {
       },
     };
 
-    const size = options.poolSize ?? Math.min(os.cpus().length, 4);
+    const size = options.poolSize ?? defaultPathfindingWorkers();
     for (let index = 0; index < size; index++) {
       const slot: WorkerSlot = {
         index,
