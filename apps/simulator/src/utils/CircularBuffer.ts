@@ -4,14 +4,14 @@
  * This avoids the GC spikes caused by clearing a Set that grew to capacity.
  */
 export class CircularBuffer<T> {
-  private buffer: (T | undefined)[];
+  /** Grows to the capacity as items come in: most owners never add that many. */
+  private buffer: T[] = [];
   private index: number = 0;
   private readonly lookup: Set<T> = new Set();
   readonly capacity: number;
 
   constructor(capacity: number) {
     this.capacity = capacity;
-    this.buffer = new Array(capacity);
   }
 
   add(item: T): void {
@@ -37,7 +37,7 @@ export class CircularBuffer<T> {
   }
 
   clear(): void {
-    this.buffer = new Array(this.capacity);
+    this.buffer = [];
     this.index = 0;
     this.lookup.clear();
   }
