@@ -320,7 +320,8 @@ const envObjectSchema = z.object({
   PATHFIND_COOLDOWN_MS: z.coerce.number().int().min(0).default(3000),
 
   /**
-   * Number of ALT landmarks precomputed for the A* heuristic. `0` disables the
+   * Number of ALT landmarks precomputed for the A* heuristic, when the workers
+   * search with A*. `0` disables the
    * preprocessing entirely and restores the exact pre-ALT haversine heuristic;
    * blank, malformed and negative values fall back to the default; anything
    * above the ceiling is clamped rather than rejected, because preprocessing
@@ -330,9 +331,8 @@ const envObjectSchema = z.object({
    * landmarks` rather than an inline zod chain so the schema and the pathfinding
    * code share ONE implementation of the range. The dependency runs config →
    * landmarks and never the reverse: that module is bundled into the pathfinding
-   * worker (esbuild), which must stay free of zod/dotenv/pino. Workers therefore
-   * receive the already-resolved number through `PathfindingPool`'s
-   * `workerData`, not by re-reading the environment.
+   * worker (esbuild), which must stay free of zod/dotenv/pino. Workers
+   * receive the finished tables with the roads (`RoadTables`).
    */
   PATHFINDING_LANDMARKS: z
     .string()
@@ -350,7 +350,7 @@ const envObjectSchema = z.object({
   PATHFINDING_KERNEL: z.enum(PATHFINDING_KERNELS).default(DEFAULT_PATHFINDING_KERNEL),
 
   /**
-   * Worker threads that search routes, each with its own copy of the road graph.
+   * Worker threads that search routes, on roads they share with the main thread.
    * Blank means two for the contraction hierarchy (one with fewer than four CPU
    * cores), and one per core up to four for A*; it is filled in below, once the
    * kernel is known. The count changes how long routes take, never which routes are

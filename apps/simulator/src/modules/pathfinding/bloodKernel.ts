@@ -8,15 +8,9 @@
  */
 
 import fs from "fs";
-import {
-  EDGE_BYTES,
-  type FlatBlock,
-  FlatGraph,
-  type FlatGraphOptions,
-  type FlatSourceNode,
-  TURN_BYTES,
-} from "./flatGraph";
+import { EDGE_BYTES, type FlatBlock, FlatGraph, TURN_BYTES } from "./flatGraph";
 import type { SearchFunction } from "./flatSearch";
+import type { RoadTables } from "./roadTables";
 
 interface KernelExports {
   memory: WebAssembly.Memory;
@@ -37,8 +31,8 @@ export interface BloodKernel {
  */
 export function loadBloodKernel(
   wasmPath: string,
-  nodes: readonly FlatSourceNode[],
-  options: FlatGraphOptions
+  roads: RoadTables,
+  speedProfileRatio: number | null
 ): BloodKernel {
   const module = new WebAssembly.Module(fs.readFileSync(wasmPath));
   const kernel = new WebAssembly.Instance(module, {}).exports as unknown as KernelExports;
@@ -52,13 +46,14 @@ export function loadBloodKernel(
   // Allocating can grow the memory, which detaches earlier views. So the graph
   // block comes last, and nothing is allocated once it exists.
   const outcome = allocate(8);
-  const graph = new FlatGraph(nodes, options, (bytes): FlatBlock => {
+  const graph = new FlatGraph(roads, speedProfileRatio, (bytes): FlatBlock => {
     const byteOffset = allocate(bytes);
     return { buffer: kernel.memory.buffer, byteOffset };
   });
   const out = new Int32Array(kernel.memory.buffer, outcome, 2);
 
-  const { offsets, block, firstEdge } = graph;
+  const { offsets, block } = graph;
+  const { firstEdge } = roads;
   const edges = block.byteOffset + offsets.edges;
   const edgeRecords = (graph.edgeF.length * 8) / EDGE_BYTES;
   const turns = block.byteOffset + offsets.turns;

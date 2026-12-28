@@ -4,7 +4,7 @@ import os from "os";
 import path from "path";
 import type { Feature, FeatureCollection } from "geojson";
 import { GraphBuilder } from "../modules/roadnetwork/GraphBuilder";
-import { buildGraph } from "../workers/pathfinding-worker";
+import { WorkerGraph } from "./fixtures/workerGraph";
 import { computeNodeDelayS, nodeDelayHours } from "../modules/pathfinding/cost";
 import { MAX_CONTROL_SNAP_KM, parseNodeControls } from "../modules/roadnetwork/types";
 
@@ -298,11 +298,8 @@ describe("control points snap to a node only within MAX_CONTROL_SNAP_KM", () => 
 
       const tmpPath = writeTempGeojson(fc);
       try {
-        const workerNodes = buildGraph(tmpPath);
-        const workerDelayed = [...workerNodes.values()]
-          .flatMap((n) => n.edges)
-          .filter((e) => e.nodeDelayH > 0);
-        expect(workerDelayed.length > 0).toBe(delayed);
+        const { nodeDelay } = new WorkerGraph(tmpPath).roads;
+        expect(nodeDelay.some((hours) => hours > 0)).toBe(delayed);
       } finally {
         cleanupTempGeojson(tmpPath);
       }
@@ -310,7 +307,7 @@ describe("control points snap to a node only within MAX_CONTROL_SNAP_KM", () => 
   }
 });
 
-describe("worker buildGraph matches GraphBuilder's node-delay precomputation", () => {
+describe("the workers get GraphBuilder's node delays", () => {
   const scenarios: Array<{ name: string; fc: FeatureCollection }> = [
     { name: "traffic_signals", fc: networkWithPointAtB({ highway: "traffic_signals" }) },
     {
@@ -346,14 +343,11 @@ describe("worker buildGraph matches GraphBuilder's node-delay precomputation", (
       const mainBuilt = new GraphBuilder().build(fc);
       const tmpPath = writeTempGeojson(fc);
       try {
-        const workerNodes = buildGraph(tmpPath);
-        for (const edge of mainBuilt.edges.values()) {
-          const startWorkerNode = workerNodes.get(edge.start.id);
-          expect(startWorkerNode).toBeDefined();
-          const workerEdge = startWorkerNode!.edges.find((e) => e.id === edge.id);
-          expect(workerEdge).toBeDefined();
-          expect(workerEdge!.nodeDelayH).toBeCloseTo(edge.nodeDelayH ?? 0, 12);
-        }
+        const { edges, roads } = new WorkerGraph(tmpPath);
+        expect(edges).toHaveLength(mainBuilt.edges.size);
+        edges.forEach(({ id }, i) => {
+          expect(roads.nodeDelay[i]).toBe(mainBuilt.edges.get(id)!.nodeDelayH ?? 0);
+        });
       } finally {
         cleanupTempGeojson(tmpPath);
       }
@@ -361,7 +355,7 @@ describe("worker buildGraph matches GraphBuilder's node-delay precomputation", (
   }
 });
 
-// ─── Test-only temp-file helpers (the worker's buildGraph reads from disk) ──
+// ─── Test-only temp-file helpers (RoadNetwork reads from disk) ──
 
 let tmpCounter = 0;
 function writeTempGeojson(fc: FeatureCollection): string {

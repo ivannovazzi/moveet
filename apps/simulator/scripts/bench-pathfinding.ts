@@ -19,12 +19,11 @@ import { execFileSync } from "child_process";
 import { createHash } from "crypto";
 import path from "path";
 import { fileURLToPath } from "url";
+import type { FlatGraph } from "../src/modules/pathfinding/flatGraph";
 import { DEFAULT_LANDMARK_COUNT } from "../src/modules/pathfinding/landmarks";
-import type { PathfindingKernel } from "../src/modules/pathfinding/routeKernel";
+import { RouteKernel } from "../src/modules/pathfinding/routeKernel";
 import { RoadNetwork } from "../src/modules/RoadNetwork";
-import type { Node } from "../src/types";
 import { mulberry32 } from "../src/utils/rng";
-import { buildGraph, createRouteKernel } from "../src/workers/pathfinding-worker";
 
 const IMPLEMENTATIONS = ["object", "typescript", "blood"] as const;
 type Implementation = (typeof IMPLEMENTATIONS)[number];
@@ -42,52 +41,52 @@ interface Sample {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SEED = 20260725;
 
-type Find = (start: string, end: string) => { ids: string[]; expanded: number } | null;
+type Find = (start: number, end: number) => { edges: number[]; expanded: number } | null;
 
 interface Loaded {
-  ids: string[];
+  nodes: number;
   find: Find;
   /** WebAssembly memory in use, which Node's own accounting leaves out. */
   wasmBytes?: number;
 }
 
 function load(name: Implementation, file: string): Loaded {
+  const network = new RoadNetwork(file, { landmarkCount: DEFAULT_LANDMARK_COUNT, maxSize: 1 });
   if (name === "object") {
-    const network = new RoadNetwork(file, { landmarkCount: DEFAULT_LANDMARK_COUNT, maxSize: 1 });
-    // @ts-expect-error: private graph, as the RoadNetwork tests do.
-    const nodes = network.nodes as Map<string, Node>;
+    const nodes = [...network["nodes"].values()];
     return {
-      ids: [...nodes.keys()].sort(),
+      nodes: nodes.length,
       find: (start, end) => {
-        const route = network.findRoute(nodes.get(start)!, nodes.get(end)!);
-        return route && { ids: route.edges.map((e) => e.id), expanded: network.lastExpandedNodes };
+        const route = network.findRoute(nodes[start], nodes[end]);
+        const edges = route?.edges.map((edge) => network.edgeIndexOf(edge));
+        return edges ? { edges, expanded: network.lastExpandedNodes } : null;
       },
     };
   }
-  const nodes = buildGraph(file);
-  const kernel = createRouteKernel(
-    nodes,
-    name satisfies PathfindingKernel,
-    (reason) => {
+  // Only the tables stay: the graph they were written from is garbage from here on.
+  const kernel = new RouteKernel(network["pathfinding"].getRoadTables(), {
+    kernel: name,
+    wasmPath: path.join(here, "..", "kernel", "pathfinding.wasm"),
+    speedProfileRatio: null,
+    onFallback: (reason) => {
       throw new Error(`the ${name} kernel is not running: ${reason}`);
     },
-    path.join(here, "..", "kernel", "pathfinding.wasm")
-  );
+  });
   return {
-    ids: [...nodes.keys()].sort(),
-    wasmBytes: name === "blood" ? kernel.graph.offsets.total : 0,
+    nodes: kernel.graph.nodeCount,
+    wasmBytes: name === "blood" ? (kernel.graph as FlatGraph).offsets.total : 0,
     find: (start, end) => {
       const route = kernel.findRoute(start, end);
-      return route && { ids: route.edgeIds, expanded: kernel.expanded };
+      return route && { edges: route.edges, expanded: kernel.expanded };
     },
   };
 }
 
 /** Child process: one implementation, one pass over the requests. */
 function measure(name: Implementation, file: string, queries: number): Sample {
-  const { ids, find, wasmBytes = 0 } = load(name, file);
+  const { nodes, find, wasmBytes = 0 } = load(name, file);
   const random = mulberry32(SEED);
-  const pick = () => ids[Math.floor(random.next() * ids.length)];
+  const pick = () => Math.floor(random.next() * nodes);
   const requests = Array.from({ length: queries }, () => [pick(), pick()] as const);
   for (const [start, end] of requests.slice(0, Math.ceil(queries / 10))) find(start, end);
   globalThis.gc?.();
@@ -102,7 +101,7 @@ function measure(name: Implementation, file: string, queries: number): Sample {
     const route = find(start, end);
     times.push(performance.now() - from);
     expanded += route?.expanded ?? 0;
-    hash.update(route ? route.ids.join(">") : "none").update("\n");
+    hash.update(route ? route.edges.join(">") : "none").update("\n");
   }
   const used = process.cpuUsage(cpu);
   return {

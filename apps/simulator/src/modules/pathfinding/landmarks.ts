@@ -1,17 +1,7 @@
 /**
  * ALT (A*, Landmarks, Triangle inequality) preprocessing and heuristic, shared
- * by the main-thread {@link PathfindingEngine} and the pathfinding worker.
- *
- * ## Why ALT and not contraction hierarchies
- *
- * A* here is *dynamically weighted*: an incident can raise an edge's cost (or
- * remove it entirely) at any moment, and per-vehicle `restrictedHighways`
- * profiles delete whole road classes from the search. Contraction hierarchies
- * bake the metric into a shortcut graph, so every one of those events would
- * invalidate the hierarchy — recovering that needs customizable CH / CRP, a much
- * larger and far riskier change. ALT needs no such thing: its bounds are derived
- * from a *lower-bounding* metric, so they stay valid under any change that only
- * ever makes the graph more expensive. See "Admissibility" below.
+ * by the main-thread {@link PathfindingEngine} and the A* kernels of the
+ * pathfinding workers.
  *
  * ## The bound
  *
@@ -32,8 +22,7 @@
  *
  * ## Admissibility under dynamic costs — verified against the code
  *
- * Preprocessing uses `edgeBaseCost` (GraphBuilder) / `edge.baseTravelTime`
- * (worker), i.e. exactly `computeBaseTravelTime`, and skips `smoothnessFactor
+ * Preprocessing uses `edgeBaseCost` (GraphBuilder), i.e. exactly `computeBaseTravelTime`, and skips `smoothnessFactor
  * === 0` edges just as A* does. Every runtime term the A* loop adds on top can
  * only INCREASE an edge's cost or delete the edge:
  *   - incident factor: `applyDynamicCost` divides only when `factor < 1`, so the
@@ -54,10 +43,9 @@
  * ## Determinism
  *
  * Node array indices are assigned in sorted-node-id order and the landmark
- * selection (farthest-point) breaks ties on the lowest index, so the main thread
- * and every worker independently derive the SAME landmark set from the same
- * GeoJSON without having to ship anything between them. Identical heuristics on
- * both sides mean identical A* expansion order, which is what keeps the
+ * selection (farthest-point) breaks ties on the lowest index, so the same GeoJSON
+ * always gives the SAME landmark set. The workers get the tables of the main
+ * thread (`RoadTables`). Identical heuristics on both sides mean identical A* expansion order, which is what keeps the
  * main-thread/worker route-equivalence guarantee intact.
  */
 
@@ -79,9 +67,8 @@ export const MAX_LANDMARK_COUNT = 32;
  * zod env schema in `utils/config.ts` — the ONE place the variable is read from
  * the environment. The dependency deliberately runs config → landmarks and never
  * the reverse: this module is bundled into the pathfinding worker (esbuild),
- * which must stay free of zod/dotenv/pino. The worker is handed the resolved
- * number through `workerData` (see `PathfindingPool`), so nothing on this side
- * of the boundary touches `process.env`.
+ * which must stay free of zod/dotenv/pino. Nothing on this
+ * side of the boundary touches `process.env`.
  */
 export function resolveLandmarkCount(raw: string | undefined): number {
   if (raw === undefined || raw.trim() === "") return DEFAULT_LANDMARK_COUNT;
@@ -126,9 +113,8 @@ export interface LandmarkIndex {
 /**
  * Assigns dense array indices to node ids in sorted order.
  *
- * Sorting (rather than using the graph's insertion order) is what makes the
- * main thread and the worker agree on indices — and therefore on the selected
- * landmarks — without exchanging any data.
+ * Sorting (rather than using the graph's insertion order) makes the indices, and
+ * therefore the selected landmarks, independent of the order of the file.
  */
 export function sortedNodeIds(ids: Iterable<string>): string[] {
   return [...ids].sort();

@@ -21,7 +21,8 @@ import { SpatialIndex, type NearestEdge } from "./roadnetwork/SpatialIndex";
 import { findClosurePockets, NO_POCKETS, type ClosurePockets } from "./roadnetwork/closurePockets";
 import { PathfindingEngine } from "./roadnetwork/PathfindingEngine";
 import type { Road } from "./roadnetwork/types";
-import type { PathfindingKernel } from "./pathfinding/routeKernel";
+import type { RouteIncidents } from "./pathfinding/roadGraph";
+import { type PathfindingKernel, usesHierarchy } from "./pathfinding/routeKernel";
 import type { DriveSide } from "./pathfinding/turns";
 import type { SpeedOverrideTable } from "./speedprofiles/SpeedProfileStore";
 import EventEmitter from "events";
@@ -42,12 +43,13 @@ export interface RoadNetworkOptions {
   /**
    * ALT landmarks to precompute; `0` disables the preprocessing and restores
    * the pre-ALT haversine heuristic. Defaults to `config.pathfindingLandmarks`
-   * (the parsed, clamped `PATHFINDING_LANDMARKS`).
+   * (the parsed, clamped `PATHFINDING_LANDMARKS`) when the workers search with A*,
+   * and to none with a contraction hierarchy, which has no use for them.
    */
   landmarkCount?: number;
   /**
    * Per-highway-class free-flow factors. Defaults to `config.freeFlowFactors`
-   * (the parsed `FREE_FLOW_FACTORS`); threaded to the pool workers too.
+   * (the parsed `FREE_FLOW_FACTORS`); the pool workers get the resulting costs.
    */
   freeFlowFactors?: Record<HighwayType, number>;
   /**
@@ -78,8 +80,11 @@ export interface RoadNetworkOptions {
 
 /** {@link RoadNetworkOptions} graph settings with the config defaults applied. */
 function resolveGraphSettings(options?: RoadNetworkOptions) {
+  const pathfindingKernel = options?.pathfindingKernel ?? config.pathfindingKernel;
   return {
-    landmarkCount: options?.landmarkCount ?? config.pathfindingLandmarks,
+    landmarkCount:
+      options?.landmarkCount ??
+      (usesHierarchy(pathfindingKernel) ? 0 : config.pathfindingLandmarks),
     freeFlowFactors: options?.freeFlowFactors ?? config.freeFlowFactors,
     driveSide: options?.driveSide ?? config.driveSide,
     speedProfileRatio:
@@ -88,7 +93,7 @@ function resolveGraphSettings(options?: RoadNetworkOptions) {
         : config.speedProfilesEnabled
           ? config.speedProfileMaxSpeedRatio
           : null,
-    pathfindingKernel: options?.pathfindingKernel ?? config.pathfindingKernel,
+    pathfindingKernel,
   };
 }
 
@@ -105,7 +110,7 @@ function resolveGraphSettings(options?: RoadNetworkOptions) {
  *                              node/edge/POI-node queries, bbox.
  *  - {@link PathfindingEngine} main-thread A*, incident + turn costs and the LRU
  *                              route cache, plus connected/fallback-edge lookups.
- *  - {@link PathfindingPool}   worker-thread A* pool (lazy-initialized).
+ *  - {@link PathfindingPool}   worker-thread route searches (lazy-initialized).
  *
  * The raw FeatureCollection is parsed, fed to the builder, and then RELEASED so
  * the ~22 MB blob can be garbage-collected (architecture review #5). Everything
@@ -139,10 +144,9 @@ export class RoadNetwork extends EventEmitter {
   private pathfindingPool: PathfindingPool | null = null;
   private geojsonPath: string;
   /**
-   * ALT landmarks used by both the main-thread graph and every pool worker.
-   * Resolved once here — this is the only place `PATHFINDING_LANDMARKS` (via
-   * the zod schema) is read — and threaded down, because the worker bundle
-   * cannot import the config module.
+   * ALT landmarks of the graph, which the workers get with the roads. Resolved
+   * once here: this is the only place `PATHFINDING_LANDMARKS` (via the zod
+   * schema) is read.
    */
   private landmarkCount: number;
   private freeFlowFactors: Record<HighwayType, number>;
@@ -164,8 +168,8 @@ export class RoadNetwork extends EventEmitter {
   private weatherFactor = 1;
   private readonly lockstepRouting: boolean;
   private readonly createWorker?: PathfindingWorkerFactory;
-  /** Incident factors as of {@link incidentSnapshotVersion}, never mutated once handed out. */
-  private incidentSnapshot: Map<string, number> | undefined;
+  /** Incidents as of {@link incidentSnapshotOf}, never mutated once handed out. */
+  private incidentSnapshot: RouteIncidents | undefined;
   private incidentSnapshotOf: { engine: PathfindingEngine; version: number } | null = null;
   /** What the closed roads cut off, as of an incident version. */
   private pocketsOf: { version: number; pockets: ClosurePockets } | null = null;
@@ -572,14 +576,28 @@ export class RoadNetwork extends EventEmitter {
     return this.pathfinding.incidents;
   }
 
-  private incidentsForRequest(): Map<string, number> | undefined {
+  private incidentsForRequest(): RouteIncidents | undefined {
     const engine = this.pathfinding;
     const of = this.incidentSnapshotOf;
     if (of?.engine !== engine || of.version !== engine.incidentVersion) {
       this.incidentSnapshotOf = { engine, version: engine.incidentVersion };
-      this.incidentSnapshot = engine.incidents.size > 0 ? new Map(engine.incidents) : undefined;
+      this.incidentSnapshot = engine.incidents.size > 0 ? this.numberIncidents() : undefined;
     }
     return this.incidentSnapshot;
+  }
+
+  private numberIncidents(): RouteIncidents {
+    const edges: number[] = [];
+    const factors: number[] = [];
+    for (const [id, factor] of this.pathfinding.incidents) {
+      // Parallel roads between the same two nodes share an id.
+      for (const edge of this.edges.get(id)?.start.connections ?? []) {
+        if (edge.id !== id) continue;
+        edges.push(this.pathfinding.edgeIndexOf(edge));
+        factors.push(factor);
+      }
+    }
+    return { edges: Int32Array.from(edges), factors: Float64Array.from(factors) };
   }
 
   /**
@@ -659,7 +677,6 @@ export class RoadNetwork extends EventEmitter {
     // Held for the whole search: a map switch meanwhile must not have this
     // route rebuilt from, or cached in, the other graph.
     const engine = this.pathfinding;
-    const graphEdges = this.edges;
     const from = engine.validArrival(start, arrival);
     // Check cache first — keyed identically to the sync path, plus the
     // restricted-highway profile (a different profile yields a different route)
@@ -669,26 +686,21 @@ export class RoadNetwork extends EventEmitter {
     const cached = engine.getCachedRoute(cacheKey);
     if (cached) return cached;
 
-    // Turn restrictions are NOT sent per request: each worker resolves them
-    // from the same GeoJSON at build time.
+    // Not on this map (any more): there is no route.
+    const [startIndex, endIndex] = [engine.nodeIndexOf(start), engine.nodeIndexOf(end)];
+    if (startIndex < 0 || endIndex < 0) return null;
+
     const result = await this.ensurePool().findRoute(
-      start.id,
-      end.id,
+      startIndex,
+      endIndex,
       this.incidentsForRequest(),
       restrictedHighways,
-      from ? { edgeId: from.id, startId: from.start.id } : undefined,
+      from ? engine.edgeIndexOf(from) : undefined,
       request
     );
     if (!result) return null;
 
-    // Reconstruct Route using main thread's Edge objects
-    const edges: Edge[] = [];
-    for (const edgeId of result.edgeIds) {
-      const edge = graphEdges.get(edgeId);
-      if (!edge) return null; // safety: edge map mismatch
-      edges.push(edge);
-    }
-
+    const edges = result.edges.map((index) => engine.edgeAt(index) as Edge);
     const route = { edges, distance: result.distance };
     engine.setCachedRoute(cacheKey, route);
     return { edges: [...route.edges], distance: route.distance };
@@ -697,11 +709,8 @@ export class RoadNetwork extends EventEmitter {
   /** The worker pool, started on first use. Throws when no worker can run. */
   private ensurePool(): PathfindingPool {
     if (!this.pathfindingPool) {
-      this.pathfindingPool = new PathfindingPool(this.geojsonPath, {
+      this.pathfindingPool = new PathfindingPool(this.pathfinding.getRoadTables(), {
         poolSize: config.pathfindingWorkers,
-        landmarkCount: this.landmarkCount,
-        freeFlowFactors: this.freeFlowFactors,
-        driveSide: this.driveSide,
         speedProfileRatio: this.speedProfileRatio,
         kernel: this.pathfindingKernel,
         holdResults: this.lockstepRouting,

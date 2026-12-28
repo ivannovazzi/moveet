@@ -117,8 +117,8 @@ All config is parsed and validated through a single zod schema in `src/utils/con
 | `SYNC_ADAPTER_TIMEOUT`        | Timeout (ms) for each adapter sync request                                               | 5000                   |
 | `PATHFIND_COOLDOWN_MS`        | Minimum time (ms) between pathfinding retries for an unrouted vehicle; grows up to 64 times on a road cut off from the main part of the map | 3000 |
 | `PATHFINDING_KERNEL`          | How the pathfinding workers search: `hierarchy`, `hierarchy-typescript`, `blood` (A*) or `typescript` (A*). See [Pathfinding Kernels](#pathfinding-kernels-pathfinding_kernel) | hierarchy |
-| `PATHFINDING_LANDMARKS`       | Reference points that speed up the A* searches (0-32): those on the main thread, and the workers with an A* kernel. More of them narrow the search but take longer to prepare and more memory; routes stay the same | 8 |
-| `PATHFINDING_WORKERS`         | Worker threads that search routes (1-64). Each holds its own copy of the road graph, so weigh memory on a large map | 2, or 1 with fewer than four CPU cores (A* kernels: one per core, up to 4) |
+| `PATHFINDING_LANDMARKS`       | Reference points that speed up the searches of the A* kernels (0-32); the hierarchy has no use for them. More of them narrow the search but take longer to prepare and more memory; routes stay the same | 8 |
+| `PATHFINDING_WORKERS`         | Worker threads that search routes (1-64). They share the roads and the hierarchy; each keeps prices and working memory of its own | 2, or 1 with fewer than four CPU cores (A* kernels: one per core, up to 4) |
 | `MAX_SYNC_BACKOFF_MS`         | Maximum backoff delay (ms) between adapter sync attempts after consecutive failures      | 60000                  |
 | `SECTORS_N`                   | Size (N x N) of the coarse sector grid for geographically-uniform spawn/POI selection    | 10                     |
 | `HEAT_ZONE_REGEN_INTERVAL_MS` | How often (ms) heat zones auto-regenerate                                                | 300000                 |
@@ -744,8 +744,8 @@ chained into `build`, `predev`, and `pretest`, and both are always launched from
 
 ### Pathfinding Kernels (`PATHFINDING_KERNEL`)
 
-Each pathfinding worker packs the road graph into flat arrays
-(`src/modules/pathfinding/flatGraph.ts`) and searches it in one of four ways:
+The main thread writes the road graph into flat arrays in shared memory
+(`src/modules/pathfinding/roadTables.ts`), and the pathfinding workers search it in one of four ways:
 
 - `hierarchy` (default): a customizable contraction hierarchy, searched by `kernel/cch.blood`,
   written in Blood and compiled to WebAssembly.
@@ -753,14 +753,14 @@ Each pathfinding worker packs the road graph into flat arrays
 - `blood`: A\* with landmarks, `kernel/search.blood`.
 - `typescript`: the same A\*, `src/modules/pathfinding/flatSearch.ts`.
 
-The hierarchy (`src/modules/pathfinding/cch`) is prepared once, when a worker loads the map:
-roads are ranked, the less important ones contracted first, and shortcuts added over them. A
-search then only climbs from both ends, which visits a few hundred states instead of tens of
+The hierarchy (`src/modules/pathfinding/cch`) is prepared once per map, by the first worker, which
+shares it with the others: roads are ranked, the less important ones contracted first, and shortcuts
+added over them. A search then only climbs from both ends, which visits a few hundred states instead of tens of
 thousands. Closures, weather and learned speeds change the price of shortcuts, not the shortcuts, so
 a change is worked in before the next search: a few edges on their own, more than one in a hundred by
 pricing everything again. Each combination of barred road classes has prices of its own; four are kept.
 
-On a city of 294,000 nodes the preparation takes a worker about four seconds and pricing everything
+On a city of 294,000 nodes the preparation takes about two seconds and pricing everything
 again about 0.1 s. In return a route takes about 0.05 ms instead of 2 to 3 ms. On a small map, or
 for a handful of routes, A\* is ready sooner.
 

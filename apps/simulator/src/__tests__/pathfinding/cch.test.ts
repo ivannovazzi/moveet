@@ -1,15 +1,15 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import fs from "fs";
 import path from "path";
-import { CchMetric, CchTopology } from "../../modules/pathfinding/cch/cch";
+import { CchMetric, contract } from "../../modules/pathfinding/cch/cch";
 import { MAX_PRICE_SETS } from "../../modules/pathfinding/cch/hierarchyRoutes";
-import type { FlatGraph } from "../../modules/pathfinding/flatGraph";
-import type { KernelRoute, PathfindingKernel } from "../../modules/pathfinding/routeKernel";
-import { DEFAULT_FREE_FLOW_FACTORS } from "../../modules/roadnetwork/types";
+import { RoadGraph, type RouteIncidents } from "../../modules/pathfinding/roadGraph";
+import { NODE_MASK } from "../../modules/pathfinding/roadTables";
+import type { PathfindingKernel } from "../../modules/pathfinding/routeKernel";
 import { mulberry32 } from "../../utils/rng";
-import { buildGraph, createRouteKernel, type WorkerEdge } from "../../workers/pathfinding-worker";
 import { randomNetwork, tiedNetwork } from "../fixtures/randomNetwork";
 import { writeTmpNetwork } from "../fixtures/turnGrid";
+import { incidentsOn, WorkerGraph } from "../fixtures/workerGraph";
 
 /**
  * The hierarchy must find routes as cheap as the A* kernels do under every
@@ -32,18 +32,15 @@ function tmpNetwork(features: Record<string, unknown>[]): string {
 }
 
 /** What a route costs; Infinity when it breaks a turn ban or uses a closed road. */
-function costOf(graph: FlatGraph, route: number[], arrival: number): number {
-  const { edgeF, edgeI, turnF, turnI } = graph;
+function costOf(graph: RoadGraph, route: number[], arrival: number): number {
+  const { firstTurn, turnTo, turnCost } = graph.roads;
   let cost = 0;
   let previous = arrival;
   for (const edge of route) {
-    cost += edgeF[edge * 4];
+    cost += graph.cost[edge];
     if (previous >= 0) {
-      let turn = Infinity;
-      for (let t = edgeI[previous * 8 + 7]; t < edgeI[(previous + 1) * 8 + 7]; t++) {
-        if (turnI[t * 4 + 2] === edge) turn = turnF[t * 2];
-      }
-      cost += turn;
+      const turn = turnTo.subarray(firstTurn[previous], firstTurn[previous + 1]).indexOf(edge);
+      cost += turn < 0 ? Infinity : turnCost[firstTurn[previous] + turn];
     }
     previous = edge;
   }
@@ -51,47 +48,33 @@ function costOf(graph: FlatGraph, route: number[], arrival: number): number {
 }
 
 interface Conditions {
-  incidents?: Record<string, number>;
+  incidents?: RouteIncidents;
   restricted?: string[];
 }
 
 function load(file: string, seed: number) {
-  const nodes = buildGraph(file, 4, DEFAULT_FREE_FLOW_FACTORS, "left", RATIO);
+  const map = new WorkerGraph(file, {
+    landmarkCount: 4,
+    driveSide: "left",
+    speedProfileRatio: RATIO,
+  });
   const [astar, blood, typescript] = (
     ["typescript", "hierarchy", "hierarchy-typescript"] satisfies PathfindingKernel[]
   ).map((name) => {
-    const kernel = createRouteKernel(nodes, name, (reason) => {
-      throw new Error(reason);
-    });
+    const kernel = map.kernel(name);
     expect(kernel.kernel).toBe(name);
     return kernel;
   });
   const { graph } = astar;
-  const ids = [...nodes.keys()];
-  const edges: WorkerEdge[] = [...nodes.values()].flatMap((node) => node.edges);
-  // Parallel roads between two nodes share an id, which then says too little here.
-  const byId = new Map<string, number[]>();
-  for (const { id, index } of edges) byId.set(id, [...(byId.get(id) ?? []), index]);
+  const { edgeEnd, freeFlow } = map.roads;
   const { next } = mulberry32(seed + 50);
-  const pick = <T>(values: readonly T[]): T => values[Math.floor(next() * values.length)];
+  const pick = (count: number) => Math.floor(next() * count);
 
-  const price = (route: KernelRoute | null, arrival: number, { incidents }: Conditions) => {
-    if (!route) return Infinity;
-    for (const id in incidents) {
-      for (const e of byId.get(id) ?? []) graph.setIncident(e, incidents[id]);
-    }
-    let best = [{ edges: [] as number[], cost: 0 }];
-    for (const id of route.edgeIds) {
-      best = byId.get(id)!.map((edge) => {
-        const ways = best.map((way) => {
-          const path = [...way.edges, edge];
-          return { edges: path, cost: costOf(graph, path, arrival) };
-        });
-        return ways.reduce((a, b) => (b.cost < a.cost ? b : a));
-      });
-    }
+  const price = (route: number[], arrival: number, { incidents }: Conditions) => {
+    incidents?.edges.forEach((edge, i) => graph.setIncident(edge, incidents.factors[i]));
+    const cost = costOf(graph, route, arrival);
     graph.clearIncidents();
-    return Math.min(...best.map((way) => way.cost));
+    return cost;
   };
 
   /** Asks all three the same questions and returns how many had a route. */
@@ -99,34 +82,30 @@ function load(file: string, seed: number) {
     let found = 0;
     for (let q = 0; q < queries; q++) {
       // Half of the requests come from a vehicle already on an edge.
-      const arrival = q % 2 === 0 ? pick(edges) : undefined;
-      const start = arrival ? arrival.endNodeId : pick(ids);
-      const ask = [
-        start,
-        pick(ids),
-        conditions.incidents,
-        conditions.restricted,
-        arrival && { edgeId: arrival.id, startId: arrival.startNodeId },
-      ] as const;
+      const arrival = q % 2 === 0 ? pick(graph.edgeCount) : -1;
+      const start = arrival >= 0 ? edgeEnd[arrival] & NODE_MASK : pick(graph.nodeCount);
+      const target = pick(graph.nodeCount);
+      const { incidents, restricted } = conditions;
+      const ask = [start, target, incidents, restricted, arrival] as const;
       const expected = astar.findRoute(...ask);
       const route = blood.findRoute(...ask);
       expect(typescript.findRoute(...ask)).toEqual(route);
       expect(route === null).toBe(expected === null);
-      if (!route || !expected || route.edgeIds.length === 0) continue;
+      if (!route || !expected || route.edges.length === 0) continue;
       found++;
-      expect(route.edgeIds.at(-1)!.endsWith(ask[1])).toBe(true);
-      if (route.edgeIds.join() === expected.edgeIds.join()) {
+      expect(edgeEnd[route.edges.at(-1)!] & NODE_MASK).toBe(target);
+      if (route.edges.join() === expected.edges.join()) {
         expect(route.distance).toBe(expected.distance);
         continue;
       }
-      const from = arrival ? byId.get(arrival.id)![0] : -1;
-      const cost = price(expected, from, conditions);
-      expect(Math.abs(price(route, from, conditions) - cost)).toBeLessThanOrEqual(cost * 1e-13);
+      const cost = price(expected.edges, arrival, conditions);
+      const own = price(route.edges, arrival, conditions);
+      expect(Math.abs(own - cost)).toBeLessThanOrEqual(cost * 1e-13);
     }
     expect(found).toBeGreaterThanOrEqual(atLeast);
     return found;
   };
-  return { astar, blood, typescript, graph, ids, edges, pick, next, compare };
+  return { astar, blood, typescript, graph, freeFlow, pick, next, compare };
 }
 
 const fixture = (name: string) => path.join(__dirname, "..", "fixtures", name);
@@ -141,11 +120,11 @@ const networks: [name: string, file: () => string][] = [
 describe("the contraction hierarchy finds the cheapest routes", () => {
   networks.forEach(([name, file], seed) => {
     describe(`on ${name}`, () => {
-      const { astar, blood, typescript, graph, edges, pick, next, compare } = load(file(), seed);
+      const { astar, blood, typescript, graph, freeFlow, pick, next, compare } = load(file(), seed);
       const kernels = [astar, blood, typescript];
       const someIncidents = (count: number) =>
-        Object.fromEntries(
-          Array.from({ length: count }, (_, i) => [pick(edges).id, i % 2 === 0 ? 0 : 0.2])
+        incidentsOn(
+          Array.from({ length: count }, (_, i) => [pick(graph.edgeCount), i % 2 === 0 ? 0 : 0.2])
         );
 
       it("with nothing going on", () => {
@@ -199,10 +178,10 @@ describe("the contraction hierarchy finds the cheapest routes", () => {
       it("with learned speeds, a few at a time and many at once", () => {
         const incidents = someIncidents(4);
         for (const share of [0.01, 0.002, 0.5, 0]) {
-          const learned = edges.filter(() => next() < share);
+          const learned = [...freeFlow.keys()].filter(() => next() < share);
           const table = {
-            indices: Int32Array.from(learned, (e) => e.index),
-            speeds: Float32Array.from(learned, (e) => e.freeFlowSpeed * (0.2 + next() * 2)),
+            indices: Int32Array.from(learned),
+            speeds: Float32Array.from(learned, (e) => freeFlow[e] * (0.2 + next() * 2)),
           };
           for (const kernel of kernels) kernel.graph.setSpeedOverrides(table);
           compare({ incidents }, 60);
@@ -213,9 +192,7 @@ describe("the contraction hierarchy finds the cheapest routes", () => {
 
       it("and the graph is left as the A* kernels have it", () => {
         compare();
-        expect([...blood.graph.edgeF].filter((_, i) => i % 4 === 0)).toEqual(
-          [...graph.edgeF].filter((_, i) => i % 4 === 0)
-        );
+        expect([...blood.graph.cost]).toEqual([...graph.cost]);
       });
     });
   });
@@ -224,9 +201,10 @@ describe("the contraction hierarchy finds the cheapest routes", () => {
 describe("between equally cheap routes", () => {
   for (const seed of [1, 2, 3]) {
     it(`along a chain of mirror images, any may win but none that costs more (seed ${seed})`, () => {
-      const { compare, edges } = load(tmpNetwork(tiedNetwork(seed, 9)), seed);
+      const { compare, graph } = load(tmpNetwork(tiedNetwork(seed, 9)), seed);
       compare();
-      for (const edge of edges) compare({ incidents: { [edge.id]: 0 } }, 20, 0);
+      for (let e = 0; e < graph.edgeCount; e++)
+        compare({ incidents: incidentsOn([[e, 0]]) }, 20, 0);
       compare();
     });
   }
@@ -243,10 +221,11 @@ describe("refreshing the prices", () => {
     ["a chain of equal alternatives", tiedNetwork(2, 40)],
   ] as const) {
     it(`ends in the same state as pricing everything again, on ${name}`, () => {
-      const { graph } = createRouteKernel(buildGraph(tmpNetwork(features), 0), "typescript");
-      const topology = new CchTopology(graph);
+      const { roads } = new WorkerGraph(tmpNetwork(features));
+      const graph = new RoadGraph(roads, null);
+      const tables = contract(roads);
       const metrics = [0, graph.highwayMask(["primary"])].map(
-        (mask) => new CchMetric(graph, topology, mask)
+        (mask) => new CchMetric(graph, tables, mask)
       );
       const { next } = mulberry32(9);
       const pick = () => Math.floor(next() * graph.edgeCount);
@@ -260,7 +239,7 @@ describe("refreshing the prices", () => {
         }
         for (const metric of metrics) {
           metric.update(changed);
-          const fresh = new CchMetric(graph, topology, metric.mask);
+          const fresh = new CchMetric(graph, tables, metric.mask);
           for (const part of ["up", "down", "midUp", "midDown"] as const) {
             // Bytes, because toEqual takes seconds over this many numbers.
             expect(Buffer.compare(bytes(metric[part]), bytes(fresh[part]))).toBe(0);
@@ -271,20 +250,19 @@ describe("refreshing the prices", () => {
   }
 
   it("prices again only what a change touches, and nothing when nothing changed", () => {
-    const { blood, ids, edges } = load(tmpNetwork(randomNetwork(8, 20)), 1);
+    const { blood } = load(tmpNetwork(randomNetwork(8, 20)), 1);
     const update = vi.spyOn(CchMetric.prototype, "update");
     const customize = vi.spyOn(CchMetric.prototype, "customize");
     try {
-      const incidents = { [edges[10].id]: 0 };
-      blood.findRoute(ids[0], ids[50], incidents);
-      blood.findRoute(ids[1], ids[60], { ...incidents });
+      blood.findRoute(0, 50, incidentsOn([[10, 0]]));
+      blood.findRoute(1, 60, incidentsOn([[10, 0]]));
       expect(update).toHaveBeenCalledTimes(1);
-      blood.findRoute(ids[1], ids[60]);
+      blood.findRoute(1, 60);
       expect(update).toHaveBeenCalledTimes(2);
       expect(customize).not.toHaveBeenCalled();
       blood.graph.setWeatherFactor(0.5);
-      blood.findRoute(ids[1], ids[60]);
-      blood.findRoute(ids[2], ids[60]);
+      blood.findRoute(1, 60);
+      blood.findRoute(2, 60);
       expect(customize).toHaveBeenCalledTimes(1);
     } finally {
       vi.restoreAllMocks();
@@ -306,10 +284,10 @@ describe("a node with a hundred roads", () => {
         },
       };
     });
-    const { astar, blood, ids } = load(tmpNetwork(features), 1);
-    for (const id of ids) {
-      expect(blood.findRoute(ids[0], id)).toEqual(astar.findRoute(ids[0], id));
-      expect(blood.findRoute(id, ids[0])).toEqual(astar.findRoute(id, ids[0]));
+    const { astar, blood, graph } = load(tmpNetwork(features), 1);
+    for (let node = 0; node < graph.nodeCount; node++) {
+      expect(blood.findRoute(0, node)).toEqual(astar.findRoute(0, node));
+      expect(blood.findRoute(node, 0)).toEqual(astar.findRoute(node, 0));
     }
   });
 });

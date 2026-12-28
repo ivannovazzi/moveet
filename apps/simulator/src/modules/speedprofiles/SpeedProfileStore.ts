@@ -1,10 +1,8 @@
 /**
  * Compact store of learned per-edge speeds by time bucket (fleetsim-all-1ajn.4).
  *
- * Keyed by the dense edge index the route search uses (`RoadNetwork.edgeIndexOf`
- * on the main thread, `WorkerEdge.index` in the pathfinding worker — both are
- * node-insertion order over the same GeoJSON), so a learned speed can be
- * applied to the search's typed cost arrays without any string lookups.
+ * Keyed by the dense edge index the route search uses (`RoadNetwork.edgeIndexOf`,
+ * and `RoadTables` in the pathfinding workers), so a learned speed can be applied to the search's typed cost arrays without any string lookups.
  *
  * Storage is SPARSE per edge: a dense `edges × buckets` table would be ~660 MB
  * for the 656k-edge Nairobi extract at 168 buckets, while observations only ever

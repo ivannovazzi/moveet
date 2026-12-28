@@ -219,8 +219,7 @@ export class GraphBuilder {
   }
 
   /**
-   * Assigns each node its ALT array index (sorted-node-id order, so the worker
-   * derives the identical mapping from the same GeoJSON), builds the transient
+   * Assigns each node its ALT array index (sorted-node-id order), builds the transient
    * forward/reverse CSR adjacency over the base edge costs, and runs the
    * landmark Dijkstras.
    *
@@ -232,7 +231,6 @@ export class GraphBuilder {
     const nodeCount = this.nodes.size;
     if (requested <= 0 || nodeCount === 0) return null;
 
-    // Sorted-id indexing: identical on the main thread and in every worker.
     // The index is stamped straight onto the Node objects, so the CSR pass below
     // needs no side table (a 300k-entry string→int Map is a real GC cost here).
     const order = sortedNodeIds(this.nodes.keys());

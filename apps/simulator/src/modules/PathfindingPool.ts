@@ -1,8 +1,9 @@
 /**
  * Pool of worker threads for parallel pathfinding.
  *
- * Each worker holds its own copy of the road-network graph; the main thread only
- * sends lightweight { startId, endId } messages and receives { edgeIds, distance }.
+ * The workers read the roads from memory they share with the main thread, and the
+ * contraction hierarchy too: the first worker works it out and the others start once
+ * it is there. Requests and routes are only a few numbers.
  *
  * Requests wait in a priority queue on the main thread and a worker is only ever
  * handed a couple at a time, so a burst (a whole fleet asking for its first
@@ -17,12 +18,20 @@
 
 import { Worker } from "worker_threads";
 import fs from "fs";
-import { DEFAULT_LANDMARK_COUNT } from "./pathfinding/landmarks";
-import type { PathfindingWorkerData } from "../workers/pathfinding-worker";
-import type { HighwayType } from "../types";
-import { DEFAULT_PATHFINDING_KERNEL, type PathfindingKernel } from "./pathfinding/routeKernel";
+import type {
+  PathfindingWorkerData,
+  PathfindingWorkerRequest,
+} from "../workers/pathfinding-worker";
+import type { CchTables } from "./pathfinding/cch/cch";
+import type { RouteIncidents } from "./pathfinding/roadGraph";
+import type { RoadTables } from "./pathfinding/roadTables";
+import {
+  DEFAULT_PATHFINDING_KERNEL,
+  type KernelRoute,
+  type PathfindingKernel,
+  usesHierarchy,
+} from "./pathfinding/routeKernel";
 import { defaultPathfindingWorkers } from "./pathfinding/workerCount";
-import type { DriveSide } from "./pathfinding/turns";
 import type { SpeedOverrideTable } from "./speedprofiles/SpeedProfileStore";
 import logger from "../utils/logger";
 import { workerBundlePath } from "./workerBundle";
@@ -32,7 +41,7 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 
 /**
  * The same allowance for a worker that has not answered anything yet: its first
- * request also waits for the thread to parse the network and build its graph.
+ * request also waits for the thread to work out the hierarchy.
  */
 const DEFAULT_STARTUP_TIMEOUT_MS = 120_000;
 
@@ -53,10 +62,8 @@ const MAX_FRUITLESS_RESTARTS = 5;
 const RESTART_BACKOFF_BASE_MS = 100;
 const RESTART_BACKOFF_MAX_MS = 5_000;
 
-export interface PathfindingResult {
-  edgeIds: string[];
-  distance: number;
-}
+/** A route: the numbers of its edges and its length. */
+export type PathfindingResult = KernelRoute;
 
 /**
  * Who is served first. A `dispatch` is somebody waiting for an answer (a job,
@@ -134,16 +141,6 @@ export interface PathfindingPoolOptions {
    * independent of which worker happened to be faster.
    */
   holdResults?: boolean;
-  /**
-   * ALT landmarks each worker precomputes; `0` disables the preprocessing.
-   * `RoadNetwork` passes `config.pathfindingLandmarks` (the parsed, clamped
-   * `PATHFINDING_LANDMARKS`) so the workers and the main-thread graph agree.
-   */
-  landmarkCount?: number;
-  /** Per-highway-class free-flow factors; must match the main-thread graph's. */
-  freeFlowFactors?: Record<HighwayType, number>;
-  /** Drive side for turn penalties; must match the main-thread graph's. */
-  driveSide?: DriveSide;
   /** Learned speed profile ratio (null/absent = disabled); must match the main-thread graph's. */
   speedProfileRatio?: number | null;
   /** `PATHFINDING_KERNEL`: how the workers search. */
@@ -166,7 +163,7 @@ type Outcome = { route: PathfindingResult | null } | { error: Error };
 
 interface RouteRequest {
   id: number;
-  message: Record<string, unknown>;
+  message: PathfindingWorkerRequest;
   environment: SearchEnvironment;
   priority: RoutePriority;
   attempts: number;
@@ -192,6 +189,11 @@ interface WorkerSlot {
   failures: number;
   restartTimer?: ReturnType<typeof setTimeout>;
   retired: boolean;
+}
+
+/** Not started yet, for want of the hierarchy. */
+function isWaiting(slot: WorkerSlot): boolean {
+  return !slot.worker && !slot.retired && slot.failures === 0;
 }
 
 /** FIFO with O(1) amortised take, plus put-back at the front for retries. */
@@ -241,8 +243,6 @@ export class PathfindingPool {
   private kernelFallbackLogged = false;
   private environment: SearchEnvironment = FRESH_WORKER_ENVIRONMENT;
   private failure: PathfindingUnavailableError | null = null;
-  /** Structured-clone form of an incident map, built once per map. */
-  private readonly incidentMessages = new WeakMap<Map<string, number>, Record<string, number>>();
 
   private readonly requestTimeoutMs: number;
   private readonly startupTimeoutMs: number;
@@ -252,10 +252,7 @@ export class PathfindingPool {
   private readonly createWorker: PathfindingWorkerFactory;
   private readonly workerInit: PathfindingWorkerInit;
 
-  constructor(geojsonPath: string, optionsOrSize?: PathfindingPoolOptions | number) {
-    // Support legacy signature: constructor(geojsonPath, poolSize?)
-    const options: PathfindingPoolOptions =
-      typeof optionsOrSize === "number" ? { poolSize: optionsOrSize } : (optionsOrSize ?? {});
+  constructor(roads: RoadTables, options: PathfindingPoolOptions = {}) {
     this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.startupTimeoutMs =
       options.startupTimeoutMs ?? options.requestTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
@@ -267,14 +264,7 @@ export class PathfindingPool {
     this.workerInit = {
       // A pre-bundled, self-contained file (see workerBundlePath).
       path: workerBundlePath("pathfinding-worker"),
-      workerData: {
-        geojsonPath,
-        landmarkCount: options.landmarkCount ?? DEFAULT_LANDMARK_COUNT,
-        freeFlowFactors: options.freeFlowFactors,
-        driveSide: options.driveSide,
-        speedProfileRatio: options.speedProfileRatio ?? null,
-        kernel,
-      },
+      workerData: { roads, kernel, speedProfileRatio: options.speedProfileRatio ?? null },
     };
 
     const size = options.poolSize ?? defaultPathfindingWorkers(kernel);
@@ -289,7 +279,7 @@ export class PathfindingPool {
         retired: false,
       };
       // Throws when no worker can be started at all: there is nothing to retry.
-      this.startWorker(slot);
+      if (index === 0 || !usesHierarchy(kernel)) this.startWorker(slot);
       this.slots.push(slot);
     }
   }
@@ -301,11 +291,11 @@ export class PathfindingPool {
    * rejects when it was cancelled, or when the workers failed on it repeatedly.
    */
   public findRoute(
-    startId: string,
-    endId: string,
-    incidentEdges?: Map<string, number>,
+    start: number,
+    end: number,
+    incidents?: RouteIncidents,
     restrictedHighways?: string[],
-    arrival?: { edgeId: string; startId: string },
+    arrival?: number,
     options: RouteRequestOptions = {}
   ): Promise<PathfindingResult | null> {
     if (this.closed || this.slots.length === 0) return Promise.resolve(null);
@@ -314,16 +304,9 @@ export class PathfindingPool {
 
     return new Promise<PathfindingResult | null>((resolve, reject) => {
       const id = this.nextId++;
-      const message: Record<string, unknown> = { type: "findRoute", id, startId, endId };
-      if (incidentEdges) message.incidentEdges = this.incidentMessage(incidentEdges);
-      if (restrictedHighways && restrictedHighways.length > 0) {
-        message.restrictedHighways = restrictedHighways;
-      }
-      if (arrival) message.arrival = arrival;
-
       const request: RouteRequest = {
         id,
-        message,
+        message: { type: "findRoute", id, start, end, incidents, restrictedHighways, arrival },
         environment: this.environment,
         priority: options.priority ?? "dispatch",
         attempts: 0,
@@ -342,15 +325,6 @@ export class PathfindingPool {
       this.queues[request.priority].push(request);
       this.pump();
     });
-  }
-
-  private incidentMessage(incidentEdges: Map<string, number>): Record<string, number> {
-    let message = this.incidentMessages.get(incidentEdges);
-    if (!message) {
-      message = Object.fromEntries(incidentEdges);
-      this.incidentMessages.set(incidentEdges, message);
-    }
-    return message;
   }
 
   /** Withdraws a request. Same effect whether it was queued, running or held. */
@@ -473,8 +447,12 @@ export class PathfindingPool {
       this.finish(request, { route: msg.route });
       this.pump();
     });
-    worker.on("message", (msg: { type: string; reason?: string }) => {
+    worker.on("message", (msg: { type: string; reason?: string; tables?: CchTables }) => {
       if (msg.type === "kernelFallback") this.logKernelFallback(msg.reason);
+      if (msg.type === "hierarchy") {
+        this.workerInit.workerData.hierarchy = msg.tables;
+        for (const waiting of this.slots) if (isWaiting(waiting)) this.restart(waiting);
+      }
     });
     worker.on("error", (error: Error) => {
       this.workerDown(slot, worker, `Pathfinding worker ${slot.index} crashed: ${error.message}`);
@@ -549,7 +527,11 @@ export class PathfindingPool {
     slot.retired = true;
     logger.error(`Pathfinding worker ${slot.index} keeps failing and was given up on: ${reason}`);
     if (this.slots.some((other) => !other.retired)) {
-      this.pump();
+      // The hierarchy may still be missing: then it is up to the next one.
+      const working = this.slots.some((other) => !other.retired && !isWaiting(other));
+      const next = this.slots.find(isWaiting);
+      if (!working && next) this.restart(next);
+      else this.pump();
       return;
     }
     this.failure = new PathfindingUnavailableError(reason);

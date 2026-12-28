@@ -3,12 +3,11 @@ import fs from "fs";
 import path from "path";
 import { RoadNetwork } from "../../modules/RoadNetwork";
 import type { RouteKernel } from "../../modules/pathfinding/routeKernel";
-import { DEFAULT_FREE_FLOW_FACTORS } from "../../modules/roadnetwork/types";
 import type { Edge, HighwayType, Node } from "../../types";
 import { mulberry32 } from "../../utils/rng";
-import { buildGraph, createRouteKernel } from "../../workers/pathfinding-worker";
 import { randomNetwork, tiedNetwork } from "../fixtures/randomNetwork";
 import { writeTmpNetwork } from "../fixtures/turnGrid";
+import { WorkerGraph } from "../fixtures/workerGraph";
 
 /**
  * The three A* implementations (the object-graph search in `PathfindingEngine`,
@@ -41,12 +40,11 @@ function load(
   landmarkCount: number,
   driveSide: "left" | "right" = "right"
 ): Implementations {
-  const network = new RoadNetwork(file, { landmarkCount, driveSide, speedProfileRatio: RATIO });
+  const options = { landmarkCount, driveSide, speedProfileRatio: RATIO };
+  const network = new RoadNetwork(file, options);
+  const graph = new WorkerGraph(file, options);
   const kernels = KERNELS.map((name) => {
-    const graph = buildGraph(file, landmarkCount, DEFAULT_FREE_FLOW_FACTORS, driveSide, RATIO);
-    const kernel = createRouteKernel(graph, name, (reason) => {
-      throw new Error(`${name} kernel fell back: ${reason}`);
-    });
+    const kernel = graph.kernel(name);
     expect(kernel.kernel).toBe(name);
     return kernel;
   });
@@ -56,25 +54,26 @@ function load(
   return { network, nodes, edges, kernels };
 }
 
-/** Runs one request everywhere and returns the agreed edge ids. */
+const nodeIndexOf = (network: RoadNetwork, node: Node) => network["pathfinding"].nodeIndexOf(node);
+
+/** Runs one request everywhere, under the network's incidents, and returns the agreed edges. */
 function agree(
   { network, kernels }: Implementations,
   start: Node,
   end: Node,
-  incidents?: Map<string, number>,
   arrival?: Edge
-): string[] | null {
+): number[] | null {
   const reference = network.findRoute(start, end, arrival);
-  const expected = reference?.edges.map((e) => e.id) ?? null;
+  const expected = reference?.edges.map((e) => network.edgeIndexOf(e)) ?? null;
   for (const kernel of kernels) {
     const route = kernel.findRoute(
-      start.id,
-      end.id,
-      incidents && Object.fromEntries(incidents),
+      nodeIndexOf(network, start),
+      nodeIndexOf(network, end),
+      network["incidentsForRequest"](),
       undefined,
-      arrival && { edgeId: arrival.id, startId: arrival.start.id }
+      arrival && network.edgeIndexOf(arrival)
     );
-    expect(route?.edgeIds ?? null, `${kernel.kernel}: ${start.id} to ${end.id}`).toEqual(expected);
+    expect(route?.edges ?? null, `${kernel.kernel}: ${start.id} to ${end.id}`).toEqual(expected);
     // Summed in the same order, so equal to the last bit.
     expect(route?.distance).toBe(reference?.distance);
     if (reference) expect(kernel.expanded).toBe(network.lastExpandedNodes);
@@ -97,31 +96,6 @@ describe("the A* kernels agree on the committed fixtures", () => {
       });
     }
   }
-});
-
-describe("the worker graph names its roads as the main-thread one does", () => {
-  it("with and without OSM ids, whatever else the file says", () => {
-    const features = randomNetwork(5, 6);
-    // Turn restrictions name roads by these ids, so both graphs must agree.
-    features.forEach((feature, i) => {
-      const properties = feature.properties as Record<string, unknown>;
-      if (i % 3 === 0) delete properties["@id"];
-      if (i % 3 === 1) properties.streetId = "stale";
-    });
-    const file = writeTmpNetwork(features);
-    tmpFiles.push(file);
-    const network = new RoadNetwork(file, { landmarkCount: 0 });
-    const main = new Map<string, string>();
-    for (let i = 0; i < network.edgeCount; i++) {
-      const edge = network.edgeAt(i)!;
-      main.set(edge.id, edge.streetId);
-    }
-    const worker = new Map(
-      [...buildGraph(file, 0).values()].flatMap((n) => n.edges.map((e) => [e.id, e.streetId]))
-    );
-    expect(worker).toEqual(main);
-    expect([...main.values()].some((id) => id.startsWith("feature-"))).toBe(true);
-  });
 });
 
 describe("the A* kernels agree on random networks", () => {
@@ -148,7 +122,7 @@ describe("the A* kernels agree on random networks", () => {
           const current = incidents?.();
           network.setIncidentEdges(current ?? new Map());
           const arrival = q % 2 === 0 ? pick(edges) : undefined;
-          if (agree(all, arrival?.end ?? pick(nodes), pick(nodes), current, arrival)) found++;
+          if (agree(all, arrival?.end ?? pick(nodes), pick(nodes), arrival)) found++;
         }
         network.clearIncidentEdges();
         expect(found).toBeGreaterThan(QUERIES / 3);
@@ -203,10 +177,12 @@ describe("the A* kernels agree on random networks", () => {
         let found = 0;
         for (let q = 0; q < QUERIES; q++) {
           const [start, end] = [pick(nodes), pick(nodes)];
-          const expected = network.findRoute(start, end)?.edges.map((e) => e.id) ?? null;
+          const reference = network.findRoute(start, end);
+          const expected = reference?.edges.map((e) => network.edgeIndexOf(e)) ?? null;
+          const [from, to] = [start, end].map((node) => nodeIndexOf(network, node));
           for (const kernel of kernels) {
-            const route = kernel.findRoute(start.id, end.id, undefined, [...barred, "footway"]);
-            expect(route?.edgeIds ?? null).toEqual(expected);
+            const route = kernel.findRoute(from, to, undefined, [...barred, "footway"]);
+            expect(route?.edges ?? null).toEqual(expected);
           }
           if (expected) found++;
         }
@@ -215,7 +191,8 @@ describe("the A* kernels agree on random networks", () => {
       });
 
       it("gives the same answers when asked again", () => {
-        const requests = Array.from({ length: 30 }, () => [pick(nodes).id, pick(nodes).id]);
+        const node = () => Math.floor(random() * nodes.length);
+        const requests = Array.from({ length: 30 }, () => [node(), node()]);
         for (const kernel of kernels) {
           const ask = () => requests.map(([a, b]) => kernel.findRoute(a, b));
           expect(ask()).toEqual(ask());
@@ -241,8 +218,8 @@ describe("the A* kernels agree on which of several equal routes to return", () =
       const chosen = network.findRoute(west, east)!;
       const closed = new Map([[chosen.edges[8].id, 0]]);
       network.setIncidentEdges(closed);
-      const other = agree(all, west, east, closed)!;
-      expect(other).not.toEqual(chosen.edges.map((e) => e.id));
+      const other = agree(all, west, east)!;
+      expect(other).not.toEqual(chosen.edges.map((e) => network.edgeIndexOf(e)));
       expect(network.findRoute(west, east)!.distance).toBeCloseTo(chosen.distance, 12);
     });
   }

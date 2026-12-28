@@ -5,7 +5,7 @@ import { RoadNetwork } from "../modules/RoadNetwork";
 import { config } from "../utils/config";
 import { VEHICLE_PROFILES, FOLLOWING_DISTANCE_BY_SIZE, getProfile } from "../utils/vehicleProfiles";
 import { serializeVehicle } from "../utils/serializer";
-import { buildGraph, findRoute } from "../workers/pathfinding-worker";
+import { WorkerGraph } from "./fixtures/workerGraph";
 import type { Vehicle, VehicleType } from "../types";
 import path from "path";
 
@@ -345,21 +345,21 @@ describe("Vehicle Types", () => {
   // 8. Pathfinding restrictions
   // ────────────────────────────────────────────────────────────────
   describe("Pathfinding restrictions", () => {
-    let nodes: ReturnType<typeof buildGraph>;
+    let graph: WorkerGraph;
 
     beforeEach(() => {
-      nodes = buildGraph(FIXTURE_PATH);
+      graph = new WorkerGraph(FIXTURE_PATH);
     });
 
     it("builds a graph from the test fixture", () => {
-      expect(nodes.size).toBeGreaterThan(0);
+      expect(graph.nodeIds.length).toBeGreaterThan(0);
     });
 
     it("findRoute finds a route between connected nodes", () => {
       // Use known start/end from the test network (road-1 + road-2 form a path)
       const startId = "45.5017000,-73.5673000";
       const endId = "45.5029000,-73.5661000";
-      const route = findRoute(nodes, startId, endId);
+      const route = graph.findRoute(startId, endId);
       expect(route).not.toBeNull();
       expect(route!.edgeIds.length).toBeGreaterThan(0);
       expect(route!.distance).toBeGreaterThan(0);
@@ -369,11 +369,7 @@ describe("Vehicle Types", () => {
       const startId = "45.5017000,-73.5673000";
       const endId = "45.5029000,-73.5661000";
       // Block all road types in the test network
-      const route = findRoute(nodes, startId, endId, undefined, [
-        "primary",
-        "secondary",
-        "tertiary",
-      ]);
+      const route = graph.findRoute(startId, endId, ["primary", "secondary", "tertiary"]);
       expect(route).toBeNull();
     });
 
@@ -381,7 +377,7 @@ describe("Vehicle Types", () => {
       const startId = "45.5017000,-73.5673000";
       const endId = "45.5029000,-73.5661000";
       // "residential" doesn't exist in test network, so restriction has no effect
-      const route = findRoute(nodes, startId, endId, undefined, ["residential"]);
+      const route = graph.findRoute(startId, endId, ["residential"]);
       expect(route).not.toBeNull();
       expect(route!.edgeIds.length).toBeGreaterThan(0);
     });
@@ -393,11 +389,11 @@ describe("Vehicle Types", () => {
       const endId = "45.5029000,-73.5661000";
 
       // With primary restricted, the start node's only forward edge is blocked (oneway primary)
-      const restricted = findRoute(nodes, startId, endId, undefined, ["primary"]);
+      const restricted = graph.findRoute(startId, endId, ["primary"]);
       // Either null or uses a different path
       if (restricted === null) {
         // Fallback: without restrictions, route exists
-        const unrestricted = findRoute(nodes, startId, endId);
+        const unrestricted = graph.findRoute(startId, endId);
         expect(unrestricted).not.toBeNull();
       } else {
         // If found, it shouldn't use primary edges directly
@@ -411,11 +407,11 @@ describe("Vehicle Types", () => {
       const endId = "45.5029000,-73.5661000";
       const heavyRestrictions = ["primary", "secondary", "tertiary"];
 
-      let route = findRoute(nodes, startId, endId, undefined, heavyRestrictions);
+      let route = graph.findRoute(startId, endId, heavyRestrictions);
 
       // Mimic worker fallback: if no route with restrictions, retry without
       if (!route && heavyRestrictions.length > 0) {
-        route = findRoute(nodes, startId, endId);
+        route = graph.findRoute(startId, endId);
       }
 
       expect(route).not.toBeNull();

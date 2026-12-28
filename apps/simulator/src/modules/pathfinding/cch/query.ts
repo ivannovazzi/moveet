@@ -4,8 +4,9 @@
  * arithmetic, first of equally cheap ways wins), so that both give one route.
  */
 
-import { type FlatGraph, NODE_MASK } from "../flatGraph";
-import type { CchMetric, CchTopology } from "./cch";
+import type { RoadGraph } from "../roadGraph";
+import { NODE_BITS, NODE_MASK } from "../roadTables";
+import { arcBetween, type CchMetric, type CchTables } from "./cch";
 
 /** Working memory of a search. Distances are Infinity between searches. */
 export interface CchScratch {
@@ -27,7 +28,7 @@ export interface CchOutcome {
 
 export type CchSearch = (metric: CchMetric, scratch: CchScratch, ends: number) => CchOutcome;
 
-export function createScratch({ stateCount: states, maxEnds }: CchTopology): CchScratch {
+export function createScratch({ stateCount: states, maxEnds }: CchTables): CchScratch {
   return {
     from: new Float64Array(states).fill(Infinity),
     to: new Float64Array(states).fill(Infinity),
@@ -39,7 +40,7 @@ export function createScratch({ stateCount: states, maxEnds }: CchTopology): Cch
 
 export const cchQuery: CchSearch = (metric, scratch, ends) => {
   const { up, down } = metric;
-  const { first, head } = metric.topology;
+  const { first, head } = metric.tables;
   const { from, to, fromArc, toArc, ends: at } = scratch;
   let best = Infinity;
   let meet = -1;
@@ -94,19 +95,19 @@ export class CchRouter {
   private readonly intoEdge: Int32Array;
 
   constructor(
-    private readonly graph: FlatGraph,
-    private readonly topology: CchTopology,
-    private readonly scratch: CchScratch = createScratch(topology),
+    private readonly graph: RoadGraph,
+    private readonly tables: CchTables,
+    private readonly scratch: CchScratch = createScratch(tables),
     private search: CchSearch = cchQuery
   ) {
     // Edges into each node: every one of them is a way to have arrived.
-    const { edgeCount, nodeCount, edgeI } = graph;
+    const { edgeCount, nodeCount, edgeEnd } = graph.roads;
     this.intoFirst = new Int32Array(nodeCount + 1);
     this.intoEdge = new Int32Array(edgeCount);
-    for (let e = 0; e < edgeCount; e++) this.intoFirst[(edgeI[e * 8 + 6] & NODE_MASK) + 1]++;
+    for (const end of edgeEnd) this.intoFirst[(end & NODE_MASK) + 1]++;
     for (let v = 0; v < nodeCount; v++) this.intoFirst[v + 1] += this.intoFirst[v];
     const put = this.intoFirst.slice(0, nodeCount);
-    for (let e = 0; e < edgeCount; e++) this.intoEdge[put[edgeI[e * 8 + 6] & NODE_MASK]++] = e;
+    for (let e = 0; e < edgeCount; e++) this.intoEdge[put[edgeEnd[e] & NODE_MASK]++] = e;
   }
 
   /** Whether searches run in something other than TypeScript. */
@@ -130,9 +131,9 @@ export class CchRouter {
   /** Edge indices of the cheapest route between two different nodes, or null. */
   route(metric: CchMetric, start: number, target: number, arrival = -1): number[] | null {
     const { graph, scratch } = this;
-    const { rankOf, edgeAt } = this.topology;
+    const { rankOf, edgeAt, tail } = this.tables;
     const { from, to, fromArc, toArc, ends } = scratch;
-    const { firstEdge, edgeF, edgeI } = graph;
+    const { firstEdge, edgeEnd } = graph.roads;
     let count = 0;
     const begin = (e: number, cost: number) => {
       if (cost === Infinity) return;
@@ -144,8 +145,9 @@ export class CchRouter {
     if (arrival >= 0) begin(arrival, 0);
     else {
       for (let e = firstEdge[start]; e < firstEdge[start + 1]; e++) {
-        const banned = metric.mask !== 0 && ((metric.mask >>> (edgeI[e * 8 + 6] >>> 27)) & 1) !== 0;
-        if (!banned) begin(e, edgeF[e * 4]);
+        const banned =
+          metric.mask !== 0 && ((metric.mask >>> (edgeEnd[e] >>> NODE_BITS)) & 1) !== 0;
+        if (!banned) begin(e, graph.cost[e]);
       }
     }
     if (count === 0) return null;
@@ -159,7 +161,6 @@ export class CchRouter {
     this.visited = visited;
     if (meet < 0) return null;
 
-    const { tail } = this.topology;
     const climbed: number[] = [];
     let v = meet;
     for (let a = fromArc[v]; a !== -1; a = fromArc[v]) {
@@ -178,7 +179,8 @@ export class CchRouter {
 
   /** Appends the edges an arc stands for, without the one it starts on. */
   private unpack(metric: CchMetric, arc: number, upward: boolean, route: number[]): void {
-    const { tail, head, edgeAt } = this.topology;
+    const { tables } = this;
+    const { tail, head, edgeAt } = tables;
     const { midUp, midDown } = metric;
     // Arc number doubled, plus one when it is taken downwards.
     const stack = [arc * 2 + (upward ? 0 : 1)];
@@ -193,8 +195,8 @@ export class CchRouter {
         continue;
       }
       const [origin, goal] = isUp ? [low, high] : [high, low];
-      stack.push(this.topology.arcBetween(via, goal) * 2);
-      stack.push(this.topology.arcBetween(via, origin) * 2 + 1);
+      stack.push(arcBetween(tables, via, goal) * 2);
+      stack.push(arcBetween(tables, via, origin) * 2 + 1);
     }
   }
 }

@@ -9,13 +9,9 @@ import {
   landmarkLowerBoundCost,
   learnedTravelTime,
 } from "../../modules/pathfinding/cost";
-import {
-  buildGraph,
-  findRoute as workerFindRoute,
-  applySpeedOverrides as workerApplySpeedOverrides,
-} from "../../workers/pathfinding-worker";
 import type { Edge, Node, Route } from "../../types";
 import { gridFeatures, gridPos, writeTmpNetwork } from "../fixtures/turnGrid";
+import { WorkerGraph } from "../fixtures/workerGraph";
 
 // Learned per-edge speeds in the route search (fleetsim-all-1ajn.4).
 
@@ -275,12 +271,15 @@ describe("learned speeds keep ALT admissible and main/worker equivalent", () => 
   it("returns identical routes on the main thread and in the worker", () => {
     const ratio = 1.25;
     const rn = new RoadNetwork(integrationFixture, { landmarkCount: 4, speedProfileRatio: ratio });
-    const workerNodes = buildGraph(integrationFixture, 4, undefined, undefined, ratio);
+    const worker = new WorkerGraph(integrationFixture, {
+      landmarkCount: 4,
+      speedProfileRatio: ratio,
+    });
     const t = randomTable(rn, 11);
     rn.setSpeedOverrides(t);
-    workerApplySpeedOverrides(workerNodes, t);
+    worker.search.graph.setSpeedOverrides(t);
 
-    const nodeIds = [...workerNodes.keys()];
+    const nodeIds = worker.nodeIds;
     let compared = 0;
     for (let i = 0; i < nodeIds.length; i += 2) {
       for (let j = 1; j < nodeIds.length; j += 3) {
@@ -288,8 +287,8 @@ describe("learned speeds keep ALT admissible and main/worker equivalent", () => 
         const [la, lo] = nodeIds[i].split(",").map(Number);
         const [lb, lob] = nodeIds[j].split(",").map(Number);
         const main = rn.findRoute(rn.findNearestNode([la, lo]), rn.findNearestNode([lb, lob]));
-        const worker = workerFindRoute(workerNodes, nodeIds[i], nodeIds[j]);
-        expect(ids(main)).toEqual(worker ? worker.edgeIds : null);
+        const route = worker.findRoute(nodeIds[i], nodeIds[j]);
+        expect(ids(main)).toEqual(route ? route.edgeIds : null);
         compared++;
       }
     }
@@ -297,7 +296,7 @@ describe("learned speeds keep ALT admissible and main/worker equivalent", () => 
 
     // Replacing the table restores untouched edges to their static cost on both sides.
     rn.setSpeedOverrides(table([]));
-    workerApplySpeedOverrides(workerNodes, table([]));
+    worker.search.graph.setSpeedOverrides(table([]));
     const plain = new RoadNetwork(integrationFixture, {
       landmarkCount: 4,
       speedProfileRatio: ratio,
@@ -307,7 +306,7 @@ describe("learned speeds keep ALT admissible and main/worker equivalent", () => 
       const [lb, lob] = nodeIds[nodeIds.length - 1 - i].split(",").map(Number);
       const a = rn.findRoute(rn.findNearestNode([la, lo]), rn.findNearestNode([lb, lob]));
       const b = plain.findRoute(plain.findNearestNode([la, lo]), plain.findNearestNode([lb, lob]));
-      const w = workerFindRoute(workerNodes, nodeIds[i], nodeIds[nodeIds.length - 1 - i]);
+      const w = worker.findRoute(nodeIds[i], nodeIds[nodeIds.length - 1 - i]);
       expect(ids(a)).toEqual(ids(b));
       expect(ids(a)).toEqual(w ? w.edgeIds : null);
     }

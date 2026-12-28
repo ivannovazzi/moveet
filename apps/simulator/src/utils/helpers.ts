@@ -3,7 +3,7 @@ import { bearingDegrees } from "../modules/pathfinding/turns";
 
 /**
  * Initial bearing in degrees [0, 360) from `start` to `end`. Lives in the shared
- * turn model so the worker's edge bearings are computed by the same code.
+ * turn model, which has to agree with it.
  */
 export const calculateBearing = bearingDegrees;
 

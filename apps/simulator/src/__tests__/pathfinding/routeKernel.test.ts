@@ -3,35 +3,37 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { EDGE_BYTES, MAX_SEARCH } from "../../modules/pathfinding/flatGraph";
+import { EDGE_BYTES, FlatGraph, MAX_SEARCH } from "../../modules/pathfinding/flatGraph";
 import { chord, EARTH_RADIUS_KM, spherePoint } from "../../modules/pathfinding/geo";
 import { NumericHeap } from "../../modules/pathfinding/heap";
 import {
+  DEFAULT_PATHFINDING_KERNEL,
   PATHFINDING_KERNELS,
   type PathfindingKernel,
+  type RouteKernel,
   usesHierarchy,
 } from "../../modules/pathfinding/routeKernel";
 import { calculateDistance } from "../../utils/helpers";
-import { buildGraph, createRouteKernel } from "../../workers/pathfinding-worker";
+import { WorkerGraph } from "../fixtures/workerGraph";
 
 const simulatorRoot = path.join(__dirname, "..", "..", "..");
 const fixture = path.join(__dirname, "..", "fixtures", "integration-network.geojson");
 
 /** Every route between a spread of nodes, for comparing kernels. */
-function routes(kernel: ReturnType<typeof createRouteKernel>, ids: string[]) {
-  return ids.map((id, i) => kernel.findRoute(id, ids[ids.length - 1 - i]));
+function routes(kernel: RouteKernel, nodes: number[]) {
+  return nodes.map((node, i) => kernel.findRoute(node, nodes[nodes.length - 1 - i]));
 }
 
 describe("RouteKernel fallback", () => {
-  const nodes = buildGraph(fixture, 4);
-  const ids = [...nodes.keys()];
-  const expected = routes(createRouteKernel(nodes, "typescript"), ids);
+  const graph = new WorkerGraph(fixture, { landmarkCount: 4 });
+  const nodes = graph.nodeIds.map((_, i) => i);
+  const expected = routes(graph.kernel("typescript"), nodes);
 
   it("searches the hierarchy in Blood by default, without a fallback", () => {
     const onFallback = vi.fn();
-    const kernel = createRouteKernel(nodes, undefined, onFallback);
+    const kernel = graph.kernel(DEFAULT_PATHFINDING_KERNEL, onFallback);
     expect(kernel.kernel).toBe("hierarchy");
-    expect(routes(kernel, ids)).toEqual(expected);
+    expect(routes(kernel, nodes)).toEqual(expected);
     expect(onFallback).not.toHaveBeenCalled();
   });
 
@@ -46,9 +48,9 @@ describe("RouteKernel fallback", () => {
       try {
         for (const wasmPath of ["/nowhere/kernel.wasm", junk]) {
           const onFallback = vi.fn();
-          const kernel = createRouteKernel(nodes, name, onFallback, wasmPath);
+          const kernel = graph.kernel(name, onFallback, wasmPath);
           expect(kernel.kernel).toBe(twin);
-          expect(routes(kernel, ids)).toEqual(expected);
+          expect(routes(kernel, nodes)).toEqual(expected);
           expect(onFallback).toHaveBeenCalledExactlyOnceWith(
             expect.stringContaining("could not load")
           );
@@ -61,41 +63,39 @@ describe("RouteKernel fallback", () => {
 
   it("answers the request the hierarchy search trapped on, and every later one, with TypeScript", () => {
     const onFallback = vi.fn();
-    const kernel = createRouteKernel(nodes, "hierarchy", onFallback);
-    const half = ids.length >> 1;
-    expect(routes(kernel, ids.slice(0, half))).toEqual(
-      routes(createRouteKernel(nodes, "typescript"), ids.slice(0, half))
-    );
+    const kernel = graph.kernel("hierarchy", onFallback);
+    const some = nodes.slice(0, nodes.length >> 1);
+    expect(routes(kernel, some)).toEqual(routes(graph.kernel("typescript"), some));
     // An arc leading past the last state: the search traps on it halfway, with
     // some of its distances already written.
-    const start = expected.findIndex((r) => (r?.edgeIds.length ?? 0) > 2);
+    const start = expected.findIndex((r) => (r?.edges.length ?? 0) > 2);
     const heads = kernel["hierarchy"]!["blood"]!.heads;
     const saved = heads.slice();
     heads.fill(kernel.graph.edgeCount + 1000);
-    const trapped = kernel.findRoute(ids[start], ids[ids.length - 1 - start]);
+    const trapped = kernel.findRoute(start, nodes.length - 1 - start);
     heads.set(saved);
     expect(trapped).toEqual(expected[start]);
     expect(kernel.kernel).toBe("hierarchy-typescript");
     expect(onFallback).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("trapped"));
-    expect(routes(kernel, ids)).toEqual(expected);
+    expect(routes(kernel, nodes)).toEqual(expected);
     expect(onFallback).toHaveBeenCalledTimes(1);
   });
 
   it("answers the request that trapped, and every later one, with TypeScript", () => {
     const onFallback = vi.fn();
-    const kernel = createRouteKernel(nodes, "blood", onFallback);
+    const kernel = graph.kernel("blood", onFallback);
     // Point one turn past the end of the edge table: the kernel's bounds check
     // traps on it, while the TypeScript search sees an unusable edge.
-    const { graph } = kernel;
-    const start = expected.findIndex((r) => (r?.edgeIds.length ?? 0) > 2);
-    const saved = graph.turnI.slice();
-    for (let t = 0; t < graph.turnCount; t++) graph.turnI[t * 4 + 2] = graph.edgeCount + 1000;
-    expect(kernel.findRoute(ids[start], ids[ids.length - 1 - start])).toBeNull();
+    const flat = kernel["flat"]!;
+    const start = expected.findIndex((r) => (r?.edges.length ?? 0) > 2);
+    const saved = flat.turnI.slice();
+    for (let t = 0; t < graph.roads.turnCount; t++) flat.turnI[t * 4 + 2] = flat.edgeCount + 1000;
+    expect(kernel.findRoute(start, nodes.length - 1 - start)).toBeNull();
     expect(kernel.kernel).toBe("typescript");
     expect(onFallback).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("trapped"));
 
-    graph.turnI.set(saved);
-    expect(routes(kernel, ids)).toEqual(expected);
+    flat.turnI.set(saved);
+    expect(routes(kernel, nodes)).toEqual(expected);
     expect(onFallback).toHaveBeenCalledTimes(1);
   });
 });
@@ -103,32 +103,32 @@ describe("RouteKernel fallback", () => {
 describe("RouteKernel requests", () => {
   for (const name of PATHFINDING_KERNELS) {
     describe(name, () => {
-      const nodes = buildGraph(fixture, 4);
-      const ids = [...nodes.keys()];
-      const kernel = createRouteKernel(nodes, name);
+      const graph = new WorkerGraph(fixture, { landmarkCount: 4 });
+      const nodes = graph.nodeIds.map((_, i) => i);
+      const kernel = graph.kernel(name);
 
-      it("handles unknown nodes, a zero-length trip and unknown edge ids", () => {
-        expect(kernel.findRoute(ids[0], "1.0000000,1.0000000")).toBeNull();
-        expect(kernel.findRoute("nowhere", ids[0])).toBeNull();
-        expect(kernel.findRoute(ids[0], ids[0])).toEqual({ edgeIds: [], distance: 0 });
-        const plain = kernel.findRoute(ids[0], ids[9]);
-        const unknown = { nonsense: 0, [`${ids[0]}-elsewhere`]: 0 };
-        const arrival = { edgeId: "nonsense", startId: ids[3] };
-        expect(kernel.findRoute(ids[0], ids[9], unknown, undefined, arrival)).toEqual(plain);
+      it("handles a zero-length trip and an arrival somewhere else", () => {
+        expect(kernel.findRoute(0, 0)).toEqual({ edges: [], distance: 0 });
+        const elsewhere = graph.edges.findIndex((edge) => edge.end.id !== graph.nodeIds[0]);
+        expect(kernel.findRoute(0, 9, undefined, undefined, elsewhere)).toEqual(
+          kernel.findRoute(0, 9)
+        );
       });
 
       // Only A* numbers its searches.
       it.skipIf(usesHierarchy(name))("restarts search numbering before the marks overflow", () => {
-        const before = routes(kernel, ids);
-        kernel.graph.search = MAX_SEARCH - 3;
-        expect(routes(kernel, ids)).toEqual(before);
-        expect(kernel.graph.search).toBeLessThan(ids.length);
+        const flat = kernel["flat"]!;
+        const before = routes(kernel, nodes);
+        flat.search = MAX_SEARCH - 3;
+        expect(routes(kernel, nodes)).toEqual(before);
+        expect(flat.search).toBeLessThan(nodes.length);
       });
     });
   }
 
   it("keeps the edge record at the size the Blood struct has", () => {
-    const { graph } = createRouteKernel(buildGraph(fixture, 0), "typescript");
+    const { roads } = new WorkerGraph(fixture);
+    const graph = new FlatGraph(roads, null);
     expect(graph.edgeF.byteLength).toBe((graph.edgeCount + 1) * EDGE_BYTES);
   });
 });

@@ -10,7 +10,7 @@ import {
 } from "../modules/roadnetwork/types";
 import { GraphBuilder } from "../modules/roadnetwork/GraphBuilder";
 import { computeBaseTravelTime } from "../modules/pathfinding/cost";
-import { buildGraph } from "../workers/pathfinding-worker";
+import { WorkerGraph } from "./fixtures/workerGraph";
 import type { FeatureCollection } from "geojson";
 
 const MPH = 1.609344;
@@ -239,18 +239,11 @@ describe("graph builders apply parsed limits and free-flow speeds", () => {
     const built = new GraphBuilder({ landmarkCount: 0, freeFlowFactors: factors }).build(
       JSON.parse(fs.readFileSync(file, "utf8"))
     );
-    const workerNodes = buildGraph(file, 0, factors);
-    let compared = 0;
-    for (const node of workerNodes.values()) {
-      for (const we of node.edges) {
-        const me = built.edges.get(we.id)!;
-        expect(me).toBeDefined();
-        expect(we.maxSpeed).toBe(me.maxSpeed);
-        expect(we.freeFlowSpeed).toBe(me.freeFlowSpeed);
-        expect(we.baseTravelTime).toBe(built.edgeBaseCost.get(me.id));
-        compared++;
-      }
-    }
-    expect(compared).toBe(built.edges.size);
+    const { edges, roads } = new WorkerGraph(file, { freeFlowFactors: factors });
+    edges.forEach(({ id }, i) => {
+      expect(roads.freeFlow[i]).toBe(built.edges.get(id)!.freeFlowSpeed);
+      expect(roads.baseCost[i]).toBe(built.edgeBaseCost.get(id));
+    });
+    expect(edges).toHaveLength(built.edges.size);
   });
 });

@@ -2,7 +2,7 @@ import path from "path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LANDMARK_COUNT } from "../../modules/pathfinding/landmarks";
 import { mulberry32 } from "../../utils/rng";
-import { buildGraph, createRouteKernel } from "../../workers/pathfinding-worker";
+import { incidentsOn, WorkerGraph } from "../fixtures/workerGraph";
 
 /**
  * Landmarks only steer the search: with another count of them it looks at fewer
@@ -17,16 +17,13 @@ describe("the number of landmarks", () => {
   // Thousands of searches, which take seconds on a busy CI runner.
   it("changes the work of a search, not its route", { timeout: 30_000 }, () => {
     const load = (landmarks: number) => {
-      const nodes = buildGraph(MAP, landmarks);
-      const kernel = createRouteKernel(nodes, "blood", (reason) => {
-        throw new Error(reason);
-      });
-      return { ids: [...nodes.keys()], kernel, expanded: 0 };
+      const graph = new WorkerGraph(MAP, { landmarkCount: landmarks });
+      return { nodes: graph.nodeIds.length, kernel: graph.kernel("blood"), expanded: 0 };
     };
     const reference = load(DEFAULT_LANDMARK_COUNT);
     const others = [0, 4].map(load);
     const { next } = mulberry32(8);
-    const pick = () => reference.ids[Math.floor(next() * reference.ids.length)];
+    const pick = () => Math.floor(next() * reference.nodes);
 
     let found = 0;
     for (let i = 0; i < REQUESTS; i++) {
@@ -34,12 +31,13 @@ describe("the number of landmarks", () => {
       const plain = reference.kernel.findRoute(start, end);
       reference.expanded += reference.kernel.expanded;
       // Every other request again, with trouble on the way it just took.
-      const incidents: Record<string, number> = {};
+      const trouble: [number, number][] = [];
       if (plain && i % 2 === 0) {
-        plain.edgeIds.forEach((id, k) => {
-          if (k % 9 === 4) incidents[id] = k % 2 === 0 ? 0 : 0.3;
+        plain.edges.forEach((edge, k) => {
+          if (k % 9 === 4) trouble.push([edge, k % 2 === 0 ? 0 : 0.3]);
         });
       }
+      const incidents = incidentsOn(trouble);
       const detour = reference.kernel.findRoute(start, end, incidents);
       for (const other of others) {
         expect(other.kernel.findRoute(start, end)).toEqual(plain);

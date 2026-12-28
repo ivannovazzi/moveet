@@ -1,12 +1,13 @@
 /**
- * A customizable contraction hierarchy over a {@link FlatGraph}, which is what
+ * A customizable contraction hierarchy over a {@link RoadGraph}, which is what
  * the pathfinding workers search by default (see {@link "./hierarchyRoutes"}).
  *
  * Three phases, the first two in TypeScript:
  *
- *  1. {@link CchTopology}: contracts the states (arrived at the end of a road
+ *  1. {@link contract}: contracts the states (arrived at the end of a road
  *     edge) in {@link contractionOrder} and records every shortcut that could
- *     ever be needed. Depends on the roads and turns only, never on costs.
+ *     ever be needed. Depends on the roads and turns only, never on costs, so one
+ *     worker does it and the others read the same arrays.
  *  2. {@link CchMetric}: prices the shortcuts for one set of edge costs. A few
  *     changed edges are refreshed on their own ({@link CchMetric.update}).
  *  3. {@link cchQuery} and `kernel/cch.blood`: the search, which only ever walks
@@ -17,151 +18,149 @@
  * the turn plus driving that edge, so a path costs what its moves add up to.
  */
 
-import { type FlatGraph, NODE_BITS, NODE_MASK } from "../flatGraph";
+import type { RoadGraph } from "../roadGraph";
+import { NODE_BITS, NODE_MASK, type RoadTables, sharedInts, shareInts } from "../roadTables";
 import { contractionOrder } from "./order";
 
-export class CchTopology {
-  readonly stateCount: number;
-  readonly arcCount: number;
+/** The hierarchy of a map, in memory that threads can share. */
+export interface CchTables {
+  stateCount: number;
+  arcCount: number;
   /** Edge index of each rank, and the reverse. */
-  readonly edgeAt: Int32Array;
-  readonly rankOf: Int32Array;
+  edgeAt: Int32Array;
+  rankOf: Int32Array;
   /** Arcs going up from state `v` are `[first[v], first[v + 1])`, by rising head. */
-  readonly first: Int32Array;
-  readonly head: Int32Array;
-  readonly tail: Int32Array;
-  /** The turn record an arc stands for in each direction, or -1 for a pure shortcut. */
-  readonly turnUp: Int32Array;
-  readonly turnDown: Int32Array;
+  first: Int32Array;
+  head: Int32Array;
+  tail: Int32Array;
+  /** The turn an arc stands for in each direction, or -1 for a pure shortcut. */
+  turnUp: Int32Array;
+  turnDown: Int32Array;
   /** Arcs coming up into `v` are `lowerArc[lowerFirst[v] ..]`, by rising tail. */
-  readonly lowerFirst: Int32Array;
-  readonly lowerArc: Int32Array;
-  /** Arc of each turn record (-1 for a turn onto the same edge). */
-  readonly arcOfTurn: Int32Array;
-  /** Turn records leading onto each edge. */
-  readonly intoFirst: Int32Array;
-  readonly into: Int32Array;
+  lowerFirst: Int32Array;
+  lowerArc: Int32Array;
+  /** Arc of each turn (-1 for a turn onto the same edge). */
+  arcOfTurn: Int32Array;
+  /** Turns leading onto each edge. */
+  intoFirst: Int32Array;
+  into: Int32Array;
   /** The most places one search can start from and end at together. */
-  readonly maxEnds: number;
+  maxEnds: number;
+}
 
-  constructor(graph: FlatGraph, order: Int32Array = contractionOrder(graph)) {
-    const { edgeI, turnI, edgeCount: n, turnCount } = graph;
-    this.stateCount = n;
-    this.edgeAt = order;
-    const rank = new Int32Array(n);
-    for (let r = 0; r < n; r++) rank[order[r]] = r;
-    this.rankOf = rank;
+/** The arc from `low` up to `high`, or -1. */
+export function arcBetween(
+  { first, head }: Pick<CchTables, "first" | "head">,
+  low: number,
+  high: number
+): number {
+  let lo = first[low];
+  let hi = first[low + 1] - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (head[mid] === high) return mid;
+    if (head[mid] < high) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return -1;
+}
 
-    // Turns by their lower end, then contraction from the bottom up.
-    const start = new Int32Array(n + 1);
-    const eachTurn = (visit: (turn: number, from: number, to: number) => void) => {
-      for (let e = 0; e < n; e++) {
-        for (let t = edgeI[e * 8 + 7]; t < edgeI[(e + 1) * 8 + 7]; t++) {
-          visit(t, rank[e], rank[turnI[t * 4 + 2]]);
-        }
+/** Contracts the edges of a map in the given order. */
+export function contract(roads: RoadTables, order = contractionOrder(roads)): CchTables {
+  const { edgeCount: n, turnCount, firstTurn, turnTo } = roads;
+  const rankOf = sharedInts(n);
+  for (let r = 0; r < n; r++) rankOf[order[r]] = r;
+
+  // Turns by their lower end, then contraction from the bottom up.
+  const start = new Int32Array(n + 1);
+  const eachTurn = (visit: (turn: number, from: number, to: number) => void) => {
+    for (let e = 0; e < n; e++) {
+      for (let t = firstTurn[e]; t < firstTurn[e + 1]; t++) visit(t, rankOf[e], rankOf[turnTo[t]]);
+    }
+  };
+  eachTurn((_, a, b) => {
+    if (a !== b) start[Math.min(a, b) + 1]++;
+  });
+  for (let v = 0; v < n; v++) start[v + 1] += start[v];
+  const upper = new Int32Array(turnCount);
+  const cursor = start.slice(0, n);
+  eachTurn((_, a, b) => {
+    if (a !== b) upper[cursor[Math.min(a, b)]++] = Math.max(a, b);
+  });
+
+  const first = sharedInts(n + 1);
+  let heads = new Int32Array(Math.max(16, turnCount * 3));
+  let arcCount = 0;
+  const seen = new Int32Array(n).fill(-1);
+  const child = new Int32Array(n).fill(-1);
+  const sibling = new Int32Array(n).fill(-1);
+  for (let v = 0; v < n; v++) {
+    const from = arcCount;
+    first[v] = from;
+    const add = (w: number) => {
+      if (w === v || seen[w] === v) return;
+      seen[w] = v;
+      if (arcCount === heads.length) {
+        const larger = new Int32Array(heads.length * 2);
+        larger.set(heads);
+        heads = larger;
       }
+      heads[arcCount++] = w;
     };
-    eachTurn((_, a, b) => {
-      if (a !== b) start[Math.min(a, b) + 1]++;
-    });
-    for (let v = 0; v < n; v++) start[v + 1] += start[v];
-    const upper = new Int32Array(turnCount);
-    const cursor = start.slice(0, n);
-    eachTurn((_, a, b) => {
-      if (a !== b) upper[cursor[Math.min(a, b)]++] = Math.max(a, b);
-    });
+    for (let i = start[v]; i < start[v + 1]; i++) add(upper[i]);
+    for (let c = child[v]; c !== -1; c = sibling[c]) {
+      for (let a = first[c]; a < first[c + 1]; a++) add(heads[a]);
+    }
+    first[v + 1] = arcCount;
+    if (arcCount === from) continue;
+    heads.subarray(from, arcCount).sort();
+    const parent = heads[from];
+    sibling[v] = child[parent];
+    child[parent] = v;
+  }
+  const head = shareInts(heads.subarray(0, arcCount));
+  const tail = sharedInts(arcCount);
+  const lowerFirst = sharedInts(n + 1);
+  for (let v = 0; v < n; v++) {
+    tail.fill(v, first[v], first[v + 1]);
+    for (let a = first[v]; a < first[v + 1]; a++) lowerFirst[head[a] + 1]++;
+  }
+  for (let v = 0; v < n; v++) lowerFirst[v + 1] += lowerFirst[v];
+  const lowerArc = sharedInts(arcCount);
+  const fill = Int32Array.from(lowerFirst.subarray(0, n));
+  for (let a = 0; a < arcCount; a++) lowerArc[fill[head[a]]++] = a;
 
-    const first = new Int32Array(n + 1);
-    let head = new Int32Array(Math.max(16, turnCount * 3));
-    let arcs = 0;
-    const seen = new Int32Array(n).fill(-1);
-    const child = new Int32Array(n).fill(-1);
-    const sibling = new Int32Array(n).fill(-1);
-    for (let v = 0; v < n; v++) {
-      const from = arcs;
-      first[v] = from;
-      const add = (w: number) => {
-        if (w === v || seen[w] === v) return;
-        seen[w] = v;
-        if (arcs === head.length) {
-          const larger = new Int32Array(head.length * 2);
-          larger.set(head);
-          head = larger;
-        }
-        head[arcs++] = w;
-      };
-      for (let i = start[v]; i < start[v + 1]; i++) add(upper[i]);
-      for (let c = child[v]; c !== -1; c = sibling[c]) {
-        for (let a = first[c]; a < first[c + 1]; a++) add(head[a]);
-      }
-      first[v + 1] = arcs;
-      if (arcs === from) continue;
-      head.subarray(from, arcs).sort();
-      const parent = head[from];
-      sibling[v] = child[parent];
-      child[parent] = v;
-    }
-    this.first = first;
-    this.head = head.slice(0, arcs);
-    this.arcCount = arcs;
-    this.tail = new Int32Array(arcs);
-    this.lowerFirst = new Int32Array(n + 1);
-    for (let v = 0; v < n; v++) {
-      this.tail.fill(v, first[v], first[v + 1]);
-      for (let a = first[v]; a < first[v + 1]; a++) this.lowerFirst[this.head[a] + 1]++;
-    }
-    for (let v = 0; v < n; v++) this.lowerFirst[v + 1] += this.lowerFirst[v];
-    this.lowerArc = new Int32Array(arcs);
-    const fill = this.lowerFirst.slice(0, n);
-    for (let a = 0; a < arcs; a++) this.lowerArc[fill[this.head[a]]++] = a;
+  const intoFirst = sharedInts(n + 1);
+  const into = sharedInts(turnCount);
+  for (const to of turnTo) intoFirst[to + 1]++;
+  for (let e = 0; e < n; e++) intoFirst[e + 1] += intoFirst[e];
+  const put = Int32Array.from(intoFirst.subarray(0, n));
+  for (let t = 0; t < turnCount; t++) into[put[turnTo[t]]++] = t;
 
-    this.turnUp = new Int32Array(arcs).fill(-1);
-    this.turnDown = new Int32Array(arcs).fill(-1);
-    this.arcOfTurn = new Int32Array(turnCount).fill(-1);
-    this.intoFirst = new Int32Array(n + 1);
-    this.into = new Int32Array(turnCount);
-    for (let t = 0; t < turnCount; t++) this.intoFirst[turnI[t * 4 + 2] + 1]++;
-    for (let e = 0; e < n; e++) this.intoFirst[e + 1] += this.intoFirst[e];
-    const put = this.intoFirst.slice(0, n);
-    for (let t = 0; t < turnCount; t++) this.into[put[turnI[t * 4 + 2]]++] = t;
-    const arriving = new Int32Array(graph.nodeCount);
-    for (let e = 0; e < n; e++) arriving[edgeI[e * 8 + 6] & NODE_MASK]++;
-    let mostIn = 0;
-    let mostOut = 1;
-    for (let v = 0; v < graph.nodeCount; v++) {
-      mostIn = Math.max(mostIn, arriving[v]);
-      mostOut = Math.max(mostOut, graph.firstEdge[v + 1] - graph.firstEdge[v]);
-    }
-    this.maxEnds = mostIn + mostOut;
-    eachTurn((t, a, b) => {
-      if (a === b) return;
-      const arc = this.arcBetween(Math.min(a, b), Math.max(a, b));
-      this.arcOfTurn[t] = arc;
-      if (a < b) this.turnUp[arc] = t;
-      else this.turnDown[arc] = t;
-    });
+  const arriving = new Int32Array(roads.nodeCount);
+  for (const end of roads.edgeEnd) arriving[end & NODE_MASK]++;
+  let mostIn = 0;
+  let mostOut = 1;
+  for (let v = 0; v < roads.nodeCount; v++) {
+    mostIn = Math.max(mostIn, arriving[v]);
+    mostOut = Math.max(mostOut, roads.firstEdge[v + 1] - roads.firstEdge[v]);
   }
 
-  /** The arc from `low` up to `high`, or -1. */
-  arcBetween(low: number, high: number): number {
-    const { head, first } = this;
-    let lo = first[low];
-    let hi = first[low + 1] - 1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (head[mid] === high) return mid;
-      if (head[mid] < high) lo = mid + 1;
-      else hi = mid - 1;
-    }
-    return -1;
-  }
-
-  get bytes(): number {
-    const arrays = [this.edgeAt, this.rankOf, this.first, this.head, this.tail, this.turnUp];
-    arrays.push(this.turnDown, this.lowerFirst, this.lowerArc, this.arcOfTurn);
-    arrays.push(this.intoFirst, this.into);
-    return arrays.reduce((sum, a) => sum + a.byteLength, 0);
-  }
+  const turnUp = sharedInts(arcCount).fill(-1);
+  const turnDown = sharedInts(arcCount).fill(-1);
+  const arcOfTurn = sharedInts(turnCount).fill(-1);
+  eachTurn((t, a, b) => {
+    if (a === b) return;
+    const arc = arcBetween({ first, head }, Math.min(a, b), Math.max(a, b));
+    arcOfTurn[t] = arc;
+    if (a < b) turnUp[arc] = t;
+    else turnDown[arc] = t;
+  });
+  return {
+    ...{ stateCount: n, arcCount, edgeAt: shareInts(order), rankOf, first, head, tail },
+    ...{ turnUp, turnDown, lowerFirst, lowerArc, arcOfTurn, intoFirst, into },
+    maxEnds: mostIn + mostOut,
+  };
 }
 
 /** What going up and coming down each arc costs. */
@@ -181,39 +180,35 @@ export class CchMetric {
   private readonly queued: Uint8Array;
 
   constructor(
-    readonly graph: FlatGraph,
-    readonly topology: CchTopology,
+    readonly graph: RoadGraph,
+    readonly tables: CchTables,
     /** Highway classes this metric may not use (`graph.highwayMask`). */
     public mask: number,
     arrays?: CchPrices
   ) {
-    this.up = arrays?.up ?? new Float64Array(topology.arcCount);
-    this.down = arrays?.down ?? new Float64Array(topology.arcCount);
-    this.midUp = new Int32Array(topology.arcCount);
-    this.midDown = new Int32Array(topology.arcCount);
-    this.queued = new Uint8Array(topology.arcCount);
+    this.up = arrays?.up ?? new Float64Array(tables.arcCount);
+    this.down = arrays?.down ?? new Float64Array(tables.arcCount);
+    this.midUp = new Int32Array(tables.arcCount);
+    this.midDown = new Int32Array(tables.arcCount);
+    this.queued = new Uint8Array(tables.arcCount);
     this.customize();
-  }
-
-  get bytes(): number {
-    return this.up.byteLength * 2 + this.midUp.byteLength * 2 + this.queued.byteLength;
   }
 
   private moveCost(turn: number): number {
     if (turn < 0) return Infinity;
-    const { edgeF, edgeI, turnF, turnI } = this.graph;
-    const onto = turnI[turn * 4 + 2];
-    if (this.mask !== 0 && ((this.mask >>> (edgeI[onto * 8 + 6] >>> NODE_BITS)) & 1) !== 0) {
+    const { turnTo, turnCost, edgeEnd } = this.graph.roads;
+    const onto = turnTo[turn];
+    if (this.mask !== 0 && ((this.mask >>> (edgeEnd[onto] >>> NODE_BITS)) & 1) !== 0) {
       return Infinity;
     }
-    return edgeF[onto * 4] + turnF[turn * 2];
+    return this.graph.cost[onto] + turnCost[turn];
   }
 
   /** Prices every arc from the graph's current edge costs, for the classes in `mask`. */
   customize(mask = this.mask): void {
     this.mask = mask;
     const { up, down, midUp, midDown } = this;
-    const { first, head, stateCount, arcCount, turnUp, turnDown } = this.topology;
+    const { first, head, stateCount, arcCount, turnUp, turnDown } = this.tables;
     for (let a = 0; a < arcCount; a++) {
       up[a] = this.moveCost(turnUp[a]);
       down[a] = this.moveCost(turnDown[a]);
@@ -249,7 +244,7 @@ export class CchMetric {
   /** Reprices what depends on the given edges, whose cost has changed. */
   update(edges: Iterable<number>): void {
     const { up, down, midUp, midDown, queued } = this;
-    const topo = this.topology;
+    const topo = this.tables;
     const { first, head, tail, lowerFirst, lowerArc } = topo;
     const heap: number[] = [];
     const queue = (arc: number) => {
@@ -314,7 +309,7 @@ export class CchMetric {
       for (let k = first[x]; k < first[x + 1]; k++) {
         const z = head[k];
         if (z === y) continue;
-        const upper = z > y ? topo.arcBetween(y, z) : topo.arcBetween(z, y);
+        const upper = z > y ? arcBetween(topo, y, z) : arcBetween(topo, z, y);
         // Cost y to z and z to y through x, before and after.
         const yz = z > y ? up[upper] : down[upper];
         const zy = z > y ? down[upper] : up[upper];
