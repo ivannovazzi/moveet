@@ -37,15 +37,11 @@ class DensityGate {
   ): boolean {
     const tooClose =
       toggle === true && zoom >= DENSITY_ZOOM_THRESHOLD && vehicleCount >= DENSITY_MIN_VEHICLES;
-    if (toggle !== undefined) {
-      const replacing = shouldAggregate({ enabled: toggle, zoom, vehicleCount });
-      this.set(false, tooClose, replacing);
-      return replacing;
-    }
-    const engaged = nextAutoDensity(this.engaged, zoom, crowding);
-    // The plate is a lazy chunk plus a first sample away. Until it is really
+    const engaged = toggle === undefined && nextAutoDensity(this.engaged, zoom, crowding);
+    const wanted = engaged || shouldAggregate({ enabled: toggle === true, zoom, vehicleCount });
+    // The plate is a lazy chunk, a first count and a fade away. Until it is really
     // drawn the sprites stay, or the map would go blank for that long.
-    this.set(engaged, tooClose, engaged && this.covered);
+    this.set(engaged, tooClose, wanted && this.covered);
     return this.replacing;
   }
 

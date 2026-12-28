@@ -1,37 +1,31 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { HexagonLayer } from "@deck.gl/aggregation-layers";
-import type { Layer } from "@deck.gl/core";
-import type { Fleet, VehicleType } from "@/types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Fleet, RoadNetwork, VehicleType } from "@/types";
 import { vehicleStore } from "@/hooks/vehicleStore";
 import { LayersIcon } from "@/components/Icons";
 import { useMapContext } from "@/components/Map/hooks";
 import { FLAT_ON_GROUND } from "@/components/Map/flatOnGround";
 import { useRegisterLayers } from "@/components/Map/hooks/useDeckLayers";
+import { networkBounds } from "@/utils/coordinates";
 import ScaleLegend from "../ScaleLegend";
 import { renderInSlot, useLegendSlot, type LegendSlot } from "../LegendStack";
+import { DensityLayer } from "./DensityLayer";
 import { densityGate } from "./densityGate";
 import { densityColorRange, hexRadiusMetersForZoom, shouldAggregate } from "./densityView";
+import { FleetCount } from "./fleetCount";
+import { GroundPlane } from "./hexCount";
 
 export const DENSITY_LAYER_ID = "vehicle-density";
 
-/** `[lng, lat]`, deck.gl order. */
-type DensityPoint = [number, number];
-
 /**
- * How often the store is re-sampled, in ms.
- *
- * Deliberately *not* the RAF path: hexagon binning is an O(n) pass plus a GPU
- * re-upload, and a density plate over a whole city doesn't visibly change at
- * 60 Hz. 1 Hz matches the cadence React consumers already use for vehicles
- * (see `vehicleStore`'s doc comment) and keeps this layer off the hot path
- * entirely.
+ * How often the vehicles are counted, in ms. A plate over a whole city does not
+ * visibly change faster, and the change from one count to the next is drawn.
  */
-const SAMPLE_INTERVAL_MS = 1000;
-
-/** Stable empty array so an inactive memo never re-registers. */
-const NO_LAYERS: Layer[] = [];
+const COUNT_INTERVAL_MS = 1000;
+/** For how many vehicles a frame, which takes about half a millisecond. */
+const VEHICLES_PER_FRAME = 10_000;
 
 interface VehicleDensityLayerProps {
+  network: RoadNetwork;
   vehicleFleetMap: Map<string, Fleet>;
   hiddenFleetIds: Set<string>;
   hiddenVehicleTypes: Set<VehicleType>;
@@ -41,18 +35,13 @@ interface VehicleDensityLayerProps {
   legendSlot?: LegendSlot;
 }
 
-interface Sample {
-  points: DensityPoint[];
-  /**
-   * Unfiltered store size. The switch predicate uses this (not
-   * `points.length`) so it matches what `VehiclesLayer`'s RAF loop sees —
-   * otherwise a fleet filter could put the two sides of the swap into
-   * disagreement and blank the map.
-   */
-  total: number;
+/** What the plate on the map shows. */
+interface Scale {
+  /** The fewest and the most vehicles in a hexagon, which the colours span. */
+  domain: [number, number];
+  /** Middle to corner of a hexagon, m. */
+  radius: number;
 }
-
-const EMPTY_SAMPLE: Sample = { points: [], total: 0 };
 
 /** Bin size, phrased for a human reading the legend. */
 function formatBinSize(radiusMeters: number): string {
@@ -62,123 +51,131 @@ function formatBinSize(radiusMeters: number): string {
 }
 
 /**
- * Zoom-dependent density view for high vehicle counts.
+ * How many vehicles are where right now, in hexagons, for high vehicle counts.
  *
  * Mounted from `Map.tsx` behind the `showDensity` visibility toggle. Once
  * mounted it still only draws when `shouldAggregate()` says individual sprites
- * have stopped being readable — `VehiclesLayer` evaluates the same predicate
- * and suppresses its sprites in the same window, so exactly one of the two
- * representations is on screen at a time.
+ * have stopped being readable. `VehiclesLayer` goes by the same predicate, and
+ * keeps its sprites until `densityGate` hears that the plate is up.
  */
-export default function VehicleDensityLayer({
-  vehicleFleetMap,
-  hiddenFleetIds,
-  hiddenVehicleTypes,
-  auto = false,
-  legendSlot,
-}: VehicleDensityLayerProps) {
+export default function VehicleDensityLayer(props: VehicleDensityLayerProps) {
+  const { network, legendSlot } = props;
   const slot = useLegendSlot();
-  const { viewState } = useMapContext();
-  const zoom = viewState?.zoom ?? 0;
-  const [sample, setSample] = useState<Sample>(EMPTY_SAMPLE);
-  /**
-   * `[min, max]` bin count the layer is currently colouring across.
-   *
-   * Reported *by deck.gl*, not derived here. With `colorDomain` left unset and
-   * no percentile cutoff, `HexagonLayer` colours cells against
-   * `aggregator.getResultDomain(0)` and hands that same array to
-   * `onSetColorDomain`, so the legend reads the map's own number. Re-deriving
-   * it would mean re-implementing hexagon binning, and any drift between the
-   * two implementations would be a legend that lies.
-   */
-  const [colorDomain, setColorDomain] = useState<[number, number] | null>(null);
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  const map = useMapContext();
+  const mapRef = useRef(map);
+  mapRef.current = map;
+  const [scale, setScale] = useState<Scale | null>(null);
+
+  // The one ramp. The identical array goes to the layer and to the legend, so
+  // that they cannot differ.
+  const colorRange = densityColorRange();
+  // One layer for as long as the map is the same: it is told what changes, and
+  // never made anew.
+  const layer = useMemo(() => {
+    const bounds = networkBounds(network);
+    if (!bounds) return null;
+    const [[west, south], [east, north]] = bounds;
+    return new DensityLayer({
+      ...FLAT_ON_GROUND,
+      id: DENSITY_LAYER_ID,
+      plane: new GroundPlane((west + east) / 2, (south + north) / 2),
+      colorRange,
+      pickable: false,
+    });
+  }, [network, colorRange]);
+  useRegisterLayers(
+    DENSITY_LAYER_ID,
+    useMemo(() => (layer ? [layer] : []), [layer])
+  );
 
   useEffect(() => {
-    const read = () => {
-      const points: DensityPoint[] = [];
-      for (const [id, slot] of vehicleStore.entries()) {
-        const lat = vehicleStore.lat[slot];
-        const lng = vehicleStore.lng[slot];
-        // Same skips as the sprite path: unplaced vehicles and anything the
-        // fleet / vehicle-type filters have hidden.
-        if (lat === 0 && lng === 0) continue;
-        const fleet = vehicleFleetMap.get(id);
-        if (fleet && hiddenFleetIds.has(fleet.id)) continue;
-        if (hiddenVehicleTypes.has(vehicleStore.infoAt(slot)?.type || "car")) continue;
-        points.push([lng, lat]);
+    if (!layer) return;
+    const count = new FleetCount(layer.props.plane);
+    let radius = 0;
+    let lastCount = 0;
+    let isShown = false;
+    let shownScale: Scale | null = null;
+    let rafId = 0;
+
+    const tell = (domain: [number, number] | null) => {
+      if (
+        domain &&
+        shownScale?.radius === radius &&
+        shownScale.domain[0] === domain[0] &&
+        shownScale.domain[1] === domain[1]
+      ) {
+        return;
       }
-      setSample({ points, total: vehicleStore.size });
+      shownScale = domain && { domain, radius };
+      setScale(shownScale);
     };
 
-    read();
-    const timer = setInterval(read, SAMPLE_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [vehicleFleetMap, hiddenFleetIds, hiddenVehicleTypes]);
+    const hide = () => {
+      if (isShown) {
+        layer.hide();
+        tell(null);
+      }
+      isShown = false;
+      count.isCounting = false;
+    };
 
-  const active = auto || shouldAggregate({ enabled: true, zoom, vehicleCount: sample.total });
-  // Bucketed to half-zoom steps inside the helper, so this is a stable number
-  // across small zoom changes and doesn't bust the memo on every wheel tick.
-  const radius = hexRadiusMetersForZoom(zoom);
-  const drawing = active && sample.points.length > 0;
+    const frame = (now: number) => {
+      rafId = requestAnimationFrame(frame);
+      if (!layer.isReady) return;
+      const { vehicleFleetMap, hiddenFleetIds, hiddenVehicleTypes, auto } = propsRef.current;
+      const zoom = mapRef.current.getZoom();
+      // The whole fleet, as `VehiclesLayer` counts it, whatever the filters hide.
+      const vehicleCount = vehicleStore.size;
+      if (!auto && !shouldAggregate({ enabled: true, zoom, vehicleCount })) {
+        hide();
+        radius = 0; // count at once when it comes back
+        densityGate.setCovered(false);
+        return;
+      }
 
-  // The one ramp. The identical array reference goes to the layer and to the
-  // legend below, so "same number of steps, same colours" is structural rather
-  // than a convention two call sites have to keep agreeing on.
-  const colorRange = densityColorRange();
+      let { filter } = count;
+      if (
+        filter?.fleets !== vehicleFleetMap ||
+        filter.hiddenFleets !== hiddenFleetIds ||
+        filter.hiddenTypes !== hiddenVehicleTypes
+      ) {
+        filter = {
+          fleets: vehicleFleetMap,
+          hiddenFleets: hiddenFleetIds,
+          hiddenTypes: hiddenVehicleTypes,
+        };
+      }
+      const wanted = hexRadiusMetersForZoom(zoom);
+      const isOutdated = wanted !== radius || filter !== count.filter;
+      if (isOutdated || (!count.isCounting && now - lastCount >= COUNT_INTERVAL_MS)) {
+        radius = wanted;
+        lastCount = now;
+        count.begin(radius, filter, vehicleStore.slots);
+      }
+      if (count.isCounting && count.proceed(vehicleStore, VEHICLES_PER_FRAME)) {
+        const domain = count.now.range();
+        if (domain) {
+          layer.show(count.now, count.before);
+          isShown = true;
+          tell(domain);
+        } else {
+          hide();
+        }
+      }
+      // Only now may the sprites go, so that there is no frame with neither.
+      densityGate.setCovered(layer.isCovering);
+    };
+    rafId = requestAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(rafId);
+      densityGate.setCovered(false);
+      setScale(null);
+    };
+  }, [layer]);
 
-  const onSetColorDomain = useCallback(([min, max]: [number, number]) => {
-    // Aggregation over zero bins yields [Infinity, -Infinity].
-    if (!Number.isFinite(min) || !Number.isFinite(max)) return;
-    setColorDomain((prev) => (prev && prev[0] === min && prev[1] === max ? prev : [min, max]));
-  }, []);
-
-  // A domain outlives the layer that produced it, so drop it the moment the
-  // plate comes off screen; otherwise re-engaging density would flash last
-  // time's numbers under this time's colours.
-  useEffect(() => {
-    if (!drawing) setColorDomain(null);
-  }, [drawing]);
-
-  const layers = useMemo(() => {
-    if (!drawing) return NO_LAYERS;
-    return [
-      new HexagonLayer<DensityPoint>({
-        ...FLAT_ON_GROUND,
-        id: DENSITY_LAYER_ID,
-        data: sample.points,
-        getPosition: (d) => d,
-        radius,
-        coverage: 0.92,
-        // Flat plate — the map has no pitch control, so extrusion would only
-        // cost fill rate and occlude neighbouring bins.
-        extruded: false,
-        // On the CPU: a few thousand points once a second are cheap there,
-        // and the GPU path draws one frame without its colour buffer whenever a
-        // zoom step changes the number of bins.
-        gpuAggregation: false,
-        // Count per bin: weight 1 per vehicle, summed.
-        getColorWeight: 1,
-        colorAggregation: "SUM",
-        colorScaleType: "quantize",
-        colorRange,
-        // Deliberately no `colorDomain`: deck.gl derives it from the live bins
-        // and reports it back here, which is what the legend renders.
-        onSetColorDomain,
-        pickable: false,
-      }),
-    ];
-  }, [drawing, sample.points, radius, colorRange, onSetColorDomain]);
-
-  useRegisterLayers(DENSITY_LAYER_ID, layers);
-
-  // Only now may the sprites go. After the registration above, so that there is
-  // no frame with neither.
-  useEffect(() => {
-    densityGate.setCovered(drawing);
-    return () => densityGate.setCovered(false);
-  }, [drawing]);
-
-  if (!drawing) return null;
+  if (!scale) return null;
 
   return renderInSlot(
     legendSlot ?? slot,
@@ -186,10 +183,10 @@ export default function VehicleDensityLayer({
     <ScaleLegend
       testId="density-legend"
       title="Vehicles per hexagon"
-      subtitle={formatBinSize(radius)}
+      subtitle={formatBinSize(scale.radius)}
       icon={LayersIcon}
       colorRange={colorRange}
-      domain={colorDomain}
+      domain={scale.domain}
     />
   );
 }

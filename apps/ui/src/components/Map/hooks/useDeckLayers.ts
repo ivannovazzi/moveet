@@ -52,6 +52,9 @@ const LAYER_ORDER: Record<string, number> = {
   "traffic-zones": 3,
   // Heat lies on the ground too: roads, names and lights are read over it.
   heatmap: 4,
+  // So does the density plate, which stands in for the vehicles from far out.
+  // Someone who asks for both sees the hexagons over the heat.
+  "vehicle-density": 4.5,
   geofences: 10,
   "traffic-overlay": 20,
   // Optional 3D buildings: over what lies on the ground, which they stand on,
@@ -61,9 +64,6 @@ const LAYER_ORDER: Record<string, number> = {
   breadcrumbs: 30,
   // Traffic lights from further out: with the POIs (45), under routes and vehicles.
   "signal-markers": 44,
-  // Density plate replaces vehicle sprites at low zoom — below
-  // routes so an inspected route still reads over it.
-  "vehicle-density": 45,
   directions: 50,
   "selected-road": 55,
   "pending-dispatch": 60,
