@@ -22,16 +22,19 @@ const COALESCE_MS = 100;
  * Hidden fleets and types are no part of it. They are left off the map but stay
  * in the list and the counts, which have to be right for them as well.
  *
+ * `wholeMap` asks for every move everywhere, for what adds up over time: heat that
+ * was only collected in view would be missing after zooming out.
+ *
  * A change is sent a fixed time after it was made, whatever follows. Waiting for
  * the changes to end would leave a map that is being panned, or that follows a
  * vehicle, without vehicles in the part that comes into view.
  */
-export function useSubscribeFilter(bbox: BoundingBox | null): void {
+export function useSubscribeFilter(bbox: BoundingBox | null, wholeMap = false): void {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const send = useRef(() => {});
   const coverage = useRef<BoundingBox | null>(null);
   coverage.current = nextCoverage(coverage.current, bbox);
-  const area = coverage.current;
+  const area = wholeMap ? null : coverage.current;
   const followed = useFollowing();
   const signals = useSignalsWanted();
   const [connects, setConnects] = useState(0);

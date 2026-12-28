@@ -1121,6 +1121,7 @@ export default function App() {
                 panLocked={heatzoneEditor.mode !== "idle"}
                 pointPickActive={mapPick.active}
                 conditionMarks={conditionMarks}
+                replay={replay.replayStatus}
                 startPoints={mapStartPoints}
               />
             </ErrorBoundary>
@@ -1450,7 +1451,7 @@ export default function App() {
             />
           </ErrorBoundary>
         </div>
-        <ViewportSubscription />
+        <ViewportSubscription wholeMap={modifiers.showHeatmap} />
         {/* Keyboard-first surface over the same entities and dock actions.
           These are the very handlers the SearchBar and the fleet list use, so
           selecting from here flies the camera and opens the console's Inspect

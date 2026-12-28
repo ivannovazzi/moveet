@@ -168,10 +168,10 @@ describe("useLayerPublisher", () => {
     const { manager, publisher } = setup(() => true);
     act(() => publisher.result.current([layer("fresh")]));
     act(() => {
-      manager.result.current.contextValue.registerLayers("heatmap", [layer("heatmap")]);
+      manager.result.current.contextValue.registerLayers("geofences", [layer("geofences")]);
     });
     await flush();
-    expect(ids(manager.result.current.registeredLayers.over)).toEqual(["heatmap", "fresh"]);
+    expect(ids(manager.result.current.registeredLayers.over)).toEqual(["geofences", "fresh"]);
   });
 
   it("falls back to a render while there is no deck yet", async () => {

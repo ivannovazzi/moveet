@@ -11,6 +11,8 @@
  *   --seconds   measured time per case, after a settle period (10)
  *   --interval  fleet update interval in ms; 500 is the simulator default (500)
  *   --density   off | auto: "off" presses the Density key away when it engages (off)
+ *   --heatmap   off | on: "on" switches the Heatmap key on                    (off)
+ *   --speed     how fast the simulated clock runs, for what goes by it         (1)
  *   --throttle  CPU slowdown factor applied in the browser; 4 is a rough stand-in
  *               for an ordinary laptop when this runs on a workstation      (1)
  *   --dist      benchmark this prebuilt UI (built with VITE_API_URL and VITE_WS_URL
@@ -31,7 +33,12 @@ import { createServer } from "node:http";
 import { loadavg, tmpdir } from "node:os";
 import { extname, join, normalize, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import type { TrafficLevel, TrafficRoad, TrafficSnapshot } from "../../packages/shared-types/src";
+import type {
+  ClockState,
+  TrafficLevel,
+  TrafficRoad,
+  TrafficSnapshot,
+} from "../../packages/shared-types/src";
 import { setupWebSocket } from "../../apps/simulator/src/setup/websocket";
 import { Chrome, sleep, type TraceEvent } from "./chrome.mts";
 import { SyntheticFleet } from "./synthetic-fleet.mts";
@@ -44,6 +51,8 @@ const { values: args } = parseArgs({
     seconds: { type: "string", default: "10" },
     interval: { type: "string", default: "500" },
     density: { type: "string", default: "off" },
+    heatmap: { type: "string", default: "off" },
+    speed: { type: "string", default: "1" },
     throttle: { type: "string", default: "1" },
     dist: { type: "string" },
     port: { type: "string", default: "5620" },
@@ -63,6 +72,20 @@ const MIME: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
+const started = Date.now();
+function clock(): ClockState {
+  const speedMultiplier = Number(args.speed);
+  const timeline = started + (Date.now() - started) * speedMultiplier;
+  const now = new Date(timeline);
+  return {
+    currentTime: now.toISOString(),
+    speedMultiplier,
+    hour: now.getHours(),
+    timeOfDay: "midday",
+    timeline,
+  };
+}
+
 /** Endpoints the UI reads on boot that need more than an empty list. */
 function apiResponse(path: string, fleet: SyntheticFleet): unknown {
   switch (path) {
@@ -75,7 +98,7 @@ function apiResponse(path: string, fleet: SyntheticFleet): unknown {
     case "/fleets":
       return fleet.fleets;
     case "/status":
-      return { interval, running: true, ready: true };
+      return { interval, running: true, ready: true, clock: clock() };
     case "/options":
       return { minSpeed: 10, maxSpeed: 50, updateInterval: interval };
     case "/start-points":
@@ -164,6 +187,8 @@ interface CaseResult {
   longestTaskMs: number;
   /** Mean requestAnimationFrame callback time per frame. */
   rafMsPerFrame: number;
+  /** Time the GPU process spent on this page's commands, per frame. */
+  gpuMsPerFrame: number;
   gcMsPerSec: number;
   heapMb: number;
   renderer: string;
@@ -201,6 +226,12 @@ function analyse(events: TraceEvent[], seconds: number) {
       ...main.filter((e) => e.name === "RunTask").map((e) => (e.dur ?? 0) / 1000)
     ),
     rafMsPerFrame: total((e) => e.name === "FireAnimationFrame") / Math.max(commits.length, 1),
+    gpuMsPerFrame:
+      events
+        .filter((e) => e.name === "GPUTask" && e.ph === "X")
+        .reduce((sum, e) => sum + (e.dur ?? 0), 0) /
+      1000 /
+      Math.max(commits.length, 1),
     gcMsPerSec: total((e) => e.name === "MinorGC" || e.name === "MajorGC") / seconds,
   };
 }
@@ -247,6 +278,11 @@ async function runCase(dist: string, view: string, vehicles: number): Promise<Ca
     if (args.density === "off") {
       await chrome.evaluate(
         `document.querySelector('button[aria-label="Density"][aria-pressed="true"]')?.click()`
+      );
+    }
+    if (args.heatmap === "on") {
+      await chrome.evaluate(
+        `document.querySelector('button[aria-label="Heatmap"][aria-pressed="false"]')?.click()`
       );
     }
     await chrome.send("Emulation.setCPUThrottlingRate", { rate: Number(args.throttle) });

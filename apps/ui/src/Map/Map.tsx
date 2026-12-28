@@ -9,6 +9,7 @@ import type {
   Modifiers,
   POI,
   Position,
+  ReplayStatus,
   Road,
   RoadNetwork,
   Vehicle,
@@ -72,7 +73,7 @@ function pickHint(vehicleId: string, dispatchIds?: ReadonlySet<string>): string 
   return dispatchIds?.has(vehicleId) ? "Click to remove" : "Click to add";
 }
 
-const Heatmap = lazy(() => import("./Heatmap"));
+const Heatmap = lazy(() => import("./Heat/Heatmap"));
 const POIs = lazy(() => import("./POIs"));
 const TrafficZones = lazy(() => import("./TrafficZones"));
 const TrafficOverlay = lazy(() => import("./TrafficOverlay"));
@@ -150,6 +151,8 @@ interface MapProps {
   pointPickActive?: boolean;
   /** vehicleId -> condition mark, drawn as a ring (and a "P" when parked). */
   conditionMarks?: ReadonlyMap<string, VehicleMark>;
+  /** The recording being played, if any. */
+  replay?: ReplayStatus;
   /** Start points to draw, or undefined to draw none. */
   startPoints?: {
     points: StartPointDraft[];
@@ -200,9 +203,13 @@ export default function Map({
   panLocked = false,
   pointPickActive = false,
   conditionMarks,
+  replay,
   startPoints,
 }: MapProps) {
   const autoDensity = useAutoDensity();
+  // Heat already says where it is crowded. The plate does not come on over it by
+  // itself, only when asked for.
+  const densityMode = modifiers.showDensity ?? (modifiers.showHeatmap ? false : undefined);
   // Any one-click placement owns the next click, sprites and POIs included.
   const placing =
     jobPlacementActive || pointPickActive || placesPointOnClick(modeKind, dispatchState);
@@ -328,7 +335,7 @@ export default function Map({
           {/* The three legend-producing overlays, in the order their legends
             stack in `LegendStack` (portal insertion follows tree order). Their
             draw order is unaffected — that comes from LAYER_ORDER. */}
-          {(modifiers.showDensity ?? autoDensity) && (
+          {(densityMode ?? autoDensity) && (
             <Suspense fallback={null}>
               <VehicleDensityLayer
                 vehicleFleetMap={vehicleFleetMap}
@@ -340,12 +347,20 @@ export default function Map({
           )}
           {modifiers.showTrafficOverlay && (
             <Suspense fallback={null}>
-              <TrafficOverlay network={network} />
+              <TrafficOverlay network={network} quiet={modifiers.showHeatmap} />
             </Suspense>
           )}
           {modifiers.showHeatmap && (
             <Suspense fallback={null}>
-              <Heatmap vehicles={vehicles} />
+              <Heatmap
+                network={network}
+                vehicleFleetMap={vehicleFleetMap}
+                hiddenFleetIds={hiddenFleetIds}
+                hiddenVehicleTypes={hiddenVehicleTypes}
+                conditionMarks={conditionMarks}
+                replay={replay}
+                vehiclesShown={modifiers.showVehicles}
+              />
             </Suspense>
           )}
           {/* The fleets legend is the one legend that is operated, not only
@@ -377,7 +392,8 @@ export default function Map({
               selectedId={filters.selected}
               onClick={onClick}
               onHover={onHoverVehicle}
-              densityMode={modifiers.showDensity}
+              densityMode={densityMode}
+              quiet={modifiers.showHeatmap}
               // A pickup/dropoff click that lands on a sprite must place the point,
               // not select the vehicle and silently swallow the click.
               // While a dispatch is put together a vehicle is what is clicked for.

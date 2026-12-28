@@ -94,6 +94,8 @@ export interface ScaleLegendProps {
    */
   domain: readonly [number, number] | null;
   formatValue?: (value: number) => string;
+  /** What the two ends mean, in words, for a ramp that has no numbers. */
+  ends?: readonly [string, string];
   icon?: LucideIcon;
   /** Distinguishes multiple legends in the DOM once overlays start sharing this. */
   testId?: string;
@@ -105,6 +107,7 @@ export default function ScaleLegend({
   colorRange,
   domain,
   formatValue = defaultFormat,
+  ends,
   icon,
   testId = "scale-legend",
 }: ScaleLegendProps) {
@@ -159,8 +162,18 @@ export default function ScaleLegend({
         No domain, no numbers. A ramp with placeholder ends reads as "the
         scale is loading"; some overlays (the heatmap's smoothed density
         field) simply have no countable domain, and dashes there would be
-        furniture promising a number that is never coming.
+        furniture promising a number that is never coming. Such a ramp says in
+        words which end is which.
       */}
+      {!breaks && ends && (
+        <div
+          aria-hidden="true"
+          className="mt-1 flex items-baseline justify-between text-micro text-muted-foreground legend-line:contents"
+        >
+          <span className="legend-line:order-1">{ends[0]}</span>
+          <span className="legend-line:order-3">{ends[1]}</span>
+        </div>
+      )}
       {breaks && (
         <div className="mt-1 flex items-baseline justify-between text-micro tabular-nums text-muted-foreground legend-line:contents">
           <span className="legend-line:order-1" data-testid={`${testId}-min`}>
