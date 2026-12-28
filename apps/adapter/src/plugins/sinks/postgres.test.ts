@@ -58,6 +58,21 @@ describe("PostgresSink", () => {
     expect(values[12]).toBeNull();
   });
 
+  it("stores the vehicle's own altitude, and the default only without one", async () => {
+    const { sink, pool } = await connectSink({ defaultAltitude: 1650 });
+    await sink.publishUpdates([
+      at("hill", { altitude: 371.5 }),
+      at("sea", { altitude: 0 }),
+      at("v"),
+    ]);
+    const [sql, values] = pool.inserts()[0];
+    const columns = sql.match(/\((.*?)\)/)![1].split(", ");
+    const altitude = columns.indexOf('"altitude"');
+    const rows = [0, 1, 2].map((row) => values.slice(row * columns.length));
+    expect(rows.map((row) => row[altitude])).toEqual([371.5, 0, 1650]);
+    expect(JSON.parse(String(rows[0][columns.indexOf('"payload"')])).altitude).toBe(371.5);
+  });
+
   it("writes to chosen columns of a table in a schema", async () => {
     const { sink, pool } = await connectSink({
       table: "telemetry.positions",

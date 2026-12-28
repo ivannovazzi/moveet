@@ -215,7 +215,7 @@ export const PAYLOAD_FIELDS: ConfigField[] = [
     label: "Default Altitude (m)",
     type: "number",
     default: 0,
-    description: "Value of the altitude path in templates.",
+    description: "Value of the altitude path in templates, for maps without heights.",
   },
   {
     name: "defaultAccuracy",

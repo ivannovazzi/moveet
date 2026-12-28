@@ -79,6 +79,8 @@ describe("redactConfig on nested values and URLs", () => {
 
   it("does not treat the message key path as a secret", () => {
     expect(redactConfig({ keyField: "metadata.deviceId" }, []).keyField).toBe("metadata.deviceId");
+    const plain = { routingKey: "vehicles.{id}", tlsRejectUnauthorized: false };
+    expect(redactConfig(plain, [])).toEqual(plain);
   });
 });
 

@@ -428,7 +428,7 @@ These four share the following settings with each other, and mostly with the MQT
 | --- | --- | --- |
 | `payloadTemplate` | the update as JSON | Same syntax as the Redpanda sink |
 | `fanOut` | -- | Same as the Redpanda sink: one message per element of an array, reachable as `device.*` |
-| `defaultAltitude`, `defaultAccuracy` | `0`, `5` | Values for the `altitude` and `accuracy` paths |
+| `defaultAltitude`, `defaultAccuracy` | `0`, `5` | Values for the `altitude` and `accuracy` paths when an update has none (`altitude`: on maps without road heights) |
 | `batchMode`, `batchSize` | `false`, `500` | Send `{"vehicles":[...],"timestamp":"..."}` per stream, routing key or subject. PostgreSQL has no `batchMode`; there `batchSize` is the number of rows per `INSERT`. |
 | `connectTimeoutMs`, `publishTimeoutMs` | `5000`, `5000` | Bounds on connecting and on waiting for confirmation |
 | `reconnectPeriodMs` | `1000` | First reconnect delay, doubling up to 30 s. `0` leaves recovery to the 30 s sink sweep. PostgreSQL has no such field, since its pool reconnects on the next use. |
