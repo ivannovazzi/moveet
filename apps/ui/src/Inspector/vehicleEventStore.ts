@@ -18,12 +18,7 @@ import { useCallback, useSyncExternalStore } from "react";
  */
 
 export type VehicleEventKind =
-  | "route"
-  | "reroute"
-  | "waypoint"
-  | "arrival"
-  | "geofence-enter"
-  | "geofence-exit";
+  "route" | "reroute" | "waypoint" | "arrival" | "geofence-enter" | "geofence-exit";
 
 export interface VehicleEvent {
   /** Monotonic id, used as a stable React key. */

@@ -63,14 +63,16 @@ describe("mapLabelProps", () => {
   });
 
   it("falls back to a concrete stack when the document resolves nothing usable", () => {
-    // jsdom answers "depends on user agent", which would reach the canvas as a
-    // family name of that literal text.
+    // "depends on user agent" would reach the canvas as a family name of that
+    // literal text.
+    const style = vi.spyOn(window, "getComputedStyle");
+    for (const fontFamily of ["", "depends on user agent"]) {
+      resetLabelFontFamily();
+      style.mockReturnValue({ fontFamily } as CSSStyleDeclaration);
+      expect(labelFontFamily()).toMatch(/sans-serif/);
+    }
+    style.mockRestore();
     resetLabelFontFamily();
-    const original = document.body.style.fontFamily;
-    document.body.style.fontFamily = "";
-    expect(labelFontFamily()).toMatch(/sans-serif/);
-    resetLabelFontFamily();
-    document.body.style.fontFamily = original;
   });
 
   it("prefers the family the document actually resolves", () => {

@@ -3,11 +3,7 @@ import { dispatchAnswerSchema, type DispatchAnswer, type DispatchSnapshot } from
 
 /** What went wrong with a request to the dispatcher. */
 export type DispatchFailureKind =
-  | "timeout"
-  | "unreachable"
-  | "http_error"
-  | "redirect"
-  | "invalid_answer";
+  "timeout" | "unreachable" | "http_error" | "redirect" | "invalid_answer";
 
 /**
  * A request that brought no usable answer. The message ends up in logs, job rows

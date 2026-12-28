@@ -59,7 +59,6 @@ const INSTANCE_INPUTS = `\
 in vec3 instancePositions;
 in vec3 instancePositions64Low;
 in vec4 instanceColors;
-in vec3 instancePickingColors;
 in vec3 instanceModelMatrixCol0;
 in vec3 instanceModelMatrixCol1;
 in vec3 instanceModelMatrixCol2;
@@ -80,7 +79,7 @@ flat out float vBraking;
 
 void main(void) {
   geometry.worldPosition = instancePositions;
-  geometry.pickingColor = instancePickingColors;
+  geometry.pickingColor = picking_getPickingColorFromInstanceID();
   mat3 turn = mat3(instanceModelMatrixCol0, instanceModelMatrixCol1, instanceModelMatrixCol2);
   vec3 offset = project_size(turn * positions);
   gl_Position = project_position_to_clipspace(

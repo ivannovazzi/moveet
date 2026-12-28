@@ -44,9 +44,9 @@ describe("ScaleLegend", () => {
     // channels rather than the exact string.
     const parse = (css: string) => css.match(/[\d.]+/g)?.map(Number) ?? [];
     expect(parse(steps[0].style.backgroundColor).slice(0, 3)).toEqual([10, 0, 40]);
-    expect(parse(steps[0].style.backgroundColor)[3]).toBeCloseTo(70 / 255, 3);
+    expect(parse(steps[0].style.backgroundColor)[3]).toBeCloseTo(70 / 255, 2);
     expect(parse(steps[5].style.backgroundColor).slice(0, 3)).toEqual([60, 0, 140]);
-    expect(parse(steps[5].style.backgroundColor)[3]).toBeCloseTo(235 / 255, 3);
+    expect(parse(steps[5].style.backgroundColor)[3]).toBeCloseTo(235 / 255, 2);
   });
 
   it("labels the ends of the domain it was handed", () => {

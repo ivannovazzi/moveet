@@ -6,6 +6,7 @@ import DataProvider from "@/data";
 type WrapperOptions = Record<string, never>;
 
 function createWrapper(_options: WrapperOptions = {}) {
+  // biome-ignore lint/correctness/noComponentHookFactories: each render of a test gets its own wrapper.
   return function Wrapper({ children }: { children: React.ReactNode }) {
     return <DataProvider>{children}</DataProvider>;
   };
