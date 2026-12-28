@@ -23,6 +23,8 @@ let revision = 0;
 /** Whether the active map had its land when the simulator last described it. */
 let hasLand = false;
 let landRevision = 0;
+/** Whether the roads of the active map have heights, whose source has to be credited. */
+let hasHeights = false;
 const listeners = new Set<() => void>();
 
 export function getMapRevision(): number {
@@ -38,7 +40,10 @@ export function handleMapStatus(payload: MapStatusPayload): boolean {
   if (payload.status === "switching") return false;
   const id = payload.map.id;
   const hadLand = hasLand;
-  if (id === activeMapId || payload.status === "active") hasLand = payload.map.hasLand ?? false;
+  if (id === activeMapId || payload.status === "active") {
+    hasLand = payload.map.hasLand ?? false;
+    setHasHeights(payload.map.hasHeights ?? false);
+  }
   if (id === activeMapId) {
     if (hasLand && !hadLand) {
       landRevision += 1;
@@ -54,6 +59,12 @@ export function handleMapStatus(payload: MapStatusPayload): boolean {
   for (const listener of listeners) listener();
   announceWorldChange("map");
   return true;
+}
+
+function setHasHeights(next: boolean): void {
+  if (next === hasHeights) return;
+  hasHeights = next;
+  for (const listener of listeners) listener();
 }
 
 function subscribe(listener: () => void): () => void {
@@ -77,10 +88,20 @@ export function useLandRevision(): number {
   );
 }
 
+/** Whether the roads of the open map have heights. */
+export function useMapHasHeights(): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => hasHeights,
+    () => hasHeights
+  );
+}
+
 /** Test hook: forget the active map and the revisions. */
 export function resetMapRevision(): void {
   activeMapId = null;
   revision = 0;
   hasLand = false;
   landRevision = 0;
+  hasHeights = false;
 }

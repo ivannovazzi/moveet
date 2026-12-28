@@ -12,6 +12,8 @@ export interface SyncVehicle {
   speed?: number;
   /** Heading / course over ground in degrees. */
   heading?: number;
+  /** Metres above sea level. Not sent on a map without heights. */
+  altitude?: number;
   /**
    * Device fix timestamp (epoch ms), distinct from the batch timestamp. Sent
    * only by a simulated device with a fault profile, whose clock may be skewed.

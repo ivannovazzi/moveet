@@ -245,10 +245,10 @@ describe("AdapterSyncManager", () => {
           name: "V1",
           type: "car" as const,
           position: [1.0, 36.0] as [number, number],
-          currentEdge: { id: "e1" } as any,
+          currentEdge: { start: { altitude: 300 }, end: { altitude: 310 } } as any,
           speed: 30,
           bearing: 90,
-          progress: 0,
+          progress: 0.5,
           sourceMetadata: { deviceType: "gps", vehicleId: "v1" },
         };
       };
@@ -268,6 +268,7 @@ describe("AdapterSyncManager", () => {
         id: "v1",
         latitude: 1.0,
         longitude: 36.0,
+        altitude: 305,
         metadata: { deviceType: "gps", vehicleId: "v1" },
       });
     });
@@ -282,7 +283,7 @@ describe("AdapterSyncManager", () => {
           name: "V1",
           type: "car" as const,
           position: [1.0, 36.0] as [number, number],
-          currentEdge: { id: "e1" } as any,
+          currentEdge: { start: {}, end: {} } as any,
           speed: 30,
           bearing: 90,
           progress: 0,
@@ -300,6 +301,7 @@ describe("AdapterSyncManager", () => {
 
       const payload = syncSpy.mock.calls[0][0] as { vehicles: any[] };
       expect(payload.vehicles[0]).not.toHaveProperty("metadata");
+      expect(payload.vehicles[0]).not.toHaveProperty("altitude");
     });
 
     it("should generate and forward a correlation id per sync cycle", async () => {

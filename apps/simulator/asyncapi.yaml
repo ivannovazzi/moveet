@@ -1093,6 +1093,15 @@ components:
             `standing` in `VehicleDTO`.
           items:
             type: integer
+        altitudes:
+          type: array
+          description: >-
+            `VehicleDTO.altitude` in whole metres, two values for each vehicle that has
+            a new one: its position in the columns, and the altitude, or null when it no
+            longer has one. Any other vehicle keeps the one it had. The JSON messages
+            carry it for every vehicle.
+          items:
+            type: [integer, "null"]
         jumps:
           type: array
           description: Positions in the columns of vehicles that did not drive there from where they were last sent.

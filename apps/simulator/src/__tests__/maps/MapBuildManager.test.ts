@@ -2,7 +2,12 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GeofabrikRegion, MapJob, MapSource } from "@moveet/shared-types";
+import {
+  HEIGHTS_ATTRIBUTION,
+  type GeofabrikRegion,
+  type MapJob,
+  type MapSource,
+} from "@moveet/shared-types";
 import type { Bbox } from "../../modules/maps/bbox";
 import { MapLibrary } from "../../modules/maps/MapLibrary";
 import {
@@ -48,6 +53,7 @@ const RESULT: BuildMapResult = {
     passed: true,
   },
   buildingCount: 3,
+  heightsError: null,
 };
 const BERGAMO = {
   label: "Bergamo centre",
@@ -93,7 +99,7 @@ class FakeRunner {
   };
 
   /** Finishes the oldest build, writing its output like the pipeline would. */
-  succeed(withBuildings = true): void {
+  succeed(withBuildings = true, heightsError: string | null = null): void {
     const entry = this.pending.shift();
     if (!entry) throw new Error("no build running");
     fs.writeFileSync(path.join(entry.request.outDir, "network.geojson"), JSON.stringify(NETWORK));
@@ -101,7 +107,11 @@ class FakeRunner {
       fs.mkdirSync(path.join(entry.request.outDir, "buildings"), { recursive: true });
       fs.writeFileSync(path.join(entry.request.outDir, "buildings", "index.json"), "{}");
     }
-    entry.resolve(withBuildings ? RESULT : { ...RESULT, buildingCount: null });
+    entry.resolve({
+      ...RESULT,
+      heightsError,
+      ...(!withBuildings && { buildingCount: null }),
+    });
   }
 
   /** Finishes the oldest job as a land job, which writes one file. */
@@ -251,8 +261,10 @@ describe("MapBuildManager: lifecycle", () => {
       featureCount: 1,
       buildingCount: 3,
       hasBuildings: true,
-      attribution: OSM_ATTRIBUTION,
+      hasHeights: true,
+      attribution: `${OSM_ATTRIBUTION}. ${HEIGHTS_ATTRIBUTION}`,
     });
+    expect(done.warning).toBeUndefined();
     expect(meta?.sizes.networkBytes).toBeGreaterThan(0);
     expect(hiddenEntries()).toEqual([]);
     expect(fs.existsSync(fake.calls[0].request.workDir)).toBe(false);
@@ -262,6 +274,22 @@ describe("MapBuildManager: lifecycle", () => {
       expect.arrayContaining(["queued", "running", "done"])
     );
     expect(events.at(-1)).toMatchObject({ status: "done", mapId: "bergamo-centre" });
+  });
+
+  it("adds a map that had to do without heights, with a warning", async () => {
+    const m = manager();
+    const job = await m.submit(BERGAMO);
+    fake.succeed(true, "fetch failed");
+    const done = await settle(m, job.id);
+    expect(done).toMatchObject({
+      status: "done",
+      warning: "The map has no heights: fetch failed",
+    });
+    expect(done.error).toBeUndefined();
+    expect(library.get("bergamo-centre")).toMatchObject({
+      hasHeights: false,
+      attribution: OSM_ATTRIBUTION,
+    });
   });
 
   it("builds a preset, with a preset source and a unique id", async () => {

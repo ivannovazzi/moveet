@@ -15,7 +15,7 @@ vi.mock("../utils/logger", () => ({
 }));
 
 const START = new Date("2024-01-01T07:00:00Z");
-const vehicle = (id: string) => ({ id }) as Vehicle;
+const vehicle = (id: string) => ({ id, currentEdge: { start: {}, end: {} } }) as Vehicle;
 
 describe("SimulationClock", () => {
   it("keeps the timeline going when the calendar is moved or reset", () => {

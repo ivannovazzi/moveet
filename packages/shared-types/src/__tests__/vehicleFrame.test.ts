@@ -102,6 +102,26 @@ describe("vehicle frame codec", () => {
     expect(decodeVehicleFrame(bare)?.lanes).toBeUndefined();
   });
 
+  it("carries altitudes only where there is news, and readers keep the others", () => {
+    const vehicles = [vehicle("a"), vehicle("b"), vehicle("c")];
+    const definitions = vehicles.map(define);
+    const frame = (altitudes: (number | null | undefined)[], defined = [] as typeof definitions) =>
+      encodeVehicleFrame(1, vehicles, [0, 1, 2], defined, { altitudes });
+    expect(decodeVehicleFrame(frame([undefined, 371, null]))?.altitudes).toEqual([1, 371, 2, null]);
+
+    const reader = new VehicleFrameReader();
+    const read = (bytes: Uint8Array) => reader.read(bytes)?.map((v) => v.altitude);
+    expect(read(frame([250, 371, undefined], definitions))).toEqual([250, 371, undefined]);
+    expect(read(frame([undefined, 372, undefined]))).toEqual([250, 372, undefined]);
+    expect(read(frame([null, undefined, 0]))).toEqual([undefined, 372, 0]);
+    // Handles mean other vehicles in a new epoch.
+    expect(read(encodeVehicleFrame(2, vehicles, [0, 1, 2], definitions))).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it("carries why vehicles stand still", () => {
     const vehicles = [
       vehicle("a", { standing: "no_route" }),

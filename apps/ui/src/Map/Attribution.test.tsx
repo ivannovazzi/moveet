@@ -19,6 +19,16 @@ describe("Attribution", () => {
     expect(link.querySelector("[data-short]")).toHaveAttribute("aria-hidden", "true");
   });
 
+  it("credits the source of the heights on a map that has them", () => {
+    const { rerender } = render(<Attribution />);
+    expect(screen.queryByRole("link", { name: "Copernicus DEM" })).not.toBeInTheDocument();
+    rerender(<Attribution heights />);
+    expect(screen.getByRole("link", { name: "Copernicus DEM" })).toHaveAttribute(
+      "title",
+      expect.stringContaining("produced using Copernicus WorldDEM-30")
+    );
+  });
+
   it("lists additional credits", () => {
     render(
       <Attribution

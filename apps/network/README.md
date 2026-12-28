@@ -75,7 +75,7 @@ npx tsx apps/network/src/cli.ts prepare cairo --output /tmp/cairo.geojson
 
 ## Pipeline steps
 
-The `prepare` command chains six steps. You can also run them individually:
+The `prepare` command chains seven steps. You can also run them individually:
 
 ```bash
 # 1. Download country PBF (cached by ETag, MD5-verified)
@@ -103,11 +103,27 @@ npx tsx apps/network/src/cli.ts prune --input apps/simulator/data/network.geojso
 
 # 6. Validate topology
 npx tsx apps/network/src/cli.ts validate --input apps/simulator/data/network.geojson
+
+# 7. Add road heights
+npx tsx apps/network/src/cli.ts heights --input apps/simulator/data/network.geojson
 ```
 
 ## As a library
 
-The same steps are exported for programs that build maps themselves: `buildMap()` from `@moveet/network/pipeline` runs download, extract, filter, export, prune, validate and (optionally) building tiles into one output directory, reporting `{ step, progress, bytesDownloaded?, totalBytes? }` as it goes, and `presetRegions()` from `@moveet/network/regions` returns `regions.json`. The simulator uses them for `POST /maps`, running `buildMap()` in a child process because every osmium step is synchronous.
+The same steps are exported for programs that build maps themselves: `buildMap()` from `@moveet/network/pipeline` runs download, extract, filter, export, prune, validate, road heights, land use and (optionally) building tiles into one output directory, reporting `{ step, progress, bytesDownloaded?, totalBytes? }` as it goes, and `presetRegions()` from `@moveet/network/regions` returns `regions.json`. The simulator uses them for `POST /maps`, running `buildMap()` in a child process because every osmium step is synchronous.
+
+## Road heights
+
+OpenStreetMap has almost no heights, so they come from [Copernicus GLO-30](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM), an elevation model with a point about every 30 m. The `heights` step writes the height above sea level (EGM2008), to 0.1 m, as the third number of every road coordinate. Maps without it keep working; their vehicles just have no altitude.
+
+- Only the parts of the model under the roads are downloaded, from its [public bucket](https://copernicus-dem-30m.s3.amazonaws.com/readme.html) and without an account: 5 MB for a city. They stay in `elevation/` of the cache directory, which is kept under 256 MB.
+- The model shows the surface, with buildings and trees. Heights are therefore smoothed along the roads over about 30 m, and what stands above a road counts less than what lies below it. Bridges and tunnels get a straight line between their ends.
+- On a map of Bergamo, 99% of the 24,000 road points are within 10 m of the region's own 5 m terrain model and half of them within 1.5 m. Narrow streets between tall houses are the weak spot: in the old town they come out about 4 m too high, and some 10 m or more. Before smoothing 1.2% of the road length was steeper than 20%, after it 0.05%.
+- When the model cannot be reached or does not cover the area, `prepare` and the simulator's builds go on without heights and say so. A few countries are not in the public model.
+
+To add heights to a network made earlier, run the `heights` command on its file, then restart the simulator if that map is in use.
+
+The licence asks for this notice wherever the heights are shown or passed on: "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved". It also asks to state that the organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30. The dashboard credits the model on maps that have heights, and maps built by the simulator carry the notice in their `meta.json`.
 
 ## Water, parks and land use (optional)
 

@@ -131,8 +131,10 @@ export class MapSwitcher extends EventEmitter<{ map: [MapStatusPayload] }> {
   /** Records graph stats the library could not know before the map was first built. */
   recordGraphStats(id: string, network: RoadNetwork): void {
     const meta = this.deps.library.get(id);
-    if (meta && meta.nodeCount !== network.nodeCount) {
-      this.deps.library.updateMeta(id, { nodeCount: network.nodeCount });
+    if (!meta) return;
+    const { nodeCount, hasHeights } = network;
+    if (meta.nodeCount !== nodeCount || (meta.hasHeights ?? false) !== hasHeights) {
+      this.deps.library.updateMeta(id, { nodeCount, hasHeights });
     }
   }
 

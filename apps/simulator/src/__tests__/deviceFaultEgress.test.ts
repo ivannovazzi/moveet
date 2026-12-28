@@ -144,14 +144,18 @@ describe("device fault egress — vehicle update stream", () => {
       default: { frozenGps: { probability: 1, minDurationMs: 60_000, maxDurationMs: 60_000 } },
     });
     const vehicle = firstVehicle();
-    manager.gameLoop.emit("update", dtoFor(vehicle));
+    const { start, end } = vehicle.currentEdge;
+    [start.altitude, end.altitude] = [300, 300];
+    manager.gameLoop.emit("update", { ...dtoFor(vehicle), altitude: 300 });
     const frozenAt: [number, number] = [...vehicle.position] as [number, number];
 
     // The vehicle moves on, but its device is stuck.
     vehicle.position = [frozenAt[0] + 0.02, frozenAt[1] + 0.02];
+    [start.altitude, end.altitude] = [350, 350];
 
     const listed = manager.getVehicles().find((v) => v.id === vehicle.id)!;
     expect(listed.position).toEqual(frozenAt);
+    expect(listed.altitude).toBe(300);
     expect(listed.faults?.active).toContain("frozen_gps");
   });
 
@@ -219,7 +223,7 @@ describe("device fault egress — adapter push", () => {
     name: "V1",
     type: "car" as const,
     position: [-1.3, 36.85] as [number, number],
-    currentEdge: { id: "e1" } as any,
+    currentEdge: { start: {}, end: {} } as any,
     speed: 30,
     bearing: 90,
     progress: 0,

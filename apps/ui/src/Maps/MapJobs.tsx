@@ -16,6 +16,7 @@ const STEP_LABEL: Record<string, string> = {
   export: "Exporting the road network",
   prune: "Pruning disconnected roads",
   validate: "Validating",
+  heights: "Adding road heights",
   land: "Adding water and parks",
   buildings: "Building 3D footprints",
   finalize: "Finishing",
@@ -125,6 +126,7 @@ export function MapJobs({
                   </div>
                 </>
               )}
+              {job.warning && <p className="text-meta text-status-warn">{job.warning}</p>}
               {job.error && (
                 <p
                   className={cn(

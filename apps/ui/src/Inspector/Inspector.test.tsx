@@ -71,6 +71,14 @@ describe("Inspector", () => {
     expect(screen.getByText("Moving")).toBeInTheDocument();
   });
 
+  it("shows the altitude in whole metres, and nothing on a map without heights", () => {
+    const { rerender } = render(<Inspector vehicle={createVehicle({ altitude: 371.6 })} />);
+    expect(screen.getByText("Altitude")).toBeInTheDocument();
+    expect(screen.getByText("372 m")).toBeInTheDocument();
+    rerender(<Inspector vehicle={createVehicle()} />);
+    expect(screen.queryByText("Altitude")).not.toBeInTheDocument();
+  });
+
   it("shows Idle status for a stopped vehicle", () => {
     render(<Inspector vehicle={createVehicle({ speed: 0 })} />);
     expect(screen.getByText("Idle")).toBeInTheDocument();

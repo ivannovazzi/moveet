@@ -306,6 +306,8 @@ export interface VehicleSnapshot {
   heading: number;
   edgeId: string;
   fleetId?: string;
+  /** Metres above sea level. Not on a map without heights. */
+  altitude?: number;
   /** Where on the road the vehicle is drawn. Not in raw recordings, which are data. */
   laneOffset?: LaneOffset;
 }

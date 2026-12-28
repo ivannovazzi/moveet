@@ -18,6 +18,7 @@ export const vehicleUpdateSchema = z.object({
   type: z.string().optional(),
   speed: z.number().optional(),
   heading: z.number().optional(),
+  altitude: z.number().optional(),
   accuracy: z.number().optional(),
   timestamp: z.number().optional(),
   connected: z.boolean().optional(),

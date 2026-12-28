@@ -92,6 +92,20 @@ export function nodeKey(lat: number, lon: number): string {
   return `${snapCoord(lat)},${snapCoord(lon)}`;
 }
 
+/**
+ * The heights of a road's points, taken off its coordinates. From here on they belong
+ * to the nodes: the coordinates go on to clients, which would draw a road with heights
+ * up in the air, and pay for the bytes.
+ */
+function takeAltitudes(coords: number[][]): (number | undefined)[] | undefined {
+  if (!coords.some((point) => point.length > 2)) return undefined;
+  return coords.map((point) => {
+    const altitude = point[2];
+    point.length = 2;
+    return Number.isFinite(altitude) ? altitude : undefined;
+  });
+}
+
 export interface GraphBuilderOptions {
   /**
    * Number of ALT landmarks to precompute; `0` disables the preprocessing and
@@ -147,10 +161,11 @@ export class GraphBuilder {
     return nodeKey(lat, lon);
   }
 
-  private getOrCreateNode(id: string, coordinates: [number, number]): Node {
+  private getOrCreateNode(id: string, coordinates: [number, number], altitude?: number): Node {
     let node = this.nodes.get(id);
     if (!node) {
       node = { id, coordinates, connections: [] };
+      if (altitude !== undefined) node.altitude = altitude;
       this.nodes.set(id, node);
     }
     return node;
@@ -277,6 +292,7 @@ export class GraphBuilder {
         const streetName = feature.properties?.name || "";
         const streetNameEn = feature.properties?.["name:en"] || "";
         const coords = (feature.geometry as LineString).coordinates;
+        const altitudes = takeAltitudes(coords);
 
         const rawHighway = feature.properties?.highway || "residential";
         const highway: HighwayType = VALID_HIGHWAYS.has(rawHighway)
@@ -344,8 +360,16 @@ export class GraphBuilder {
           const [lon1, lat1] = coords[i];
           const [lon2, lat2] = coords[i + 1];
 
-          const node1 = this.getOrCreateNode(this.makeNodeKey(lat1, lon1), [lat1, lon1]);
-          const node2 = this.getOrCreateNode(this.makeNodeKey(lat2, lon2), [lat2, lon2]);
+          const node1 = this.getOrCreateNode(
+            this.makeNodeKey(lat1, lon1),
+            [lat1, lon1],
+            altitudes?.[i]
+          );
+          const node2 = this.getOrCreateNode(
+            this.makeNodeKey(lat2, lon2),
+            [lat2, lon2],
+            altitudes?.[i + 1]
+          );
 
           road.nodeIds.add(node1.id);
           road.nodeIds.add(node2.id);

@@ -129,6 +129,33 @@ describe("ReplayEmitter (realism off)", () => {
   });
 });
 
+describe("ReplayEmitter altitudes", () => {
+  it("passes a recorded altitude on, and adds none", async () => {
+    const vehicle = { position: [45.7, 9.66], speed: 30, heading: 90 };
+    const vehicles = [
+      { ...vehicle, id: "hill", altitude: 371.5 },
+      { ...vehicle, id: "flat" },
+    ];
+    const line = { type: "vehicle", timestamp: 0, data: { vehicles } };
+    const header = {
+      format: "moveet-recording",
+      version: 1,
+      startTime: "2026-05-25T00:00:00.000Z",
+    };
+    async function* source() {
+      yield [header, line].map((l) => JSON.stringify(l) + "\n").join("");
+    }
+    const { publish, all } = mockPublish();
+    await new ReplayEmitter({
+      source: source(),
+      realism: false,
+      publish,
+    }).run();
+    expect(all().map((u) => u.altitude)).toEqual([371.5, undefined]);
+    expect(all()[1]).not.toHaveProperty("altitude");
+  });
+});
+
 describe("ReplayEmitter (realism on)", () => {
   it("emits only back-dated virtual timestamps through the realism engine", async () => {
     const { publish, all } = mockPublish();

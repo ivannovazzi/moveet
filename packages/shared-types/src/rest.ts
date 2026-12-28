@@ -508,6 +508,16 @@ export type MapSource =
   | { type: "import"; from: string }
   | { type: "bundled" };
 
+/**
+ * The notice that the licence of the elevation model asks for wherever data made
+ * from it is shown or passed on (Copernicus DEM GLO-30, article 6).
+ */
+export const HEIGHTS_ATTRIBUTION =
+  "Road heights: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and " +
+  "© Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union " +
+  "and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law " +
+  "or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.";
+
 /** A road network in the simulator's map library (`<MAPS_DIR>/<id>/meta.json`). */
 export interface MapMeta {
   /** Directory name: lowercase letters, digits, `-` and `_`. */
@@ -533,6 +543,8 @@ export interface MapMeta {
    * from a simulator that knows nothing of them.
    */
   hasLand?: boolean;
+  /** Whether the roads carry their height above sea level. Absent: not known, or not. */
+  hasHeights?: boolean;
   /** Buildings in the tile tree, when the simulator built the map. */
   buildingCount?: number;
   /** Data licence notice, e.g. OpenStreetMap's ODbL attribution. */
@@ -598,6 +610,7 @@ export type MapJobStep =
   | "export"
   | "prune"
   | "validate"
+  | "heights"
   | "land"
   | "buildings"
   | "finalize"
@@ -621,6 +634,8 @@ export interface MapJob {
    * `activate: true` could not switch to it.
    */
   error?: string;
+  /** What the built map had to do without, when a part of it could not be made. */
+  warning?: string;
   /**
    * `land` for a job that adds water, parks and land use to a map in the
    * library (`POST /maps/:id/land`); absent for one that builds a new map.

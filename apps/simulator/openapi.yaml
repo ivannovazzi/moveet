@@ -4211,6 +4211,11 @@ components:
         heading:
           type: number
           description: Bearing in degrees (0-360)
+        altitude:
+          type: number
+          description: >
+            Metres above sea level, interpolated along the road. Absent on a map
+            without heights (see `MapMeta.hasHeights`).
         fleetId:
           type: string
         laneOffset:
@@ -4974,12 +4979,15 @@ components:
         hasLand:
           type: boolean
           description: Whether the map has its water, parks and land use (GET /land).
+        hasHeights:
+          type: boolean
+          description: Whether the roads carry their height above sea level, so that vehicles have an `altitude`.
         buildingCount:
           type: integer
           description: Buildings in the tile tree, for maps the simulator built.
         attribution:
           type: string
-          description: Data licence notice (OpenStreetMap ODbL for built maps).
+          description: Data licence notice (for built maps, OpenStreetMap's and that of the road heights).
         createdAt:
           type: string
           format: date-time
@@ -5108,7 +5116,7 @@ components:
         step:
           type: string
           enum:
-            [queued, download, extract, filter, export, prune, validate, land, buildings, finalize, activate]
+            [queued, download, extract, filter, export, prune, validate, heights, land, buildings, finalize, activate]
         progress:
           type: number
           minimum: 0
@@ -5123,6 +5131,11 @@ components:
           description: >
             Why the job failed. On a `done` job: the map was built but
             `activate: true` could not switch to it.
+        warning:
+          type: string
+          description: >
+            What the built map had to do without: its road heights, when the
+            elevation model could not be reached. The map works without them.
         kind:
           type: string
           enum: [land]

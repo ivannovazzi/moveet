@@ -39,6 +39,8 @@ export interface RecordingVehicle {
   /** Ground speed in km/h. */
   speed: number;
   heading: number;
+  /** Metres above sea level. Not in recordings of a map without heights. */
+  altitude?: number;
   fleetId?: string;
 }
 
@@ -100,6 +102,7 @@ function toVehicleUpdate(
     longitude: v.position[1],
     speed: v.speed,
     heading: v.heading,
+    ...(v.altitude !== undefined ? { altitude: v.altitude } : {}),
     timestamp: t,
     connected: true,
     ...(meta !== undefined ? { metadata: meta } : {}),

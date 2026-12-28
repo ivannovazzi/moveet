@@ -8,6 +8,9 @@ export const Following = {
   No: 2,
 } as const;
 
+/** In `SentState.altitude`: the client has been told of none. */
+export const NO_ALTITUDE = Number.NEGATIVE_INFINITY;
+
 /**
  * What a client has already been told, indexed by vehicle handle.
  *
@@ -26,6 +29,11 @@ export class SentState {
   north = new Float32Array(0);
   /** Why it stood still, as its place in `STANDING_REASONS` plus one; 0 = not said. */
   standing = new Uint8Array(0);
+  /**
+   * Altitude in whole metres the client knows the vehicle by (binary clients), or
+   * {@link NO_ALTITUDE}. NaN means "send it again", as no comparison matches it.
+   */
+  altitude = new Float64Array(0);
   /** 1 where that was the last fix of a silent device. */
   silent = new Uint8Array(0);
   /** Whether the client keeps up with the vehicle: one of {@link Following}. */
@@ -49,6 +57,7 @@ export class SentState {
     const east = new Float32Array(capacity);
     const north = new Float32Array(capacity);
     const standing = new Uint8Array(capacity);
+    const altitude = new Float64Array(capacity).fill(NO_ALTITUDE, from);
     const silent = new Uint8Array(capacity);
     const following = new Uint8Array(capacity);
     const revision = new Uint32Array(capacity);
@@ -58,6 +67,7 @@ export class SentState {
     east.set(this.east);
     north.set(this.north);
     standing.set(this.standing);
+    altitude.set(this.altitude);
     silent.set(this.silent);
     following.set(this.following);
     revision.set(this.revision);
@@ -67,6 +77,7 @@ export class SentState {
     this.east = east;
     this.north = north;
     this.standing = standing;
+    this.altitude = altitude;
     this.silent = silent;
     this.following = following;
     this.revision = revision;
@@ -80,6 +91,7 @@ export class SentState {
     copy.east = this.east.slice();
     copy.north = this.north.slice();
     copy.standing = this.standing.slice();
+    copy.altitude = this.altitude.slice();
     copy.silent = this.silent.slice();
     copy.following = this.following.slice();
     copy.at = this.at;
@@ -107,6 +119,7 @@ export class SentState {
         this.lat[i] = Number.NaN;
         this.lng[i] = Number.NaN;
       }
+      if (this.altitude[i] !== other.altitude[i]) this.altitude[i] = Number.NaN;
       if (this.following[i] !== other.following[i]) this.following[i] = Following.Unknown;
       if (this.revision[i] !== other.revision[i]) this.revision[i] = 0;
     }

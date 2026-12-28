@@ -413,7 +413,7 @@ export class MqttSink implements DataSink {
       label: "Default Altitude (m)",
       type: "number",
       default: 0,
-      description: "Value of the altitude path in payloadTemplate.",
+      description: "Value of the altitude path in payloadTemplate, for maps without heights.",
     },
     {
       name: "defaultAccuracy",

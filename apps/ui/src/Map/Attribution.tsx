@@ -1,3 +1,5 @@
+import { HEIGHTS_ATTRIBUTION } from "@moveet/shared-types";
+
 /**
  * Data credits for the map.
  *
@@ -25,18 +27,28 @@ export const CREDITS: readonly Credit[] = [
   },
 ];
 
+/** The elevation model's page, with its licence. */
+const HEIGHTS_SOURCE =
+  "https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM";
+
+const LINK =
+  "pointer-events-auto underline-offset-2 hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline";
+
 export interface AttributionProps {
   credits?: readonly Credit[];
   /** Text before the credits (default "© "). */
   prefix?: string;
   /** Text after the credits (default " contributors"). */
   suffix?: string;
+  /** Credits the source of the road heights as well, for a map that has them. */
+  heights?: boolean;
 }
 
 export default function Attribution({
   credits = CREDITS,
   prefix = "© ",
   suffix = " contributors",
+  heights = false,
 }: AttributionProps) {
   if (credits.length === 0) return null;
 
@@ -51,12 +63,7 @@ export default function Attribution({
       {credits.map((credit, i) => (
         <span key={credit.id}>
           {i > 0 && ", "}
-          <a
-            href={credit.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="pointer-events-auto underline-offset-2 hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline"
-          >
+          <a href={credit.href} target="_blank" rel="noopener noreferrer" className={LINK}>
             {credit.short ? (
               <>
                 <span className="map-squat:map-narrow:sr-only">{credit.label}</span>
@@ -73,7 +80,23 @@ export default function Attribution({
         </span>
       ))}
       {/* In a low and narrow map the whole line reached over the zoom keys. */}
-      <span className="map-squat:map-narrow:sr-only">{suffix}</span>
+      <span className="map-squat:map-narrow:sr-only">
+        {suffix}
+        {heights && (
+          <>
+            {". Heights: "}
+            <a
+              href={HEIGHTS_SOURCE}
+              title={HEIGHTS_ATTRIBUTION}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={LINK}
+            >
+              Copernicus DEM
+            </a>
+          </>
+        )}
+      </span>
     </div>
   );
 }
