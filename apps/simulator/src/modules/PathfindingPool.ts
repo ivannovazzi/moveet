@@ -1,5 +1,5 @@
 /**
- * Pool of worker threads for parallel A* pathfinding.
+ * Pool of worker threads for parallel pathfinding.
  *
  * Each worker holds its own copy of the road-network graph; the main thread only
  * sends lightweight { startId, endId } messages and receives { edgeIds, distance }.
@@ -20,7 +20,7 @@ import fs from "fs";
 import { DEFAULT_LANDMARK_COUNT } from "./pathfinding/landmarks";
 import type { PathfindingWorkerData } from "../workers/pathfinding-worker";
 import type { HighwayType } from "../types";
-import type { PathfindingKernel } from "./pathfinding/routeKernel";
+import { DEFAULT_PATHFINDING_KERNEL, type PathfindingKernel } from "./pathfinding/routeKernel";
 import { defaultPathfindingWorkers } from "./pathfinding/workerCount";
 import type { DriveSide } from "./pathfinding/turns";
 import type { SpeedOverrideTable } from "./speedprofiles/SpeedProfileStore";
@@ -146,7 +146,7 @@ export interface PathfindingPoolOptions {
   driveSide?: DriveSide;
   /** Learned speed profile ratio (null/absent = disabled); must match the main-thread graph's. */
   speedProfileRatio?: number | null;
-  /** `PATHFINDING_KERNEL`: the A* implementation the workers run. */
+  /** `PATHFINDING_KERNEL`: how the workers search. */
   kernel?: PathfindingKernel;
 }
 
@@ -263,6 +263,7 @@ export class PathfindingPool {
     this.maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     this.holdResults = options.holdResults ?? false;
     this.createWorker = options.createWorker ?? createPathfindingWorker;
+    const kernel = options.kernel ?? DEFAULT_PATHFINDING_KERNEL;
     this.workerInit = {
       // A pre-bundled, self-contained file (see workerBundlePath).
       path: workerBundlePath("pathfinding-worker"),
@@ -272,11 +273,11 @@ export class PathfindingPool {
         freeFlowFactors: options.freeFlowFactors,
         driveSide: options.driveSide,
         speedProfileRatio: options.speedProfileRatio ?? null,
-        kernel: options.kernel,
+        kernel,
       },
     };
 
-    const size = options.poolSize ?? defaultPathfindingWorkers();
+    const size = options.poolSize ?? defaultPathfindingWorkers(kernel);
     for (let index = 0; index < size; index++) {
       const slot: WorkerSlot = {
         index,

@@ -96,11 +96,11 @@ describe("envSchema / parseEnv", () => {
     expect(() => parseEnv(validEnv({ FREE_FLOW_FACTORS: "residential=2" }))).toThrow();
   });
 
-  it("parses PATHFINDING_KERNEL, defaulting to blood", () => {
-    expect(parseEnv({}).PATHFINDING_KERNEL).toBe("blood");
-    expect(parseEnv(validEnv({ PATHFINDING_KERNEL: "typescript" })).PATHFINDING_KERNEL).toBe(
-      "typescript"
-    );
+  it("parses PATHFINDING_KERNEL, defaulting to hierarchy", () => {
+    expect(parseEnv({}).PATHFINDING_KERNEL).toBe("hierarchy");
+    for (const kernel of ["hierarchy", "hierarchy-typescript", "blood", "typescript"]) {
+      expect(parseEnv(validEnv({ PATHFINDING_KERNEL: kernel })).PATHFINDING_KERNEL).toBe(kernel);
+    }
     expect(() => parseEnv(validEnv({ PATHFINDING_KERNEL: "rust" }))).toThrow();
   });
 
@@ -256,10 +256,13 @@ describe("envSchema / parseEnv", () => {
   });
 
   it("defaults PATHFINDING_WORKERS by CPU count and rejects unusable values", () => {
-    const fallback = Math.min(os.cpus().length, 4);
+    const fallback = os.cpus().length < 4 ? 1 : 2;
     expect(parseEnv({}).PATHFINDING_WORKERS).toBe(fallback);
     expect(parseEnv(validEnv({ PATHFINDING_WORKERS: "" })).PATHFINDING_WORKERS).toBe(fallback);
     expect(parseEnv(validEnv({ PATHFINDING_WORKERS: "6" })).PATHFINDING_WORKERS).toBe(6);
+    const astar = { PATHFINDING_KERNEL: "blood" };
+    expect(parseEnv(validEnv(astar)).PATHFINDING_WORKERS).toBe(Math.min(os.cpus().length, 4));
+    expect(parseEnv(validEnv({ ...astar, PATHFINDING_WORKERS: "1" })).PATHFINDING_WORKERS).toBe(1);
     for (const bad of ["0", "-1", "2.5", "65", "many"]) {
       expect(() => parseEnv(validEnv({ PATHFINDING_WORKERS: bad }))).toThrow(/PATHFINDING_WORKERS/);
     }

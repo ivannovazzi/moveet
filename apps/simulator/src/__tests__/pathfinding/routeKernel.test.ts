@@ -6,7 +6,11 @@ import path from "path";
 import { EDGE_BYTES, MAX_SEARCH } from "../../modules/pathfinding/flatGraph";
 import { chord, EARTH_RADIUS_KM, spherePoint } from "../../modules/pathfinding/geo";
 import { NumericHeap } from "../../modules/pathfinding/heap";
-import { PATHFINDING_KERNELS } from "../../modules/pathfinding/routeKernel";
+import {
+  PATHFINDING_KERNELS,
+  type PathfindingKernel,
+  usesHierarchy,
+} from "../../modules/pathfinding/routeKernel";
 import { calculateDistance } from "../../utils/helpers";
 import { buildGraph, createRouteKernel } from "../../workers/pathfinding-worker";
 
@@ -23,30 +27,58 @@ describe("RouteKernel fallback", () => {
   const ids = [...nodes.keys()];
   const expected = routes(createRouteKernel(nodes, "typescript"), ids);
 
-  it("runs Blood by default, without a fallback", () => {
+  it("searches the hierarchy in Blood by default, without a fallback", () => {
     const onFallback = vi.fn();
     const kernel = createRouteKernel(nodes, undefined, onFallback);
-    expect(kernel.kernel).toBe("blood");
+    expect(kernel.kernel).toBe("hierarchy");
     expect(routes(kernel, ids)).toEqual(expected);
     expect(onFallback).not.toHaveBeenCalled();
   });
 
-  it("uses TypeScript when the module is missing or invalid, saying so once", () => {
-    const junk = path.join(os.tmpdir(), `kernel-${process.pid}.wasm`);
-    fs.writeFileSync(junk, "not a module");
-    try {
-      for (const wasmPath of ["/nowhere/kernel.wasm", junk]) {
-        const onFallback = vi.fn();
-        const kernel = createRouteKernel(nodes, "blood", onFallback, wasmPath);
-        expect(kernel.kernel).toBe("typescript");
-        expect(routes(kernel, ids)).toEqual(expected);
-        expect(onFallback).toHaveBeenCalledExactlyOnceWith(
-          expect.stringContaining("could not load")
-        );
+  const twins: [PathfindingKernel, PathfindingKernel][] = [
+    ["hierarchy", "hierarchy-typescript"],
+    ["blood", "typescript"],
+  ];
+  for (const [name, twin] of twins) {
+    it(`goes from ${name} to ${twin} when the module is missing or invalid, saying so once`, () => {
+      const junk = path.join(os.tmpdir(), `kernel-${process.pid}.wasm`);
+      fs.writeFileSync(junk, "not a module");
+      try {
+        for (const wasmPath of ["/nowhere/kernel.wasm", junk]) {
+          const onFallback = vi.fn();
+          const kernel = createRouteKernel(nodes, name, onFallback, wasmPath);
+          expect(kernel.kernel).toBe(twin);
+          expect(routes(kernel, ids)).toEqual(expected);
+          expect(onFallback).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining("could not load")
+          );
+        }
+      } finally {
+        fs.rmSync(junk);
       }
-    } finally {
-      fs.rmSync(junk);
-    }
+    });
+  }
+
+  it("answers the request the hierarchy search trapped on, and every later one, with TypeScript", () => {
+    const onFallback = vi.fn();
+    const kernel = createRouteKernel(nodes, "hierarchy", onFallback);
+    const half = ids.length >> 1;
+    expect(routes(kernel, ids.slice(0, half))).toEqual(
+      routes(createRouteKernel(nodes, "typescript"), ids.slice(0, half))
+    );
+    // An arc leading past the last state: the search traps on it halfway, with
+    // some of its distances already written.
+    const start = expected.findIndex((r) => (r?.edgeIds.length ?? 0) > 2);
+    const heads = kernel["hierarchy"]!["blood"]!.heads;
+    const saved = heads.slice();
+    heads.fill(kernel.graph.edgeCount + 1000);
+    const trapped = kernel.findRoute(ids[start], ids[ids.length - 1 - start]);
+    heads.set(saved);
+    expect(trapped).toEqual(expected[start]);
+    expect(kernel.kernel).toBe("hierarchy-typescript");
+    expect(onFallback).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("trapped"));
+    expect(routes(kernel, ids)).toEqual(expected);
+    expect(onFallback).toHaveBeenCalledTimes(1);
   });
 
   it("answers the request that trapped, and every later one, with TypeScript", () => {
@@ -85,7 +117,8 @@ describe("RouteKernel requests", () => {
         expect(kernel.findRoute(ids[0], ids[9], unknown, undefined, arrival)).toEqual(plain);
       });
 
-      it("restarts search numbering before the marks overflow", () => {
+      // Only A* numbers its searches.
+      it.skipIf(usesHierarchy(name))("restarts search numbering before the marks overflow", () => {
         const before = routes(kernel, ids);
         kernel.graph.search = MAX_SEARCH - 3;
         expect(routes(kernel, ids)).toEqual(before);
@@ -151,7 +184,7 @@ describe("the committed kernel binary", () => {
     for (const dir of ["scripts", "kernel"]) fs.mkdirSync(path.join(copy, dir));
     for (const file of [
       "scripts/build-kernel.mjs",
-      ...["package.blood", "search.blood", "pathfinding.wasm", "kernel.json"].map(
+      ...["package.blood", "cch.blood", "search.blood", "pathfinding.wasm", "kernel.json"].map(
         (name) => `kernel/${name}`
       ),
     ]) {

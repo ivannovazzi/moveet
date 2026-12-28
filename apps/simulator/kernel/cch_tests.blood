@@ -1,0 +1,25 @@
+namespace pathfinding
+
+/// States 0 and 1 both lead up to 2. Going 0 to 2 costs 1, 2 to 1 costs 3.
+fn turn_at(start: u32, target: u32) -> i32 {
+    let firsts: Vec<u32> = [0, 1, 2, 2]
+    let heads: Vec<u32> = [2, 2]
+    let up: Vec<f64> = [1.0, INFINITE]
+    let down: Vec<f64> = [INFINITE, 3.0]
+    let from: Vec<f64> = [INFINITE, INFINITE, INFINITE]
+    let to: Vec<f64> = [INFINITE, INFINITE, INFINITE]
+    let from_arc: Vec<i32> = [-1, -1, -1]
+    let to_arc: Vec<i32> = [-1, -1, -1]
+    let ends: Vec<u32> = [start, target]
+    from[start.to_u64()] = 0.0
+    to[target.to_u64()] = 0.0
+    let found = meet_above(firsts, heads, up, down, mut from, mut to, mut from_arc, mut to_arc, mut ends, 2)
+    for i in 0..3u64 { assert from[i] == INFINITE && to[i] == INFINITE }
+    found.state
+}
+
+test "meets at the top, and only along ways that are open" {
+    assert turn_at(0, 1) == 2
+    assert turn_at(1, 0) == -1
+    assert turn_at(0, 2) == 2
+}

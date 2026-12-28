@@ -40,6 +40,7 @@ vi.mock("worker_threads", async (importOriginal) => {
 
 import { PathfindingPool } from "../../modules/PathfindingPool";
 import { DEFAULT_LANDMARK_COUNT } from "../../modules/pathfinding/landmarks";
+import { PATHFINDING_KERNELS } from "../../modules/pathfinding/routeKernel";
 import { RoadNetwork } from "../../modules/RoadNetwork";
 import { config } from "../../utils/config";
 import logger from "../../utils/logger";
@@ -79,7 +80,7 @@ describe("PathfindingPool → worker bootstrap (workerData)", () => {
   });
 
   it("passes the requested kernel through", async () => {
-    for (const kernel of ["blood", "typescript"] as const) {
+    for (const kernel of PATHFINDING_KERNELS) {
       workerSpawns.length = 0;
       const pool = new PathfindingPool(geojsonPath, { poolSize: 1, kernel });
       expect(spawnedWorkerData()[0].kernel).toBe(kernel);

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 import { RoadNetwork } from "../../modules/RoadNetwork";
-import { PATHFINDING_KERNELS, type RouteKernel } from "../../modules/pathfinding/routeKernel";
+import type { RouteKernel } from "../../modules/pathfinding/routeKernel";
 import { DEFAULT_FREE_FLOW_FACTORS } from "../../modules/roadnetwork/types";
 import type { Edge, HighwayType, Node } from "../../types";
 import { mulberry32 } from "../../utils/rng";
@@ -16,6 +16,9 @@ import { writeTmpNetwork } from "../fixtures/turnGrid";
  * route, edge for edge, whatever is asked of them. "Equally cheap" would not do:
  * runs are reproducible only if the choice between equal routes is too.
  */
+
+/** The contraction hierarchy may choose another of several equal routes: see cch.test.ts. */
+const KERNELS = ["blood", "typescript"] as const;
 
 const RATIO = 1.3;
 /** Requests per network and set of conditions. */
@@ -39,7 +42,7 @@ function load(
   driveSide: "left" | "right" = "right"
 ): Implementations {
   const network = new RoadNetwork(file, { landmarkCount, driveSide, speedProfileRatio: RATIO });
-  const kernels = PATHFINDING_KERNELS.map((name) => {
+  const kernels = KERNELS.map((name) => {
     const graph = buildGraph(file, landmarkCount, DEFAULT_FREE_FLOW_FACTORS, driveSide, RATIO);
     const kernel = createRouteKernel(graph, name, (reason) => {
       throw new Error(`${name} kernel fell back: ${reason}`);

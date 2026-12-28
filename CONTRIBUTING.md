@@ -54,7 +54,7 @@ The simulator works standalone with synthetic vehicles. The adapter is only need
 
 ## Project Structure
 
-- **apps/simulator/** -- Core simulation engine. Loads a GeoJSON road network, builds a graph, runs A\* pathfinding, and simulates vehicle movement. Exposes a REST API and WebSocket server.
+- **apps/simulator/** -- Core simulation engine. Loads a GeoJSON road network, builds a graph, plans routes, and simulates vehicle movement. Exposes a REST API and WebSocket server.
 - **apps/adapter/** -- Optional bridge that translates between the simulator's HTTP API and external systems (GraphQL, Kafka/Redpanda).
 - **apps/ui/** -- React dashboard with a deck.gl + luma.gl WebGL map renderer showing vehicles, routes, heat zones, and points of interest.
 
