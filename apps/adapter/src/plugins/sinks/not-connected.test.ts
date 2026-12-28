@@ -6,7 +6,11 @@ import { PostgresSource } from "../sources/postgres";
 import { RestSource } from "../sources/rest";
 import { GraphQLSink } from "./graphql";
 import { MqttSink } from "./mqtt";
+import { NatsSink } from "./nats";
+import { PostgresSink } from "./postgres";
+import { RabbitMqSink } from "./rabbitmq";
 import { RedisPubSubSink } from "./redis";
+import { RedisStreamsSink } from "./redis-streams";
 import { RedpandaSink } from "./redpanda";
 import { RestSink } from "./rest";
 import { WebhookSink } from "./webhook";
@@ -18,7 +22,11 @@ import { WebhookSink } from "./webhook";
 const sinks: DataSink[] = [
   new GraphQLSink(),
   new MqttSink(),
+  new NatsSink(),
+  new PostgresSink(),
+  new RabbitMqSink(),
   new RedisPubSubSink(),
+  new RedisStreamsSink(),
   new RedpandaSink(),
   new RestSink(),
   new WebhookSink(),

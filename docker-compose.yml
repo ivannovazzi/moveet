@@ -66,6 +66,10 @@ services:
       SOURCE_CONFIG: '{"count":30}'
       SINK_TYPES: ${SINK_TYPES:-console}
       SINK_MQTT_CONFIG: ${SINK_MQTT_CONFIG:-}
+      SINK_REDIS_STREAMS_CONFIG: ${SINK_REDIS_STREAMS_CONFIG:-}
+      SINK_RABBITMQ_CONFIG: ${SINK_RABBITMQ_CONFIG:-}
+      SINK_NATS_CONFIG: ${SINK_NATS_CONFIG:-}
+      SINK_POSTGRES_CONFIG: ${SINK_POSTGRES_CONFIG:-}
       SINK_CONSOLE_CONFIG: '{"verbose":false}'
       # Telemetry realism (off by default): correlated GPS noise + connectivity
       # dropouts (store-and-forward) + jittered cadence, applied to all sinks.

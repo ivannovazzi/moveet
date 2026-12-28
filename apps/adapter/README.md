@@ -18,6 +18,8 @@ Simulator ───────────────────────�
  GraphQL    REST     Static          MySQL      GraphQL   REST    Redpanda   Redis
                                    Postgres                       (Kafka)
                                                             Webhook   Console
+                                                          MQTT  RabbitMQ  NATS
+                                                       Redis Streams  Postgres
 ```
 
 **Sources** fetch vehicle data from a configured backend:
@@ -39,6 +41,10 @@ Simulator ───────────────────────�
 | Redpanda/Kafka | Publishes updates as Kafka messages via KafkaJS |
 | Redis          | Publishes updates via Redis Pub/Sub             |
 | MQTT           | Publishes updates to an MQTT 3.1.1 or 5 broker  |
+| Redis Streams  | Appends updates to Redis streams                |
+| RabbitMQ       | Publishes updates to an AMQP 0-9-1 exchange     |
+| NATS           | Publishes updates to NATS or JetStream subjects |
+| PostgreSQL     | Inserts updates into a table                    |
 | Webhook        | POSTs updates to a webhook URL                  |
 | Console        | Logs updates to stdout (for development)        |
 
@@ -413,6 +419,119 @@ SINK_TYPES=console,mqtt SINK_MQTT_CONFIG='{"url":"mqtt://mosquitto:1883"}' \
 docker compose exec mosquitto mosquitto_sub -v -t 'moveet/#'
 ```
 
+### Redis Streams, RabbitMQ, NATS and PostgreSQL sinks
+
+These four share the following settings with each other, and mostly with the MQTT sink:
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `payloadTemplate` | the update as JSON | Same syntax as the Redpanda sink |
+| `fanOut` | -- | Same as the Redpanda sink: one message per element of an array, reachable as `device.*` |
+| `defaultAltitude`, `defaultAccuracy` | `0`, `5` | Values for the `altitude` and `accuracy` paths |
+| `batchMode`, `batchSize` | `false`, `500` | Send `{"vehicles":[...],"timestamp":"..."}` per stream, routing key or subject. PostgreSQL has no `batchMode`; there `batchSize` is the number of rows per `INSERT`. |
+| `connectTimeoutMs`, `publishTimeoutMs` | `5000`, `5000` | Bounds on connecting and on waiting for confirmation |
+| `reconnectPeriodMs` | `1000` | First reconnect delay, doubling up to 30 s. `0` leaves recovery to the 30 s sink sweep. PostgreSQL has no such field, since its pool reconnects on the next use. |
+| `tlsCa`, `tlsCert`, `tlsKey`, `tlsKeyPassphrase` | -- | Path or inline PEM |
+| `tlsRejectUnauthorized` | `true` | `false` skips certificate checks (dev only) |
+
+Stream names, routing keys and subjects are templates with the same placeholders as
+MQTT topics, for example `{id}` and `{fleetId|unassigned}`. Separators, wildcards and
+spaces in values are percent-encoded, so the id `a.b` becomes `a%2Eb` in a routing key.
+
+An update counts as delivered once the server has confirmed it. Failed messages are
+listed in `failures`. While the server is away, publishes fail and nothing is queued in
+the client. The outbox (`SINK_OUTBOX_ENABLED`) redelivers them. A message that timed out
+may still have arrived, so expect duplicates.
+
+#### Redis Streams
+
+```bash
+SINK_TYPES=redis_streams
+SINK_REDIS_STREAMS_CONFIG={"url":"redis://localhost:6379","stream":"moveet:fleets:{fleetId|unassigned}","maxLength":50000}
+```
+
+It is separate from the `redis` sink (Pub/Sub), so both can run at once. Each entry
+has the fields `id` and `data` (JSON); in batch mode it has only `data`.
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `url` | -- | `redis://` or `rediss://` (TLS), optionally with login and database number. Takes the place of `host`, `port` and `db`. |
+| `host`, `port`, `db` | `localhost`, `6379`, `0` | Used without `url` |
+| `username`, `password` | -- | Credentials |
+| `stream` | `moveet:vehicles:positions` | Stream name template. `moveet:vehicles:{id}` makes one stream per vehicle. |
+| `maxLength` | `100000` | Approximate length each stream is trimmed to (`MAXLEN ~`). `0` keeps everything. |
+| `pipelineSize` | `500` | Entries sent in one go |
+
+#### RabbitMQ
+
+```bash
+SINK_TYPES=rabbitmq
+SINK_RABBITMQ_CONFIG={"url":"amqp://localhost:5672","username":"moveet","password":"your-password","routingKey":"fleet.{fleetId|unassigned}.vehicle.{id}"}
+```
+
+The sink declares the exchange but no queue. Consumers bind their own, for example with
+the binding key `fleet.north.#`. Messages carry `x-request-id` as a header.
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `url` | required | `amqp://` or `amqps://` (TLS), optionally with login and virtual host |
+| `username`, `password`, `vhost` | from `url`, else `guest`, `guest`, `/` | Override the URL |
+| `exchange`, `exchangeType` | `moveet.vehicles`, `topic` | `topic`, `direct` or `fanout` |
+| `declareExchange` | `true` | `false` = the exchange must exist already |
+| `durable` | `true` | The exchange survives a broker restart. Must match an existing exchange. |
+| `routingKey` | `vehicles.{id}.position` | Routing key template. In batch mode the default is `vehicles.positions`. |
+| `persistent` | `true` | Messages in durable queues survive a broker restart |
+| `mandatory` | `false` | Report a message as failed when no queue is bound for it. Otherwise the broker discards it and still confirms it. |
+| `maxInflight` | `500` | Unconfirmed messages per publish call |
+| `heartbeatSeconds` | `30` | `0` turns heartbeats off |
+
+#### NATS
+
+```bash
+SINK_TYPES=nats
+SINK_NATS_CONFIG={"servers":"nats://localhost:4222","subject":"fleet.{fleetId|unassigned}.vehicle.{id}","jetStream":true}
+```
+
+Without JetStream, a confirmed message has reached the server, which passes it to the
+subscribers connected at that moment. With `jetStream`, it has been stored by a stream.
+The sink does not create the stream; for the example above, use
+`nats stream add FLEET --subjects "fleet.>"`. Messages carry `x-request-id` as a header.
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `servers` | required | Comma-separated `nats://` or `tls://` addresses, without credentials. Any TLS field also makes TLS required. |
+| `username` and `password`, or `token`, or `credentials` | -- | Use one kind of login. `credentials` is the path or the content of a `.creds` file. |
+| `subject` | `moveet.vehicles.{id}.position` | Subject template. In batch mode the default is `moveet.vehicles.positions`. |
+| `jetStream` | `false` | Wait until a stream has stored each message |
+| `maxInflight` | `500` | JetStream only: unconfirmed messages per publish call |
+
+#### PostgreSQL
+
+```bash
+SINK_TYPES=postgres
+SINK_POSTGRES_CONFIG={"connectionString":"postgresql://moveet:your-password@localhost:5432/fleet","createTable":true}
+```
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `connectionString` | -- | Takes the place of the next row |
+| `host`, `port`, `user`, `password`, `database` | port `5432` | Used without `connectionString` |
+| `table` | `moveet_vehicle_positions` | `name` or `schema.name`: letters, digits and underscores, case-sensitive |
+| `createTable` | `false` | Create the table with the default columns when it is missing |
+| `columns` | see below | Column names and their values, for a table of your own |
+| `batchSize` | `500` | Rows per `INSERT`. A failed `INSERT` writes none of its rows. |
+| `poolSize` | `4` | Connections |
+| `tls` | `false` | Require TLS. Also on when `tlsCa` or `tlsCert` is set. |
+
+The default columns are `recorded_at` (timestamptz), `vehicle_id`, `vehicle_type` (text),
+`latitude`, `longitude`, `altitude`, `speed_kmh`, `heading`, `accuracy` (double precision)
+and `payload` (jsonb, the whole message). The table has no index; add the one your queries
+need, or turn it into a TimescaleDB hypertable on `recorded_at`.
+
+`columns` uses the syntax of `payloadTemplate`, plus `time` for the timestamp as a date and
+`payload` for the whole message:
+`{"ts":"time","vehicle":"id","region":"metadata.region","raw":"payload"}`.
+
 ## Telemetry realism
 
 An optional engine that degrades outgoing telemetry for **all** sinks to mimic
@@ -542,6 +661,12 @@ src/
       console.ts             # Console/stdout sink
       mqtt.ts                # MQTT sink (config, topics, payloads, reconnect)
       mqtt-connection.ts     # One MQTT connection: bounded, never queues offline
+      redis-streams.ts       # Redis Streams sink
+      rabbitmq.ts            # RabbitMQ sink (publisher confirms)
+      nats.ts                # NATS sink (core and JetStream)
+      postgres.ts            # PostgreSQL table sink
+      common.ts              # Settings, messages and results those four share
+      reconnecting.ts        # Reconnect with backoff for RabbitMQ and NATS
       schemas/
         canonical-telemetry.v1.avsc  # Versioned canonical telemetry AVRO schema
 ```

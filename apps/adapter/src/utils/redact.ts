@@ -19,7 +19,8 @@ const HEADERS_FIELD = /headers$/i;
 const URL_FIELD = /(?:url|uri|endpoint)$/i;
 const CONNECTION_STRING_FIELD = /connection_?string|dsn/i;
 /** Fields that decide where a plugin sends its credentials. */
-const DESTINATION_FIELD = /(?:url|uri|endpoint)$|^(?:host|port|brokers)$|connection_?string|dsn/i;
+const DESTINATION_FIELD =
+  /(?:url|uri|endpoint)$|^(?:host|port|brokers|servers)$|connection_?string|dsn/i;
 
 /** Headers whose value is safe to show; any other header may carry a credential. */
 const SAFE_HEADERS = new Set([

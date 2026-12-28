@@ -30,6 +30,10 @@ import { RedisPubSubSink } from "./plugins/sinks/redis";
 import { WebhookSink } from "./plugins/sinks/webhook";
 import { ConsoleSink } from "./plugins/sinks/console";
 import { MqttSink } from "./plugins/sinks/mqtt";
+import { RedisStreamsSink } from "./plugins/sinks/redis-streams";
+import { RabbitMqSink } from "./plugins/sinks/rabbitmq";
+import { NatsSink } from "./plugins/sinks/nats";
+import { PostgresSink } from "./plugins/sinks/postgres";
 
 const pluginManager = new PluginManager();
 
@@ -47,6 +51,10 @@ pluginManager.registerSink("redis", () => new RedisPubSubSink());
 pluginManager.registerSink("webhook", () => new WebhookSink());
 pluginManager.registerSink("console", () => new ConsoleSink());
 pluginManager.registerSink("mqtt", () => new MqttSink());
+pluginManager.registerSink("redis_streams", () => new RedisStreamsSink());
+pluginManager.registerSink("rabbitmq", () => new RabbitMqSink());
+pluginManager.registerSink("nats", () => new NatsSink());
+pluginManager.registerSink("postgres", () => new PostgresSink());
 
 async function startup(): Promise<void> {
   const config = loadConfig();
