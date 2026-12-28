@@ -1,11 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Edge, Node } from "../types";
-import {
-  priceRoute,
-  remainingDistanceKm,
-  remainingEtaSeconds,
-  type EtaPricingInputs,
-} from "../modules/eta";
+import { priceRoute, remainingEtaSeconds, type EtaPricingInputs } from "../modules/eta";
 
 /**
  * fleetsim-all-1ajn.11: route ETAs priced by the cost model instead of
@@ -51,8 +46,8 @@ describe("priceRoute", () => {
   it("returns an empty pricing for an empty route", () => {
     const pricing = priceRoute([], inputs());
     expect(pricing.totalSeconds).toBe(0);
-    expect(pricing.perEdgeSeconds).toEqual([]);
-    expect(pricing.suffixSeconds).toEqual([0]);
+    expect([...pricing.drivingSeconds]).toEqual([]);
+    expect([...pricing.suffixSeconds]).toEqual([0]);
   });
 
   it("prices an edge at its free-flow speed, not its posted limit", () => {
@@ -103,8 +98,8 @@ describe("priceRoute", () => {
       inputs({ learnedSpeedKmh: (e) => (e.id === "a" ? 30 : undefined) })
     );
     // a: 1 km at 30 = 120 s (learned). b: 1 km at 60 = 60 s (free-flow).
-    expect(pricing.perEdgeSeconds[0]).toBeCloseTo(120, 6);
-    expect(pricing.perEdgeSeconds[1]).toBeCloseTo(60, 6);
+    expect(pricing.suffixSeconds[0]).toBeCloseTo(180, 6);
+    expect(pricing.suffixSeconds[1]).toBeCloseTo(60, 6);
     expect(pricing.breakdown.learnedDistanceShare).toBeCloseTo(0.5, 6);
   });
 
@@ -135,8 +130,8 @@ describe("priceRoute", () => {
     const edges = [edge("a", 1, 60), edge("b", 1, 60)];
     const pricing = priceRoute(edges, inputs({ turnCostHours: () => 0.005 })); // 18 s
     expect(pricing.breakdown.turnSeconds).toBeCloseTo(18, 6);
-    expect(pricing.perEdgeSeconds[0]).toBeCloseTo(60, 6);
-    expect(pricing.perEdgeSeconds[1]).toBeCloseTo(78, 6);
+    expect(pricing.suffixSeconds[0]).toBeCloseTo(60 + 78, 6);
+    expect(pricing.suffixSeconds[1]).toBeCloseTo(78, 6);
   });
 
   it("charges the first turn too when the vehicle arrives on a known edge", () => {
@@ -164,7 +159,6 @@ describe("priceRoute", () => {
     expect(pricing.suffixSeconds[3]).toBe(0);
     expect(pricing.suffixSeconds[0]).toBeCloseTo(pricing.totalSeconds, 6);
     expect(pricing.suffixSeconds[1]).toBeCloseTo(300, 6); // 2 km + 3 km at 60 km/h
-    expect(pricing.suffixKm[1]).toBeCloseTo(5, 6);
   });
 
   it("records the weather factor it priced at, so a caller can detect staleness", () => {
@@ -236,21 +230,5 @@ describe("remainingEtaSeconds", () => {
       6
     );
     expect(remainingEtaSeconds(pricing, 1, 0.5)).toBeCloseTo(90, 6);
-  });
-});
-
-describe("remainingDistanceKm", () => {
-  const edges = [edge("a", 1, 60), edge("b", 2, 60), edge("c", 3, 60)];
-
-  it("counts the unfinished part of the current edge plus everything after it", () => {
-    const pricing = priceRoute(edges, inputs());
-    expect(remainingDistanceKm(pricing, 0, 0)).toBeCloseTo(6, 6);
-    expect(remainingDistanceKm(pricing, 1, 0.5)).toBeCloseTo(4, 6);
-    expect(remainingDistanceKm(pricing, 2, 1)).toBeCloseTo(0, 6);
-  });
-
-  it("returns undefined off-route", () => {
-    const pricing = priceRoute(edges, inputs());
-    expect(remainingDistanceKm(pricing, -1, 0)).toBeUndefined();
   });
 });

@@ -66,7 +66,7 @@ export class SimulationClock extends EventEmitter {
       // Default start: 7am (morning rush)
       this._currentTime = this.todayAt(options.startHour ?? 7);
     }
-    this._lastHour = this.getHour();
+    this._lastHour = this.readHour();
     this.timelineFollowsStart = options.timelineStart === undefined;
     this.timelineStart = options.timelineStart ?? this._currentTime.getTime();
   }
@@ -87,7 +87,7 @@ export class SimulationClock extends EventEmitter {
   advance(simMs: number): void {
     this.elapsedMs += simMs;
     this._currentTime = new Date(this._currentTime.getTime() + simMs);
-    const newHour = this.getHour();
+    const newHour = this.readHour();
     if (newHour !== this._lastHour) {
       this._lastHour = newHour;
       this.emit("hour:changed", newHour, this.getTimeOfDay());
@@ -113,7 +113,12 @@ export class SimulationClock extends EventEmitter {
     return this.elapsedMs;
   }
 
+  /** Hour of the day, 0 to 23. Asked for by every vehicle in every step, so it is only stored. */
   getHour(): number {
+    return this._lastHour;
+  }
+
+  private readHour(): number {
     return this.utc ? this._currentTime.getUTCHours() : this._currentTime.getHours();
   }
 
@@ -146,7 +151,7 @@ export class SimulationClock extends EventEmitter {
     if (this.timelineFollowsStart && this.elapsedMs === 0) {
       this.timelineStart = this._currentTime.getTime();
     }
-    this._lastHour = this.getHour();
+    this._lastHour = this.readHour();
     if (this._lastHour !== oldHour) {
       this.emit("hour:changed", this._lastHour, this.getTimeOfDay());
     }
@@ -156,6 +161,6 @@ export class SimulationClock extends EventEmitter {
   reset(): void {
     this._currentTime = this.startTime ? new Date(this.startTime) : this.todayAt(7);
     this._speedMultiplier = 1;
-    this._lastHour = this.getHour();
+    this._lastHour = this.readHour();
   }
 }
