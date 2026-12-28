@@ -58,10 +58,12 @@ const shared = {
 
 /** Opacity of the green while the heatmap is what to look at. deck.gl takes it to the power of 1/2.2. */
 const QUIET_FREE = 0.05;
+/** The same for the slower levels: still there to read, but the heat shows through. */
+const QUIET_SLOW = 0.4;
 
 interface TrafficOverlayProps {
   network: RoadNetwork;
-  /** The roads that run freely step back. */
+  /** The colours step back, most of all on the roads that run freely. */
   quiet?: boolean;
   /** Where the legend is portalled; inline when absent (tests, no stack yet). */
   legendSlot?: LegendSlot;
@@ -145,6 +147,7 @@ export default function TrafficOverlay({ network, quiet, legendSlot }: TrafficOv
         ...shared,
         id: "traffic-overlay-edge",
         data: shown,
+        opacity: quiet ? QUIET_SLOW : 1,
         getColor: resolveMapColor(CASING_TOKEN),
         getWidth: (line) => line.widthMeters * EDGE_SCALE,
         getLaneOffset: (line) => line.offset / EDGE_SCALE,
@@ -156,6 +159,7 @@ export default function TrafficOverlay({ network, quiet, legendSlot }: TrafficOv
         ...shared,
         id: "traffic-overlay",
         data: shown,
+        opacity: quiet ? QUIET_SLOW : 1,
         getColor: (line) => colors[line.level - 1],
         getWidth: (line) => line.widthMeters,
         getLaneOffset: (line) => line.offset,
@@ -168,6 +172,7 @@ export default function TrafficOverlay({ network, quiet, legendSlot }: TrafficOv
         id: "traffic-overlay-closed",
         visible: closed.length > 0,
         data: closed,
+        opacity: quiet ? QUIET_SLOW : 1,
         capRounded: false,
         extensions: [laneOffset, bands],
         getDashArray: BANDS,

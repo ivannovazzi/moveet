@@ -4,7 +4,7 @@
  *
  * A vehicle leaves its time on the ground it covers. One that drives past spreads
  * a few seconds along the road, one that stands in a jam piles them up on the
- * spot. Older heat fades with simulated time. The heat is not turned down for
+ * spot. On a main road it counts for more (`RoadWeights`). Older heat fades with simulated time. The heat is not turned down for
  * that: what is added gets heavier instead (`growth`), and everything is scaled
  * back once in a while (`takeFade`).
  *
@@ -15,6 +15,7 @@ import { STANDING_REASONS, type StandingReason } from "@moveet/shared-types";
 import type { vehicleStore } from "@/hooks/vehicleStore";
 import { MARK_PARKED } from "@/lib/conditions";
 import type { GroundFrame } from "./groundFrame";
+import type { RoadWeights } from "./roadWeights";
 
 /** Heat falls to 1/e in this time: nine tenths of it are from the last ten minutes. */
 export const FADE_MS = 260_000;
@@ -69,12 +70,15 @@ export interface HeatFilter {
   mark: Uint8Array;
 }
 
+/** Numbers to a segment. */
+export const SEGMENT_SIZE = 5;
+
 export class HeatField {
-  /** The ways driven in the last step, from and to in frame coordinates. */
+  /** The ways driven in the last step: from and to in frame coordinates, and the road's weight. */
   segments = new Float32Array(0);
   /** Number of segments. */
   count = 0;
-  /** What each of them adds. */
+  /** What each of them adds, times the weight of its road. */
   weight = 0;
   /** Simulated time taken in since the start, ms. */
   elapsed = 0;
@@ -101,7 +105,11 @@ export class HeatField {
   /** Where each vehicle was at the last step, by slot; NaN when that is not known. */
   private last = new Float32Array(0);
 
-  constructor(readonly frame: GroundFrame) {
+  /** Without `roads` heat counts the same everywhere. */
+  constructor(
+    readonly frame: GroundFrame,
+    private readonly roads?: RoadWeights
+  ) {
     const cell = Math.max(frame.width, frame.height) / CELLS;
     this.columns = Math.max(1, Math.round(frame.width / cell));
     this.rows = Math.max(1, Math.round(frame.height / cell));
@@ -154,7 +162,7 @@ export class HeatField {
 
   /** Take in where the next `most` vehicles got to. Returns whether that was all. */
   collect(store: Store, filter: HeatFilter, most: number): boolean {
-    const { frame, last, segments } = this;
+    const { frame, last, segments, roads } = this;
     const reach = Math.min(MAX_WAY_M, (MAX_SPEED_MPS * this.passed) / 1000 + MAX_SLACK_M);
     const { at } = store.motion;
     const end = Math.min(this.slots, this.next + most);
@@ -173,11 +181,12 @@ export class HeatField {
       last[slot * 2] = u;
       last[slot * 2 + 1] = v;
       const drove = Math.hypot((u - lastU) * frame.width, (v - lastV) * frame.height) <= reach;
-      const i = count++ * 4;
+      const i = count++ * SEGMENT_SIZE;
       segments[i] = drove ? lastU : u;
       segments[i + 1] = drove ? lastV : v;
       segments[i + 2] = u;
       segments[i + 3] = v;
+      segments[i + 4] = roads ? roads.at(u, v) : 1;
     }
     this.count = count;
     this.next = end;
@@ -193,9 +202,9 @@ export class HeatField {
     // What is left at the end of the step of heat given off all through it.
     const weight = (1 - Math.exp(-passed / FADE_MS)) * this.growth;
     this.weight = weight;
-    for (let i = 0; i < this.count * 4; i += 4) {
+    for (let i = 0; i < this.count * SEGMENT_SIZE; i += SEGMENT_SIZE) {
       grid[Math.floor(segments[i + 3] * rows) * columns + Math.floor(segments[i + 2] * columns)] +=
-        weight;
+        weight * segments[i + 4];
     }
   }
 
@@ -279,7 +288,7 @@ export class HeatField {
     const last = new Float32Array(size * 2).fill(Number.NaN);
     last.set(this.last);
     this.last = last;
-    this.segments = new Float32Array(size * 4);
+    this.segments = new Float32Array(size * SEGMENT_SIZE);
   }
 }
 

@@ -16,6 +16,7 @@ import { HeatClock } from "./heatClock";
 import { HeatField, MEMORY_MS } from "./heatField";
 import { HeatLayer } from "./HeatLayer";
 import { HEAT_STOPS } from "./heatRamp";
+import { RoadWeights } from "./roadWeights";
 
 /** Heat reaches this far past the last road, m. */
 const MARGIN_M = 600;
@@ -62,10 +63,11 @@ export default function Heatmap(props: HeatmapProps) {
   const layer = useMemo(() => {
     const bounds = networkBounds(network);
     if (!bounds) return null;
+    const frame = new GroundFrame(bounds, MARGIN_M);
     return new HeatLayer({
       ...FLAT_ON_GROUND,
       id: "heatmap",
-      field: new HeatField(new GroundFrame(bounds, MARGIN_M)),
+      field: new HeatField(frame, new RoadWeights(frame, network.features)),
       ramp: sampleRamp(HEAT_STOPS, RAMP_TEXELS),
       pickable: false,
     });
