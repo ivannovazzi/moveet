@@ -776,6 +776,14 @@ export class RoadNetwork extends EventEmitter {
     return this.nodes.size;
   }
 
+  /** Whether the map says how high its roads are. */
+  public get hasHeights(): boolean {
+    for (const node of this.nodes.values()) {
+      if (node.altitude !== undefined) return true;
+    }
+    return false;
+  }
+
   /** The GeoJSON file this graph was built from. */
   public get sourcePath(): string {
     return this.geojsonPath;

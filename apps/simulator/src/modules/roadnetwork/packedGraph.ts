@@ -45,6 +45,8 @@ export interface PackedGraph {
   // Nodes, in the builder's insertion order (ids are in PackedLists).
   /** `[lat, lon]` per node. */
   nodeCoords: Float64Array;
+  /** `altitude`, or NaN when unset (a map without heights). */
+  nodeAltitude: Float64Array;
   /** 1 where `trafficSignal` is set. */
   nodeSignal: Uint8Array;
   /** `degree`, or -1 when unset. */
@@ -140,6 +142,7 @@ export function packGraph(built: BuiltNetwork): PackResult {
   const nodeIndex = new Map<Node, number>();
   const nodeIds: string[] = new Array(nodeCount);
   const nodeCoords = new Float64Array(nodeCount * 2);
+  const nodeAltitude = new Float64Array(nodeCount);
   const nodeSignal = new Uint8Array(nodeCount);
   const nodeDegree = new Int32Array(nodeCount);
   const nodeAlt = new Int32Array(nodeCount);
@@ -150,6 +153,7 @@ export function packGraph(built: BuiltNetwork): PackResult {
     nodeIds[n] = node.id;
     nodeCoords[2 * n] = node.coordinates[0];
     nodeCoords[2 * n + 1] = node.coordinates[1];
+    nodeAltitude[n] = node.altitude ?? Number.NaN;
     if (node.trafficSignal !== undefined && node.trafficSignal !== true) {
       throw new Error(`Unexpected trafficSignal value on node ${node.id}`);
     }
@@ -300,6 +304,7 @@ export function packGraph(built: BuiltNetwork): PackResult {
   const graph: PackedGraph = {
     strings,
     nodeCoords,
+    nodeAltitude,
     nodeSignal,
     nodeDegree,
     nodeAlt,
@@ -377,7 +382,8 @@ export function* unpackGraph(
       coordinates: [graph.nodeCoords[2 * i], graph.nodeCoords[2 * i + 1]],
       connections: [],
     };
-    // Same property order as the builder: trafficSignal, then degree, then altIndex.
+    // Same property order as the builder: altitude, trafficSignal, then degree, then altIndex.
+    if (!Number.isNaN(graph.nodeAltitude[i])) node.altitude = graph.nodeAltitude[i];
     if (graph.nodeSignal[i] === 1) node.trafficSignal = true;
     if (graph.nodeDegree[i] !== NO_INDEX) node.degree = graph.nodeDegree[i];
     if (graph.nodeAlt[i] !== NO_INDEX) {

@@ -246,7 +246,7 @@ export class RedpandaSink implements DataSink {
       label: "Default Altitude (m)",
       type: "number",
       default: 0,
-      placeholder: "metres above sea level (trajectory format)",
+      placeholder: "metres above sea level, for maps without heights",
     },
     {
       name: "defaultAccuracy",

@@ -36,7 +36,7 @@ docker compose -f docker-compose.ghcr.yml up
 
 ### Use your own city
 
-Open Session, then Maps in the dashboard, and pick an area anywhere in the world. The simulator downloads the OpenStreetMap extract from Geofabrik, builds the road network with water, parks and 3D buildings, and adds it to its map library. You can switch maps without a restart. Builds need [osmium-tool](https://osmcode.org/osmium-tool/) ≥ 1.14, which the Docker image includes.
+Open Session, then Maps in the dashboard, and pick an area anywhere in the world. The simulator downloads the OpenStreetMap extract from Geofabrik, builds the road network with its heights, water, parks and 3D buildings, and adds it to its map library. You can switch maps without a restart. Builds need [osmium-tool](https://osmcode.org/osmium-tool/) ≥ 1.14, which the Docker image includes.
 
 To prepare a road network from the command line, use the [network CLI](apps/network/):
 

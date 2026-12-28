@@ -15,6 +15,7 @@ import Region from "./shell/Region";
 import LegendStackView from "./Map/LegendStack";
 import ViewportSubscription, { setViewport } from "./Map/ViewportSubscription";
 import Attribution from "./Map/Attribution";
+import { useMapHasHeights } from "./data/mapRevision";
 import FollowKeyView from "./Map/FollowKey";
 import { startFollowing, stopFollowing, useFollowing } from "./components/Map/follow";
 import MapInstruments from "./Map/MapInstruments";
@@ -257,6 +258,7 @@ export default function App() {
   const { hiddenVehicleTypes, toggleVehicleType } = useVehicleTypeFilter();
 
   const { network, loading: networkLoading } = useNetwork();
+  const hasHeights = useMapHasHeights();
   const { roads, loading: roadsLoading } = useRoads();
   // The map library: switch toasts and build progress outlive the Maps panel.
   useMapsSync();
@@ -1272,7 +1274,7 @@ export default function App() {
                     interactive={false}
                     className="map-tiny:self-start phone:self-end"
                   >
-                    <Attribution />
+                    <Attribution heights={hasHeights} />
                   </Region>
                 }
                 center={

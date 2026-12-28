@@ -437,7 +437,7 @@ describe("Vehicle Types", () => {
           speed: 30,
           bearing: 90,
           progress: 0,
-          currentEdge: { id: "e1" },
+          currentEdge: { start: {}, end: {} },
         } as unknown as Vehicle;
 
         const dto = serializeVehicle(vehicle);

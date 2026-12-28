@@ -196,8 +196,20 @@ function expectSameNetwork(actual: RoadNetwork, expected: RoadNetwork): void {
   expect.fail("the networks differ in a way toEqual ignores (undefined keys or prototypes)");
 }
 
+/** The rich network with a height on every road point, as map builds make them. */
+function hillyNetworkPath(): string {
+  const map = JSON.parse(fs.readFileSync(richNetworkPath(), "utf8")) as FeatureCollection;
+  for (const { geometry } of map.features) {
+    if (geometry.type !== "LineString") continue;
+    for (const point of geometry.coordinates) point.push(heightOf(point));
+  }
+  return writeTmp("hilly.geojson", JSON.stringify(map));
+}
+const heightOf = ([lon, lat]: number[]) => Math.round((lon + lat) * 1e5) / 10;
+
 const fixtures: Array<[string, () => string]> = [
   ["rich synthetic network", richNetworkPath],
+  ["network with heights", hillyNetworkPath],
   ["test-network fixture", () => path.join(FIXTURES, "test-network.geojson")],
   ["integration-network fixture", () => path.join(FIXTURES, "integration-network.geojson")],
   ["bundled default map", () => BUNDLED],
@@ -222,6 +234,20 @@ describe("off-thread graph build", () => {
     const expected = new RoadNetwork(p, options);
     const actual = await RoadNetwork.loadOffThread(p, options);
     expectSameNetwork(actual, expected);
+  });
+
+  it("reads heights into the nodes, and changes nothing else because of them", () => {
+    const hilly = new RoadNetwork(hillyNetworkPath());
+    const flat = new RoadNetwork(richNetworkPath());
+    expect([flat.hasHeights, hilly.hasHeights]).toEqual([false, true]);
+
+    const { nodes } = hilly as unknown as { nodes: Map<string, Node> };
+    for (const node of nodes.values()) {
+      expect(node.altitude).toBe(heightOf([node.coordinates[1], node.coordinates[0]]));
+      delete node.altitude;
+    }
+    // Costs, landmarks, roads and the coordinates that clients get.
+    expectSameNetwork(hilly, flat);
   });
 
   it("covers the branches it claims to (sanity check on the rich fixture)", () => {

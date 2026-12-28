@@ -91,7 +91,7 @@ interface DeviceState {
   bornAt: number;
   /** Wall-clock end of the current frozen-GPS window; 0 = not frozen. */
   frozenUntil: number;
-  frozenFix: Pick<VehicleDTO, "position" | "speed" | "heading" | "standing"> | null;
+  frozenFix: Pick<VehicleDTO, "position" | "altitude" | "speed" | "heading" | "standing"> | null;
   /** Wall-clock end of the current teleport window; 0 = not teleporting. */
   teleportUntil: number;
   teleportOffset: { dLat: number; dLon: number } | null;
@@ -710,6 +710,7 @@ export class DeviceFaultManager extends EventEmitter {
     }
 
     let position: Position = dto.position;
+    let altitude = dto.altitude;
     let speed = dto.speed;
     let heading = dto.heading;
     let standing = dto.standing;
@@ -732,6 +733,7 @@ export class DeviceFaultManager extends EventEmitter {
     if (profile.frozenGps) {
       if (now < device.frozenUntil && device.frozenFix) {
         position = device.frozenFix.position;
+        altitude = device.frozenFix.altitude;
         speed = device.frozenFix.speed;
         heading = device.frozenFix.heading;
         standing = device.frozenFix.standing;
@@ -746,7 +748,7 @@ export class DeviceFaultManager extends EventEmitter {
           const { minDurationMs, maxDurationMs } = profile.frozenGps;
           const duration = minDurationMs + device.rng.next() * (maxDurationMs - minDurationMs);
           device.frozenUntil = now + duration;
-          device.frozenFix = { position, speed, heading, standing };
+          device.frozenFix = { position, altitude, speed, heading, standing };
           active.push("frozen_gps");
           this.counts.frozen_gps++;
         }
@@ -807,6 +809,7 @@ export class DeviceFaultManager extends EventEmitter {
       position,
       speed,
       heading,
+      ...(altitude !== undefined && { altitude }),
       ...(standing && { standing }),
       timestamp,
       faults,

@@ -124,6 +124,7 @@ function noteJob(job: MapJob): void {
     toast.success(
       job.kind === "land" ? `Added water and parks to ${jobName(job)}` : `Built ${jobName(job)}`
     );
+    if (job.warning) toast.info(`${jobName(job)}: ${job.warning}`);
     // Built, but `activate: true` could not switch to it.
     if (job.error) toast.info(`${jobName(job)} was built but not switched to: ${job.error}`);
     void refreshLibrary();

@@ -1,6 +1,14 @@
 import type { LaneOffset, StandingReason, VehicleDirection } from "@moveet/shared-types";
 import type { Vehicle, VehicleDTO, Route, Edge, Node } from "../types";
 
+/** How high up a vehicle is, in metres to 0.1, or undefined on a map without heights. */
+export function altitudeOf({ currentEdge, progress }: Vehicle): number | undefined {
+  const from = currentEdge.start.altitude;
+  const to = currentEdge.end.altitude;
+  if (from === undefined || to === undefined) return undefined;
+  return Math.round((from + (to - from) * progress) * 10) / 10;
+}
+
 /**
  * Internal `Vehicle` -> wire `VehicleDTO`.
  *
@@ -25,6 +33,8 @@ export function serializeVehicle(
     heading: vehicle.bearing,
     fleetId,
   };
+  const altitude = altitudeOf(vehicle);
+  if (altitude !== undefined) dto.altitude = altitude;
   if (laneOffset) dto.laneOffset = laneOffset;
   if (etaSeconds !== undefined) dto.etaSeconds = etaSeconds;
   if (standing) dto.standing = standing;

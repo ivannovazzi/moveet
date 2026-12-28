@@ -8,6 +8,7 @@ import { exportNetwork } from "./commands/export.js";
 import { prune } from "./commands/prune.js";
 import { validate } from "./commands/validate.js";
 import { diff } from "./commands/diff.js";
+import { addHeightsToFile } from "./commands/heights.js";
 import { prepare } from "./commands/prepare.js";
 import { buildings, DEFAULT_BUILDINGS_OUTPUT } from "./commands/buildings.js";
 import { land, DEFAULT_LAND_OUTPUT } from "./commands/land.js";
@@ -103,6 +104,15 @@ program
   .action((opts: { input: string }) => {
     const report = validate(opts.input);
     if (!report.passed) process.exit(1);
+  });
+
+program
+  .command("heights")
+  .description("Give the roads of a network GeoJSON their height above sea level")
+  .requiredOption("--input <path>", "GeoJSON file, changed in place")
+  .action(async (opts: { input: string }) => {
+    const points = await addHeightsToFile(opts.input, { cacheDir: CACHE_DIR });
+    console.log(`Heights: ${points.toLocaleString()} road points`);
   });
 
 program

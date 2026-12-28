@@ -30,6 +30,7 @@ function sampleToUpdate(s: DegradedSample): VehicleUpdate {
     longitude: s.longitude,
     speed: s.speed,
     heading: s.heading,
+    ...(s.altitude !== undefined ? { altitude: s.altitude } : {}),
     accuracy: s.accuracy,
     timestamp: s.timestamp,
     connected: s.connected,
@@ -90,6 +91,7 @@ export class RealismEngine {
         existing.trueLon = u.longitude;
         existing.trueSpeed = u.speed;
         existing.trueHeading = u.heading;
+        existing.trueAltitude = u.altitude;
         existing.metadata = u.metadata;
         existing.lastIngestAt = t;
       } else {
@@ -98,6 +100,7 @@ export class RealismEngine {
           trueLon: u.longitude,
           trueSpeed: u.speed,
           trueHeading: u.heading,
+          trueAltitude: u.altitude,
           metadata: u.metadata,
           errEast: 0,
           errNorth: 0,
@@ -217,6 +220,7 @@ export class RealismEngine {
       longitude: d.trueLon + dLon,
       speed: d.trueSpeed,
       heading: d.trueHeading,
+      ...(d.trueAltitude !== undefined ? { altitude: d.trueAltitude } : {}),
       accuracy: this.accuracyFor(d.conn),
       timestamp: t,
       connected: d.conn !== "disconnected",

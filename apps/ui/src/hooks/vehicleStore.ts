@@ -69,6 +69,8 @@ class VehicleStore {
   bumper = new Float32Array(INITIAL_SLOTS);
   /** Seconds to the end of the route; NaN without one. */
   eta = new Float64Array(INITIAL_SLOTS);
+  /** Metres above sea level; NaN on a map without heights. */
+  altitude = new Float64Array(INITIAL_SLOTS);
   /** Why it stands still, as its place in `STANDING_REASONS` plus one; 0 when not said. */
   standing = new Uint8Array(INITIAL_SLOTS);
   /** Counts the vehicles a slot has held, to tell a reused slot from an update. */
@@ -157,6 +159,7 @@ class VehicleStore {
       this.epoch = frame.epoch;
       this.definitions = [];
       this.slotByHandle = [];
+      this.altitude.fill(Number.NaN);
     }
     for (const definition of frame.definitions) {
       this.definitions[definition.handle] = definition;
@@ -216,6 +219,10 @@ class VehicleStore {
     for (let k = 0; k < frame.standing.length; k += 2) {
       const slot = this.slotByHandle[frame.handles[frame.standing[k]]];
       if (slot !== undefined) this.standing[slot] = frame.standing[k + 1] + 1;
+    }
+    for (let k = 0; k < frame.altitudes.length; k += 2) {
+      const slot = this.slotByHandle[frame.handles[frame.altitudes[k] as number]];
+      if (slot !== undefined) this.altitude[slot] = frame.altitudes[k + 1] ?? Number.NaN;
     }
     for (const handle of frame.gone) {
       const slot = this.slotByHandle[handle];
@@ -326,6 +333,8 @@ class VehicleStore {
     target.heading = this.heading[slot];
     setOptional(target, "fleetId", info.fleetId);
     setOptional(target, "etaSeconds", Number.isNaN(this.eta[slot]) ? undefined : this.eta[slot]);
+    const altitude = this.altitude[slot];
+    setOptional(target, "altitude", Number.isNaN(altitude) ? undefined : altitude);
     setOptional(target, "standing", STANDING_REASONS[this.standing[slot] - 1]);
     setOptional(target, "timestamp", sample?.timestamp);
     setOptional(target, "faults", sample?.faults);
@@ -337,6 +346,7 @@ class VehicleStore {
     const slot = this.freeSlots.pop() ?? this.infos.length;
     if (slot >= this.lat.length) this.grow();
     this.generation[slot]++;
+    this.altitude[slot] = Number.NaN;
     this.slotById.set(id, slot);
     return slot;
   }
@@ -371,13 +381,14 @@ class VehicleStore {
   }
 
   private write(vehicle: VehicleDTO): number {
-    const { id, position, speed, heading, etaSeconds, standing, timestamp, faults, laneOffset } =
-      vehicle;
+    const { id, position, speed, heading, altitude, etaSeconds, standing } = vehicle;
+    const { timestamp, faults, laneOffset } = vehicle;
     const slot = this.place(vehicle);
     this.lat[slot] = position[0];
     this.lng[slot] = position[1];
     this.speed[slot] = speed ?? 0;
     this.heading[slot] = heading ?? 0;
+    this.altitude[slot] = altitude ?? Number.NaN;
     this.eta[slot] = etaSeconds ?? Number.NaN;
     this.standing[slot] = standing ? STANDING_REASONS.indexOf(standing) + 1 : 0;
     this.placeOnRoad(slot, laneOffset);
@@ -413,6 +424,7 @@ class VehicleStore {
     this.lng = widen(this.lng);
     this.speed = widen(this.speed);
     this.heading = widen(this.heading);
+    this.altitude = widen(this.altitude);
     this.eta = widen(this.eta);
     this.roadLat = widen(this.roadLat);
     this.roadLng = widen(this.roadLng);
@@ -574,11 +586,9 @@ class VehicleStore {
 }
 
 /** Assign an optional field, without adding the key just to say it is absent. */
-function setOptional<K extends "fleetId" | "etaSeconds" | "standing" | "timestamp" | "faults">(
-  target: VehicleDTO,
-  key: K,
-  value: VehicleDTO[K]
-): void {
+function setOptional<
+  K extends "fleetId" | "altitude" | "etaSeconds" | "standing" | "timestamp" | "faults",
+>(target: VehicleDTO, key: K, value: VehicleDTO[K]): void {
   if (value !== undefined || key in target) target[key] = value;
 }
 

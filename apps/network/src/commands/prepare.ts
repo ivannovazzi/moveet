@@ -8,6 +8,7 @@ import { filter, DEFAULT_ROAD_CLASSES } from "./filter.js";
 import { exportNetwork } from "./export.js";
 import { prune } from "./prune.js";
 import { validate } from "./validate.js";
+import { addHeightsToFile } from "./heights.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // commands/ lives one level below src/, .cache sits at the app root → ../../
@@ -88,7 +89,8 @@ export async function prepare(opts: PrepareOptions): Promise<void> {
     console.log(`  3. filter    classes: ${classes.join(",")} → ${pbfFiltered}`);
     console.log(`  4. export    → ${output}`);
     console.log(`  5. prune     keep largest connected component`);
-    console.log(`  6. validate  ${output}\n`);
+    console.log(`  6. validate  ${output}`);
+    console.log(`  7. heights   from the Copernicus GLO-30 elevation model\n`);
     return;
   }
 
@@ -114,6 +116,13 @@ export async function prepare(opts: PrepareOptions): Promise<void> {
   if (!report.passed) {
     console.error("Validation failed — see report above");
     process.exit(1);
+  }
+
+  try {
+    const points = await addHeightsToFile(output, { cacheDir: CACHE_DIR });
+    console.log(`\nHeights: ${points.toLocaleString()} road points`);
+  } catch (error) {
+    console.warn(`\nThe network has no heights: ${error instanceof Error ? error.message : error}`);
   }
 
   console.log(`\nNetwork ready: ${output}\n`);

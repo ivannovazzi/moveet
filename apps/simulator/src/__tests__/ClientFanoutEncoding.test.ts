@@ -141,6 +141,31 @@ describe("binary clients", () => {
     expect(binary.received().map(([v]) => v.fleetId)).toEqual([undefined, undefined, "f1", "f1"]);
   });
 
+  it("are told an altitude in whole metres when it changes, and keep it in between", () => {
+    const binary = connect(BINARY_VEHICLES_PROTOCOL);
+    const json = connect();
+    flush(vehicle("a", -1.1, { altitude: 250.2 }), vehicle("flat", -1.1));
+    flush(vehicle("a", -1.2, { altitude: 250.4 }), vehicle("flat", -1.2));
+    flush(vehicle("a", -1.3, { altitude: 251.7 }), vehicle("flat", -1.3));
+    // As after a switch to a map without heights.
+    flush(vehicle("a", -1.4), vehicle("flat", -1.4));
+
+    const sent = binary.send.mock.calls.map(([payload]) => decodeVehicleFrame(payload)?.altitudes);
+    expect(sent).toEqual([[0, 250], [], [0, 252], [0, null]]);
+    expect(binary.received().map(([a]) => a.altitude)).toEqual([250, 250, 252, undefined]);
+    expect(json.received().map(([a]) => a.altitude)).toEqual([250.2, 250.4, 251.7, undefined]);
+  });
+
+  it("are told the altitude on joining others that know it already", () => {
+    const early = connect(BINARY_VEHICLES_PROTOCOL);
+    flush(vehicle("a", -1.1, { altitude: 250 }));
+    const late = connect(BINARY_VEHICLES_PROTOCOL);
+    flush(vehicle("a", -1.2, { altitude: 250 }));
+    flush(vehicle("a", -1.3, { altitude: 250 }));
+    expect(early.received().at(-1)?.[0].altitude).toBe(250);
+    expect(late.received().map(([a]) => a.altitude)).toEqual([250, 250]);
+  });
+
   it("are delta-filtered like JSON clients", () => {
     const binary = connect(BINARY_VEHICLES_PROTOCOL);
     flush(vehicle("still"), vehicle("moving", -1.1));
