@@ -72,6 +72,11 @@ export interface VehicleDTO {
    */
   laneOffset?: LaneOffset;
   /**
+   * Metres above sea level, interpolated along the road. Absent on a map without
+   * heights.
+   */
+  altitude?: number;
+  /**
    * Seconds until the vehicle reaches the end of its active route, as of this
    * sample. Absent when it has no route.
    *
@@ -373,6 +378,8 @@ export interface VehicleUpdate {
   speed?: number;
   /** Heading / course over ground in degrees, when the source provides it. */
   heading?: number;
+  /** Metres above sea level, when the source knows it. */
+  altitude?: number;
   /** Reported horizontal accuracy in meters (e.g. GPS HDOP-derived). */
   accuracy?: number;
   /** Device fix timestamp (epoch ms). Distinct from server arrival time. */
@@ -476,6 +483,8 @@ export type HighwayType =
 export interface Node {
   id: string;
   coordinates: Position;
+  /** Metres above sea level. Absent on a map without heights. */
+  altitude?: number;
   connections: Edge[];
   trafficSignal?: boolean; // true when OSM highway=traffic_signals node
   /**

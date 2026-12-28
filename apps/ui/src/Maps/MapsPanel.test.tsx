@@ -486,6 +486,17 @@ describe("build progress", () => {
     expect(screen.getByText("osmium exited with 1")).toBeInTheDocument();
   });
 
+  it("says what a built map had to do without", async () => {
+    server({ "GET /maps/jobs": { body: { jobs: [job()] } } });
+    render(<Harness />);
+    await screen.findByRole("progressbar", { name: "Porto build progress" });
+    const warning = "The map has no heights: fetch failed";
+    act(() => wsHandlers.mapjob(job({ status: "done", progress: 1, mapId: "porto", warning })));
+    expect(toast.success).toHaveBeenCalledWith("Built Porto");
+    expect(toast.info).toHaveBeenCalledWith(`Porto: ${warning}`);
+    expect(screen.getByText(warning)).toBeInTheDocument();
+  });
+
   it("reports a build whose auto-switch failed as built, with a warning", async () => {
     server({ "GET /maps/jobs": { body: { jobs: [job({ activate: true })] } } });
     render(<Harness />);

@@ -15,11 +15,32 @@ function makeVehicle(overrides?: Partial<Vehicle>): Vehicle {
     routeProgress: 0,
     interval: null,
     targetSpeed: 45,
+    currentEdge: { start: {}, end: {} },
+    progress: 0,
     ...overrides,
   } as unknown as Vehicle;
 }
 
 describe("serializeVehicle", () => {
+  const onEdge = (start?: number, end?: number, progress = 0.25) =>
+    makeVehicle({
+      currentEdge: {
+        start: { altitude: start },
+        end: { altitude: end },
+      } as unknown as Edge,
+      progress,
+    });
+
+  it("interpolates the altitude along the road, to 0.1 m", () => {
+    expect(serializeVehicle(onEdge(250, 260)).altitude).toBe(252.5);
+    expect(serializeVehicle(onEdge(260, 250.3, 1)).altitude).toBe(250.3);
+    expect(serializeVehicle(onEdge(-3, 0, 1 / 3)).altitude).toBe(-2);
+  });
+
+  it("has no altitude on a map without heights", () => {
+    expect(serializeVehicle(onEdge())).not.toHaveProperty("altitude");
+  });
+
   it("maps bearing to heading", () => {
     const v = makeVehicle({ bearing: 270 });
     const dto = serializeVehicle(v);

@@ -195,8 +195,9 @@ The Redpanda sink supports three output shapes via its `format` config field:
   has no `vehicleId` — the engine resolves `deviceId → vehicleId` itself from the
   connector's assignment events. `speed` is converted km/h → m/s, `heading` is
   normalized to `[0, 360)`, `ignition` is derived from speed, and
-  `altitude`/`accuracy` (which moveet does not simulate) come from the
-  `defaultAltitude` / `defaultAccuracy` config fields.
+  `altitude` is the vehicle's own on a map with road heights. On other maps it comes from
+  the `defaultAltitude` config field, as `accuracy` (which moveet does not simulate)
+  always does from `defaultAccuracy`.
 
 ```json
 {
@@ -363,7 +364,7 @@ SINK_MQTT_CONFIG={"url":"mqtt://localhost:1883","topic":"fleet/{fleetId|unassign
 | `retain` | `false` | Keep the last message per topic for new subscribers |
 | `payloadTemplate` | the update as JSON | Same syntax as the Redpanda sink |
 | `fanOut` | -- | Same as the Redpanda sink: one message per element of an array, reachable as `device.*` |
-| `defaultAltitude`, `defaultAccuracy` | `0`, `5` | Values for the `altitude` and `accuracy` paths in `payloadTemplate` |
+| `defaultAltitude`, `defaultAccuracy` | `0`, `5` | Values for the `altitude` and `accuracy` paths in `payloadTemplate` when an update has none (`altitude`: on maps without road heights) |
 | `batchMode`, `batchSize` | `false`, `500` | Send `{"vehicles":[...],"timestamp":"..."}`, with at most `batchSize` vehicles per message (`0` = no limit) |
 | `availabilityTopic` | off | Retained `online` / `offline` status of the adapter |
 | `keepaliveSeconds` | `30` | `0` turns keepalive off |

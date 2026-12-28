@@ -249,6 +249,23 @@ describe("RedpandaSink", () => {
       expect(payload.accuracy).toBe(8);
     });
 
+    it("prefers the vehicle's own altitude to the default, also at sea level", async () => {
+      await sink.connect({
+        brokers: "localhost:9092",
+        format: "trajectory",
+        defaultAltitude: 1650,
+      });
+      const update = { latitude: 0, longitude: 0, speed: 36, heading: 0 };
+      await sink.publishUpdates([
+        { ...update, id: "1", altitude: 371.5 },
+        { ...update, id: "2", altitude: 0 },
+      ]);
+
+      const { messages } = mockSend.mock.calls[0][0];
+      const altitudes = messages.map((m: { value: string }) => JSON.parse(m.value).altitude);
+      expect(altitudes).toEqual([371.5, 0]);
+    });
+
     it("rejects an invalid format value", async () => {
       await expect(sink.connect({ brokers: "localhost:9092", format: "bogus" })).rejects.toThrow(
         /invalid format/

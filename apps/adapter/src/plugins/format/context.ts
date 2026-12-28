@@ -49,9 +49,9 @@ export interface ContextDefaults {
  * Build the per-message context every template / `keyField` resolves against.
  * `speed` is m/s (the trajectory-engine's unit), `speedKmh` is the raw source
  * value. Update-supplied `timestamp`/`accuracy`/`connected` (e.g. from the
- * realism engine) take precedence; otherwise `ts` falls back to the batch
- * `Date.now()`, `accuracy` to the configured default, and `ignition` is derived
- * from m/s speed.
+ * realism engine) and `altitude` take precedence; otherwise `ts` falls back to
+ * the batch `Date.now()`, `accuracy` and `altitude` to the configured defaults,
+ * and `ignition` is derived from m/s speed.
  */
 export function buildContext(
   update: VehicleUpdate,
@@ -72,7 +72,7 @@ export function buildContext(
     // A disconnected fix means ignition off regardless of speed; otherwise
     // derive it from ground speed as before.
     ignition: update.connected === false ? false : speed > 0.5,
-    altitude: defaults.altitude,
+    altitude: update.altitude ?? defaults.altitude,
     accuracy: update.accuracy ?? defaults.accuracy,
     metadata: update.metadata ?? {},
   };

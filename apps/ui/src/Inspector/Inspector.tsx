@@ -242,6 +242,13 @@ export default function Inspector({ vehicle, poi, road, fleet, job, conditions }
               <Fact label="Heading">
                 <span className={mono}>{Math.round(vehicle.heading)}°</span>
               </Fact>
+              {vehicle.altitude !== undefined && (
+                <Fact label="Altitude">
+                  <span className={mono} title="Above sea level">
+                    {Math.round(vehicle.altitude)} m
+                  </span>
+                </Fact>
+              )}
               <Fact label="Type">{vehicle.type}</Fact>
               <Fact label="Fleet">{fleet?.name ?? vehicle.fleetId ?? "None"}</Fact>
               {job && (

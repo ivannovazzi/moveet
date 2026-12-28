@@ -22,7 +22,7 @@
 // The tail also says how the vehicles got where the columns put them: over what
 // time, around which corners, and which of them were not followed on the way.
 // And it says how far off the middle of the road, where every position is, they
-// are to be drawn, and why those that stand still do.
+// are to be drawn, why those that stand still do, and how high up they are.
 // A client that ignores all of that still has every position.
 //
 // Columns rather than records: every column is naturally aligned, so a client
@@ -112,6 +112,13 @@ export interface VehicleFrameTail extends Partial<VehicleFrameTimes> {
    * index in the columns and the place of the reason in `STANDING_REASONS`.
    */
   standing?: number[];
+  /**
+   * `VehicleDTO.altitude` in whole metres, two values each: the index in the columns
+   * and the altitude, or null for a vehicle that no longer has one. Only of vehicles
+   * whose altitude is not what this client was last told: it changes slowly, so it is
+   * not worth a column. The others keep theirs.
+   */
+  altitudes?: (number | null)[];
   /** Indexes of vehicles that did not drive here from where they were last sent. */
   jumps?: number[];
   /** Handles of vehicles this client no longer gets every move of. */
@@ -129,6 +136,8 @@ export interface VehicleFrameMotion {
   /** Corners passed, by index into the vehicles. */
   paths?: ReadonlyArray<readonly Position[] | undefined>;
   jumps?: readonly number[];
+  /** Altitudes to tell, by index into the vehicles; undefined where there is no news. */
+  altitudes?: ReadonlyArray<number | null | undefined>;
   gone?: readonly number[];
   outside?: number;
 }
@@ -151,6 +160,8 @@ export interface VehicleFrame {
   lanes?: Int8Array;
   /** As sent, see {@link VehicleFrameTail.standing}. */
   standing: number[];
+  /** As sent, see {@link VehicleFrameTail.altitudes}. */
+  altitudes: (number | null)[];
   paths: number[];
   jumps: number[];
   gone: number[];
@@ -188,6 +199,7 @@ export function encodeVehicleFrame(
       {
         ...motion,
         paths: motion.paths && keep.map((i) => motion.paths?.[i]),
+        altitudes: motion.altitudes && keep.map((i) => motion.altitudes?.[i]),
         jumps: motion.jumps?.map((i) => keep.indexOf(i)).filter((i) => i >= 0),
         outside: keep.filter((i) => i >= vehicles.length - (motion.outside ?? 0)).length,
       }
@@ -208,6 +220,10 @@ export function encodeVehicleFrame(
   const lanes = encodeLanes(vehicles, n - (motion.outside ?? 0));
   if (lanes) tail.lanes = lanes;
   if (standing.length > 0) tail.standing = standing;
+  const altitudes = (motion.altitudes ?? []).flatMap((metres, i) =>
+    metres === undefined ? [] : [i, metres]
+  );
+  if (altitudes.length > 0) tail.altitudes = altitudes;
   if (motion.jumps?.length) tail.jumps = [...motion.jumps];
   if (motion.gone?.length) tail.gone = [...motion.gone];
   if (motion.outside) tail.outside = motion.outside;
@@ -353,6 +369,7 @@ export function decodeVehicleFrame(data: ArrayBuffer | Uint8Array): VehicleFrame
         : undefined,
     lanes,
     standing: tail.standing ?? [],
+    altitudes: tail.altitudes ?? [],
     paths: tail.paths ?? [],
     jumps: tail.jumps ?? [],
     gone: tail.gone ?? [],
@@ -364,6 +381,7 @@ export function decodeVehicleFrame(data: ArrayBuffer | Uint8Array): VehicleFrame
 export class VehicleFrameReader {
   private epoch: number | undefined;
   private readonly roster = new Map<number, VehicleDefinition>();
+  private readonly altitudes = new Map<number, number>();
 
   /** Returns null when `data` is not a vehicle frame. */
   read(data: ArrayBuffer | Uint8Array): VehicleDTO[] | null {
@@ -371,6 +389,7 @@ export class VehicleFrameReader {
     if (!frame) return null;
     if (frame.epoch !== this.epoch) {
       this.roster.clear();
+      this.altitudes.clear();
       this.epoch = frame.epoch;
     }
     for (const definition of frame.definitions) this.roster.set(definition.handle, definition);
@@ -379,6 +398,12 @@ export class VehicleFrameReader {
     const standing = new Map<number, number>();
     for (let k = 0; k < frame.standing.length; k += 2) {
       standing.set(frame.standing[k], frame.standing[k + 1]);
+    }
+    for (let k = 0; k < frame.altitudes.length; k += 2) {
+      const handle = frame.handles[frame.altitudes[k] as number];
+      const metres = frame.altitudes[k + 1];
+      if (metres === null) this.altitudes.delete(handle);
+      else this.altitudes.set(handle, metres);
     }
     const vehicles: VehicleDTO[] = [];
     for (let i = 0; i < frame.count; i++) {
@@ -399,6 +424,8 @@ export class VehicleFrameReader {
       if (fleetId !== undefined) vehicle.fleetId = fleetId;
       const laneOffset = laneOffsetAt(frame, i);
       if (laneOffset) vehicle.laneOffset = laneOffset;
+      const altitude = this.altitudes.get(frame.handles[i]);
+      if (altitude !== undefined) vehicle.altitude = altitude;
       if (!Number.isNaN(frame.eta[i])) vehicle.etaSeconds = frame.eta[i];
       const reason = STANDING_REASONS[standing.get(i) ?? -1];
       if (reason) vehicle.standing = reason;

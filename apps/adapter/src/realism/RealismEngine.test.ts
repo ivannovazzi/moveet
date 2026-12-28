@@ -48,6 +48,33 @@ describe("RealismEngine (enabled) ingest", () => {
     expect(engine.getStatus().devices).toBe(1);
   });
 
+  it("reports the altitude last ingested, and none when there is none", async () => {
+    const { engine, publish, advance } = makeEngine({
+      enabled: true,
+      reportingPeriodMs: 1000,
+      jitterMs: 0,
+      connectivity: { meanConnectedS: 1e9, degradedFromConnectedS: 1e9 },
+    });
+    const fix = { latitude: 1, longitude: 2 };
+    await engine.ingest([
+      { ...fix, id: "hill", altitude: 300 },
+      { ...fix, id: "flat" },
+    ]);
+    await engine.ingest([
+      { ...fix, id: "hill", altitude: 310 },
+      { ...fix, id: "flat" },
+    ]);
+    for (let i = 0; i < 8; i++) {
+      advance(250);
+      await engine.tick();
+    }
+    const updates = publish.mock.calls.flatMap(([batch]) => batch);
+    const altitudes = (id: string) =>
+      new Set(updates.filter((u) => u.id === id).map((u) => u.altitude));
+    expect(altitudes("hill")).toEqual(new Set([310]));
+    expect(altitudes("flat")).toEqual(new Set([undefined]));
+  });
+
   it("clears device state when toggled off so re-enable starts clean", async () => {
     const { engine } = makeEngine({ enabled: true });
     await engine.ingest([{ id: "v1", latitude: 1, longitude: 2 }]);

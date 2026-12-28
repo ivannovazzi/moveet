@@ -42,6 +42,7 @@ export interface DegradedSample {
   longitude: number;
   speed?: number;
   heading?: number;
+  altitude?: number;
   accuracy: number;
   timestamp: number;
   connected: boolean;
@@ -53,6 +54,7 @@ export interface DeviceState {
   trueLon: number;
   trueSpeed?: number;
   trueHeading?: number;
+  trueAltitude?: number;
   metadata?: Record<string, unknown>;
   errEast: number;
   errNorth: number;

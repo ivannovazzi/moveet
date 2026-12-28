@@ -91,6 +91,27 @@ describe("vehicleStore: binary frames", () => {
     expect(vehicleStore.getAll().get("v1")?.position).toEqual([2, 2]);
   });
 
+  it("keeps a vehicle's altitude until it is told another, and not for the next vehicle", () => {
+    const [a, b] = ["a", "b"].map((id) => createVehicleDTO({ id }));
+    const altitudes = () => ["a", "b"].map((id) => vehicleStore.get(id)?.altitude);
+    vehicleStore.applyFrame({
+      ...frameOf([a, b]),
+      altitudes: [0, 250, 1, 371],
+    });
+    expect(altitudes()).toEqual([250, 371]);
+    vehicleStore.applyFrame({
+      ...frameOf([a, b], { define: false }),
+      altitudes: [1, null],
+    });
+    expect(altitudes()).toEqual([250, undefined]);
+    expect(vehicleStore.getAll().get("a")?.altitude).toBe(250);
+
+    vehicleStore.set({ ...b, altitude: 372.4 });
+    expect(altitudes()).toEqual([250, 372.4]);
+    vehicleStore.applyFrame(frameOf([a, b], { epoch: 2 }));
+    expect(altitudes()).toEqual([undefined, undefined]);
+  });
+
   it("keeps listing a vehicle outside the area, and does not draw it there", () => {
     const [near, far] = ["near", "far"].map((id) => createVehicleDTO({ id, position: [1, 1] }));
     vehicleStore.replace([near, far]);

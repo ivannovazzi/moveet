@@ -86,6 +86,7 @@ vi.mock("./commands/export.js", () => ({
   }),
 }));
 
+import { fakeModel } from "./commands/elevationFiles.fixture.js";
 import {
   buildMap,
   buildMapLand,
@@ -113,6 +114,7 @@ function options(extra: Partial<Parameters<typeof buildMap>[0]> = {}) {
     workDir: path.join(dir, "work"),
     outDir: path.join(dir, "out"),
     regionName: "test",
+    fetchElevation: fakeModel(() => 250).fetchRange,
     ...extra,
   };
 }
@@ -180,12 +182,53 @@ describe("buildMap", () => {
     expect(progress).toEqual([...progress].sort((a, b) => a - b));
     expect(progress.at(-1)).toBe(1);
     expect(new Set(seen.map((p) => p.step))).toEqual(
-      new Set(["download", "extract", "filter", "export", "prune", "validate", "land", "buildings"])
+      new Set([
+        "download",
+        "extract",
+        "filter",
+        "export",
+        "prune",
+        "validate",
+        "heights",
+        "land",
+        "buildings",
+      ])
     );
     expect(seen.find((p) => p.bytesDownloaded !== undefined)).toMatchObject({
       bytesDownloaded: 50,
       totalBytes: 100,
     });
+  });
+
+  it("gives the roads their heights", async () => {
+    const result = await buildMap(options());
+    expect(result.heightsError).toBeNull();
+    const { features } = JSON.parse(
+      fs.readFileSync(path.join(dir, "out", "network.geojson"), "utf8")
+    ) as FeatureCollection;
+    expect(features[0].geometry).toMatchObject({
+      coordinates: [
+        [9.65, 45.69, 250],
+        [9.66, 45.7, 250],
+        [9.67, 45.7, 250],
+      ],
+    });
+    expect(result.bbox).toEqual([9.65, 45.69, 9.7, 45.71]);
+  });
+
+  it("builds the map without heights when they cannot be downloaded, and says so", async () => {
+    const fetchElevation = async () => {
+      throw new Error("fetch failed");
+    };
+    const result = await buildMap(options({ fetchElevation }));
+    expect(result).toMatchObject({
+      heightsError: "fetch failed",
+      featureCount: 2,
+      buildingCount: 1,
+    });
+    expect(fs.readFileSync(path.join(dir, "out", "network.geojson"), "utf8")).toBe(
+      JSON.stringify(ROADS)
+    );
   });
 
   it("skips buildings when asked", async () => {

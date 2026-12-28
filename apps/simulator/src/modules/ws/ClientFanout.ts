@@ -13,7 +13,7 @@ import { WS_BROADCASTER } from "../../constants";
 import { recordWsDroppedFlush, recordWsBackpressureDisconnect } from "../../metrics";
 import logger from "../../utils/logger";
 import { withoutEdges } from "../../utils/serializer";
-import { Following, SentState } from "./SentState";
+import { Following, NO_ALTITUDE, SentState } from "./SentState";
 import type { VehicleStep } from "./vehicleStep";
 import { VehicleHandles } from "./VehicleHandles";
 
@@ -109,6 +109,11 @@ const LANE_DELTA_M = 0.15;
 
 function standingCode({ standing }: VehicleDTO): number {
   return standing ? STANDING_REASONS.indexOf(standing) + 1 : 0;
+}
+
+/** Altitude as binary clients are told it, see `VehicleFrameTail.altitudes`. */
+function altitudeCode({ altitude }: VehicleDTO): number {
+  return altitude === undefined ? NO_ALTITUDE : Math.round(altitude);
 }
 
 /** Whether several audiences take JSON, and can share what is serialized. */
@@ -543,7 +548,10 @@ export class ClientFanout {
       sent.north[handle] = laneOffset?.[1] ?? 0;
       sent.standing[handle] = standingCode(batch.vehicles[i]);
       sent.silent[handle] = isSilentDevice(batch.vehicles[i].faults) ? 1 : 0;
-      if (binary) sent.revision[handle] = this.handles.revision(handle);
+      if (binary) {
+        sent.revision[handle] = this.handles.revision(handle);
+        sent.altitude[handle] = altitudeCode(batch.vehicles[i]);
+      }
     }
     if (binary) {
       for (const handle of selection.gone) sent.revision[handle] = this.handles.revision(handle);
@@ -682,6 +690,11 @@ export class ClientFanout {
           ? selected.map((i) => step.paths.get(batch.vehicles[i].id))
           : undefined,
       jumps,
+      altitudes: vehicles.map((vehicle, i) => {
+        const altitude = altitudeCode(vehicle);
+        if (altitude === sent.altitude[handles[i]]) return undefined;
+        return altitude === NO_ALTITUDE ? null : altitude;
+      }),
       gone,
       outside: outside.length,
     });

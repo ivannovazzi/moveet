@@ -2,7 +2,13 @@ import { randomUUID } from "crypto";
 import { EventEmitter } from "events";
 import fs from "fs";
 import path from "path";
-import type { MapBuildLimits, MapJob, MapMeta, MapSource } from "@moveet/shared-types";
+import {
+  HEIGHTS_ATTRIBUTION,
+  type MapBuildLimits,
+  type MapJob,
+  type MapMeta,
+  type MapSource,
+} from "@moveet/shared-types";
 import type { MapLibrary } from "./MapLibrary";
 import { directoryBytes, LAND_FILE } from "./MapLibrary";
 import type { GeofabrikIndex } from "./GeofabrikIndex";
@@ -455,6 +461,7 @@ export class MapBuildManager extends EventEmitter<{ mapjob: [MapJob] }> {
     const source: MapSource = job.preset
       ? { type: "preset", name: job.preset, path: job.geofabrik, bbox: job.bbox }
       : { type: "geofabrik", path: job.geofabrik, bbox: job.bbox };
+    const hasHeights = result.heightsError === null;
     const meta = this.opts.library.addBuiltMap({
       id: job.preset ?? job.label,
       label: job.label,
@@ -463,8 +470,13 @@ export class MapBuildManager extends EventEmitter<{ mapjob: [MapJob] }> {
       bbox: result.bbox,
       featureCount: result.featureCount,
       ...(result.buildingCount !== null ? { buildingCount: result.buildingCount } : {}),
-      attribution: OSM_ATTRIBUTION,
+      hasHeights,
+      attribution: hasHeights ? `${OSM_ATTRIBUTION}. ${HEIGHTS_ATTRIBUTION}` : OSM_ATTRIBUTION,
     });
+    if (!hasHeights) {
+      job.warning = `The map has no heights: ${result.heightsError}`;
+      logger.warn(`Map build ${job.id}: ${job.warning}`);
+    }
     job.mapId = meta.id;
     logger.info(`Map build ${job.id} added "${meta.id}" (${result.featureCount} features)`);
   }

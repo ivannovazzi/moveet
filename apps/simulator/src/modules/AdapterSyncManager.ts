@@ -1,6 +1,7 @@
 import type { DataVehicle, Vehicle, VehicleDTO, VehicleType } from "../types";
 import { config, type AppConfig } from "../utils/config";
 import Adapter, { type SyncVehicle } from "./Adapter";
+import { altitudeOf } from "../utils/serializer";
 import { recordAdapterSync } from "../metrics";
 import logger from "../utils/logger";
 
@@ -9,17 +10,21 @@ const PERSISTENT_FAILURE_THRESHOLD = 5;
 
 /** One update per vehicle, from the vehicle's true current state. */
 export function buildSnapshotPayload(vehicles: Vehicle[]): SyncVehicle[] {
-  return vehicles.map((v) => ({
-    id: v.id,
-    name: v.name,
-    type: v.type,
-    latitude: v.position[0],
-    longitude: v.position[1],
-    speed: v.speed, // km/h
-    heading: v.bearing, // degrees
-    // Carry source-provided metadata opaquely back to the adapter/sinks.
-    ...(v.sourceMetadata !== undefined ? { metadata: v.sourceMetadata } : {}),
-  }));
+  return vehicles.map((v) => {
+    const altitude = altitudeOf(v);
+    return {
+      id: v.id,
+      name: v.name,
+      type: v.type,
+      latitude: v.position[0],
+      longitude: v.position[1],
+      speed: v.speed, // km/h
+      heading: v.bearing, // degrees
+      ...(altitude !== undefined ? { altitude } : {}),
+      // Carry source-provided metadata opaquely back to the adapter/sinks.
+      ...(v.sourceMetadata !== undefined ? { metadata: v.sourceMetadata } : {}),
+    };
+  });
 }
 
 /**
@@ -51,6 +56,7 @@ export function buildFaultedPayload(samples: VehicleDTO[], vehicles: Vehicle[]):
       longitude: s.position[1],
       speed: s.speed,
       heading: s.heading,
+      ...(s.altitude !== undefined ? { altitude: s.altitude } : {}),
       ...(s.timestamp !== undefined ? { timestamp: s.timestamp } : {}),
       ...(metadata !== undefined ? { metadata } : {}),
     };

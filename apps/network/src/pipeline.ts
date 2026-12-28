@@ -18,14 +18,16 @@ import {
 } from "./commands/buildings.js";
 import { BuildingTileBuilder } from "./commands/buildingTiles.js";
 import { buildLand, LAND_FILE } from "./commands/land.js";
+import type { RangeFetcher } from "./commands/elevationModel.js";
+import { addHeights } from "./commands/heights.js";
 
 /**
  * The whole network pipeline as one call, for programs that build maps
  * themselves (the simulator's map build jobs) rather than through the CLI:
  *
  *   download (cached by ETag) -> extract bbox -> filter roads -> export
- *   GeoJSON, clipped to the bbox -> prune -> validate -> water, parks and land
- *   use -> optional building tiles
+ *   GeoJSON, clipped to the bbox -> prune -> validate -> heights -> water, parks
+ *   and land use -> optional building tiles
  *
  * The result covers exactly the requested bbox: osmium's extract keeps whole
  * ways that cross the edge, and the export step cuts them back to it.
@@ -41,6 +43,7 @@ export const BUILD_STEPS = [
   "export",
   "prune",
   "validate",
+  "heights",
   "land",
   "buildings",
 ] as const;
@@ -55,6 +58,7 @@ const STEP_WEIGHTS: Record<BuildStep, number> = {
   export: 0.1,
   prune: 0.05,
   validate: 0.04,
+  heights: 0.05,
   land: 0.02,
   buildings: 0.16,
 };
@@ -82,6 +86,8 @@ export interface BuildMapOptions {
   /** Also build 3D building tiles (default true). */
   buildings?: boolean;
   classes?: readonly string[];
+  /** Replaces the download of heights, for tests. */
+  fetchElevation?: RangeFetcher;
   onProgress?: (progress: BuildProgress) => void;
 }
 
@@ -91,6 +97,8 @@ export interface BuildMapResult {
   /** `[minLon, minLat, maxLon, maxLat]` of the road geometry, or null when empty. */
   bbox: [number, number, number, number] | null;
   validation: ValidationReport;
+  /** Why the roads have no heights, or null when they have them. */
+  heightsError: string | null;
   /** Buildings tiled, or null when buildings were not requested. */
   buildingCount: number | null;
 }
@@ -258,7 +266,7 @@ export async function buildMap(opts: BuildMapOptions): Promise<BuildMapResult> {
   });
   await run("prune", () => prune(output));
 
-  const { validation, stats } = await run("validate", () => {
+  const { validation, network } = await run("validate", () => {
     const report = validate(output);
     if (report.totalEdges === 0) throw new Error("No roads found in the requested area");
     if (!report.passed) {
@@ -268,7 +276,23 @@ export async function buildMap(opts: BuildMapOptions): Promise<BuildMapResult> {
       );
     }
     const fc = JSON.parse(fs.readFileSync(output, "utf8")) as FeatureCollection;
-    return { validation: report, stats: featureStats(fc) };
+    return { validation: report, network: fc };
+  });
+
+  // The roads are what the map is for, so they do not wait for a second server.
+  const heightsError = await run("heights", async () => {
+    try {
+      await addHeights(network, {
+        cacheDir: opts.cacheDir,
+        fetchRange: opts.fetchElevation,
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      console.warn(`No heights: ${reason}`);
+      return reason;
+    }
+    fs.writeFileSync(output, JSON.stringify(network));
+    return null;
   });
 
   await run("land", () =>
@@ -297,5 +321,5 @@ export async function buildMap(opts: BuildMapOptions): Promise<BuildMapResult> {
   }
 
   tracker.report(steps[steps.length - 1], 1);
-  return { ...stats, validation, buildingCount };
+  return { ...featureStats(network), validation, heightsError, buildingCount };
 }

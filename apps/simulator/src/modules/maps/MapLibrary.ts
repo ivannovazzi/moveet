@@ -68,6 +68,7 @@ export interface AddBuiltMapInput {
   source: MapSource;
   bbox: MapMeta["bbox"];
   featureCount: number;
+  hasHeights?: boolean;
   buildingCount?: number;
   attribution?: string;
 }
@@ -344,6 +345,7 @@ export class MapLibrary {
       nodeCount: null,
       hasBuildings,
       hasLand: fs.existsSync(path.join(input.stagingDir, LAND_FILE)),
+      ...(input.hasHeights !== undefined ? { hasHeights: input.hasHeights } : {}),
       ...(input.buildingCount !== undefined ? { buildingCount: input.buildingCount } : {}),
       ...(input.attribution ? { attribution: input.attribution } : {}),
       createdAt: new Date().toISOString(),
