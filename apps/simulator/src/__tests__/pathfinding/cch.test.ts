@@ -233,6 +233,9 @@ describe("between equally cheap routes", () => {
 });
 
 describe("refreshing the prices", () => {
+  const bytes = (view: Float64Array | Int32Array) =>
+    new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+
   // Along a chain of mirror images almost every price is a tie, so this also shows
   // that the choice between equal ways does not depend on what happened before.
   for (const [name, features] of [
@@ -258,10 +261,10 @@ describe("refreshing the prices", () => {
         for (const metric of metrics) {
           metric.update(changed);
           const fresh = new CchMetric(graph, topology, metric.mask);
-          expect(metric.up).toEqual(fresh.up);
-          expect(metric.down).toEqual(fresh.down);
-          expect(metric.midUp).toEqual(fresh.midUp);
-          expect(metric.midDown).toEqual(fresh.midDown);
+          for (const part of ["up", "down", "midUp", "midDown"] as const) {
+            // Bytes, because toEqual takes seconds over this many numbers.
+            expect(Buffer.compare(bytes(metric[part]), bytes(fresh[part]))).toBe(0);
+          }
         }
       }
     });
