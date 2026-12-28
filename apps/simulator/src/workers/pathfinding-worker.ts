@@ -1,11 +1,11 @@
 /**
- * Worker thread for A* pathfinding on the road network.
+ * Worker thread for pathfinding on the road network.
  *
  * Receives its bootstrap settings via `workerData` (see
  * {@link PathfindingWorkerData}), parses the network into an adjacency graph,
  * packs that into flat arrays and processes route requests from the main thread
- * with one of two A* kernels, Blood (WebAssembly) or TypeScript (see
- * `../modules/pathfinding/routeKernel`).
+ * with the search `PATHFINDING_KERNEL` names: a contraction hierarchy or A*, in
+ * Blood (WebAssembly) or TypeScript (see `../modules/pathfinding/routeKernel`).
  *
  * Protocol:
  *   Request:  { type: 'findRoute', id: number, startId: string, endId: string, incidentEdges?: Record<string, number>, restrictedHighways?: string[], arrival?: { edgeId: string, startId: string } }
@@ -14,8 +14,8 @@
  *             replaces the learned-speed table used by every later request, see applySpeedOverrides)
  *   Weather:  { type: 'weather', factor: number }  (no response; replaces the global weather speed
  *             factor used by every later request, see applyWeatherFactor — fleetsim-all-1ajn.5)
- *   Fallback: { type: 'kernelFallback', reason: string }  (sent once, when the Blood kernel was
- *             asked for and could not be used; routes keep coming from the TypeScript one)
+ *   Fallback: { type: 'kernelFallback', reason: string }  (sent once, when a Blood kernel was
+ *             asked for and could not be used; routes keep coming from its TypeScript twin)
  *
  * This worker no longer hand-duplicates the A* cost function, the binary heap or
  * the OSM-tag parsers: it imports them from the same canonical modules the
@@ -40,7 +40,8 @@
  * main thread — the bundle must not import that module), but the tables
  * themselves are recomputed here from the same GeoJSON. Selection is
  * deterministic, so all copies are identical — but they are also duplicated per
- * worker (see the memory note in apps/simulator/CLAUDE.md).
+ * worker (see the memory note in apps/simulator/CLAUDE.md). The contraction
+ * hierarchy has no use for landmarks, so with it none are computed here.
  */
 
 import { parentPort, workerData } from "worker_threads";
@@ -62,6 +63,7 @@ import {
   type PathfindingKernel,
   type RouteArrival as WorkerArrival,
   RouteKernel,
+  usesHierarchy,
 } from "../modules/pathfinding/routeKernel";
 import { SnapGrid } from "../modules/pathfinding/snapGrid";
 import {
@@ -125,7 +127,7 @@ export interface PathfindingWorkerData {
    * thread; the tables themselves arrive later as `speedProfile` messages.
    */
   speedProfileRatio?: number | null;
-  /** `PATHFINDING_KERNEL`: which A* kernel to run. */
+  /** `PATHFINDING_KERNEL`: which search to run. */
   kernel?: PathfindingKernel;
 }
 
@@ -580,7 +582,7 @@ const _inputs = new WeakMap<Map<string, WorkerNode>, GraphInputs>();
 const _kernels = new WeakMap<Map<string, WorkerNode>, RouteKernel>();
 
 /**
- * The compiled Blood kernel: next to the bundle in `dist/workers` (put there by
+ * The compiled Blood kernels: next to the bundle in `dist/workers` (put there by
  * `build:worker`), or the committed one when this file runs from source.
  */
 function kernelWasmPath(): string {
@@ -602,11 +604,14 @@ function createRouteKernel(
   return new RouteKernel([...nodes.values()], { ...inputs, kernel, wasmPath, onFallback });
 }
 
-/** The default kernel of an in-process graph, created on first use. */
+/**
+ * The kernel of an in-process graph, created on first use: A*, because the tests
+ * that use these graphs hold it against the main-thread search edge for edge.
+ */
 function kernelFor(nodes: Map<string, WorkerNode>): RouteKernel {
   let kernel = _kernels.get(nodes);
   if (!kernel) {
-    kernel = createRouteKernel(nodes);
+    kernel = createRouteKernel(nodes, "blood");
     _kernels.set(nodes, kernel);
   }
   return kernel;
@@ -648,12 +653,24 @@ function applyWeatherFactor(factor: number): void {
 
 if (parentPort) {
   const port = parentPort;
-  const { geojsonPath, landmarkCount, freeFlowFactors, driveSide, speedProfileRatio, kernel } =
-    workerData as PathfindingWorkerData;
+  const {
+    geojsonPath,
+    landmarkCount,
+    freeFlowFactors,
+    driveSide,
+    speedProfileRatio,
+    kernel = DEFAULT_PATHFINDING_KERNEL,
+  } = workerData as PathfindingWorkerData;
   // The object graph is only a stepping stone: once packed it is unreachable, so
   // the worker holds the packed graph and the node ids and nothing else.
   const routes = createRouteKernel(
-    buildGraph(geojsonPath, landmarkCount, freeFlowFactors, driveSide, speedProfileRatio ?? null),
+    buildGraph(
+      geojsonPath,
+      usesHierarchy(kernel) ? 0 : landmarkCount,
+      freeFlowFactors,
+      driveSide,
+      speedProfileRatio ?? null
+    ),
     kernel,
     (reason) => port.postMessage({ type: "kernelFallback", reason })
   );

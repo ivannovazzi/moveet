@@ -145,6 +145,8 @@ export class FlatGraph {
 
   /** Search number of the running or last search; see {@link beginSearch}. */
   search = 0;
+  /** Rises when weather or learned speeds change edge costs. Incidents do not count. */
+  costVersion = 0;
   /** Whether any landmark bounds the current target. */
   landmarksActive = false;
 
@@ -335,6 +337,7 @@ export class FlatGraph {
   }
 
   private recomputeCosts(): void {
+    this.costVersion++;
     this.incidentEdges.length = 0;
     for (let e = 0; e < this.edgeCount; e++) this.edgeF[e * 4] = this.costOf(e, undefined);
   }
@@ -354,6 +357,7 @@ export class FlatGraph {
   setSpeedOverrides(table: { indices: ArrayLike<number>; speeds: ArrayLike<number> }): void {
     const ratio = this.speedProfileRatio;
     if (ratio === null) return;
+    this.costVersion++;
     for (const e of this.overridden) {
       this.base[e] = this.staticBase[e];
       this.edgeF[e * 4] = this.costOf(e, undefined);

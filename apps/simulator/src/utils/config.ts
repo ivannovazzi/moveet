@@ -340,26 +340,25 @@ const envObjectSchema = z.object({
     .transform((v) => resolveLandmarkCount(v)),
 
   /**
-   * Which A* implementation the pathfinding workers run: `blood` (WebAssembly,
-   * compiled from `kernel/search.blood`) or `typescript`. Both return the same
-   * routes. A worker that cannot load or run the WebAssembly one falls back to
-   * TypeScript, with one logged warning.
+   * How the pathfinding workers search: a contraction hierarchy (`hierarchy`,
+   * `hierarchy-typescript`) or A* (`blood`, `typescript`). `hierarchy` and `blood`
+   * run as WebAssembly, compiled from `kernel/*.blood`; a worker that cannot load
+   * or run that falls back to the TypeScript twin, with one logged warning. All
+   * find the cheapest route, but the hierarchy may choose another of several
+   * equally cheap ones than A*.
    */
   PATHFINDING_KERNEL: z.enum(PATHFINDING_KERNELS).default(DEFAULT_PATHFINDING_KERNEL),
 
   /**
    * Worker threads that search routes, each with its own copy of the road graph.
-   * Blank means one per CPU core, up to four. The count changes how long routes
-   * take, never which routes are found.
+   * Blank means two for the contraction hierarchy (one with fewer than four CPU
+   * cores), and one per core up to four for A*; it is filled in below, once the
+   * kernel is known. The count changes how long routes take, never which routes are
+   * found.
    */
   PATHFINDING_WORKERS: z.preprocess(
     (v) => (v === "" ? undefined : v),
-    z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(MAX_PATHFINDING_WORKERS)
-      .default(() => defaultPathfindingWorkers())
+    z.coerce.number().int().min(1).max(MAX_PATHFINDING_WORKERS).optional()
   ),
 
   /**
@@ -578,7 +577,12 @@ export const envSchema = envObjectSchema
       message: "SPEED_PROFILE_BUCKET_HOURS must divide the period (168 for week, 24 for day)",
       path: ["SPEED_PROFILE_BUCKET_HOURS"],
     }
-  );
+  )
+  .transform((data) => ({
+    ...data,
+    PATHFINDING_WORKERS:
+      data.PATHFINDING_WORKERS ?? defaultPathfindingWorkers(data.PATHFINDING_KERNEL),
+  }));
 
 export type EnvConfig = z.infer<typeof envSchema>;
 

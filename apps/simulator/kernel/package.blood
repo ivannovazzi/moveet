@@ -2,5 +2,5 @@ Package {
     name: "pathfinding"
     version: "0.1.0"
     entry: "pathfinding.root"
-    ffi: Ffi { symbols: ["search"] }
+    ffi: Ffi { symbols: ["search", "cch_query"] }
 }

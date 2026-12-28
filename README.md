@@ -50,7 +50,7 @@ This writes GeoJSON into `apps/simulator/data/`, and works offline once the extr
 
 ### Simulation
 
-- Routing uses A\* with a landmark heuristic, and honours turn restrictions, one-way roads and road-class access rules. It runs in worker threads on a WebAssembly kernel, with a TypeScript fallback that returns the same routes.
+- Routing uses a customizable contraction hierarchy, and honours turn restrictions, one-way roads and road-class access rules. It runs in worker threads on a WebAssembly kernel, with a TypeScript fallback that returns the same routes. A\* with a landmark heuristic is there as an alternative.
 - In the default traffic model, vehicles follow each other with the Intelligent Driver Model, stop at the signals and signs mapped in OpenStreetMap, give way on roundabouts and overtake only where there is a second lane. Gridlock is detected and cleared. A simpler model is one setting away.
 - There are five vehicle types with their own speed and acceleration, and demand follows rush hours and nights. Live weather and speeds learned per road are optional.
 - ETAs count road speeds, turns, signals, weather and service time at the stops before. They do not predict queues.

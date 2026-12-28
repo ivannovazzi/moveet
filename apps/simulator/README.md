@@ -5,7 +5,7 @@ Vehicle location simulator for fleet management systems. Simulates multiple vehi
 ## Features
 
 - **Real Road Networks**: builds a bidirectional graph from OpenStreetMap GeoJSON for realistic movement
-- **A\* Pathfinding**: haversine-heuristic routing, off-loaded to a worker-thread pool; turn restrictions, one-ways, surface/smoothness and congestion costs
+- **Pathfinding**: cheapest routes from a contraction hierarchy (or A\*), off-loaded to a worker-thread pool; turn restrictions, one-ways, surface/smoothness and congestion costs
 - **Multi-stop Routing**: waypoints with per-stop dwell times
 - **Traffic & Heat Zones**: time-of-day congestion model and dynamic slowdown polygons
 - **Realistic Traffic**: vehicles stop at traffic signals and signs, queue, and follow each other across junctions. See [Traffic model](#traffic-model)
@@ -116,9 +116,9 @@ All config is parsed and validated through a single zod schema in `src/utils/con
 | `ADAPTER_SYNC_INTERVAL`       | How often (ms) vehicle positions are pushed to the adapter. 0 = follow `UPDATE_INTERVAL` | 0                      |
 | `SYNC_ADAPTER_TIMEOUT`        | Timeout (ms) for each adapter sync request                                               | 5000                   |
 | `PATHFIND_COOLDOWN_MS`        | Minimum time (ms) between pathfinding retries for an unrouted vehicle; grows up to 64 times on a road cut off from the main part of the map | 3000 |
-| `PATHFINDING_KERNEL`          | A* implementation of the pathfinding workers: `blood` (WebAssembly) or `typescript`      | blood                  |
-| `PATHFINDING_LANDMARKS`       | Reference points that speed up the route search (0-32). More of them narrow the search but take longer to prepare and more memory; routes stay the same | 8 |
-| `PATHFINDING_WORKERS`         | Worker threads that search routes (1-64). Each holds its own copy of the road graph, so weigh memory on a large map | one per CPU core, up to 4 |
+| `PATHFINDING_KERNEL`          | How the pathfinding workers search: `hierarchy`, `hierarchy-typescript`, `blood` (A*) or `typescript` (A*). See [Pathfinding Kernels](#pathfinding-kernels-pathfinding_kernel) | hierarchy |
+| `PATHFINDING_LANDMARKS`       | Reference points that speed up the A* searches (0-32): those on the main thread, and the workers with an A* kernel. More of them narrow the search but take longer to prepare and more memory; routes stay the same | 8 |
+| `PATHFINDING_WORKERS`         | Worker threads that search routes (1-64). Each holds its own copy of the road graph, so weigh memory on a large map | 2, or 1 with fewer than four CPU cores (A* kernels: one per core, up to 4) |
 | `MAX_SYNC_BACKOFF_MS`         | Maximum backoff delay (ms) between adapter sync attempts after consecutive failures      | 60000                  |
 | `SECTORS_N`                   | Size (N x N) of the coarse sector grid for geographically-uniform spawn/POI selection    | 10                     |
 | `HEAT_ZONE_REGEN_INTERVAL_MS` | How often (ms) heat zones auto-regenerate                                                | 300000                 |
@@ -733,7 +733,7 @@ npm run build:worker  # bundle the worker threads only
 ```
 
 The worker threads are pre-bundled with esbuild into self-contained files
-(`scripts/build-worker.mjs`): `dist/workers/pathfinding-worker.cjs` (the A\* pool) and
+(`scripts/build-worker.mjs`): `dist/workers/pathfinding-worker.cjs` (the pathfinding pool) and
 `dist/workers/graph-build-worker.cjs` (builds the graph for a map switch off the main
 thread, so the server keeps answering while a new map loads). The workers import the
 shared A\* cost/heap modules and OSM-tag parsers via extensionless ESM specifiers that plain
@@ -745,15 +745,30 @@ chained into `build`, `predev`, and `pretest`, and both are always launched from
 ### Pathfinding Kernels (`PATHFINDING_KERNEL`)
 
 Each pathfinding worker packs the road graph into flat arrays
-(`src/modules/pathfinding/flatGraph.ts`) and searches them with one of two kernels:
+(`src/modules/pathfinding/flatGraph.ts`) and searches it in one of four ways:
 
-- `blood` (default): `kernel/search.blood`, written in Blood and compiled to WebAssembly.
-- `typescript`: `src/modules/pathfinding/flatSearch.ts`.
+- `hierarchy` (default): a customizable contraction hierarchy, searched by `kernel/cch.blood`,
+  written in Blood and compiled to WebAssembly.
+- `hierarchy-typescript`: the same, searched by `src/modules/pathfinding/cch/query.ts`.
+- `blood`: A\* with landmarks, `kernel/search.blood`.
+- `typescript`: the same A\*, `src/modules/pathfinding/flatSearch.ts`.
 
-Both return the same route, edge for edge, as the main-thread search, including which of
-several equally cheap routes is chosen. If the WebAssembly module cannot be loaded, or traps
-during a search, the worker carries on with the TypeScript kernel and the simulator logs one
-warning.
+The hierarchy (`src/modules/pathfinding/cch`) is prepared once, when a worker loads the map:
+roads are ranked, the less important ones contracted first, and shortcuts added over them. A
+search then only climbs from both ends, which visits a few hundred states instead of tens of
+thousands. Closures, weather and learned speeds change the price of shortcuts, not the shortcuts, so
+a change is worked in before the next search: a few edges on their own, more than one in a hundred by
+pricing everything again. Each combination of barred road classes has prices of its own; four are kept.
+
+On a city of 294,000 nodes the preparation takes a worker about four seconds and pricing everything
+again about 0.1 s. In return a route takes about 0.05 ms instead of 2 to 3 ms. On a small map, or
+for a handful of routes, A\* is ready sooner.
+
+All four find the cheapest route under the same conditions. `blood` and `typescript` return the same
+route as the main-thread search, edge for edge. The two `hierarchy` kernels agree with each other in
+the same way, but between routes that cost exactly the same they may choose another one than A\*. If
+the WebAssembly module cannot be loaded, or traps during a search, the worker carries on with the
+TypeScript twin and the simulator logs one warning.
 
 Blood is a pre-alpha language, so the compiled `kernel/pathfinding.wasm` is committed and
 nobody needs its toolchain to build or run the simulator. `build:worker` copies it to
@@ -763,7 +778,8 @@ rebuild with the pinned compiler (Blood 0.0.25) and `wasm-ld` installed:
 ```bash
 npm run build:kernel  # check, test and compile kernel/*.blood, update kernel/kernel.json
 npm run check:kernel  # verify the committed binary against its sources (also run by the tests)
-npm run bench:pathfinding -- <map.geojson>  # race the implementations on a map of yours (minutes on a large one)
+npm run bench:pathfinding -- <map.geojson>  # race the A* implementations on a map of yours (minutes on a large one)
+npm run bench:hierarchy -- <map.geojson>    # check the hierarchy against A* and time its phases
 ```
 
 ### WebSocket Gateway (optional, `WS_TRANSPORT=redis`)

@@ -1,28 +1,42 @@
 /**
  * What a pathfinding worker answers route requests with: a packed graph
- * ({@link "./flatGraph"}), one of two interchangeable A* kernels over it, and the
- * translation between the string ids of the protocol and the packed indices.
+ * ({@link "./flatGraph"}), a way to search it, and the translation between the
+ * string ids of the protocol and the packed indices.
  *
- * `PATHFINDING_KERNEL` picks the kernel. Both return the same routes, so when the
- * WebAssembly one cannot be loaded, or traps during a search, the TypeScript one
- * takes over for the rest of the worker's life. After a trap it carries on over
- * the same memory, and answers the very request that failed.
+ * `PATHFINDING_KERNEL` picks the search: a contraction hierarchy (`./cch`) or A*
+ * (`./flatSearch`), each in Blood (WebAssembly) or TypeScript. All of them find the
+ * cheapest route. Between equally cheap ones the two A* kernels choose alike, and
+ * so do the two hierarchy searches. When the WebAssembly one cannot be loaded, or
+ * traps during a search, its TypeScript twin takes over for the rest of the
+ * worker's life. After a trap it carries on over the same memory, and answers the
+ * very request that failed.
  */
 
 import { loadBloodKernel } from "./bloodKernel";
+import { HierarchyRoutes } from "./cch/hierarchyRoutes";
 import { FlatGraph, type FlatGraphOptions, type FlatSourceNode, NODE_MASK } from "./flatGraph";
 import { flatSearch, type SearchFunction } from "./flatSearch";
 
 /** Values of `PATHFINDING_KERNEL`. */
-export const PATHFINDING_KERNELS = ["blood", "typescript"] as const;
+export const PATHFINDING_KERNELS = [
+  "hierarchy",
+  "hierarchy-typescript",
+  "blood",
+  "typescript",
+] as const;
 export type PathfindingKernel = (typeof PATHFINDING_KERNELS)[number];
 
 /** Used when a worker or pool is created without an explicit choice. */
-export const DEFAULT_PATHFINDING_KERNEL: PathfindingKernel = "blood";
+export const DEFAULT_PATHFINDING_KERNEL: PathfindingKernel = "hierarchy";
+
+/** Whether a kernel searches a contraction hierarchy, which has no use for landmarks. */
+export function usesHierarchy(kernel: PathfindingKernel): boolean {
+  return kernel === "hierarchy" || kernel === "hierarchy-typescript";
+}
 
 export interface RouteKernelOptions extends FlatGraphOptions {
   kernel: PathfindingKernel;
-  /** The compiled Blood kernel; only read when `kernel` is `blood`. */
+  /** The compiled Blood kernels; not read for the TypeScript ones. */
   wasmPath: string;
   /** Told why, at most once, when Blood was asked for and TypeScript is used. */
   onFallback?: (reason: string) => void;
@@ -44,6 +58,7 @@ export class RouteKernel {
   readonly graph: FlatGraph;
   private search: SearchFunction;
   private active: PathfindingKernel;
+  private readonly hierarchy: HierarchyRoutes | null = null;
   private readonly onFallback: ((reason: string) => void) | undefined;
   private readonly nodeIds: string[] = [];
   private readonly nodeIndex = new Map<string, number>();
@@ -70,14 +85,21 @@ export class RouteKernel {
     this.graph = new FlatGraph(nodes, options);
     this.search = flatSearch;
     this.active = "typescript";
+    if (usesHierarchy(options.kernel)) {
+      this.hierarchy = new HierarchyRoutes(this.graph, (id) => this.edgesOf(id), {
+        wasmPath: options.kernel === "hierarchy" ? options.wasmPath : null,
+        onFallback: options.onFallback,
+      });
+    }
   }
 
   /** The kernel in use, which is not the one asked for after a fallback. */
   get kernel(): PathfindingKernel {
-    return this.active;
+    if (!this.hierarchy) return this.active;
+    return this.hierarchy.usesBlood ? "hierarchy" : "hierarchy-typescript";
   }
 
-  /** Edges expanded by the last search. */
+  /** Edges expanded by the last search, or states of the hierarchy visited. */
   get expanded(): number {
     return this.lastExpanded;
   }
@@ -103,6 +125,11 @@ export class RouteKernel {
     const { graph } = this;
     const from = arrival ? this.arrivalEdge(arrival, startId) : -1;
     const mask = graph.highwayMask(restrictedHighways);
+    if (this.hierarchy) {
+      const route = this.hierarchy.route(start, end, from, mask, incidentEdges);
+      this.lastExpanded = this.hierarchy.visited;
+      return route && this.describe(route);
+    }
     for (const id in incidentEdges) {
       for (const edge of this.edgesOf(id)) graph.setIncident(edge, incidentEdges[id]);
     }
@@ -133,15 +160,20 @@ export class RouteKernel {
 
   private readRoute(last: number): KernelRoute | null {
     if (last < 0) return null;
+    const route: number[] = [];
+    for (let e = last; e !== -1; e = this.graph.edgeI[e * 8 + 5]) route.push(e);
+    return this.describe(route.reverse());
+  }
+
+  private describe(route: number[]): KernelRoute {
     const { graph, nodeIds } = this;
-    const edgeIds: string[] = [];
     let distance = 0;
-    for (let e = last; e !== -1; e = graph.edgeI[e * 8 + 5]) {
-      edgeIds.push(`${nodeIds[graph.edgeFrom[e]]}-${nodeIds[this.endOf(e)]}`);
-      distance += graph.edgeDistance[e];
-    }
-    edgeIds.reverse();
-    return { edgeIds, distance };
+    // From the end, as the main-thread search adds them up: equal to the last bit.
+    for (let i = route.length - 1; i >= 0; i--) distance += graph.edgeDistance[route[i]];
+    return {
+      edgeIds: route.map((e) => `${nodeIds[graph.edgeFrom[e]]}-${nodeIds[this.endOf(e)]}`),
+      distance,
+    };
   }
 
   private endOf(edge: number): number {

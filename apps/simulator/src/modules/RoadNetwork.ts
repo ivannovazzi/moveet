@@ -62,7 +62,7 @@ export interface RoadNetworkOptions {
    */
   speedProfileRatio?: number | null;
   /**
-   * A* implementation of the pool workers. Defaults to `config.pathfindingKernel`
+   * How the pool workers search. Defaults to `config.pathfindingKernel`
    * (the parsed `PATHFINDING_KERNEL`). The main-thread search has only one.
    */
   pathfindingKernel?: PathfindingKernel;

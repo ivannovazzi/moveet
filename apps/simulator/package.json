@@ -26,6 +26,7 @@
     "test:ci": "vitest run --coverage",
     "test:watch": "vitest watch",
     "bench:pathfinding": "tsx scripts/bench-pathfinding.ts",
+    "bench:hierarchy": "tsx scripts/bench-cch.ts",
     "test:bench": "vitest bench --run src/__tests__/PerfBudget.bench.ts"
   },
   "author": "Ivan Novazzi",

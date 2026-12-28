@@ -1,0 +1,73 @@
+/// The search over a customizable contraction hierarchy, the WebAssembly twin of
+/// `src/modules/pathfinding/cch/query.ts`. The pathfinding workers use it by default.
+///
+/// The two must stay in step: same order, same arithmetic, and the first of
+/// equally cheap ways wins. Every slice access is bounds-checked.
+namespace pathfinding
+
+/// "Above the top of the hierarchy": where a finished walk is.
+pub const NOWHERE: u32 = 0x7fffffff
+
+/// Offers every state above `v` the way through it. Arcs `first..last` leave
+/// `v`; `here` is what reaching it costs.
+@inline(always)
+pub fn climb(heads: [u32], costs: [f64], mut dist: [f64], mut over: [i32], first: u32, last: u32, here: f64) {
+    for a in first..last {
+        let i = a.to_u64()
+        let cost = here + costs[i]
+        let w = heads[i].to_u64()
+        if cost < dist[w] {
+            dist[w] = cost
+            over[w] = a.to_i32()
+        }
+    }
+}
+
+/// Where the cheapest route turns from up to down (-1: there is none), and the
+/// states visited.
+@derive(Copy)
+pub struct Meeting { state: i32, visited: i32 }
+
+/// Walks up from the first `count` entries of `ends` (the starts and the
+/// targets, already priced in `from` and `to`), lowest state first. Leaves
+/// `from` and `to` infinite again.
+@inline(always)
+pub fn meet_above(firsts: [u32], heads: [u32], up: [f64], down: [f64], mut from: [f64], mut to: [f64], mut from_arc: [i32], mut to_arc: [i32], mut ends: [u32], count: u32) -> Meeting {
+    let n = count.to_u64()
+    let best = INFINITE
+    let meet: i32 = -1
+    let visited: i32 = 0
+    loop {
+        // Walks that met go on as one.
+        let v = NOWHERE
+        for i in 0..n { if ends[i] < v { v = ends[i] } }
+        if v == NOWHERE { break }
+        let s = v.to_u64()
+        let first = firsts[s]
+        let last = firsts[s + 1]
+        let parent = if first < last { heads[first.to_u64()] } else { NOWHERE }
+        for i in 0..n { if ends[i] == v { ends[i] = parent } }
+        visited += 1
+
+        let f = from[s]
+        let b = to[s]
+        from[s] = INFINITE
+        to[s] = INFINITE
+        if f + b < best {
+            best = f + b
+            meet = v.to_i32()
+        }
+        if f < best { climb(heads, up, mut from, mut from_arc, first, last, f) }
+        if b < best { climb(heads, down, mut to, mut to_arc, first, last, b) }
+    }
+    Meeting { state: meet, visited }
+}
+
+/// `meet_above` for the worker: the slices are in linear memory, and the
+/// outcome goes to `out`.
+@export("cch_query")
+pub fn cch_query(firsts: [u32], heads: [u32], up: [f64], down: [f64], mut from: [f64], mut to: [f64], mut from_arc: [i32], mut to_arc: [i32], mut ends: [u32], mut out: [i32], count: u32) {
+    let found = meet_above(firsts, heads, up, down, mut from, mut to, mut from_arc, mut to_arc, mut ends, count)
+    out[0] = found.state
+    out[1] = found.visited
+}
