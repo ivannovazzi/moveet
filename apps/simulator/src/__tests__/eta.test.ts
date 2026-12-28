@@ -46,8 +46,7 @@ describe("priceRoute", () => {
   it("returns an empty pricing for an empty route", () => {
     const pricing = priceRoute([], inputs());
     expect(pricing.totalSeconds).toBe(0);
-    expect([...pricing.drivingSeconds]).toEqual([]);
-    expect([...pricing.suffixSeconds]).toEqual([0]);
+    expect(remainingEtaSeconds(pricing, 0, 0)).toBeUndefined();
   });
 
   it("prices an edge at its free-flow speed, not its posted limit", () => {
@@ -98,8 +97,8 @@ describe("priceRoute", () => {
       inputs({ learnedSpeedKmh: (e) => (e.id === "a" ? 30 : undefined) })
     );
     // a: 1 km at 30 = 120 s (learned). b: 1 km at 60 = 60 s (free-flow).
-    expect(pricing.suffixSeconds[0]).toBeCloseTo(180, 6);
-    expect(pricing.suffixSeconds[1]).toBeCloseTo(60, 6);
+    expect(remainingEtaSeconds(pricing, 0, 0)).toBeCloseTo(180, 6);
+    expect(remainingEtaSeconds(pricing, 1, 0)).toBeCloseTo(60, 6);
     expect(pricing.breakdown.learnedDistanceShare).toBeCloseTo(0.5, 6);
   });
 
@@ -130,8 +129,8 @@ describe("priceRoute", () => {
     const edges = [edge("a", 1, 60), edge("b", 1, 60)];
     const pricing = priceRoute(edges, inputs({ turnCostHours: () => 0.005 })); // 18 s
     expect(pricing.breakdown.turnSeconds).toBeCloseTo(18, 6);
-    expect(pricing.suffixSeconds[0]).toBeCloseTo(60 + 78, 6);
-    expect(pricing.suffixSeconds[1]).toBeCloseTo(78, 6);
+    expect(remainingEtaSeconds(pricing, 0, 0)).toBeCloseTo(60 + 78, 6);
+    expect(remainingEtaSeconds(pricing, 1, 0)).toBeCloseTo(78, 6);
   });
 
   it("charges the first turn too when the vehicle arrives on a known edge", () => {
@@ -152,13 +151,12 @@ describe("priceRoute", () => {
     expect(drivingSeconds + nodeDelaySeconds + turnSeconds).toBeCloseTo(pricing.totalSeconds, 6);
   });
 
-  it("builds suffix sums that run back to zero at the end of the route", () => {
+  it("knows what is left from the start of every edge", () => {
     const edges = [edge("a", 1, 60), edge("b", 2, 60), edge("c", 3, 60)];
     const pricing = priceRoute(edges, inputs());
-    expect(pricing.suffixSeconds).toHaveLength(4);
-    expect(pricing.suffixSeconds[3]).toBe(0);
-    expect(pricing.suffixSeconds[0]).toBeCloseTo(pricing.totalSeconds, 6);
-    expect(pricing.suffixSeconds[1]).toBeCloseTo(300, 6); // 2 km + 3 km at 60 km/h
+    expect(remainingEtaSeconds(pricing, 2, 1)).toBe(0);
+    expect(remainingEtaSeconds(pricing, 0, 0)).toBeCloseTo(pricing.totalSeconds, 6);
+    expect(remainingEtaSeconds(pricing, 1, 0)).toBeCloseTo(300, 6); // 2 km + 3 km at 60 km/h
   });
 
   it("records the weather factor it priced at, so a caller can detect staleness", () => {
@@ -230,5 +228,36 @@ describe("remainingEtaSeconds", () => {
       6
     );
     expect(remainingEtaSeconds(pricing, 1, 0.5)).toBeCloseTo(90, 6);
+  });
+
+  it("stays priced at the learned speeds of the time, whatever is learned later", () => {
+    let learned = 30;
+    const pricing = priceRoute(edges, inputs({ learnedSpeedKmh: () => learned }));
+    learned = 10;
+    expect(remainingEtaSeconds(pricing, 1, 0)).toBeCloseTo(240, 6);
+  });
+
+  it("gives the exact sum of all edges ahead, wherever the vehicle is on a long route", () => {
+    const long = Array.from({ length: 100 }, (_, i) =>
+      edge(`e${i}`, 0.1 + (i % 7) / 30, 30 + (i % 5) * 7, { nodeDelayH: (i % 3) / 1000 })
+    );
+    const pricing = priceRoute(
+      long,
+      inputs({ turnCostHours: () => 0.0007 }),
+      edge("arrival", 1, 60)
+    );
+    // Back and forth: a stretch that was left has to come out the same again.
+    const places = [...long.keys(), 99, 31, 32, 0, 64];
+    const all: number[] = [];
+    let left = 0;
+    for (let i = long.length - 1; i >= 0; i--) {
+      const { distance, maxSpeed, nodeDelayH } = long[i];
+      left += (distance / maxSpeed) * 3600 + (nodeDelayH ?? 0) * 3600 + 0.0007 * 3600;
+      all[i] = left;
+    }
+    expect(places.map((i) => remainingEtaSeconds(pricing, i, 0))).toEqual(
+      places.map((i) => all[i])
+    );
+    expect(pricing.totalSeconds).toBe(all[0]);
   });
 });

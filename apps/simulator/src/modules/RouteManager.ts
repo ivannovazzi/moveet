@@ -273,6 +273,12 @@ export class RouteManager extends EventEmitter {
     }
   > = new Map();
 
+  /** The latest {@link pricingInputs} by vehicle type, and what they were made from. */
+  private readonly inputs = new Map<
+    VehicleType,
+    { flow: TrafficFlow | null; inputs: EtaPricingInputs }
+  >();
+
   /** The route search each vehicle has under way, if any. The oldest one comes first. */
   private tickets: Map<string, RouteTicket> = new Map();
   /** Settled once no search takes too long any more; see {@link searchesOverdue}. */
@@ -436,11 +442,26 @@ export class RouteManager extends EventEmitter {
     );
   }
 
-  /** What {@link priceRoute} needs from the network, as of now. */
+  /**
+   * What {@link priceRoute} needs from the network, as of now. One object for all
+   * vehicles of a type until something in it changes, since every price keeps its own.
+   */
   private pricingInputs(profileMaxSpeed: number, type: VehicleType): EtaPricingInputs {
-    const flow = this.activeFlow;
+    const { network, activeFlow: flow, trafficVersion } = this;
+    const { speedProfileVersion, incidentVersion } = network;
+    const weatherFactor = network.getWeatherFactor();
+    const known = this.inputs.get(type);
+    if (
+      known?.flow === flow &&
+      known.inputs.trafficVersion === trafficVersion &&
+      known.inputs.speedProfileVersion === speedProfileVersion &&
+      known.inputs.incidentVersion === incidentVersion &&
+      known.inputs.weatherFactor === weatherFactor
+    ) {
+      return known.inputs;
+    }
     const driver = driverOf(type);
-    return {
+    const inputs: EtaPricingInputs = {
       ...(flow && {
         traffic: {
           nodeDelaySeconds: (edge: Edge, speed: number) =>
@@ -451,15 +472,17 @@ export class RouteManager extends EventEmitter {
             this.traffic.getBackgroundFactor(edge.highway) * this.nightFactor(edge),
         },
       }),
-      trafficVersion: this.trafficVersion,
-      learnedSpeedKmh: (edge) => this.network.learnedSpeedKmh(edge),
-      speedProfileVersion: this.network.speedProfileVersion,
-      turnCostHours: (from, to) => this.network.turnCostHours(from, to),
-      weatherFactor: this.network.getWeatherFactor(),
+      trafficVersion,
+      learnedSpeedKmh: (edge) => network.learnedSpeedKmh(edge),
+      speedProfileVersion,
+      turnCostHours: (from, to) => network.turnCostHours(from, to),
+      weatherFactor,
       profileMaxSpeed,
-      incidentFactor: (edge) => this.network.incidentSpeedFactor(edge.id),
-      incidentVersion: this.network.incidentVersion,
+      incidentFactor: (edge) => network.incidentSpeedFactor(edge.id),
+      incidentVersion,
     };
+    this.inputs.set(type, { flow, inputs });
+    return inputs;
   }
 
   /** Changes when the traffic model behind an ETA does: 0 for the simple one. */

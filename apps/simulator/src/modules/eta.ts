@@ -77,22 +77,45 @@ export interface EtaPricingInputs {
   speedProfileVersion?: number;
 }
 
-/** A priced route: the suffix sums that make a live ETA O(1). Every routed vehicle has one. */
-export interface RoutePricing {
+/**
+ * Edges in one stretch of a priced route. The time left is kept for the start of
+ * every stretch, and edge by edge only for the one the vehicle is on.
+ */
+const STRETCH = 32;
+
+/** The edges of one stretch, priced one by one. */
+interface PricedStretch {
+  index: number;
   /**
-   * Seconds of driving along each route edge, indexed like `route.edges`: the part
-   * of its cost that accrues linearly, without the node delay and the turn onto
-   * it. Kept so a part-driven edge can be discounted correctly; see
-   * {@link remainingEtaSeconds}.
+   * Seconds of driving along each edge: the part of its cost that accrues
+   * linearly, without the node delay and the turn onto it. Kept so a part-driven
+   * edge can be discounted correctly; see {@link remainingEtaSeconds}.
    */
   drivingSeconds: Float64Array;
+  /** Seconds from the start of each edge to the end of the route. */
+  secondsLeft: Float64Array;
+}
+
+/**
+ * A priced route, with the sums that make a live ETA O(1). Every routed vehicle
+ * has one, and routes have hundreds of edges, so it does not keep a price per
+ * edge. It keeps what they were worked out from and prices a stretch again when
+ * the vehicle gets there, which comes to the same numbers.
+ */
+export interface RoutePricing {
+  edges: readonly Edge[];
+  arrivalEdge: Edge | undefined;
+  inputs: EtaPricingInputs;
   /**
-   * `suffixSeconds[i]` = seconds from the START of edge `i` to the end of the
-   * route. Length is `edges.length + 1`; the last entry is 0. Lets a tick read
-   * the remaining ETA with one array lookup instead of re-walking the route.
+   * The learned speed (km/h) each edge was priced at, 0 for none; null when no edge
+   * has one. They change while a route is under way, and it stays priced at these.
    */
-  suffixSeconds: Float64Array;
-  /** Total route time in seconds — `suffixSeconds[0]`. */
+  learnedSpeeds: Float32Array | null;
+  /** Seconds from the start of each stretch to the end of the route, and 0 for the end. */
+  marks: Float64Array;
+  /** The stretch asked for last. */
+  stretch: PricedStretch | null;
+  /** Total route time in seconds. */
   totalSeconds: number;
   breakdown: EtaBreakdown;
   /**
@@ -110,8 +133,17 @@ export interface RoutePricing {
 
 /** An empty pricing, for a vehicle with no route. Shared, so it allocates nothing. */
 const EMPTY_PRICING: RoutePricing = Object.freeze({
-  drivingSeconds: new Float64Array(0),
-  suffixSeconds: new Float64Array(1),
+  edges: [],
+  arrivalEdge: undefined,
+  inputs: {
+    learnedSpeedKmh: () => undefined,
+    turnCostHours: () => 0,
+    weatherFactor: 1,
+    profileMaxSpeed: 0,
+  },
+  learnedSpeeds: null,
+  marks: new Float64Array(1),
+  stretch: null,
   totalSeconds: 0,
   breakdown: Object.freeze({
     drivingSeconds: 0,
@@ -125,6 +157,45 @@ const EMPTY_PRICING: RoutePricing = Object.freeze({
   pricedAtTrafficVersion: 0,
   pricedAtSpeedProfileVersion: 0,
 }) as RoutePricing;
+
+/** What {@link priceEdge} found: one object for all calls, as there are millions of them. */
+const cost = { driving: 0, nodeDelay: 0, turn: 0 };
+
+/** Prices edge `i` of a route into {@link cost}, and returns the seconds it takes in all. */
+function priceEdge(
+  edges: readonly Edge[],
+  i: number,
+  inputs: EtaPricingInputs,
+  arrivalEdge: Edge | undefined,
+  learned: number | undefined
+): number {
+  const { weatherFactor, traffic } = inputs;
+  const edge = edges[i];
+  const previous = i > 0 ? edges[i - 1] : arrivalEdge;
+  const baseSpeed = learned ?? edge.freeFlowSpeed ?? edge.maxSpeed;
+  const speed = Math.max(
+    Math.min(inputs.profileMaxSpeed, baseSpeed) *
+      (traffic && learned === undefined ? traffic.backgroundFactor(edge) : 1) *
+      weatherFactor *
+      (inputs.incidentFactor?.(edge) ?? 1),
+    MIN_PRICED_SPEED_KMH
+  );
+
+  cost.driving = (edge.distance / speed) * 3600;
+  cost.turn = 0;
+  if (traffic) {
+    // The last edge ends at the destination, where nobody waits for a signal.
+    cost.nodeDelay = i < edges.length - 1 ? traffic.nodeDelaySeconds(edge, speed) : 0;
+    if (previous) cost.turn = traffic.turnDelaySeconds(previous, edge, speed);
+  } else {
+    cost.nodeDelay = (edge.nodeDelayH ?? 0) * 3600;
+    if (previous) cost.turn = inputs.turnCostHours(previous, edge) * 3600;
+  }
+  return cost.driving + cost.nodeDelay + cost.turn;
+}
+
+/** Seconds per edge of the route being priced; grows to the longest one. */
+let perEdge = new Float64Array(1024);
 
 /**
  * Prices a route edge by edge.
@@ -142,60 +213,46 @@ export function priceRoute(
 ): RoutePricing {
   if (edges.length === 0) return EMPTY_PRICING;
 
-  const { weatherFactor, traffic } = inputs;
-  const perEdgeDriving = new Float64Array(edges.length);
-  // Holds the seconds of each edge until they are summed up below.
-  const suffixSeconds = new Float64Array(edges.length + 1);
+  const count = edges.length;
+  if (perEdge.length < count) perEdge = new Float64Array(count * 2);
   let drivingSeconds = 0;
   let nodeDelaySeconds = 0;
   let turnSeconds = 0;
   let learnedKm = 0;
   let totalKm = 0;
-
-  let previous: Edge | undefined = arrivalEdge;
-  for (let i = 0; i < edges.length; i++) {
-    const edge = edges[i];
-    const { distance } = edge;
-    const learned = inputs.learnedSpeedKmh(edge);
-    const baseSpeed = learned ?? edge.freeFlowSpeed ?? edge.maxSpeed;
-    const speed = Math.max(
-      Math.min(inputs.profileMaxSpeed, baseSpeed) *
-        (traffic && learned === undefined ? traffic.backgroundFactor(edge) : 1) *
-        weatherFactor *
-        (inputs.incidentFactor?.(edge) ?? 1),
-      MIN_PRICED_SPEED_KMH
-    );
-
-    const driving = (distance / speed) * 3600;
-    let nodeDelay: number;
-    let turn = 0;
-    if (traffic) {
-      // The last edge ends at the destination, where nobody waits for a signal.
-      nodeDelay = i < edges.length - 1 ? traffic.nodeDelaySeconds(edge, speed) : 0;
-      if (previous) turn = traffic.turnDelaySeconds(previous, edge, speed);
-    } else {
-      nodeDelay = (edge.nodeDelayH ?? 0) * 3600;
-      if (previous) turn = inputs.turnCostHours(previous, edge) * 3600;
-    }
-
-    suffixSeconds[i] = driving + nodeDelay + turn;
-    perEdgeDriving[i] = driving;
-    drivingSeconds += driving;
-    nodeDelaySeconds += nodeDelay;
-    turnSeconds += turn;
+  let learnedSpeeds: Float32Array | null = null;
+  for (let i = 0; i < count; i++) {
+    const { distance } = edges[i];
+    const learned = inputs.learnedSpeedKmh(edges[i]);
+    perEdge[i] = priceEdge(edges, i, inputs, arrivalEdge, learned);
+    drivingSeconds += cost.driving;
+    nodeDelaySeconds += cost.nodeDelay;
+    turnSeconds += cost.turn;
     totalKm += distance;
-    if (learned !== undefined) learnedKm += distance;
-
-    previous = edge;
+    if (learned !== undefined) {
+      learnedKm += distance;
+      learnedSpeeds ??= new Float32Array(count);
+      learnedSpeeds[i] = learned;
+    }
   }
 
-  // Suffix sums, built back to front so index i is "everything from edge i on".
-  for (let i = edges.length - 1; i >= 0; i--) suffixSeconds[i] += suffixSeconds[i + 1];
+  // Summed up from the end, so each mark is "everything from this edge on".
+  const marks = new Float64Array(Math.ceil(count / STRETCH) + 1);
+  let left = 0;
+  for (let i = count - 1; i >= 0; i--) {
+    left = perEdge[i] + left;
+    if (i % STRETCH === 0) marks[i / STRETCH] = left;
+  }
 
+  const { weatherFactor } = inputs;
   return {
-    drivingSeconds: perEdgeDriving,
-    suffixSeconds,
-    totalSeconds: suffixSeconds[0],
+    edges,
+    arrivalEdge,
+    inputs,
+    learnedSpeeds,
+    marks,
+    stretch: null,
+    totalSeconds: left,
     breakdown: {
       drivingSeconds,
       nodeDelaySeconds,
@@ -208,6 +265,30 @@ export function priceRoute(
     pricedAtTrafficVersion: inputs.trafficVersion ?? 0,
     pricedAtSpeedProfileVersion: inputs.speedProfileVersion ?? 0,
   };
+}
+
+/** The stretch of a route that edge `edgeIndex` is on, priced edge by edge. */
+function stretchAt(pricing: RoutePricing, edgeIndex: number): PricedStretch {
+  const index = Math.floor(edgeIndex / STRETCH);
+  if (pricing.stretch?.index === index) return pricing.stretch;
+  const { edges, inputs, arrivalEdge, learnedSpeeds, marks } = pricing;
+  const stretch = pricing.stretch ?? {
+    index,
+    drivingSeconds: new Float64Array(STRETCH),
+    secondsLeft: new Float64Array(STRETCH),
+  };
+  const first = index * STRETCH;
+  // On from the next mark, in the order the marks were summed up in: any other
+  // order would round differently.
+  let left = marks[index + 1];
+  for (let i = Math.min(first + STRETCH, edges.length) - 1; i >= first; i--) {
+    left = priceEdge(edges, i, inputs, arrivalEdge, learnedSpeeds?.[i] || undefined) + left;
+    stretch.drivingSeconds[i - first] = cost.driving;
+    stretch.secondsLeft[i - first] = left;
+  }
+  stretch.index = index;
+  pricing.stretch = stretch;
+  return stretch;
 }
 
 /**
@@ -228,7 +309,7 @@ export function freeFlowSeconds(edges: Iterable<Edge>, profileMaxSpeed: number):
  * `edgeIndex` indexes `route.edges`; `progress` is the fraction [0, 1] already
  * covered on that edge. The part of the current edge already driven is
  * discounted from its DRIVING time only — the node delay and turn cost folded
- * into `suffixSeconds[edgeIndex]` are events at the edge's ends, not things
+ * into the seconds left are events at the edge's ends, not things
  * that accrue linearly along it. Pro-rating the whole per-edge figure would
  * make a vehicle appear to work off a red light it hasn't reached yet.
  *
@@ -240,10 +321,11 @@ export function remainingEtaSeconds(
   edgeIndex: number,
   progress: number
 ): number | undefined {
-  if (edgeIndex < 0 || edgeIndex >= pricing.drivingSeconds.length) return undefined;
+  if (edgeIndex < 0 || edgeIndex >= pricing.edges.length) return undefined;
   const clamped = Math.min(Math.max(progress, 0), 1);
-  const covered = pricing.drivingSeconds[edgeIndex] * clamped;
-  return Math.max(pricing.suffixSeconds[edgeIndex] - covered, 0);
+  const { drivingSeconds, secondsLeft } = stretchAt(pricing, edgeIndex);
+  const i = edgeIndex % STRETCH;
+  return Math.max(secondsLeft[i] - drivingSeconds[i] * clamped, 0);
 }
 
 export { EMPTY_PRICING };
