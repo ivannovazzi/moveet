@@ -21,7 +21,7 @@
   },
   "dependencies": {
     "commander": "^15.1.0",
-    "inquirer": "^16.0.2",
+    "inquirer": "^16.0.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
