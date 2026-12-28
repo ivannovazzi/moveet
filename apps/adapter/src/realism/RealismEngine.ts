@@ -3,7 +3,7 @@ import { createLogger } from "../utils/logger";
 import { mulberry32, makeGaussian } from "./rng";
 import { resolveRealismConfig } from "./config";
 import { gaussMarkovStep, markovStep, metersToLatLon, type ConnState } from "./models";
-import type { DeviceState, RealismConfig, RealismStatus, DegradedSample } from "./types";
+import type { DeviceState, RealismConfig, RealismStatus } from "./types";
 import type { PublishContext, PublishResult, IngestResult, AcceptedResult } from "../plugins/types";
 
 const logger = createLogger("RealismEngine");
@@ -21,21 +21,6 @@ export interface RealismEngineDeps {
    * wall-clock timer must run. Formalizes the seam the unit tests rely on.
    */
   autoStart?: boolean;
-}
-
-function sampleToUpdate(s: DegradedSample): VehicleUpdate {
-  return {
-    id: s.id,
-    latitude: s.latitude,
-    longitude: s.longitude,
-    speed: s.speed,
-    heading: s.heading,
-    ...(s.altitude !== undefined ? { altitude: s.altitude } : {}),
-    accuracy: s.accuracy,
-    timestamp: s.timestamp,
-    connected: s.connected,
-    metadata: s.metadata,
-  };
 }
 
 /** Per-connection-state GPS parameters. */
@@ -87,21 +72,11 @@ export class RealismEngine {
     for (const u of updates) {
       const existing = this.devices.get(u.id);
       if (existing) {
-        existing.trueLat = u.latitude;
-        existing.trueLon = u.longitude;
-        existing.trueSpeed = u.speed;
-        existing.trueHeading = u.heading;
-        existing.trueAltitude = u.altitude;
-        existing.metadata = u.metadata;
+        existing.truth = u;
         existing.lastIngestAt = t;
       } else {
         this.devices.set(u.id, {
-          trueLat: u.latitude,
-          trueLon: u.longitude,
-          trueSpeed: u.speed,
-          trueHeading: u.heading,
-          trueAltitude: u.altitude,
-          metadata: u.metadata,
+          truth: u,
           errEast: 0,
           errNorth: 0,
           conn: "connected",
@@ -206,25 +181,22 @@ export class RealismEngine {
   }
 
   /** Build a degraded sample for a device at time t (advances FOGM + Markov). */
-  private buildSample(id: string, d: DeviceState, t: number): DegradedSample {
+  private buildSample(d: DeviceState, t: number): VehicleUpdate {
     const dtS = Math.max(0, (t - d.lastStepAt) / 1000);
     d.conn = markovStep(d.conn, this.cfg.connectivity, dtS, this.rng);
     const { sigma, tau } = gpsParams(d.conn, this.cfg);
     d.errEast = gaussMarkovStep(d.errEast, sigma, tau, dtS, this.gaussian);
     d.errNorth = gaussMarkovStep(d.errNorth, sigma, tau, dtS, this.gaussian);
     d.lastStepAt = t;
-    const { dLat, dLon } = metersToLatLon(d.errEast, d.errNorth, d.trueLat);
+    const { dLat, dLon } = metersToLatLon(d.errEast, d.errNorth, d.truth.latitude);
+    // Spread, so that a field this engine knows nothing about reaches the sinks.
     return {
-      id,
-      latitude: d.trueLat + dLat,
-      longitude: d.trueLon + dLon,
-      speed: d.trueSpeed,
-      heading: d.trueHeading,
-      ...(d.trueAltitude !== undefined ? { altitude: d.trueAltitude } : {}),
+      ...d.truth,
+      latitude: d.truth.latitude + dLat,
+      longitude: d.truth.longitude + dLon,
       accuracy: this.accuracyFor(d.conn),
       timestamp: t,
       connected: d.conn !== "disconnected",
-      metadata: d.metadata,
     };
   }
 
@@ -247,7 +219,7 @@ export class RealismEngine {
         }
         if (d.nextEmitAt > t) continue;
         const prevConn = d.conn;
-        const sample = this.buildSample(id, d, t);
+        const sample = this.buildSample(d, t);
         d.nextEmitAt = this.scheduleNext(t);
 
         if (d.conn === "disconnected") {
@@ -264,10 +236,10 @@ export class RealismEngine {
 
         // connected/degraded: flush any buffered backlog first (burst), oldest-first
         if (prevConn === "disconnected" && d.buffer.length > 0) {
-          for (const b of d.buffer) batch.push(sampleToUpdate(b));
+          batch.push(...d.buffer);
           d.buffer = [];
         }
-        batch.push(sampleToUpdate(sample));
+        batch.push(sample);
       }
       if (batch.length > 0) {
         try {

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { RealismEngine } from "./RealismEngine";
 import { mulberry32 } from "./rng";
+import type { VehicleUpdate } from "../types";
 
 function makeEngine(overrides = {}) {
   const publish = vi.fn().mockResolvedValue({ status: "success", sinks: [] });
@@ -73,6 +74,47 @@ describe("RealismEngine (enabled) ingest", () => {
       new Set(updates.filter((u) => u.id === id).map((u) => u.altitude));
     expect(altitudes("hill")).toEqual(new Set([310]));
     expect(altitudes("flat")).toEqual(new Set([undefined]));
+  });
+
+  it("keeps every field of an update, also through the reconnect buffer", async () => {
+    // Required: a field added to VehicleUpdate has to be added here as well.
+    const full: Required<VehicleUpdate> = {
+      id: "v1",
+      type: "bus",
+      latitude: 1,
+      longitude: 2,
+      speed: 30,
+      heading: 90,
+      altitude: 300,
+      accuracy: 1,
+      timestamp: 1,
+      connected: true,
+      metadata: { fleetId: "f1" },
+    };
+    const { engine, publish, advance } = makeEngine({
+      enabled: true,
+      reportingPeriodMs: 1000,
+      jitterMs: 0,
+      storeAndForward: true,
+      connectivity: {
+        meanConnectedS: 3,
+        meanDegradedS: 3,
+        meanDisconnectedS: 3,
+        degradedFromConnectedS: 3,
+      },
+    });
+    await engine.ingest([full]);
+    for (let i = 0; i < 400; i++) {
+      advance(250);
+      await engine.tick();
+    }
+    const updates: VehicleUpdate[] = publish.mock.calls.flatMap(([batch]) => batch);
+    expect(updates.some((u) => u.connected === false)).toBe(true);
+    const { id, type, speed, heading, altitude, metadata } = full;
+    for (const u of updates) {
+      expect(u).toMatchObject({ id, type, speed, heading, altitude, metadata });
+      expect(Object.keys(u).sort()).toEqual(Object.keys(full).sort());
+    }
   });
 
   it("clears device state when toggled off so re-enable starts clean", async () => {

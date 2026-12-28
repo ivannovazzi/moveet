@@ -34,6 +34,8 @@ export interface RecordingHeader {
 /** A vehicle as carried inside a `vehicle` recording event. */
 export interface RecordingVehicle {
   id: string;
+  /** Only in the first event of a vehicle, and again when it changes. */
+  type?: VehicleUpdate["type"];
   /** `[lat, lon]` — matches VehicleDTO.position. */
   position: [number, number];
   /** Ground speed in km/h. */
@@ -90,14 +92,17 @@ export interface ReplayEmitterOptions {
  * - `timestamp` is the virtual (back-dated) time `t` — never `Date.now()`.
  * - `meta` (from the header's `vehicleMeta[v.id]`) carries the real source
  *   metadata (e.g. `{ devices: [...] }`) so the sink fans out to real device ids.
+ * - `type` is the one last recorded for this vehicle; see {@link RecordingVehicle}.
  */
 function toVehicleUpdate(
   v: RecordingVehicle,
   t: number,
-  meta?: Record<string, unknown>
+  meta?: Record<string, unknown>,
+  type?: VehicleUpdate["type"]
 ): VehicleUpdate {
   return {
     id: v.id,
+    ...(type !== undefined ? { type } : {}),
     latitude: v.position[0],
     longitude: v.position[1],
     speed: v.speed,
@@ -137,6 +142,8 @@ export async function* toLines(chunks: AsyncIterable<string>): AsyncGenerator<st
  */
 export class ReplayEmitter {
   private readonly opts: ReplayEmitterOptions;
+  /** Vehicle id to the type last recorded for it. */
+  private readonly types = new Map<string, VehicleUpdate["type"]>();
   /** Count of `vehicle` events emitted (for progress reporting). */
   private processed = 0;
   /** What the sinks made of the batches; see {@link deliver}. */
@@ -238,6 +245,17 @@ export class ReplayEmitter {
     return event;
   }
 
+  private toUpdates(
+    vehicles: RecordingVehicle[],
+    t: number,
+    vehicleMeta?: RecordingHeader["vehicleMeta"]
+  ): VehicleUpdate[] {
+    return vehicles.map((v) => {
+      if (v.type !== undefined) this.types.set(v.id, v.type);
+      return toVehicleUpdate(v, t, vehicleMeta?.[v.id], this.types.get(v.id));
+    });
+  }
+
   /** Realism-off: emit each vehicle event straight through, stamped virtual. */
   private async runRaw(
     startMs: number,
@@ -248,9 +266,7 @@ export class ReplayEmitter {
       const event = this.parseVehicleEvent(next.value);
       if (!event) continue;
       const virtual = startMs + event.timestamp;
-      const updates = event.data!.vehicles!.map((v) =>
-        toVehicleUpdate(v, virtual, vehicleMeta?.[v.id])
-      );
+      const updates = this.toUpdates(event.data!.vehicles!, virtual, vehicleMeta);
       await this.deliver(updates); // await per batch for backpressure
       this.processed++;
       this.opts.onProgress?.(this.processed);
@@ -286,9 +302,7 @@ export class ReplayEmitter {
         await engine.tick();
       }
       virtual = target;
-      await engine.ingest(
-        event.data!.vehicles!.map((v) => toVehicleUpdate(v, virtual, header.vehicleMeta?.[v.id]))
-      );
+      await engine.ingest(this.toUpdates(event.data!.vehicles!, virtual, header.vehicleMeta));
       seenAny = true;
       this.processed++;
       this.opts.onProgress?.(this.processed);

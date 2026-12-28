@@ -1,3 +1,4 @@
+import type { VehicleUpdate } from "../types";
 import type { ConnState } from "./models";
 
 export interface RealismGpsConfig {
@@ -36,26 +37,9 @@ export interface RealismConfig {
   seed?: number;
 }
 
-export interface DegradedSample {
-  id: string;
-  latitude: number;
-  longitude: number;
-  speed?: number;
-  heading?: number;
-  altitude?: number;
-  accuracy: number;
-  timestamp: number;
-  connected: boolean;
-  metadata?: Record<string, unknown>;
-}
-
 export interface DeviceState {
-  trueLat: number;
-  trueLon: number;
-  trueSpeed?: number;
-  trueHeading?: number;
-  trueAltitude?: number;
-  metadata?: Record<string, unknown>;
+  /** The update last ingested, before any error is added. */
+  truth: VehicleUpdate;
   errEast: number;
   errNorth: number;
   conn: ConnState;
@@ -63,7 +47,7 @@ export interface DeviceState {
   /** Wall-clock of the last ingest that refreshed this device's true state. */
   lastIngestAt: number;
   nextEmitAt: number;
-  buffer: DegradedSample[];
+  buffer: VehicleUpdate[];
 }
 
 export interface RealismStatus {

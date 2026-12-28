@@ -156,6 +156,48 @@ describe("ReplayEmitter altitudes", () => {
   });
 });
 
+describe("ReplayEmitter vehicle types", () => {
+  // The recorder writes the type of a vehicle once, and again when it changes.
+  it.each([
+    ["off", false],
+    ["on", true],
+  ])("sends the recorded type with every update, realism %s", async (_name, realism) => {
+    const vehicle = { position: [45.7, 9.66], speed: 30, heading: 90 };
+    const event = (timestamp: number, bus: object) => ({
+      type: "vehicle",
+      timestamp,
+      data: {
+        vehicles: [
+          { ...vehicle, id: "bus", ...bus },
+          { ...vehicle, id: "untyped" },
+        ],
+      },
+    });
+    const lines = [
+      { startTime: "2026-05-25T00:00:00.000Z" },
+      event(0, { type: "bus" }),
+      event(5000, {}),
+      event(10000, {}),
+    ];
+    async function* source() {
+      yield lines.map((l) => JSON.stringify(l) + "\n").join("");
+    }
+    const { publish, all } = mockPublish();
+    await new ReplayEmitter({
+      source: source(),
+      realism,
+      seed: 1,
+      realismConfig: { enabled: true, reportingPeriodMs: 1000, jitterMs: 0 },
+      publish,
+    }).run();
+    const of = (id: string) => all().filter((u) => u.id === id);
+    expect(of("bus").length).toBeGreaterThan(2);
+    expect(of("bus").every((u) => u.type === "bus")).toBe(true);
+    expect(of("untyped").length).toBeGreaterThan(2);
+    expect(of("untyped").every((u) => !("type" in u))).toBe(true);
+  });
+});
+
 describe("ReplayEmitter (realism on)", () => {
   it("emits only back-dated virtual timestamps through the realism engine", async () => {
     const { publish, all } = mockPublish();
