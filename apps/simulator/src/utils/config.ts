@@ -8,6 +8,10 @@ import {
   DEFAULT_PATHFINDING_KERNEL,
   PATHFINDING_KERNELS,
 } from "../modules/pathfinding/routeKernel";
+import {
+  defaultPathfindingWorkers,
+  MAX_PATHFINDING_WORKERS,
+} from "../modules/pathfinding/workerCount";
 import { parseFreeFlowFactors } from "../modules/roadnetwork/types";
 import logger from "./logger";
 import { vehicleCountsSchema } from "./vehicleTypes";
@@ -344,6 +348,21 @@ const envObjectSchema = z.object({
   PATHFINDING_KERNEL: z.enum(PATHFINDING_KERNELS).default(DEFAULT_PATHFINDING_KERNEL),
 
   /**
+   * Worker threads that search routes, each with its own copy of the road graph.
+   * Blank means one per CPU core, up to four. The count changes how long routes
+   * take, never which routes are found.
+   */
+  PATHFINDING_WORKERS: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_PATHFINDING_WORKERS)
+      .default(() => defaultPathfindingWorkers())
+  ),
+
+  /**
    * Maximum backoff delay (ms) between adapter sync attempts after
    * consecutive failures. Caps the exponential backoff in
    * AdapterSyncManager so an unhealthy adapter is still retried periodically.
@@ -628,6 +647,7 @@ function buildConfig(env: EnvConfig) {
     pathfindCooldownMs: env.PATHFIND_COOLDOWN_MS,
     pathfindingLandmarks: env.PATHFINDING_LANDMARKS,
     pathfindingKernel: env.PATHFINDING_KERNEL,
+    pathfindingWorkers: env.PATHFINDING_WORKERS,
     maxSyncBackoffMs: env.MAX_SYNC_BACKOFF_MS,
     sectorsN: env.SECTORS_N,
     faultsEnabled: env.FAULTS_ENABLED,

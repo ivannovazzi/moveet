@@ -100,6 +100,13 @@ describe("PathfindingPool → worker bootstrap (workerData)", () => {
     }
   });
 
+  it("starts as many workers as configured", async () => {
+    const network = new RoadNetwork(geojsonPath);
+    network.assertRoutingAvailable();
+    expect(workerSpawns).toHaveLength(config.pathfindingWorkers);
+    await network.shutdownWorkers();
+  });
+
   it("logs a kernel fallback once, however many workers report it", async () => {
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const pool = new PathfindingPool(geojsonPath, { poolSize: 3 });

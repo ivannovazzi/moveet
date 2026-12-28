@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import fs from "fs";
+import os from "os";
 import path from "path";
 
 // dotenv.config() is called on import; stub it before importing config.
@@ -245,13 +246,23 @@ describe("envSchema / parseEnv", () => {
     // PathfindingPool ships the number in workerData. Out-of-range input is
     // clamped rather than rejected: a bad landmark count must never stop the
     // simulator from booting.
-    expect(parseEnv({}).PATHFINDING_LANDMARKS).toBe(4);
-    expect(parseEnv(validEnv({ PATHFINDING_LANDMARKS: "" })).PATHFINDING_LANDMARKS).toBe(4);
+    expect(parseEnv({}).PATHFINDING_LANDMARKS).toBe(8);
+    expect(parseEnv(validEnv({ PATHFINDING_LANDMARKS: "" })).PATHFINDING_LANDMARKS).toBe(8);
     expect(parseEnv(validEnv({ PATHFINDING_LANDMARKS: "0" })).PATHFINDING_LANDMARKS).toBe(0);
-    expect(parseEnv(validEnv({ PATHFINDING_LANDMARKS: "8" })).PATHFINDING_LANDMARKS).toBe(8);
+    expect(parseEnv(validEnv({ PATHFINDING_LANDMARKS: "4" })).PATHFINDING_LANDMARKS).toBe(4);
     expect(parseEnv(validEnv({ PATHFINDING_LANDMARKS: "1000" })).PATHFINDING_LANDMARKS).toBe(32);
-    expect(parseEnv(validEnv({ PATHFINDING_LANDMARKS: "-3" })).PATHFINDING_LANDMARKS).toBe(4);
-    expect(parseEnv(validEnv({ PATHFINDING_LANDMARKS: "banana" })).PATHFINDING_LANDMARKS).toBe(4);
+    expect(parseEnv(validEnv({ PATHFINDING_LANDMARKS: "-3" })).PATHFINDING_LANDMARKS).toBe(8);
+    expect(parseEnv(validEnv({ PATHFINDING_LANDMARKS: "banana" })).PATHFINDING_LANDMARKS).toBe(8);
+  });
+
+  it("defaults PATHFINDING_WORKERS by CPU count and rejects unusable values", () => {
+    const fallback = Math.min(os.cpus().length, 4);
+    expect(parseEnv({}).PATHFINDING_WORKERS).toBe(fallback);
+    expect(parseEnv(validEnv({ PATHFINDING_WORKERS: "" })).PATHFINDING_WORKERS).toBe(fallback);
+    expect(parseEnv(validEnv({ PATHFINDING_WORKERS: "6" })).PATHFINDING_WORKERS).toBe(6);
+    for (const bad of ["0", "-1", "2.5", "65", "many"]) {
+      expect(() => parseEnv(validEnv({ PATHFINDING_WORKERS: bad }))).toThrow(/PATHFINDING_WORKERS/);
+    }
   });
 
   it("coerces string env values to numbers", () => {

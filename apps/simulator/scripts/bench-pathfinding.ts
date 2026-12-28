@@ -19,6 +19,7 @@ import { execFileSync } from "child_process";
 import { createHash } from "crypto";
 import path from "path";
 import { fileURLToPath } from "url";
+import { DEFAULT_LANDMARK_COUNT } from "../src/modules/pathfinding/landmarks";
 import type { PathfindingKernel } from "../src/modules/pathfinding/routeKernel";
 import { RoadNetwork } from "../src/modules/RoadNetwork";
 import type { Node } from "../src/types";
@@ -40,7 +41,6 @@ interface Sample {
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SEED = 20260725;
-const LANDMARKS = 4;
 
 type Find = (start: string, end: string) => { ids: string[]; expanded: number } | null;
 
@@ -53,7 +53,7 @@ interface Loaded {
 
 function load(name: Implementation, file: string): Loaded {
   if (name === "object") {
-    const network = new RoadNetwork(file, { landmarkCount: LANDMARKS, maxSize: 1 });
+    const network = new RoadNetwork(file, { landmarkCount: DEFAULT_LANDMARK_COUNT, maxSize: 1 });
     // @ts-expect-error: private graph, as the RoadNetwork tests do.
     const nodes = network.nodes as Map<string, Node>;
     return {
@@ -64,7 +64,7 @@ function load(name: Implementation, file: string): Loaded {
       },
     };
   }
-  const nodes = buildGraph(file, LANDMARKS);
+  const nodes = buildGraph(file);
   const kernel = createRouteKernel(
     nodes,
     name satisfies PathfindingKernel,
