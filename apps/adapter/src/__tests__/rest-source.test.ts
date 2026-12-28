@@ -20,7 +20,7 @@ describe("RestSource", () => {
   it("has correct type and name", () => {
     const source = new RestSource();
     expect(source.type).toBe("rest");
-    expect(source.name).toBe("REST API");
+    expect(source.name).toBe("REST");
   });
 
   it("requires url", async () => {

@@ -4,7 +4,7 @@ import { coerceBoolean } from "../coerce";
 
 export class ConsoleSink implements DataSink {
   readonly type = "console";
-  readonly name = "Console Logger";
+  readonly name = "Console";
   readonly configSchema: ConfigField[] = [
     { name: "verbose", label: "Verbose", type: "boolean", default: false },
   ];

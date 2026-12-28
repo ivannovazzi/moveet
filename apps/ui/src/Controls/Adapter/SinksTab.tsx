@@ -13,12 +13,15 @@ import { Eyebrow, LList, LRow, Tag } from "@/Dock/DockPanelKit";
 import { count } from "@/lib/plural";
 import type { HealthResponse, ConfigResponse } from "./adapterClient";
 import ConfigForm from "./ConfigForm";
+import PluginIcon from "./PluginIcon";
+import { pluginName } from "./pluginName";
 
 interface SinksTabProps {
   health: HealthResponse;
   config: ConfigResponse | null;
   loading: boolean;
-  onAdd: (type: string, config?: Record<string, unknown>) => void;
+  /** Resolves to why the adapter refused, or nothing when it is done. */
+  onAdd: (type: string, config?: Record<string, unknown>) => Promise<string | undefined>;
   onRemove: (type: string) => void;
 }
 
@@ -68,6 +71,7 @@ export default function SinksTab({ health, config, loading, onAdd, onRemove }: S
         {activeSinks.map((sink) => {
           const schema =
             health.availableSinks.find((s) => s.type === sink.type)?.configSchema ?? [];
+          const name = pluginName(health.availableSinks, sink.type);
           const current = config?.sinkConfig[sink.type];
           const isEditing = editingType === sink.type;
           const tone = sink.healthy ? "ok" : "error";
@@ -75,7 +79,8 @@ export default function SinksTab({ health, config, loading, onAdd, onRemove }: S
             <Fragment key={sink.type}>
               <LRow
                 tone={tone}
-                primary={sink.type}
+                lead={<PluginIcon type={sink.type} className="-mt-1" />}
+                primary={name}
                 secondary={summarize(current)}
                 meta={
                   <>
@@ -85,7 +90,7 @@ export default function SinksTab({ health, config, loading, onAdd, onRemove }: S
                         variant="ghost"
                         size="xs"
                         onClick={() => setEditingType(isEditing ? null : sink.type)}
-                        aria-label={`${isEditing ? "Cancel editing" : "Edit"} ${sink.type}`}
+                        aria-label={`${isEditing ? "Cancel editing" : "Edit"} ${name}`}
                       >
                         {isEditing ? "Cancel" : "Edit"}
                       </Button>
@@ -94,7 +99,7 @@ export default function SinksTab({ health, config, loading, onAdd, onRemove }: S
                       variant="ghost"
                       size="icon-xs"
                       onClick={() => onRemove(sink.type)}
-                      aria-label={`Remove ${sink.type}`}
+                      aria-label={`Remove ${name}`}
                     >
                       <TrashIcon />
                     </Button>
@@ -109,9 +114,10 @@ export default function SinksTab({ health, config, loading, onAdd, onRemove }: S
                     initial={current}
                     submitLabel="Save"
                     loading={loading}
-                    onSubmit={(values) => {
-                      onAdd(sink.type, values);
-                      setEditingType(null);
+                    onSubmit={async (values) => {
+                      const error = await onAdd(sink.type, values);
+                      if (!error) setEditingType(null);
+                      return error;
                     }}
                   />
                 </div>
@@ -143,7 +149,8 @@ export default function SinksTab({ health, config, loading, onAdd, onRemove }: S
             <SelectContent>
               {availableToAdd.map((s) => (
                 <SelectItem key={s.type} value={s.type}>
-                  {s.type}
+                  <PluginIcon type={s.type} />
+                  {s.name || s.type}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -156,10 +163,13 @@ export default function SinksTab({ health, config, loading, onAdd, onRemove }: S
               initial={config?.sinkConfig[addingType]}
               submitLabel="Add"
               loading={loading}
-              onSubmit={(values) => {
-                onAdd(addingType, values);
-                setAddingType("");
-                setShowAdd(false);
+              onSubmit={async (values) => {
+                const error = await onAdd(addingType, values);
+                if (!error) {
+                  setAddingType("");
+                  setShowAdd(false);
+                }
+                return error;
               }}
             />
           )}

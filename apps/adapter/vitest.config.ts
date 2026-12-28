@@ -38,6 +38,12 @@ export default defineConfig({
           functions: 85,
           statements: 88,
         },
+        "src/plugins/sinks/{common,reconnecting,redis-streams,rabbitmq,nats,postgres}.ts": {
+          lines: 88,
+          branches: 80,
+          functions: 85,
+          statements: 88,
+        },
         "src/plugins/format/*.ts": {
           lines: 88,
           branches: 80,

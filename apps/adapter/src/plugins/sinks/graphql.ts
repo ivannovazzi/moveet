@@ -37,7 +37,7 @@ const defaultVariablesTransform: VariablesTransformFn = (updates) => ({
 
 export class GraphQLSink implements DataSink {
   readonly type = "graphql";
-  readonly name = "GraphQL API";
+  readonly name = "GraphQL";
   readonly configSchema: ConfigField[] = [
     { name: "url", label: "URL", type: "string", required: true },
     { name: "token", label: "Auth Token", type: "password" },
@@ -47,9 +47,10 @@ export class GraphQLSink implements DataSink {
       type: "string",
       default: DEFAULT_MUTATION,
     },
-    { name: "headers", label: "Headers", type: "json" },
+    { name: "headers", label: "Headers", type: "json", advanced: "connection" },
     {
       name: "batchSize",
+      advanced: "delivery",
       label: "Max Batch Size",
       type: "number",
       default: 0,
@@ -58,6 +59,7 @@ export class GraphQLSink implements DataSink {
     },
     {
       name: "timeoutMs",
+      advanced: "delivery",
       label: "Request Timeout (ms)",
       type: "number",
       default: 10000,
@@ -65,6 +67,7 @@ export class GraphQLSink implements DataSink {
     },
     {
       name: "maxRetries",
+      advanced: "delivery",
       label: "Max Attempts",
       type: "number",
       default: 3,

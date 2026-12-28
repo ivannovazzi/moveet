@@ -21,7 +21,7 @@ describe("WebhookSink", () => {
   it("has correct type and name", () => {
     const sink = new WebhookSink();
     expect(sink.type).toBe("webhook");
-    expect(sink.name).toBe("Generic Webhook");
+    expect(sink.name).toBe("Webhook");
   });
 
   it("requires url", async () => {

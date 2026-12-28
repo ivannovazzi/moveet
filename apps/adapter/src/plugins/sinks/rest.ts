@@ -15,7 +15,7 @@ const logger = createLogger("RestSink");
 
 export class RestSink implements DataSink {
   readonly type = "rest";
-  readonly name = "REST API";
+  readonly name = "REST";
   readonly configSchema: ConfigField[] = [
     { name: "url", label: "URL", type: "string", required: true },
     {

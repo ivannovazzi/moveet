@@ -29,7 +29,7 @@ const DEFAULT_QUERY = "SELECT id, name, latitude, longitude FROM vehicles";
 
 export class MySQLSource implements DataSource {
   readonly type = "mysql";
-  readonly name = "MySQL Database";
+  readonly name = "MySQL";
   readonly configSchema: ConfigField[] = [
     { name: "host", label: "Host", type: "string", required: true },
     { name: "port", label: "Port", type: "number", default: 3306 },

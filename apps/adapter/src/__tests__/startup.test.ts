@@ -100,6 +100,10 @@ describe("adapter startup", () => {
   it.each([
     ["mqtt", { url: "mqtt://localhost", topic: "fleet/#" }, /wildcard/],
     ["redpanda", { brokers: "localhost:1", payloadTemplate: "[]" }, /payloadTemplate/],
+    ["redis_streams", { stream: "s:{id" }, /brace/],
+    ["rabbitmq", { url: "amqp://localhost", routingKey: "v.#" }, /wildcards/],
+    ["nats", { servers: "localhost", subject: "v.>" }, /wildcards/],
+    ["postgres", { host: "localhost", table: "a b" }, /table must consist of/],
     ["webhook", { url: "http://localhost", headers: [] }, /headers must be a JSON object/],
   ])(
     "refuses to start with a malformed %s sink",

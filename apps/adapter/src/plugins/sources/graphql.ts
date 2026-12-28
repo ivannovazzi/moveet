@@ -24,7 +24,7 @@ const DEFAULT_FIELD_MAP = {
 
 export class GraphQLSource implements DataSource {
   readonly type = "graphql";
-  readonly name = "GraphQL API";
+  readonly name = "GraphQL";
   readonly configSchema: ConfigField[] = [
     { name: "url", label: "URL", type: "string", required: true },
     { name: "token", label: "Auth Token", type: "password" },
@@ -35,9 +35,16 @@ export class GraphQLSource implements DataSource {
       type: "string",
       default: "vehicles.nodes",
     },
-    { name: "maxVehicles", label: "Max Vehicles", type: "number", default: 0 },
+    {
+      name: "maxVehicles",
+      label: "Max Vehicles",
+      type: "number",
+      default: 0,
+      advanced: "vehicles",
+    },
     {
       name: "filter",
+      advanced: "vehicles",
       label: "Filter",
       type: "select",
       options: [
@@ -45,9 +52,10 @@ export class GraphQLSource implements DataSource {
         { label: "Medical", value: "medical" },
       ],
     },
-    { name: "fieldMap", label: "Field Map", type: "json" },
+    { name: "fieldMap", label: "Field Map", type: "json", advanced: "vehicles" },
     {
       name: "timeoutMs",
+      advanced: "connection",
       label: "Request Timeout (ms)",
       type: "number",
       default: 10000,
@@ -55,6 +63,7 @@ export class GraphQLSource implements DataSource {
     },
     {
       name: "maxRetries",
+      advanced: "connection",
       label: "Max Attempts",
       type: "number",
       default: 3,

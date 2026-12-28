@@ -77,7 +77,7 @@ Record a run to NDJSON and replay it with pause, seek and speed control. Scenari
 
 ### Integrations
 
-The optional adapter reads the fleet from GraphQL, REST, MySQL, PostgreSQL or a static list, and pushes telemetry to GraphQL, REST, Kafka/Redpanda, MQTT, Redis, a webhook or stdout. Several sinks can run at once. Configure them with environment variables or a JSON file, or change them at runtime over its REST API.
+The optional adapter reads the fleet from GraphQL, REST, MySQL, PostgreSQL or a static list, and pushes telemetry to GraphQL, REST, Kafka/Redpanda, MQTT, RabbitMQ, NATS, Redis (Pub/Sub and Streams), PostgreSQL, a webhook or stdout. Several sinks can run at once. Configure them with environment variables or a JSON file, or change them at runtime over its REST API.
 
 ## Use it in CI
 

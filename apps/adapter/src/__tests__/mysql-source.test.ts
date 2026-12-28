@@ -24,7 +24,7 @@ describe("MySQLSource", () => {
   it("has correct type and name", () => {
     const source = new MySQLSource();
     expect(source.type).toBe("mysql");
-    expect(source.name).toBe("MySQL Database");
+    expect(source.name).toBe("MySQL");
   });
 
   it("fetches and maps vehicles", async () => {

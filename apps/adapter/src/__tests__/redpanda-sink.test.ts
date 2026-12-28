@@ -45,7 +45,7 @@ describe("RedpandaSink", () => {
   it("has correct type and name", () => {
     const sink = new RedpandaSink();
     expect(sink.type).toBe("redpanda");
-    expect(sink.name).toBe("Redpanda/Kafka Message Broker");
+    expect(sink.name).toBe("Redpanda / Kafka");
   });
 
   it("connects to kafka and publishes updates", async () => {

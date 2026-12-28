@@ -67,7 +67,8 @@ export class PluginManager {
 
   constructor(realismConfig: Record<string, unknown> = {}) {
     this.realism = new RealismEngine({
-      publish: (updates) => this.publisher.publishUpdates(updates, this.activeSinks),
+      publish: (updates, context) =>
+        this.publisher.publishUpdates(updates, this.activeSinks, context),
       config: realismConfig,
     });
   }

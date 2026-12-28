@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { PluginManager } from "./manager";
 import type { DataSink } from "./types";
 
@@ -32,6 +32,16 @@ describe("PluginManager realism integration", () => {
     // Passthrough must actually deliver the update to the sink.
     expect(sink.calls).toHaveLength(1);
     expect(sink.calls[0]).toEqual([{ id: "v1", latitude: 1, longitude: 2 }]);
+  });
+
+  it("passes the request context on to the sinks when realism is disabled", async () => {
+    const pm = new PluginManager();
+    const publish = vi.fn(async () => {});
+    pm.registerSink("fake", () => ({ ...fakeSink(), publishUpdates: publish }));
+    await pm.addSink("fake", {});
+    const updates = [{ id: "v1", latitude: 1, longitude: 2 }];
+    await pm.publishUpdates(updates, { correlationId: "req-1" });
+    expect(publish).toHaveBeenCalledWith(updates, { correlationId: "req-1" });
   });
 
   it("setRealismConfig enables and reports status", async () => {

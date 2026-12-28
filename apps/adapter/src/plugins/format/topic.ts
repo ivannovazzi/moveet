@@ -2,7 +2,8 @@ import { isSafePath } from "../utils";
 import { resolvePath } from "./template";
 
 /**
- * MQTT-style topic templates: `fleet/{fleetId}/vehicle/{id}/position`.
+ * Topic templates: `fleet/{fleetId}/vehicle/{id}/position`. MQTT rules apply unless
+ * another {@link TopicSyntax} is given.
  *
  * Placeholders are dot-paths into the per-message context (see `context.ts`).
  * Values come from vehicle ids and source metadata, which the operator does not
@@ -18,8 +19,51 @@ const ALIASES: Record<string, string> = { fleetId: "metadata.fleetId" };
 
 const PLACEHOLDER = /\{([^{}]*)\}/g;
 const PATH = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
-const UNSAFE_IN_LEVEL = /[%/+#$\p{Cc}\p{Cs}\p{Noncharacter_Code_Point}]/gu;
 const CONTROL = /[\p{Cc}\p{Cs}\p{Noncharacter_Code_Point}]/u;
+
+/** What a messaging system accepts as a topic, subject, routing key or stream name. */
+export interface TopicSyntax {
+  /** Characters to percent-encode in values; must be global and include `%`. */
+  unsafe: RegExp;
+  maxBytes: number;
+  /** Check a literal name. Throws with a `label`ed reason. */
+  validate(name: string, label: string): void;
+}
+
+const MQTT_TOPIC: TopicSyntax = {
+  unsafe: /[%/+#$\p{Cc}\p{Cs}\p{Noncharacter_Code_Point}]/gu,
+  maxBytes: MAX_TOPIC_BYTES,
+  validate: validateTopicName,
+};
+
+/** Dot-separated routing keys of AMQP 0-9-1, where `*` and `#` are binding wildcards. */
+export const AMQP_ROUTING_KEY = dottedSyntax(255);
+
+/** NATS subjects: dot-separated, no spaces, `*` and `>` are wildcards. */
+export const NATS_SUBJECT = dottedSyntax(1_024);
+
+/** Redis key names, with `:` as the conventional separator. */
+export const REDIS_KEY: TopicSyntax = {
+  unsafe: /[%:\s\p{Cc}\p{Cs}\p{Noncharacter_Code_Point}]/gu,
+  maxBytes: 1_024,
+  validate: (name, label) => validateName(name, label, 1_024),
+};
+
+function dottedSyntax(maxBytes: number): TopicSyntax {
+  return {
+    unsafe: /[%.*#>$\s\p{Cc}\p{Cs}\p{Noncharacter_Code_Point}]/gu,
+    maxBytes,
+    validate(name, label) {
+      validateName(name, label, maxBytes);
+      if (/[*#>]/.test(name)) throw new Error(`${label} must not contain the wildcards *, # or >`);
+      if (/\s/.test(name)) throw new Error(`${label} must not contain spaces`);
+      if (name.startsWith("$")) throw new Error(`${label} must not start with $ (reserved)`);
+      if (name.split(".").includes("")) {
+        throw new Error(`${label} must not have an empty part between dots`);
+      }
+    },
+  };
+}
 
 export interface TopicTemplate {
   /** Resolve every placeholder. Throws when one has neither value nor fallback. */
@@ -31,22 +75,31 @@ export interface TopicTemplate {
  * wildcards, the `$` prefix) or that brokers refuse (control characters).
  * `%` is encoded too, so two different values never yield the same topic.
  */
-export function encodeTopicValue(value: string): string {
-  return value.replace(UNSAFE_IN_LEVEL, (ch) =>
+export function encodeTopicValue(value: string, syntax: TopicSyntax = MQTT_TOPIC): string {
+  return value.replace(syntax.unsafe, (ch) =>
     // A lone surrogate has no UTF-8 form, so it cannot be percent-encoded.
-    /\p{Cs}/u.test(ch) ? "\ufffd" : encodeURIComponent(ch)
+    /\p{Cs}/u.test(ch)
+      ? "\ufffd"
+      : [...Buffer.from(ch)]
+          .map((byte) => `%${byte.toString(16).toUpperCase().padStart(2, "0")}`)
+          .join("")
   );
 }
 
 /** Check a literal topic name to publish to. Throws with a `label`ed reason. */
 export function validateTopicName(topic: string, label = "topic"): void {
-  if (topic.trim() === "") throw new Error(`${label} must not be empty`);
+  validateName(topic, label, MAX_TOPIC_BYTES);
   if (/[+#]/.test(topic)) throw new Error(`${label} must not contain the wildcards + or #`);
   if (topic.startsWith("$")) throw new Error(`${label} must not start with $ (reserved)`);
-  if (CONTROL.test(topic)) throw new Error(`${label} must not contain control characters`);
-  if (/[{}]/.test(topic)) throw new Error(`${label} has an unmatched or unsupported brace`);
-  if (Buffer.byteLength(topic) > MAX_TOPIC_BYTES) {
-    throw new Error(`${label} is longer than ${MAX_TOPIC_BYTES} bytes`);
+}
+
+/** The rules every kind of name shares. */
+function validateName(name: string, label: string, maxBytes: number): void {
+  if (name.trim() === "") throw new Error(`${label} must not be empty`);
+  if (CONTROL.test(name)) throw new Error(`${label} must not contain control characters`);
+  if (/[{}]/.test(name)) throw new Error(`${label} has an unmatched or unsupported brace`);
+  if (Buffer.byteLength(name) > maxBytes) {
+    throw new Error(`${label} is longer than ${maxBytes} bytes`);
   }
 }
 
@@ -54,7 +107,11 @@ export function validateTopicName(topic: string, label = "topic"): void {
  * Parse a topic template. `{path}` is required, `{path|fallback}` falls back to
  * the given text when the message has no such value.
  */
-export function parseTopicTemplate(template: string, label = "topic"): TopicTemplate {
+export function parseTopicTemplate(
+  template: string,
+  label = "topic",
+  syntax: TopicSyntax = MQTT_TOPIC
+): TopicTemplate {
   const parts: Array<string | { path: string; fallback?: string }> = [];
   let end = 0;
   for (const match of template.matchAll(PLACEHOLDER)) {
@@ -68,7 +125,7 @@ export function parseTopicTemplate(template: string, label = "topic"): TopicTemp
   }
   parts.push(template.slice(end));
   // Everything outside the placeholders is a literal topic name.
-  validateTopicName(template.replace(PLACEHOLDER, "x"), label);
+  syntax.validate(template.replace(PLACEHOLDER, "x"), label);
 
   return {
     render(context) {
@@ -79,11 +136,11 @@ export function parseTopicTemplate(template: string, label = "topic"): TopicTemp
           if (value === undefined) {
             throw new Error(`${label} placeholder {${part.path}} has no value`);
           }
-          return encodeTopicValue(value);
+          return encodeTopicValue(value, syntax);
         })
         .join("");
-      if (Buffer.byteLength(topic) > MAX_TOPIC_BYTES) {
-        throw new Error(`${label} is longer than ${MAX_TOPIC_BYTES} bytes`);
+      if (Buffer.byteLength(topic) > syntax.maxBytes) {
+        throw new Error(`${label} is longer than ${syntax.maxBytes} bytes`);
       }
       return topic;
     },

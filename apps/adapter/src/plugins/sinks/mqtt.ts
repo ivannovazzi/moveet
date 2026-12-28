@@ -227,7 +227,7 @@ interface PlannedMessage extends MqttMessage {
 
 export class MqttSink implements DataSink {
   readonly type = "mqtt";
-  readonly name = "MQTT Broker";
+  readonly name = "MQTT";
   readonly configSchema: ConfigField[] = [
     {
       name: "url",
@@ -240,6 +240,7 @@ export class MqttSink implements DataSink {
     },
     {
       name: "protocolVersion",
+      advanced: "connection",
       label: "MQTT Version",
       type: "select",
       default: "3.1.1",
@@ -250,6 +251,7 @@ export class MqttSink implements DataSink {
     },
     {
       name: "clientId",
+      advanced: "connection",
       label: "Client ID",
       type: "string",
       description:
@@ -280,6 +282,7 @@ export class MqttSink implements DataSink {
     },
     {
       name: "retain",
+      advanced: "delivery",
       label: "Retain",
       type: "boolean",
       default: false,
@@ -287,6 +290,7 @@ export class MqttSink implements DataSink {
     },
     {
       name: "payloadTemplate",
+      advanced: "payload",
       label: "Payload Template (JSON)",
       type: "json",
       placeholder:
@@ -294,6 +298,7 @@ export class MqttSink implements DataSink {
     },
     {
       name: "fanOut",
+      advanced: "payload",
       label: "Fan-out Array Path",
       type: "string",
       placeholder: "e.g. metadata.devices",
@@ -302,6 +307,7 @@ export class MqttSink implements DataSink {
     },
     {
       name: "batchMode",
+      advanced: "delivery",
       label: "Batch Mode",
       type: "boolean",
       default: false,
@@ -310,6 +316,7 @@ export class MqttSink implements DataSink {
     },
     {
       name: "batchSize",
+      advanced: "delivery",
       label: "Max Batch Size",
       type: "number",
       default: 500,
@@ -317,16 +324,30 @@ export class MqttSink implements DataSink {
     },
     {
       name: "availabilityTopic",
+      advanced: "delivery",
       label: "Availability Topic",
       type: "string",
       placeholder: "moveet/adapter/availability",
       description:
         "Unset = off. Retained online/offline status of the adapter, with a last will so a crash is reported as offline.",
     },
-    { name: "keepaliveSeconds", label: "Keepalive (s)", type: "number", default: 30 },
-    { name: "connectTimeoutMs", label: "Connect Timeout (ms)", type: "number", default: 5000 },
+    {
+      name: "keepaliveSeconds",
+      label: "Keepalive (s)",
+      type: "number",
+      default: 30,
+      advanced: "connection",
+    },
+    {
+      name: "connectTimeoutMs",
+      label: "Connect Timeout (ms)",
+      type: "number",
+      default: 5000,
+      advanced: "connection",
+    },
     {
       name: "publishTimeoutMs",
+      advanced: "delivery",
       label: "Publish Timeout (ms)",
       type: "number",
       default: 5000,
@@ -335,6 +356,7 @@ export class MqttSink implements DataSink {
     },
     {
       name: "reconnectPeriodMs",
+      advanced: "connection",
       label: "Reconnect Delay (ms)",
       type: "number",
       default: 1000,
@@ -343,6 +365,7 @@ export class MqttSink implements DataSink {
     },
     {
       name: "maxInflight",
+      advanced: "delivery",
       label: "Max In-flight",
       type: "number",
       default: DEFAULT_MAX_INFLIGHT,
@@ -351,25 +374,34 @@ export class MqttSink implements DataSink {
     },
     {
       name: "tlsCa",
+      advanced: "tls",
       label: "TLS CA",
       type: "string",
       placeholder: "/certs/ca.pem (path) or inline PEM",
     },
     {
       name: "tlsCert",
+      advanced: "tls",
       label: "TLS Client Cert",
       type: "string",
       placeholder: "/certs/client.pem (path) or inline PEM",
     },
     {
       name: "tlsKey",
+      advanced: "tls",
       label: "TLS Client Key",
       type: "password",
       placeholder: "/certs/client.key (path) or inline PEM",
     },
-    { name: "tlsKeyPassphrase", label: "TLS Client Key Passphrase", type: "password" },
+    {
+      name: "tlsKeyPassphrase",
+      label: "TLS Client Key Passphrase",
+      type: "password",
+      advanced: "tls",
+    },
     {
       name: "tlsRejectUnauthorized",
+      advanced: "tls",
       label: "TLS Reject Unauthorized",
       type: "boolean",
       default: true,
@@ -377,6 +409,7 @@ export class MqttSink implements DataSink {
     },
     {
       name: "defaultAltitude",
+      advanced: "payload",
       label: "Default Altitude (m)",
       type: "number",
       default: 0,
@@ -384,6 +417,7 @@ export class MqttSink implements DataSink {
     },
     {
       name: "defaultAccuracy",
+      advanced: "payload",
       label: "Default Accuracy (m)",
       type: "number",
       default: 5,

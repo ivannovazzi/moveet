@@ -26,7 +26,7 @@ describe("RestSink", () => {
 
   it("has correct type and name", () => {
     expect(sink.type).toBe("rest");
-    expect(sink.name).toBe("REST API");
+    expect(sink.name).toBe("REST");
   });
 
   it("has config schema", () => {

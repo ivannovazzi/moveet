@@ -16,8 +16,8 @@ const BASE_URL = "http://localhost:5011";
 const mockHealthResponse = {
   source: { type: "static", healthy: true },
   sinks: [{ type: "console", healthy: true }],
-  availableSources: [{ type: "static", configSchema: [] }],
-  availableSinks: [{ type: "console", configSchema: [] }],
+  availableSources: [{ type: "static", name: "Static", configSchema: [] }],
+  availableSinks: [{ type: "console", name: "Console", configSchema: [] }],
 };
 
 const mockConfigResponse = {

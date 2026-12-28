@@ -5,7 +5,7 @@ describe("StaticSource", () => {
   it("has correct type and name", () => {
     const source = new StaticSource();
     expect(source.type).toBe("static");
-    expect(source.name).toBe("Static Test Data");
+    expect(source.name).toBe("Static");
   });
 
   it("generates vehicles with default count", async () => {
