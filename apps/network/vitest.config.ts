@@ -5,11 +5,15 @@ export default defineConfig({
     globals: true,
     environment: "node",
     include: ["src/**/*.test.ts"],
+    // The height tests encode and decode real-sized blocks, which takes seconds on
+    // a busy CI runner.
+    testTimeout: 30_000,
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],
       exclude: [
         "src/**/*.test.ts",
+        "src/**/*.fixture.ts",
         "src/index.ts",
         "src/cli.ts",
         // Thin orchestrators / interactive prompts: exercised end-to-end, not
