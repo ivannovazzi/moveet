@@ -19,7 +19,7 @@ import {
   SCALE,
   type Target,
 } from "./groundPass";
-import type { HeatField } from "./heatField";
+import { SEGMENT_SIZE, type HeatField } from "./heatField";
 
 /** Ground under one texel of the whole map, m, as far as the largest texture allows. */
 const TEXEL_M = 6;
@@ -52,6 +52,7 @@ const DEPOSIT_VS = `\
 #version 300 es
 #define SHADER_NAME heat-deposit-vertex
 in vec4 segments;
+in float weights;
 out vec2 vPlace;
 flat out float vLength;
 flat out float vHeat;
@@ -68,7 +69,7 @@ void main() {
   vec2 at = from + along * vPlace.x + vec2(-along.y, along.x) * vPlace.y;
   vLength = len;
   // However long the way, the same heat in total.
-  vHeat = deposit.weight / (len * STROKE * 16.0 / 15.0 + STROKE * STROKE * 3.14159265 / 3.0);
+  vHeat = deposit.weight * weights / (len * STROKE * 16.0 / 15.0 + STROKE * STROKE * 3.14159265 / 3.0);
   gl_Position = vec4(at / deposit.size * 2.0 - 1.0, 0.0, 1.0);
 }
 `;
@@ -225,7 +226,17 @@ export class HeatTextures {
           topology: "triangle-strip",
           vertexCount: 4,
           isInstanced: true,
-          bufferLayout: [{ name: "segments", format: "float32x4", stepMode: "instance" }],
+          bufferLayout: [
+            {
+              name: "ways",
+              stepMode: "instance",
+              byteStride: SEGMENT_SIZE * 4,
+              attributes: [
+                { attribute: "segments", format: "float32x4", byteOffset: 0 },
+                { attribute: "weights", format: "float32", byteOffset: 16 },
+              ],
+            },
+          ],
           parameters: ADD,
         })
       : null;
@@ -273,9 +284,9 @@ export class HeatTextures {
     if (!this.segments || this.segments.byteLength < field.segments.byteLength) {
       this.segments?.destroy();
       this.segments = device.createBuffer({ byteLength: field.segments.byteLength });
-      deposits.setAttributes({ segments: this.segments });
+      deposits.setAttributes({ ways: this.segments });
     }
-    this.segments.write(field.segments.subarray(0, field.count * 4));
+    this.segments.write(field.segments.subarray(0, field.count * SEGMENT_SIZE));
     deposits.setInstanceCount(field.count);
     const { width, height } = ground.texture;
     deposits.shaderInputs.setProps({

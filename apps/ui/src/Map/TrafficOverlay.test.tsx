@@ -53,6 +53,7 @@ interface LayerLike {
     visible: boolean;
     parameters?: unknown;
     getColor: unknown;
+    opacity: number;
   };
 }
 const layers = () => registeredLayers.get("traffic-overlay") as LayerLike[];
@@ -93,6 +94,21 @@ describe("TrafficOverlay", () => {
     expect(layer("traffic-overlay").props.data.map(({ level }) => level)).toEqual([2, 4]);
     // Green stays under a slow road, so there is no gap when it turns free again.
     expect(layer("traffic-overlay-free-0").props.data).toHaveLength(2);
+  });
+
+  it("steps back while the heatmap is on, the free roads furthest", () => {
+    state.traffic = traffic([
+      [0, 0, 2, 4],
+      [0, 0, 1, 5],
+    ]);
+    const { rerender } = render(<TrafficOverlay network={network} />);
+    expect(layers().every(({ props }) => props.opacity === 1)).toBe(true);
+    rerender(<TrafficOverlay network={network} quiet />);
+    const slow = layer("traffic-overlay").props.opacity;
+    expect(slow).toBeLessThan(1);
+    expect(layer("traffic-overlay-free-0").props.opacity).toBeLessThan(slow);
+    // Both colours of a closed road, or its bands would come apart.
+    expect(layer("traffic-overlay-closed").props.opacity).toBe(slow);
   });
 
   it("puts bands on what is closed, and on nothing else", () => {
