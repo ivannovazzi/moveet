@@ -93,8 +93,7 @@ type AnimatedView = PickerViewState & {
   transitionInterpolator?: FlyToInterpolator;
 };
 type Drag =
-  | { kind: "move"; startGeo: Corner; start: Bbox }
-  | { kind: "resize"; handle: Handle; start: Bbox };
+  { kind: "move"; startGeo: Corner; start: Bbox } | { kind: "resize"; handle: Handle; start: Bbox };
 
 /** A box being drawn: where the press began, and the box so far. */
 interface Sketch {

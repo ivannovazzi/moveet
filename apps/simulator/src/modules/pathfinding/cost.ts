@@ -46,12 +46,7 @@
 import type { HighwayType } from "../../types";
 
 export type NodeControlKind =
-  | "traffic_signals"
-  | "stop"
-  | "give_way"
-  | "crossing"
-  | "level_crossing"
-  | "traffic_calming";
+  "traffic_signals" | "stop" | "give_way" | "crossing" | "level_crossing" | "traffic_calming";
 
 export interface NodeControl {
   kind: NodeControlKind;

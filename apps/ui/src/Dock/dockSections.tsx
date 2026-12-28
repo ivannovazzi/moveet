@@ -18,12 +18,7 @@ export type DockSectionId = "fleet" | "monitor" | "session" | "settings" | "insp
 
 export type FleetTabId = "list" | "groups" | "dispatch" | "jobs";
 export type MonitorTabId =
-  | "incidents"
-  | "events"
-  | "analytics"
-  | "geofences"
-  | "heatzones"
-  | "conditions";
+  "incidents" | "events" | "analytics" | "geofences" | "heatzones" | "conditions";
 export type SessionTabId = "recordings" | "scenarios" | "runs" | "maps" | "start-points";
 export type SettingsTabId = "source" | "sinks" | "realism" | "advanced";
 export type InspectTabId = "detail";

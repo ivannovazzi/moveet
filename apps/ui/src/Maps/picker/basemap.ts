@@ -73,9 +73,7 @@ export function resetPickerData(): void {
 }
 
 export type Loadable<T> =
-  | { status: "loading" }
-  | { status: "ready"; data: T }
-  | { status: "error"; error: string };
+  { status: "loading" } | { status: "ready"; data: T } | { status: "error"; error: string };
 
 function useLoad<T>(load: () => Promise<T>): Loadable<T> {
   const [state, setState] = useState<Loadable<T>>({ status: "loading" });

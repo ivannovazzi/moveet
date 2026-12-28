@@ -21,11 +21,7 @@ import { paced } from "@/utils/paced";
  */
 
 export type SessionEventCategory =
-  | "incident"
-  | "incident-over"
-  | "geofence-enter"
-  | "geofence-exit"
-  | "dispatch";
+  "incident" | "incident-over" | "geofence-enter" | "geofence-exit" | "dispatch";
 
 export interface SessionEvent {
   /** Monotonic id; stable React key. */
