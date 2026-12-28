@@ -543,9 +543,12 @@ export class RouteManager extends EventEmitter {
     return this.routes.has(vehicleId);
   }
 
-  /** The `k`-th edge after the vehicle's own on its route. */
-  edgeAhead(vehicle: Vehicle, k: number): Edge | undefined {
-    return this.routes.get(vehicle.id)?.edges[this.routeEdgeIndex(vehicle) + 1 + k];
+  /** Hands over the edges after the vehicle's own on its route, until `take` returns false. */
+  edgesAhead(vehicle: Vehicle, take: (edge: Edge) => boolean): void {
+    const edges = this.routes.get(vehicle.id)?.edges;
+    if (!edges) return;
+    let i = this.routeEdgeIndex(vehicle) + 1;
+    while (i < edges.length && take(edges[i])) i++;
   }
 
   /** Every active route. Without `edges`, each route's list of them is empty. */
