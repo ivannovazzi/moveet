@@ -91,6 +91,11 @@ export class HeatField {
   topCell = 0;
   private readonly bins = new Float32Array(BINS);
 
+  /** The step being collected: its time (0 for none), the next slot and the last. */
+  private passed = 0;
+  private next = 0;
+  private slots = 0;
+
   private growth = 1;
   private fade = 1;
   /** Where each vehicle was at the last step, by slot; NaN when that is not known. */
@@ -116,29 +121,45 @@ export class HeatField {
     this.fade = 1;
     this.elapsed = 0;
     this.count = 0;
+    this.passed = 0;
   }
 
   /** Let `ms` of simulated time pass that nobody saw the vehicles in. */
   skip(ms: number): void {
+    const unseen = this.passed + ms;
+    this.passed = 0;
     this.last.fill(Number.NaN);
     this.count = 0;
-    if (ms >= FORGOTTEN_MS) this.clear();
-    else this.age(ms);
+    if (unseen >= FORGOTTEN_MS) this.clear();
+    else this.age(unseen);
   }
 
-  /** Let `ms` of simulated time pass and take in where the vehicles got to. */
-  step(store: Store, filter: HeatFilter, ms: number): void {
-    this.age(ms);
-    this.elapsed += ms;
+  /**
+   * Begin a step: `ms` of simulated time have passed. The vehicles are looked at in
+   * parts (`collect`), since tens of thousands at once would hold up a frame, and
+   * nothing here changes before all of them are in (`finish`).
+   */
+  begin(ms: number, slots: number): void {
+    this.passed = ms;
+    this.next = 0;
+    this.slots = slots;
     this.count = 0;
-    const { slots } = store;
     if (slots * 2 > this.last.length) this.makeRoom(slots);
-    // What is left at the end of the step of heat given off all through it.
-    this.weight = (1 - Math.exp(-ms / FADE_MS)) * this.growth;
-    const { frame, last, segments, grid, columns, rows, weight } = this;
-    const reach = Math.min(MAX_WAY_M, (MAX_SPEED_MPS * ms) / 1000 + MAX_SLACK_M);
+  }
+
+  /** Whether a step has been begun and not finished. */
+  get isCollecting(): boolean {
+    return this.passed > 0;
+  }
+
+  /** Take in where the next `most` vehicles got to. Returns whether that was all. */
+  collect(store: Store, filter: HeatFilter, most: number): boolean {
+    const { frame, last, segments } = this;
+    const reach = Math.min(MAX_WAY_M, (MAX_SPEED_MPS * this.passed) / 1000 + MAX_SLACK_M);
     const { at } = store.motion;
-    for (let slot = 0; slot < slots; slot++) {
+    const end = Math.min(this.slots, this.next + most);
+    let count = this.count;
+    for (let slot = this.next; slot < end; slot++) {
       const lastU = last[slot * 2];
       const lastV = last[slot * 2 + 1];
       last[slot * 2] = Number.NaN;
@@ -152,12 +173,29 @@ export class HeatField {
       last[slot * 2] = u;
       last[slot * 2 + 1] = v;
       const drove = Math.hypot((u - lastU) * frame.width, (v - lastV) * frame.height) <= reach;
-      const i = this.count++ * 4;
+      const i = count++ * 4;
       segments[i] = drove ? lastU : u;
       segments[i + 1] = drove ? lastV : v;
       segments[i + 2] = u;
       segments[i + 3] = v;
-      grid[Math.floor(v * rows) * columns + Math.floor(u * columns)] += weight;
+    }
+    this.count = count;
+    this.next = end;
+    return end === this.slots;
+  }
+
+  /** Add what was collected to the heat. */
+  finish(): void {
+    const { passed, segments, grid, columns, rows } = this;
+    this.passed = 0;
+    this.age(passed);
+    this.elapsed += passed;
+    // What is left at the end of the step of heat given off all through it.
+    const weight = (1 - Math.exp(-passed / FADE_MS)) * this.growth;
+    this.weight = weight;
+    for (let i = 0; i < this.count * 4; i += 4) {
+      grid[Math.floor(segments[i + 3] * rows) * columns + Math.floor(segments[i + 2] * columns)] +=
+        weight;
     }
   }
 

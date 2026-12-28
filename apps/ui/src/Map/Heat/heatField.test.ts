@@ -44,13 +44,26 @@ const everyone = (slots: number): HeatFilter => ({
   mark: new Uint8Array(slots),
 });
 
+/** One whole step, looking at `part` vehicles at a time. */
+function step(
+  field: HeatField,
+  store: ReturnType<typeof storeOf>,
+  filter: HeatFilter,
+  ms: number,
+  part = Number.POSITIVE_INFINITY
+) {
+  field.begin(ms, store.slots);
+  while (!field.collect(store, filter, part));
+  field.finish();
+}
+
 /** All the heat there is, in vehicles standing on the ground for ever. */
 const heatOf = (field: HeatField) => field.grid.reduce((a, b) => a + b, 0) / field.unit;
 
-function stand(spots: Spot[], ms: number, step = 5000): HeatField {
+function stand(spots: Spot[], ms: number, every = 5000): HeatField {
   const field = new HeatField(frame);
   const store = storeOf(spots);
-  for (let t = 0; t < ms; t += step) field.step(store, everyone(spots.length), step);
+  for (let t = 0; t < ms; t += every) step(field, store, everyone(spots.length), every);
   return field;
 }
 
@@ -94,7 +107,7 @@ describe("HeatField", () => {
     const store = storeOf([{ u: 0.5, v: 0.5 }]);
     let texture = 0;
     for (let i = 0; i < 100; i++) {
-      field.step(store, everyone(1), 20_000);
+      step(field, store, everyone(1), 20_000);
       texture = texture * field.takeFade() + field.count * field.weight;
       expect(field.unit).toBeLessThan(Math.E * 1.1);
     }
@@ -112,20 +125,20 @@ describe("HeatField", () => {
     const filter = everyone(3);
     filter.hidden[0] = 1;
     filter.mark[1] = MARK_PARKED;
-    field.step(storeOf(spread(2).slice(0, 3)), filter, 5000);
+    step(field, storeOf(spread(2).slice(0, 3)), filter, 5000);
     expect(field.count).toBe(1);
   });
 
   it("draws the way driven, but no line to where a vehicle was moved to", () => {
     const field = new HeatField(frame);
     const store = storeOf([{ u: 0.5, v: 0.5 }]);
-    field.step(store, everyone(1), 5000);
+    step(field, store, everyone(1), 5000);
     store.spots[0].u = 0.51;
-    field.step(store, everyone(1), 5000);
+    step(field, store, everyone(1), 5000);
     expect(field.segments[0]).toBeCloseTo(0.5, 5);
     expect(field.segments[2]).toBeCloseTo(0.51, 5);
     store.spots[0].u = 0.9;
-    field.step(store, everyone(1), 5000);
+    step(field, store, everyone(1), 5000);
     expect(field.segments[0]).toBeCloseTo(0.9, 5);
   });
 
@@ -159,7 +172,7 @@ describe("the scale", () => {
     const field = new HeatField(frame);
     const store = storeOf(spread(2));
     for (let t = 0; t < MINUTES; t += 5000) {
-      field.step(store, everyone(4), 5000);
+      step(field, store, everyone(4), 5000);
       // About 36 km/h.
       for (const spot of store.spots) spot.u = (spot.u + 0.005) % 1;
     }
@@ -172,6 +185,39 @@ describe("the scale", () => {
       return stand([...Array(times).fill(spread(12)).flat(), ...jam], MINUTES);
     };
     expect(hottest(fleet(8)) / hottest(fleet(2))).toBeCloseTo(1, 1);
+  });
+});
+
+describe("a step in parts", () => {
+  it("adds up to the same heat, and shows nothing before it is whole", () => {
+    const store = storeOf(spread(5));
+    const whole = new HeatField(frame);
+    const parts = new HeatField(frame);
+    step(whole, store, everyone(25), 5000);
+
+    parts.begin(5000, store.slots);
+    expect(parts.collect(store, everyone(25), 10)).toBe(false);
+    expect(parts.collect(store, everyone(25), 10)).toBe(false);
+    expect(parts.isCollecting).toBe(true);
+    expect(heatOf(parts)).toBe(0);
+    expect(parts.collect(store, everyone(25), 10)).toBe(true);
+    parts.finish();
+    expect(parts.isCollecting).toBe(false);
+    expect(parts.count).toBe(25);
+    expect(parts.grid).toEqual(whole.grid);
+    expect(parts.segments).toEqual(whole.segments);
+  });
+
+  it("is dropped, but not its time, when nobody saw the rest of it", () => {
+    const store = storeOf(spread(5));
+    const field = new HeatField(frame);
+    step(field, store, everyone(25), 5000);
+    const before = heatOf(field);
+    field.begin(FADE_MS / 2, store.slots);
+    field.collect(store, everyone(25), 10);
+    field.skip(FADE_MS / 2);
+    expect(field.isCollecting).toBe(false);
+    expect(heatOf(field) / before).toBeCloseTo(Math.exp(-1), 4);
   });
 });
 

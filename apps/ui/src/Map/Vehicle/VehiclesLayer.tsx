@@ -493,11 +493,13 @@ export default function VehiclesLayer(props: VehiclesLayerProps) {
           revision++;
         }
         const data = instances.data(styles, revision, (slot) => iconDefOf(keyOf(slot)), strengthOf);
-        const [id, at] =
+        const [id, at, shrunk] =
           representation === "dots"
-            ? ([DOTS_LAYER_ID, dotAt] as const)
-            : ([VEHICLES_LAYER_ID, spriteAt] as const);
-        layers.push(spriteLayer(id, data, atlas, opacity, at, handlers));
+            ? ([DOTS_LAYER_ID, dotAt, QUIET_DOT] as const)
+            : ([VEHICLES_LAYER_ID, spriteAt, QUIET_SPRITE] as const);
+        // Those that step back are no harder to click.
+        const hitGrowth = quiet ? 1 / shrunk : 1;
+        layers.push(spriteLayer(id, data, atlas, opacity, at, handlers, hitGrowth));
       };
       const drawMeshes = (opacity: number) => {
         // One mesh layer per vehicle type present: a mesh layer draws a single

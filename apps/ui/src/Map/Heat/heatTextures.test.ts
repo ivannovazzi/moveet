@@ -60,7 +60,10 @@ function takeStep(field: HeatField, slots: number) {
     standing: new Uint8Array(slots),
     motion: { at, locate: () => true } as never,
   };
-  field.step(store, { hidden: new Uint8Array(slots), mark: new Uint8Array(slots) }, 1000);
+  const filter = { hidden: new Uint8Array(slots), mark: new Uint8Array(slots) };
+  field.begin(1000, slots);
+  field.collect(store, filter, slots);
+  field.finish();
 }
 const WINDOW = { west: 0, south: 0, east: 1, north: 1 };
 

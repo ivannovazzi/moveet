@@ -5,6 +5,7 @@
  */
 import type { GetPickingInfoParams, Layer } from "@deck.gl/core";
 import { IconLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
+import type { ShaderModule } from "@luma.gl/shadertools";
 import type { MapLight } from "../../components/Map/light";
 import { resolveMapColor } from "../../lib/mapColor";
 import { MARK_PARKED, type VehicleMark } from "../../lib/conditions";
@@ -14,6 +15,7 @@ import type { BinaryData } from "./vehicleInstances";
 import {
   VehicleMeshLayer,
   withVehicle,
+  type PassParams,
   type PickedVehicle,
   type VehicleAt,
 } from "./VehicleMeshLayer";
@@ -62,8 +64,41 @@ interface VehicleLayerProps {
   vehicleAt: VehicleAt;
 }
 
-class VehicleSpriteLayer extends IconLayer<PickedVehicle, VehicleLayerProps> {
+interface VehicleSpriteLayerProps extends VehicleLayerProps {
+  /** How much larger than drawn a vehicle is for the pointer. */
+  hitGrowth: number;
+}
+
+type HitUniforms = {
+  growth: number;
+};
+const hitModule = {
+  name: "hit",
+  vs: `\
+layout(std140) uniform hitUniforms {
+  float growth;
+} hit;
+`,
+  uniformTypes: { growth: "f32" },
+} as const satisfies ShaderModule<HitUniforms, HitUniforms>;
+
+class VehicleSpriteLayer extends IconLayer<PickedVehicle, VehicleSpriteLayerProps> {
   static layerName = "VehicleSpriteLayer";
+
+  getShaders() {
+    const base = super.getShaders();
+    return {
+      ...base,
+      modules: [...base.modules, hitModule],
+      inject: { ...base.inject, "vs:DECKGL_FILTER_SIZE": "size *= hit.growth;" },
+    };
+  }
+
+  draw(params: Parameters<IconLayer["draw"]>[0] & PassParams): void {
+    const picks = params.shaderModuleProps?.picking?.isActive;
+    this.state.model?.shaderInputs.setProps({ hit: { growth: picks ? this.props.hitGrowth : 1 } });
+    super.draw(params);
+  }
 
   getPickingInfo(params: GetPickingInfoParams) {
     return withVehicle(super.getPickingInfo(params), this.props.vehicleAt);
@@ -82,7 +117,8 @@ export function spriteLayer(
   atlas: VehicleAtlas,
   opacity: number,
   vehicleAt: VehicleAt,
-  handlers: VehicleHandlers
+  handlers: VehicleHandlers,
+  hitGrowth = 1
 ): Layer {
   return new VehicleSpriteLayer({
     id,
@@ -95,6 +131,7 @@ export function spriteLayer(
     parameters: OVER_EVERYTHING,
     pickable: opacity === 1,
     vehicleAt,
+    hitGrowth,
     onClick: handlers.onClick,
     // Hover feedback is the ring below (via onHover and hoveredId), not
     // autoHighlight, which would stack a second treatment.

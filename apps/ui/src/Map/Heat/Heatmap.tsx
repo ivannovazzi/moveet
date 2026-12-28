@@ -25,6 +25,8 @@ const STEP_MS = 200;
 const MIN_STEP_SIM_MS = 1000;
 /** Without a frame for this long nobody saw where the vehicles went. */
 const UNWATCHED_MS = 2000;
+/** How many vehicles are looked at in one frame, which takes about half a millisecond. */
+const VEHICLES_PER_FRAME = 10_000;
 
 const LEGEND_COLORS = 64;
 const ENDS = ["Low", "High"] as const;
@@ -89,7 +91,7 @@ export default function Heatmap(props: HeatmapProps) {
     let unseen = false;
     let rafId = 0;
 
-    const step = () => {
+    const begin = () => {
       const { vehicleFleetMap, hiddenFleetIds, hiddenVehicleTypes, conditionMarks } =
         propsRef.current;
       if (
@@ -106,9 +108,10 @@ export default function Heatmap(props: HeatmapProps) {
         };
       }
       styles.refresh(vehicleStore, inputs);
-      if (unseen) field.skip(passed);
-      else field.step(vehicleStore, styles, passed);
-      unseen = false;
+      field.begin(passed, vehicleStore.slots);
+    };
+
+    const show = () => {
       layer.take();
       setMinutes(
         Math.min(MEMORY_MS, Math.max(1, Math.ceil(field.elapsed / 60_000)) * 60_000) / 60_000
@@ -124,10 +127,20 @@ export default function Heatmap(props: HeatmapProps) {
       if (now - lastFrame > UNWATCHED_MS) unseen = true;
       lastFrame = now;
       passed += clock.read(now, propsRef.current.replay);
-      if (now - lastStep >= STEP_MS && passed >= MIN_STEP_SIM_MS) {
-        step();
+      if (unseen) {
+        field.skip(passed);
+        unseen = false;
         passed = 0;
         lastStep = now;
+        show();
+      } else if (!field.isCollecting && now - lastStep >= STEP_MS && passed >= MIN_STEP_SIM_MS) {
+        begin();
+        passed = 0;
+        lastStep = now;
+      }
+      if (field.isCollecting && field.collect(vehicleStore, styles, VEHICLES_PER_FRAME)) {
+        field.finish();
+        show();
       }
       layer.follow();
     };
