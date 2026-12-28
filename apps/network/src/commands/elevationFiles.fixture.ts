@@ -9,16 +9,17 @@ import type { RangeFetcher } from "./elevationModel.js";
 const BLOCK = 1024;
 
 function encodeBlock(height: (row: number, column: number) => number): Uint8Array {
-  const bytes = Buffer.alloc(BLOCK * BLOCK * 4);
-  const row = Buffer.alloc(BLOCK * 4);
+  const width = BLOCK * 4;
+  const bytes = new Uint8Array(BLOCK * width);
+  const numbers = new DataView(new ArrayBuffer(width));
   for (let y = 0; y < BLOCK; y++) {
-    for (let x = 0; x < BLOCK; x++) {
-      const number = Buffer.alloc(4);
-      number.writeFloatBE(height(y, x));
-      for (let b = 0; b < 4; b++) row[b * BLOCK + x] = number[b];
-    }
-    for (let i = 0; i < row.length; i++) {
-      bytes[y * BLOCK * 4 + i] = (row[i] - (i > 0 ? row[i - 1] : 0)) & 0xff;
+    for (let x = 0; x < BLOCK; x++) numbers.setFloat32(x * 4, height(y, x));
+    let before = 0;
+    for (let i = 0; i < width; i++) {
+      // All first bytes of the row's numbers, then all second ones, and so on.
+      const byte = numbers.getUint8((i % BLOCK) * 4 + Math.floor(i / BLOCK));
+      bytes[y * width + i] = byte - before;
+      before = byte;
     }
   }
   return zlib.deflateSync(bytes, { level: 1 });
