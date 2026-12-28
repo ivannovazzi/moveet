@@ -32,11 +32,10 @@ import {
   type RouteRequestOptions,
 } from "./PathfindingPool";
 import type { TraversalRecorder } from "./speedprofiles/TraversalRecorder";
-import type { TrafficFlow } from "./traffic/TrafficFlow";
+import { driverOf, type TrafficFlow } from "./traffic/TrafficFlow";
 import {
   freeFlowSeconds,
   priceRoute,
-  remainingDistanceKm,
   remainingEtaSeconds,
   type EtaBreakdown,
   type EtaPricingInputs,
@@ -260,7 +259,19 @@ export class RouteManager extends EventEmitter {
    * network's state does. `arrivalEdge` is kept so a reprice (weather moved)
    * charges the same first turn the original pricing did.
    */
-  private routePricing: Map<string, { pricing: RoutePricing; arrivalEdge?: Edge }> = new Map();
+  private routePricing: Map<
+    string,
+    {
+      pricing: RoutePricing;
+      arrivalEdge?: Edge;
+      /**
+       * Index into the route of the edge the vehicle was on when it was given the
+       * route, or -1. It stays on that edge until `vehicle.edgeIndex` is known, so
+       * the route has to be searched for it only once.
+       */
+      givenAt: number;
+    }
+  > = new Map();
 
   /** The route search each vehicle has under way, if any. The oldest one comes first. */
   private tickets: Map<string, RouteTicket> = new Map();
@@ -401,9 +412,13 @@ export class RouteManager extends EventEmitter {
   private setRouteFor(vehicleId: string, route: Route, arrivalEdge?: Edge): void {
     this.routes.set(vehicleId, route);
     if (this.unroutedAttempts.delete(vehicleId)) this.publishUnroutedCount();
+    const currentEdge = this.registry.get(vehicleId)?.currentEdge;
     this.routePricing.set(vehicleId, {
       pricing: this.price(vehicleId, route, arrivalEdge),
       arrivalEdge,
+      givenAt: currentEdge
+        ? route.edges.findIndex((edge) => utils.isSameWay(edge, currentEdge))
+        : -1,
     });
   }
 
@@ -424,19 +439,21 @@ export class RouteManager extends EventEmitter {
   /** What {@link priceRoute} needs from the network, as of now. */
   private pricingInputs(profileMaxSpeed: number, type: VehicleType): EtaPricingInputs {
     const flow = this.activeFlow;
+    const driver = driverOf(type);
     return {
       ...(flow && {
         traffic: {
           nodeDelaySeconds: (edge: Edge, speed: number) =>
-            flow.expectedNodeDelay(edge, type, speed),
+            flow.expectedNodeDelay(edge, driver, speed),
           turnDelaySeconds: (from: Edge, to: Edge, speed: number) =>
-            flow.expectedTurnDelay(from, to, type, speed),
+            flow.expectedTurnDelay(from, to, driver, speed),
           backgroundFactor: (edge: Edge) =>
             this.traffic.getBackgroundFactor(edge.highway) * this.nightFactor(edge),
         },
       }),
       trafficVersion: this.trafficVersion,
       learnedSpeedKmh: (edge) => this.network.learnedSpeedKmh(edge),
+      speedProfileVersion: this.network.speedProfileVersion,
       turnCostHours: (from, to) => this.network.turnCostHours(from, to),
       weatherFactor: this.network.getWeatherFactor(),
       profileMaxSpeed,
@@ -457,21 +474,30 @@ export class RouteManager extends EventEmitter {
    * Those are the pricing inputs that change under a route that is already
    * assigned (a learned-profile refresh flushes the route cache and reroutes
    * follow). Repricing is O(edges) but only runs when one of them actually
-   * moved, not per tick.
+   * moved, not per tick. A new or cleared incident leaves the price of every route
+   * that does not lead over it as it was.
    */
   private pricingFor(vehicleId: string): RoutePricing | undefined {
     const entry = this.routePricing.get(vehicleId);
     if (!entry) return undefined;
-    const factor = this.network.getWeatherFactor();
+    const { pricing } = entry;
+    const { network } = this;
+    const incidentVersion = network.incidentVersion ?? 0;
+    const isSameTraffic =
+      pricing.pricedAtWeatherFactor === network.getWeatherFactor() &&
+      pricing.pricedAtTrafficVersion === this.trafficVersion;
+    if (isSameTraffic && pricing.pricedAtIncidentVersion === incidentVersion) return pricing;
+    const route = this.routes.get(vehicleId);
+    if (!route || route.edges.length === 0) return pricing;
     if (
-      entry.pricing.pricedAtWeatherFactor !== factor ||
-      entry.pricing.pricedAtIncidentVersion !== (this.network.incidentVersion ?? 0) ||
-      entry.pricing.pricedAtTrafficVersion !== this.trafficVersion
+      isSameTraffic &&
+      pricing.pricedAtSpeedProfileVersion === network.speedProfileVersion &&
+      !route.edges.some((edge) => network.incidentsChangedOn(edge, pricing.pricedAtIncidentVersion))
     ) {
-      const route = this.routes.get(vehicleId);
-      if (!route) return entry.pricing;
-      entry.pricing = this.price(vehicleId, route, entry.arrivalEdge);
+      pricing.pricedAtIncidentVersion = incidentVersion;
+      return pricing;
     }
+    entry.pricing = this.price(vehicleId, route, entry.arrivalEdge);
     return entry.pricing;
   }
 
@@ -509,15 +535,6 @@ export class RouteManager extends EventEmitter {
     );
   }
 
-  /** Kilometres left on the active route, or `undefined`. See {@link etaSecondsFor}. */
-  remainingKmFor(vehicle: Vehicle): number | undefined {
-    const pricing = this.pricingFor(vehicle.id);
-    if (!pricing) return undefined;
-    const edgeIndex = this.routeEdgeIndex(vehicle);
-    if (edgeIndex < 0) return pricing.suffixKm[0];
-    return remainingDistanceKm(pricing, edgeIndex, vehicle.progress ?? 0);
-  }
-
   /** Where a vehicle's ETA seconds go, for the active route. */
   etaBreakdownFor(vehicleId: string): EtaBreakdown | undefined {
     return this.pricingFor(vehicleId)?.breakdown;
@@ -527,16 +544,13 @@ export class RouteManager extends EventEmitter {
    * The vehicle's index into its route's edges, or -1 when it is not on the
    * route yet. `vehicle.edgeIndex` is -1 in the window between a route being
    * assigned and the vehicle being placed on its first edge, so fall back to
-   * locating the current edge on the route — the same reconciliation
-   * {@link peekNextEdge} does. That lookup misses for a route that starts at
-   * the END of the current edge, which is exactly the not-started-yet case the
-   * callers above translate into "the whole route".
+   * where its edge was on the route when it was given it. That is -1 as well for
+   * a route that starts at the END of the current edge, which is exactly the
+   * not-started-yet case {@link etaSecondsFor} translates into "the whole route".
    */
   private routeEdgeIndex(vehicle: Vehicle): number {
     if (vehicle.edgeIndex !== undefined && vehicle.edgeIndex >= 0) return vehicle.edgeIndex;
-    const route = this.routes.get(vehicle.id);
-    if (!route) return -1;
-    return route.edges.findIndex((edge) => utils.isSameWay(edge, vehicle.currentEdge));
+    return this.routePricing.get(vehicle.id)?.givenAt ?? -1;
   }
 
   hasRoute(vehicleId: string): boolean {
@@ -989,11 +1003,7 @@ export class RouteManager extends EventEmitter {
     // it without mutating any state (this method must stay side-effect-free).
     const route = this.routes.get(vehicle.id);
     if (route && route.edges.length > 0) {
-      let edgeIndex =
-        vehicle.edgeIndex !== undefined && vehicle.edgeIndex >= 0 ? vehicle.edgeIndex : -1;
-      if (edgeIndex < 0) {
-        edgeIndex = route.edges.findIndex((e) => utils.isSameWay(e, currentEdge));
-      }
+      const edgeIndex = this.routeEdgeIndex(vehicle);
       if (edgeIndex >= 0 && edgeIndex < route.edges.length - 1) {
         return route.edges[edgeIndex + 1];
       }
@@ -1052,13 +1062,8 @@ export class RouteManager extends EventEmitter {
     route?: Route
   ): { edge: Edge; edgeIndex?: number } | null {
     if (route) {
-      let edgeIndex: number;
-      if (vehicle.edgeIndex !== undefined && vehicle.edgeIndex >= 0) {
-        edgeIndex = vehicle.edgeIndex;
-      } else {
-        edgeIndex = route.edges.findIndex((e) => utils.isSameWay(e, vehicle.currentEdge));
-        vehicle.edgeIndex = edgeIndex;
-      }
+      const edgeIndex = this.routeEdgeIndex(vehicle);
+      vehicle.edgeIndex = edgeIndex;
 
       if (edgeIndex < route.edges.length - 1) {
         return {
@@ -1343,7 +1348,7 @@ export class RouteManager extends EventEmitter {
     }
     const desired = Math.min(getProfile(vehicle.type).maxSpeed, cap * temper);
     const driven = route?.edges.length ? route : undefined;
-    flow.drive(vehicle, deltaMs, desired, driven, vehicle.edgeIndex);
+    flow.drive(vehicle, deltaMs, desired, driven, this.routeEdgeIndex(vehicle));
   }
 
   /**

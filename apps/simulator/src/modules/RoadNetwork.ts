@@ -171,6 +171,8 @@ export class RoadNetwork extends EventEmitter {
   /** Incidents as of {@link incidentSnapshotOf}, never mutated once handed out. */
   private incidentSnapshot: RouteIncidents | undefined;
   private incidentSnapshotOf: { engine: PathfindingEngine; version: number } | null = null;
+  /** By edge number: the incident version that last changed the speed factor there. */
+  private incidentChangesOf: { engine: PathfindingEngine; changedAt: Uint32Array } | null = null;
   /** What the closed roads cut off, as of an incident version. */
   private pocketsOf: { version: number; pockets: ClosurePockets } | null = null;
   /** Called before every route request so a profile can follow the sim clock. */
@@ -510,12 +512,50 @@ export class RoadNetwork extends EventEmitter {
 
   /** Replace incident edge speed factors. Cache invalidation is handled by the fingerprint key. */
   public setIncidentEdges(edgeSpeedFactors: Map<string, number>): void {
+    const before = this.pathfinding.incidents;
     this.pathfinding.setIncidentEdges(edgeSpeedFactors);
+    this.noteIncidentChanges(before);
   }
 
   /** Clear all incident edge data. Cache invalidation is handled by the fingerprint key. */
   public clearIncidentEdges(): void {
+    const before = this.pathfinding.incidents;
     this.pathfinding.clearIncidentEdges();
+    this.noteIncidentChanges(before);
+  }
+
+  private noteIncidentChanges(before: ReadonlyMap<string, number>): void {
+    const { incidents, incidentVersion } = this.pathfinding;
+    const changedAt = this.incidentChanges();
+    const note = (id: string) => {
+      for (const edge of this.edgesNamed(id)) changedAt[this.edgeIndexOf(edge)] = incidentVersion;
+    };
+    for (const [id, factor] of incidents) if (before.get(id) !== factor) note(id);
+    for (const id of before.keys()) if (!incidents.has(id)) note(id);
+  }
+
+  private incidentChanges(): Uint32Array {
+    const engine = this.pathfinding;
+    if (this.incidentChangesOf?.engine !== engine) {
+      this.incidentChangesOf = { engine, changedAt: new Uint32Array(engine.edgeCount) };
+    }
+    return this.incidentChangesOf.changedAt;
+  }
+
+  /**
+   * Whether incidents have changed how fast this edge is since {@link incidentVersion}
+   * was `version`. An incident touches a handful of roads, so most of what was
+   * worked out from the old set still holds.
+   */
+  public incidentsChangedOn(edge: Edge, version: number): boolean {
+    const index = this.edgeIndexOf(edge);
+    // An edge that is not part of the graph has no record.
+    return index < 0 || this.incidentChanges()[index] > version;
+  }
+
+  /** The edges with this id: parallel roads between the same two nodes share one. */
+  private edgesNamed(id: string): Edge[] {
+    return this.edges.get(id)?.start.connections.filter((edge) => edge.id === id) ?? [];
   }
 
   /** Bumped whenever {@link setIncidentEdges} or {@link clearIncidentEdges} runs. */
@@ -590,9 +630,7 @@ export class RoadNetwork extends EventEmitter {
     const edges: number[] = [];
     const factors: number[] = [];
     for (const [id, factor] of this.pathfinding.incidents) {
-      // Parallel roads between the same two nodes share an id.
-      for (const edge of this.edges.get(id)?.start.connections ?? []) {
-        if (edge.id !== id) continue;
+      for (const edge of this.edgesNamed(id)) {
         edges.push(this.pathfinding.edgeIndexOf(edge));
         factors.push(factor);
       }

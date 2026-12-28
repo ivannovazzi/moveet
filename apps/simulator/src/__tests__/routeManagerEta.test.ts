@@ -64,7 +64,6 @@ describe("RouteManager ETA", () => {
 
   it("has no ETA for a vehicle with no route", () => {
     expect(routeManager.etaSecondsFor(firstVehicle())).toBeUndefined();
-    expect(routeManager.remainingKmFor(firstVehicle())).toBeUndefined();
   });
 
   it("prices a route on assignment and reports a positive ETA", () => {
@@ -77,7 +76,6 @@ describe("RouteManager ETA", () => {
     const eta = routeManager.etaSecondsFor(vehicle)!;
     expect(eta).toBeGreaterThan(0);
     expect(Number.isFinite(eta)).toBe(true);
-    expect(routeManager.remainingKmFor(vehicle)).toBeCloseTo(route.distance, 6);
   });
 
   it("does not change the ETA when the vehicle's instantaneous speed changes", () => {
@@ -155,6 +153,33 @@ describe("RouteManager ETA", () => {
 
     expect(wet).toBeGreaterThan(dry);
     expect(routeManager.etaBreakdownFor(vehicle.id)!.weatherFactor).toBe(0.5);
+  });
+
+  it("reprices only the routes an incident lies on", () => {
+    const vehicle = firstVehicle();
+    vehicle.edgeIndex = 0;
+    vehicle.progress = 0;
+    const route = routeFrom(vehicle);
+    routeManager.setRoute(vehicle.id, route);
+    const before = routeManager.etaSecondsFor(vehicle)!;
+    const breakdown = routeManager.etaBreakdownFor(vehicle.id);
+
+    const elsewhere = [...Array(network.edgeCount).keys()]
+      .map((i) => network.edgeAt(i)!)
+      .find((edge) => !route.edges.some(({ id }) => id === edge.id))!;
+    network.setIncidentEdges(new Map([[elsewhere.id, 0.2]]));
+    expect(routeManager.etaBreakdownFor(vehicle.id)).toBe(breakdown);
+
+    network.setIncidentEdges(
+      new Map([
+        [elsewhere.id, 0.2],
+        [route.edges[1].id, 0.2],
+      ])
+    );
+    expect(routeManager.etaSecondsFor(vehicle)).toBeGreaterThan(before);
+
+    network.clearIncidentEdges();
+    expect(routeManager.etaSecondsFor(vehicle)).toBe(before);
   });
 
   it("drops the pricing with the route", () => {

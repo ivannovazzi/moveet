@@ -73,34 +73,27 @@ export interface EtaPricingInputs {
   };
   /** Version of the traffic model behind {@link traffic}. */
   trafficVersion?: number;
+  /** Version of the learned speeds behind {@link learnedSpeedKmh}. */
+  speedProfileVersion?: number;
 }
 
-/** A priced route: per-edge seconds plus the suffix sums that make a live ETA O(1). */
+/** A priced route: the suffix sums that make a live ETA O(1). Every routed vehicle has one. */
 export interface RoutePricing {
   /**
-   * Seconds for each route edge: its traversal time, its end-node delay, and
-   * the turn onto it. Indexed like `route.edges`.
-   */
-  perEdgeSeconds: number[];
-  /**
-   * Of {@link perEdgeSeconds}, the part that accrues linearly along the edge
-   * (traversal only — no node delay, no turn cost). Kept separately so a
-   * part-driven edge can be discounted correctly; see
+   * Seconds of driving along each route edge, indexed like `route.edges`: the part
+   * of its cost that accrues linearly, without the node delay and the turn onto
+   * it. Kept so a part-driven edge can be discounted correctly; see
    * {@link remainingEtaSeconds}.
    */
-  perEdgeDrivingSeconds: number[];
+  drivingSeconds: Float64Array;
   /**
    * `suffixSeconds[i]` = seconds from the START of edge `i` to the end of the
    * route. Length is `edges.length + 1`; the last entry is 0. Lets a tick read
    * the remaining ETA with one array lookup instead of re-walking the route.
    */
-  suffixSeconds: number[];
+  suffixSeconds: Float64Array;
   /** Total route time in seconds — `suffixSeconds[0]`. */
   totalSeconds: number;
-  /** Distance of each route edge (km), so a remaining-distance readout is free. */
-  perEdgeKm: number[];
-  /** `suffixKm[i]` = km from the start of edge `i` to the end of the route. */
-  suffixKm: number[];
   breakdown: EtaBreakdown;
   /**
    * The weather factor pricing was computed at. Callers cache a `RoutePricing`
@@ -111,16 +104,15 @@ export interface RoutePricing {
   pricedAtIncidentVersion: number;
   /** Like {@link pricedAtWeatherFactor}, for the traffic model. */
   pricedAtTrafficVersion: number;
+  /** The learned speeds it was priced with. */
+  pricedAtSpeedProfileVersion: number;
 }
 
 /** An empty pricing, for a vehicle with no route. Shared, so it allocates nothing. */
 const EMPTY_PRICING: RoutePricing = Object.freeze({
-  perEdgeSeconds: [],
-  perEdgeDrivingSeconds: [],
-  suffixSeconds: [0],
+  drivingSeconds: new Float64Array(0),
+  suffixSeconds: new Float64Array(1),
   totalSeconds: 0,
-  perEdgeKm: [],
-  suffixKm: [0],
   breakdown: Object.freeze({
     drivingSeconds: 0,
     nodeDelaySeconds: 0,
@@ -131,6 +123,7 @@ const EMPTY_PRICING: RoutePricing = Object.freeze({
   pricedAtWeatherFactor: 1,
   pricedAtIncidentVersion: 0,
   pricedAtTrafficVersion: 0,
+  pricedAtSpeedProfileVersion: 0,
 }) as RoutePricing;
 
 /**
@@ -150,9 +143,9 @@ export function priceRoute(
   if (edges.length === 0) return EMPTY_PRICING;
 
   const { weatherFactor, traffic } = inputs;
-  const perEdgeSeconds = new Array<number>(edges.length);
-  const perEdgeDrivingSeconds = new Array<number>(edges.length);
-  const perEdgeKm = new Array<number>(edges.length);
+  const perEdgeDriving = new Float64Array(edges.length);
+  // Holds the seconds of each edge until they are summed up below.
+  const suffixSeconds = new Float64Array(edges.length + 1);
   let drivingSeconds = 0;
   let nodeDelaySeconds = 0;
   let turnSeconds = 0;
@@ -162,6 +155,7 @@ export function priceRoute(
   let previous: Edge | undefined = arrivalEdge;
   for (let i = 0; i < edges.length; i++) {
     const edge = edges[i];
+    const { distance } = edge;
     const learned = inputs.learnedSpeedKmh(edge);
     const baseSpeed = learned ?? edge.freeFlowSpeed ?? edge.maxSpeed;
     const speed = Math.max(
@@ -172,7 +166,7 @@ export function priceRoute(
       MIN_PRICED_SPEED_KMH
     );
 
-    const driving = (edge.distance / speed) * 3600;
+    const driving = (distance / speed) * 3600;
     let nodeDelay: number;
     let turn = 0;
     if (traffic) {
@@ -184,35 +178,24 @@ export function priceRoute(
       if (previous) turn = inputs.turnCostHours(previous, edge) * 3600;
     }
 
-    perEdgeSeconds[i] = driving + nodeDelay + turn;
-    perEdgeDrivingSeconds[i] = driving;
-    perEdgeKm[i] = edge.distance;
+    suffixSeconds[i] = driving + nodeDelay + turn;
+    perEdgeDriving[i] = driving;
     drivingSeconds += driving;
     nodeDelaySeconds += nodeDelay;
     turnSeconds += turn;
-    totalKm += edge.distance;
-    if (learned !== undefined) learnedKm += edge.distance;
+    totalKm += distance;
+    if (learned !== undefined) learnedKm += distance;
 
     previous = edge;
   }
 
   // Suffix sums, built back to front so index i is "everything from edge i on".
-  const suffixSeconds = new Array<number>(edges.length + 1);
-  const suffixKm = new Array<number>(edges.length + 1);
-  suffixSeconds[edges.length] = 0;
-  suffixKm[edges.length] = 0;
-  for (let i = edges.length - 1; i >= 0; i--) {
-    suffixSeconds[i] = suffixSeconds[i + 1] + perEdgeSeconds[i];
-    suffixKm[i] = suffixKm[i + 1] + perEdgeKm[i];
-  }
+  for (let i = edges.length - 1; i >= 0; i--) suffixSeconds[i] += suffixSeconds[i + 1];
 
   return {
-    perEdgeSeconds,
-    perEdgeDrivingSeconds,
+    drivingSeconds: perEdgeDriving,
     suffixSeconds,
     totalSeconds: suffixSeconds[0],
-    perEdgeKm,
-    suffixKm,
     breakdown: {
       drivingSeconds,
       nodeDelaySeconds,
@@ -223,6 +206,7 @@ export function priceRoute(
     pricedAtWeatherFactor: weatherFactor,
     pricedAtIncidentVersion: inputs.incidentVersion ?? 0,
     pricedAtTrafficVersion: inputs.trafficVersion ?? 0,
+    pricedAtSpeedProfileVersion: inputs.speedProfileVersion ?? 0,
   };
 }
 
@@ -244,7 +228,7 @@ export function freeFlowSeconds(edges: Iterable<Edge>, profileMaxSpeed: number):
  * `edgeIndex` indexes `route.edges`; `progress` is the fraction [0, 1] already
  * covered on that edge. The part of the current edge already driven is
  * discounted from its DRIVING time only — the node delay and turn cost folded
- * into `perEdgeSeconds[edgeIndex]` are events at the edge's ends, not things
+ * into `suffixSeconds[edgeIndex]` are events at the edge's ends, not things
  * that accrue linearly along it. Pro-rating the whole per-edge figure would
  * make a vehicle appear to work off a red light it hasn't reached yet.
  *
@@ -256,21 +240,10 @@ export function remainingEtaSeconds(
   edgeIndex: number,
   progress: number
 ): number | undefined {
-  if (edgeIndex < 0 || edgeIndex >= pricing.perEdgeSeconds.length) return undefined;
+  if (edgeIndex < 0 || edgeIndex >= pricing.drivingSeconds.length) return undefined;
   const clamped = Math.min(Math.max(progress, 0), 1);
-  const covered = pricing.perEdgeDrivingSeconds[edgeIndex] * clamped;
+  const covered = pricing.drivingSeconds[edgeIndex] * clamped;
   return Math.max(pricing.suffixSeconds[edgeIndex] - covered, 0);
-}
-
-/** Kilometres left from a vehicle's current place on its route. See {@link remainingEtaSeconds}. */
-export function remainingDistanceKm(
-  pricing: RoutePricing,
-  edgeIndex: number,
-  progress: number
-): number | undefined {
-  if (edgeIndex < 0 || edgeIndex >= pricing.perEdgeKm.length) return undefined;
-  const clamped = Math.min(Math.max(progress, 0), 1);
-  return Math.max(pricing.suffixKm[edgeIndex] - pricing.perEdgeKm[edgeIndex] * clamped, 0);
 }
 
 export { EMPTY_PRICING };

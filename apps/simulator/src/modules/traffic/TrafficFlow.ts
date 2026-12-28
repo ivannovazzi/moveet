@@ -6,7 +6,6 @@ import {
   type StandingReason,
 } from "@moveet/shared-types";
 import type { Edge, Node, Route, SignalDTO, Vehicle, VehicleType } from "../../types";
-import { isSameWay } from "../../utils/helpers";
 import type { Rng } from "../../utils/rng";
 import type { SimulationStep, SimulationSystem } from "../SimulationEngine";
 import { getProfile } from "../../utils/vehicleProfiles";
@@ -27,6 +26,9 @@ import { buildYieldRules, type YieldRule } from "./priority";
 export interface FlowNetwork {
   /** Every edge whose end carries a signal, stop or give-way sign. */
   getControlledEdges(): Edge[];
+  /** Number of edges, and the number of one of them, or -1 when it is not on the map. */
+  readonly edgeCount: number;
+  edgeIndexOf(edge: Edge): number;
   /** Edges ending in each of `nodes`. */
   getIncomingEdges(nodes: ReadonlySet<Node>): Map<Node, Edge[]>;
   /** Speed multiplier (0, 1] of the incidents on an edge. */
@@ -206,8 +208,6 @@ interface FlowVehicle {
   route: Route | undefined;
   /** Index into the route of the edge it is on; -1 before the first one. */
   index: number;
-  /** The edge {@link index} was looked up on. */
-  locatedOn: FlowEdge | null;
   path: Array<FlowEdge | undefined>;
   /** Planned edges while it has no route. */
   wander: FlowEdge[];
@@ -295,6 +295,8 @@ export class TrafficFlow implements SimulationSystem {
   /** By edge id. */
   private approaches = new Map<string, SignalApproach>();
   private rules = new Map<string, YieldRule>();
+  /** By edge number: 1 where one of the two maps above has an entry. Most edges have none. */
+  private controlled = new Uint8Array(0);
 
   private step = 0;
   private nextGridlockCheck = 0;
@@ -398,15 +400,14 @@ export class TrafficFlow implements SimulationSystem {
    * turns and the traffic ahead. Call {@link moved} once it has moved.
    *
    * @param desiredKmh  Speed the driver would choose on an empty road.
-   * @param index       Its place on `route`; negative or undefined when not known,
-   *                    which includes not having reached the first edge yet.
+   * @param index       Its place on `route`; -1 before the first edge.
    */
   drive(
     vehicle: Vehicle,
     dtMs: number,
     desiredKmh: number,
     route: Route | undefined,
-    index: number | undefined
+    index: number
   ): void {
     const fv = this.vehicles.get(vehicle.id) ?? this.track(vehicle);
     const now = this.options.now();
@@ -416,17 +417,9 @@ export class TrafficFlow implements SimulationSystem {
     if (fv.route !== route) {
       fv.route = route;
       fv.path = [];
-      fv.locatedOn = null;
       if (route) fv.wander = [];
     }
-    if (index !== undefined && index >= 0) {
-      fv.index = index;
-    } else if (fv.locatedOn !== fv.on) {
-      // Long routes make this lookup dear, so once per edge.
-      fv.locatedOn = fv.on;
-      const { currentEdge } = vehicle;
-      fv.index = route ? route.edges.findIndex((edge) => isSameWay(edge, currentEdge)) : -1;
-    }
+    fv.index = index;
 
     if (!fv.inLane && !this.joinLane(fv, dt, now)) {
       fv.speed = 0;
@@ -981,7 +974,6 @@ export class TrafficFlow implements SimulationSystem {
       kerbUntil: 0,
       route: undefined,
       index: -1,
-      locatedOn: null,
       path: [],
       wander: [],
       blockedBy: null,
@@ -1059,6 +1051,14 @@ export class TrafficFlow implements SimulationSystem {
     const signed = controlled.filter((edge) => edge.control !== "signal");
     for (const rule of buildYieldRules(signed, (nodes) => network.getIncomingEdges(nodes))) {
       this.rules.set(rule.edge.id, rule);
+    }
+    this.controlled = new Uint8Array(network.edgeCount);
+    for (const { start } of controlled) {
+      // By id, because parallel roads between two nodes share theirs.
+      for (const edge of start.connections) {
+        if (!this.approaches.has(edge.id) && !this.rules.has(edge.id)) continue;
+        this.controlled[network.edgeIndexOf(edge)] = 1;
+      }
     }
     return this.controllers;
   }
@@ -1204,14 +1204,16 @@ export class TrafficFlow implements SimulationSystem {
   // ─── Expected delays, for ETAs ──────────────────────────────────────
 
   /**
-   * Seconds a vehicle of `type` driving at `speedKmh` loses on average at the
+   * Seconds a `driver` going at `speedKmh` loses on average at the
    * end of `edge`: the expected wait of a random arrival at the signal
    * (Webster's uniform delay, r² / 2C) or the time at the sign, plus braking
    * and accelerating again.
    */
-  expectedNodeDelay(edge: Edge, type: VehicleType, speedKmh: number): number {
+  expectedNodeDelay(edge: Edge, driver: DriverParams, speedKmh: number): number {
     this.ensureControls();
-    const driver = driverOf(type);
+    // -1 is an edge to turn round on: not on the map, but with the id of one that is.
+    const index = this.options.network.edgeIndexOf(edge);
+    if (index >= 0 && this.controlled[index] === 0) return 0;
     const speed = speedKmh / 3.6;
     const approach = this.approaches.get(edge.id);
     if (approach) {
@@ -1227,9 +1229,8 @@ export class TrafficFlow implements SimulationSystem {
       : slowdownSeconds(speed, GIVE_WAY_SPEED, driver);
   }
 
-  /** Seconds a vehicle of `type` loses turning from `from` onto `to`. */
-  expectedTurnDelay(from: Edge, to: Edge, type: VehicleType, speedKmh: number): number {
-    const driver = driverOf(type);
+  /** Seconds a `driver` going at `speedKmh` loses turning from `from` onto `to`. */
+  expectedTurnDelay(from: Edge, to: Edge, driver: DriverParams, speedKmh: number): number {
     const speed = speedKmh / 3.6;
     if (to.end === from.start) return U_TURN_S + slowdownSeconds(speed, 0, driver);
     return slowdownSeconds(speed, turnSpeed(bearingDifference(from.bearing, to.bearing)), driver);
