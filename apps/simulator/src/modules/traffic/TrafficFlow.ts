@@ -31,6 +31,8 @@ export interface FlowNetwork {
   edgeIndexOf(edge: Edge): number;
   /** Edges ending in each of `nodes`. */
   getIncomingEdges(nodes: ReadonlySet<Node>): Map<Node, Edge[]>;
+  /** Changes with every change of the incidents. */
+  readonly incidentVersion: number;
   /** Speed multiplier (0, 1] of the incidents on an edge. */
   incidentSpeedFactor(edgeId: string): number;
   /** Whether an incident closes an edge to everybody not on it already. */
@@ -87,6 +89,8 @@ const QUEUE_REACH_M = 300;
 
 /** Below this a vehicle counts as standing (5 km/h); above twice this it moves again. */
 const STANDING = 1.4;
+/** Below this a vehicle on a road with priority lets others go first. */
+const MOVING = 1;
 /** Speed a vehicle rolls to a stop at its destination with. */
 const ARRIVAL_SPEED = 2;
 /** Turns up to this angle are taken at full speed. */
@@ -159,15 +163,33 @@ export function roadShapeOf(edge: Edge): { widthMeters: number; lanes: number } 
   };
 }
 
+/**
+ * The vehicles in one lane, linked by {@link FlowVehicle.ahead} and
+ * {@link FlowVehicle.behind}: whoever is asked about knows its place, and joining
+ * or leaving a long queue moves nobody else.
+ */
+interface Lane {
+  first: FlowVehicle | null;
+  last: FlowVehicle | null;
+}
+
 /** An edge with the vehicles on it. */
 interface FlowEdge {
   edge: Edge;
+  /** Of {@link edge}. */
+  start: Node;
+  end: Node;
+  bearing: number;
   length: number;
   /** Free-flow speed. */
   speed: number;
-  /** Vehicles per lane, front one first. */
-  lanes: FlowVehicle[][];
+  lanes: Lane[];
+  /** Vehicles on it, and how many of them are not all but standing. */
   count: number;
+  moving: number;
+  /** What the incidents make of it, as of the last step. */
+  incidentFactor: number;
+  isClosed: boolean;
   approach: SignalApproach | null;
   rule: FlowRule | null;
   /** Edges vehicles have come from, or are about to. */
@@ -200,6 +222,9 @@ interface FlowVehicle {
   step: number;
   /** In a lane; false at the kerb (dwelling, parked, waiting to join). */
   inLane: boolean;
+  /** Its neighbours in that lane. */
+  ahead: FlowVehicle | null;
+  behind: FlowVehicle | null;
   /** When it left the road, and when it last began to wait for a gap. */
   offRoadSince: number;
   kerbSince: number;
@@ -287,7 +312,8 @@ interface View {
 export class TrafficFlow implements SimulationSystem {
   readonly name = "traffic";
   private active: boolean;
-  private readonly edges = new Map<Edge, FlowEdge>();
+  /** By edge number, as far as anybody has asked for them. */
+  private edges: Array<FlowEdge | undefined> = [];
   /** Two ways drawn over the same nodes give two edges with one id: one road. */
   private readonly edgesById = new Map<string, FlowEdge>();
   private readonly vehicles = new Map<string, FlowVehicle>();
@@ -297,6 +323,9 @@ export class TrafficFlow implements SimulationSystem {
   private rules = new Map<string, YieldRule>();
   /** By edge number: 1 where one of the two maps above has an entry. Most edges have none. */
   private controlled = new Uint8Array(0);
+
+  /** Version of the incidents the edges know of. */
+  private incidentVersion = -1;
 
   private step = 0;
   private nextGridlockCheck = 0;
@@ -351,7 +380,7 @@ export class TrafficFlow implements SimulationSystem {
   private forgetVehicles(): void {
     for (const fv of this.vehicles.values()) this.leaveQueue(fv);
     this.vehicles.clear();
-    this.edges.clear();
+    this.edges = [];
     this.edgesById.clear();
     this.queued = 0;
   }
@@ -361,6 +390,7 @@ export class TrafficFlow implements SimulationSystem {
   beforeVehicles(): void {
     if (!this.active) return;
     this.step++;
+    this.noteIncidents();
     for (const [id, fv] of this.vehicles) {
       const { vehicle } = fv;
       if (this.options.vehicle(id) !== vehicle) {
@@ -378,6 +408,20 @@ export class TrafficFlow implements SimulationSystem {
       fv.speedBefore = fv.speed;
       fv.moved = 0;
     }
+  }
+
+  /** Brings the edges up to date with the incidents. */
+  private noteIncidents(): void {
+    const { incidentVersion } = this.options.network;
+    if (incidentVersion === this.incidentVersion) return;
+    this.incidentVersion = incidentVersion;
+    for (const on of this.edgesById.values()) this.noteIncidentsOn(on);
+  }
+
+  private noteIncidentsOn(on: FlowEdge): void {
+    const { network } = this.options;
+    on.incidentFactor = network.incidentSpeedFactor(on.edge.id);
+    on.isClosed = network.isClosed(on.edge.id);
   }
 
   afterVehicles({ dtMs, now }: SimulationStep): void {
@@ -456,7 +500,7 @@ export class TrafficFlow implements SimulationSystem {
     next = Math.max(0, Math.min(next, reach / dt));
 
     this.account(fv, next, desired, dt, now);
-    fv.speed = next;
+    this.setSpeed(fv, next);
     vehicle.speed = next * 3.6;
   }
 
@@ -525,7 +569,8 @@ export class TrafficFlow implements SimulationSystem {
       let room = Infinity;
       for (let i = 0; i < on.lanes.length; i++) {
         if (atKerbSide ? i >= lane : i <= lane) continue;
-        const next = on.lanes[i].findLast((other) => start + other.x >= fv.x - fv.length);
+        let next = on.lanes[i].last;
+        while (next && start + next.x < fv.x - fv.length) next = next.ahead;
         if (next) room = Math.min(room, Math.max(0, start + next.x - next.length - fv.x));
       }
       if (room !== Infinity) return room;
@@ -599,9 +644,7 @@ export class TrafficFlow implements SimulationSystem {
     view.edges.length = 0;
     view.lanes.length = 0;
 
-    const lane = fv.on.lanes[fv.lane];
-    const ahead = lane.indexOf(fv) - 1;
-    let leader = ahead >= 0 ? lane[ahead] : null;
+    let leader = fv.ahead;
     let gap = leader ? leader.x - leader.length - fv.x : Infinity;
     if (fv.on.joining && fv.lane === 0) {
       const space = this.letIn(fv, fv.on.joining, -fv.x);
@@ -624,7 +667,7 @@ export class TrafficFlow implements SimulationSystem {
     let distance = on.length - fv.x;
     for (let k = 0; distance <= horizon; k++) {
       let next = this.edgeAhead(fv, k);
-      const closed = next !== null && this.closesAhead(on, next);
+      const closed = next !== null && closesAhead(on, next);
       if (closed && !fv.route) {
         // Chosen before the road closed: a vehicle without a route picks again.
         // It gets the closed road itself when there is no other way to go.
@@ -637,7 +680,7 @@ export class TrafficFlow implements SimulationSystem {
       }
       if (view.stop === Infinity) {
         const line = distance - Math.min(STOP_LINE_M, on.length / 2);
-        const uTurn = next.edge.end === on.edge.start;
+        const uTurn = next.end === on.start;
         if (on.approach && this.isHeld(fv, on.approach, line, dt, now)) {
           view.stop = Math.max(0, line);
           view.stopSignal = on.approach;
@@ -646,7 +689,7 @@ export class TrafficFlow implements SimulationSystem {
           view.stop = Math.max(0, line);
           if (view.blocker) view.stopReason = "queue";
           else view.stopReason = on.rule ? "give_way" : "turning";
-        } else if (closed && this.closesAhead(on, next)) {
+        } else if (closed && closesAhead(on, next)) {
           // Waits at the barrier for a way round, or for the road to open.
           view.stop = Math.max(0, line);
           view.stopReason = "closure";
@@ -659,11 +702,8 @@ export class TrafficFlow implements SimulationSystem {
           // Only a vehicle still sticking out over the stop line matters now.
           horizon = Math.min(horizon, distance + LONGEST_M + QUEUE_GAP_M);
         } else {
-          const angle = bearingDifference(on.edge.bearing, next.edge.bearing);
-          const allowed = Math.min(
-            turnSpeed(angle),
-            next.speed * this.options.network.incidentSpeedFactor(next.edge.id)
-          );
+          const angle = bearingDifference(on.bearing, next.bearing);
+          const allowed = Math.min(turnSpeed(angle), next.speed * next.incidentFactor);
           if (allowed < fastest) {
             view.limit = Math.min(view.limit, brakeTo(distance, allowed, driver.decel, dt));
           }
@@ -674,8 +714,7 @@ export class TrafficFlow implements SimulationSystem {
       view.edges.push(next);
       view.lanes.push(laneIndex);
       if (!leader && next.count > 0) {
-        const queue = next.lanes[laneIndex];
-        const last = queue.length > 0 ? queue[queue.length - 1] : null;
+        const { last } = next.lanes[laneIndex];
         if (last && last !== fv) {
           leader = last;
           gap = distance + last.x - last.length;
@@ -702,12 +741,6 @@ export class TrafficFlow implements SimulationSystem {
   private letIn(fv: FlowVehicle, joining: FlowVehicle, start: number): number {
     const space = start + joining.x - joining.length;
     return space >= QUEUE_GAP_M + fv.speed ** 2 / (2 * fv.driver.decel) ? space : Infinity;
-  }
-
-  /** Whether a road closure begins between two edges; whoever is inside may drive out. */
-  private closesAhead(on: FlowEdge, next: FlowEdge): boolean {
-    const { network } = this.options;
-    return network.isClosed(next.edge.id) && !network.isClosed(on.edge.id);
   }
 
   /** The `k`-th edge after the one the vehicle is on, or null at its destination. */
@@ -790,8 +823,7 @@ export class TrafficFlow implements SimulationSystem {
       const next = this.edgeAhead(fv, k);
       if (!next) return null;
       lane = laneOnto(next, on, lane);
-      const queue = next.lanes[lane];
-      const last = queue.length > 0 ? queue[queue.length - 1] : null;
+      const { last } = next.lanes[lane];
       if (last && last !== fv) {
         // One that drives on makes room by itself.
         const crowded = last.speed < STANDING && distance + last.x - last.length < needed;
@@ -805,10 +837,10 @@ export class TrafficFlow implements SimulationSystem {
 
   private isPriorityTrafficNear(rule: FlowRule): boolean {
     for (const { on, beyond } of rule.priority) {
-      if (on.count === 0) continue;
-      for (const lane of on.lanes) {
-        for (const other of lane) {
-          if (other.speed < 1) continue;
+      if (on.moving === 0) continue;
+      for (const { first } of on.lanes) {
+        for (let other = first; other; other = other.behind) {
+          if (other.speed < MOVING) continue;
           if (beyond + on.length - other.x < other.speed * PRIORITY_GAP_S) return true;
         }
       }
@@ -838,22 +870,23 @@ export class TrafficFlow implements SimulationSystem {
 
   /** Free distance ahead of the vehicle in `lane`, or -1 when it does not fit there. */
   private roomInLane(fv: FlowVehicle, lane: number, dt: number, impatient: boolean): number {
-    const queue = fv.on.lanes[lane];
-    let i = queue.length;
-    while (i > 0 && queue[i - 1].x < fv.x) i--;
-    const behind = queue[i];
+    let ahead = fv.on.lanes[lane].last;
+    let behind: FlowVehicle | null = null;
+    while (ahead && ahead.x < fv.x) {
+      behind = ahead;
+      ahead = ahead.ahead;
+    }
     const tail = fv.x - fv.length;
     if (behind && !fitsAhead(behind, tail - behind.x, dt, impatient)) return -1;
     if (!behind && !this.isClearBehind(fv.on, tail, dt, impatient, 0)) return -1;
     let room: number;
-    if (i > 0) {
-      room = queue[i - 1].x - queue[i - 1].length - fv.x;
+    if (ahead) {
+      room = ahead.x - ahead.length - fv.x;
     } else {
       room = fv.on.length - fv.x;
       const next = this.edgeAhead(fv, 0);
-      const onward = next?.count ? next.lanes[laneOnto(next, fv.on, lane)] : undefined;
-      if (onward?.length) {
-        const last = onward[onward.length - 1];
+      const last = next?.count ? next.lanes[laneOnto(next, fv.on, lane)].last : null;
+      if (last) {
         room += last.x - last.length;
       } else {
         room += Math.max(LONGEST_M, next?.length ?? 0);
@@ -873,10 +906,10 @@ export class TrafficFlow implements SimulationSystem {
     if (tail > MERGE_LOOKBACK_M || depth === MERGE_LOOKBACK_EDGES) return true;
     for (const feeder of on.feeders) {
       let empty = true;
-      for (const lane of feeder.lanes) {
-        if (lane.length === 0) continue;
+      for (const { first } of feeder.lanes) {
+        if (!first) continue;
         empty = false;
-        if (!fitsAhead(lane[0], tail + feeder.length - lane[0].x, dt, impatient)) return false;
+        if (!fitsAhead(first, tail + feeder.length - first.x, dt, impatient)) return false;
       }
       if (empty && !this.isClearBehind(feeder, tail + feeder.length, dt, impatient, depth + 1)) {
         return false;
@@ -918,22 +951,42 @@ export class TrafficFlow implements SimulationSystem {
 
   private insertInLane(fv: FlowVehicle, on: FlowEdge, lane: number, x: number): void {
     const queue = on.lanes[lane];
-    let i = queue.length;
-    while (i > 0 && queue[i - 1].x < x) i--;
-    if (i === queue.length) queue.push(fv);
-    else queue.splice(i, 0, fv);
+    let ahead = queue.last;
+    let behind: FlowVehicle | null = null;
+    while (ahead && ahead.x < x) {
+      behind = ahead;
+      ahead = ahead.ahead;
+    }
+    fv.ahead = ahead;
+    fv.behind = behind;
+    if (ahead) ahead.behind = fv;
+    else queue.first = fv;
+    if (behind) behind.ahead = fv;
+    else queue.last = fv;
     on.count++;
+    if (fv.speed >= MOVING) on.moving++;
     fv.on = on;
     fv.lane = lane;
     fv.x = x;
   }
 
   private removeFromLane(fv: FlowVehicle): void {
-    const queue = fv.on.lanes[fv.lane];
-    const i = queue.indexOf(fv);
-    if (i === 0) queue.shift();
-    else queue.splice(i, 1);
-    fv.on.count--;
+    const { on, ahead, behind } = fv;
+    const queue = on.lanes[fv.lane];
+    if (ahead) ahead.behind = behind;
+    else queue.first = behind;
+    if (behind) behind.ahead = ahead;
+    else queue.last = ahead;
+    fv.ahead = null;
+    fv.behind = null;
+    on.count--;
+    if (fv.speed >= MOVING) on.moving--;
+  }
+
+  /** For a vehicle in a lane. */
+  private setSpeed(fv: FlowVehicle, speed: number): void {
+    if (speed >= MOVING !== fv.speed >= MOVING) fv.on.moving += speed >= MOVING ? 1 : -1;
+    fv.speed = speed;
   }
 
   /** Puts a vehicle at the kerb, out of everyone's way. */
@@ -973,6 +1026,8 @@ export class TrafficFlow implements SimulationSystem {
       moved: 0,
       step: this.step,
       inLane: false,
+      ahead: null,
+      behind: null,
       offRoadSince: this.options.now(),
       kerbSince: this.options.now(),
       kerbUntil: 0,
@@ -1008,28 +1063,40 @@ export class TrafficFlow implements SimulationSystem {
   }
 
   private edgeFor(edge: Edge): FlowEdge {
-    const known = this.edges.get(edge);
+    const index = this.options.network.edgeIndexOf(edge);
+    // -1 is an edge to turn round on: not on the map, but with the id of one that is.
+    const known = index >= 0 ? this.edges[index] : undefined;
     if (known) return known;
+    // In full at once: one that grew from the far end would be slow to read.
+    if (this.edges.length === 0)
+      this.edges = new Array(this.options.network.edgeCount).fill(undefined);
     const twin = this.edgesById.get(edge.id);
     if (twin) {
-      this.edges.set(edge, twin);
+      if (index >= 0) this.edges[index] = twin;
       return twin;
     }
     this.ensureControls();
     const created: FlowEdge = {
       edge,
+      start: edge.start,
+      end: edge.end,
+      bearing: edge.bearing,
       length: Math.max(edge.distance * 1000, 0.001),
       speed: (edge.freeFlowSpeed ?? edge.maxSpeed) / 3.6,
-      lanes: Array.from({ length: lanesAlong(edge) }, () => []),
+      lanes: Array.from({ length: lanesAlong(edge) }, () => ({ first: null, last: null })),
       count: 0,
+      moving: 0,
+      incidentFactor: 1,
+      isClosed: false,
       approach: this.approaches.get(edge.id) ?? null,
       rule: null,
       feeders: [],
       joining: null,
       closedUntil: 0,
     };
-    this.edges.set(edge, created);
+    if (index >= 0) this.edges[index] = created;
     this.edgesById.set(edge.id, created);
+    this.noteIncidentsOn(created);
     const rule = this.rules.get(edge.id);
     if (rule) {
       created.rule = {
@@ -1327,16 +1394,11 @@ export class TrafficFlow implements SimulationSystem {
     for (const on of this.edgesById.values()) {
       if (on.count === 0) continue;
       for (let lane = 0; lane < on.lanes.length; lane++) {
-        if (on.lanes[lane].length === 0) continue;
-        yield {
-          edge: on.edge,
-          lane,
-          vehicles: on.lanes[lane].map((fv) => ({
-            id: fv.vehicle.id,
-            front: fv.x,
-            rear: fv.x - fv.length,
-          })),
-        };
+        const vehicles: Array<{ id: string; front: number; rear: number }> = [];
+        for (let fv = on.lanes[lane].first; fv; fv = fv.behind) {
+          vehicles.push({ id: fv.vehicle.id, front: fv.x, rear: fv.x - fv.length });
+        }
+        if (vehicles.length > 0) yield { edge: on.edge, lane, vehicles };
       }
     }
   }
@@ -1346,6 +1408,11 @@ export class TrafficFlow implements SimulationSystem {
 function fitsAhead(behind: FlowVehicle, space: number, dt: number, impatient: boolean): boolean {
   const braking = impatient ? 0 : behind.speed ** 2 / (2 * behind.driver.decel);
   return space >= HARD_GAP_M + behind.speed * dt + braking;
+}
+
+/** Whether a road closure begins between two edges; whoever is inside may drive out. */
+function closesAhead(on: FlowEdge, next: FlowEdge): boolean {
+  return next.isClosed && !on.isClosed;
 }
 
 function isSameEdge(a: Edge, b: Edge): boolean {
@@ -1378,8 +1445,7 @@ function laneOnto(next: FlowEdge, on: FlowEdge, lane: number): number {
   let best = lane;
   let bestRoom = -Infinity;
   for (let i = 0; i < count; i++) {
-    const queue = next.lanes[i];
-    const last = queue.length > 0 ? queue[queue.length - 1] : null;
+    const { last } = next.lanes[i];
     const room = last ? last.x - last.length : next.length;
     if (room > bestRoom || (room === bestRoom && i === lane)) {
       best = i;
