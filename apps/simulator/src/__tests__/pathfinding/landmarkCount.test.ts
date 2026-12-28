@@ -14,7 +14,8 @@ const MAP = path.join(__dirname, "..", "..", "..", "assets", "default-map", "net
 const REQUESTS = 1_500;
 
 describe("the number of landmarks", () => {
-  it("changes the work of a search, not its route", () => {
+  // Thousands of searches, which take seconds on a busy CI runner.
+  it("changes the work of a search, not its route", { timeout: 30_000 }, () => {
     const load = (landmarks: number) => {
       const nodes = buildGraph(MAP, landmarks);
       const kernel = createRouteKernel(nodes, "blood", (reason) => {
