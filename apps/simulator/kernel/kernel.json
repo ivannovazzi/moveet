@@ -1,6 +1,6 @@
 {
-  "blood": "0.0.25",
+  "blood": "0.0.30",
   "linker": "Homebrew LLD 23.1.8",
   "sourceSha256": "3dd878a4b4bd73c12c9c9faf048e497943e7b33a7d1cbad9be9297361e7fa899",
-  "wasmSha256": "ff91acfb434b3dd03c4516a7203c48228af254332c2bdf85a64a91f55844244b"
+  "wasmSha256": "29c3f81aebe2c38b50695f8ac644c33c61175fd14af7d07b0441aff0ac043a4a"
 }
